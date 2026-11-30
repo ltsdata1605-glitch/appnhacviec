@@ -11,6 +11,8 @@ import { getFirestore, FieldValue, type Firestore } from 'firebase-admin/firesto
 import { getMessaging } from 'firebase-admin/messaging';
 import { getStorage } from 'firebase-admin/storage';
 import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { getAuth } from 'firebase-admin/auth';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { setGlobalOptions, logger } from 'firebase-functions/v2';
 
@@ -652,6 +654,78 @@ export const onSalesReportWritten = onDocumentWritten('salesReports/{id}', async
   if (before && after && (before.date !== after.date || before.uid !== after.uid)) await recomputeSales(before.storeCode, before.uid, before.date);
 });
 
+// ---------------- Cầu nối in (máy in nhiệt trên laptop) ----------------
+// Ghép nối: quản lý tạo mã 8 ký tự trên app; app Cầu nối trên laptop gửi mã + khoá công khai của nó.
+// Máy chủ cấp vé đăng nhập riêng cho máy in (chỉ đọc được lệnh in của chính máy in đó).
+// Hàm chạy dưới tài khoản Firebase Admin SDK (sẵn quyền ký vé đăng nhập), không cấp thêm quyền nào.
+const PAIR_CODE = /^[A-HJ-NP-Z2-9]{8}$/;
+const randomGen = () => Array.from({ length: 20 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('');
+
+export const pairPrinter = onCall({ serviceAccount: 'firebase-adminsdk-fbsvc@nhac-viec-90eb7.iam.gserviceaccount.com', maxInstances: 2 }, async (req) => {
+  const d = (req.data || {}) as { code?: string; publicKey?: { kty?: string; crv?: string; x?: string; y?: string }; deviceName?: string; platform?: string; appVersion?: string };
+  const code = String(d.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const pk = d.publicKey;
+  if (!PAIR_CODE.test(code)) throw new HttpsError('invalid-argument', 'Mã ghép nối gồm 8 ký tự, ví dụ K7P2-9QXM');
+  if (!pk || pk.kty !== 'EC' || pk.crv !== 'P-256' || typeof pk.x !== 'string' || typeof pk.y !== 'string' || pk.x.length > 64 || pk.y.length > 64) {
+    throw new HttpsError('invalid-argument', 'Khoá của app Cầu nối không hợp lệ');
+  }
+  const pairRef = db.doc(`printerPairings/${code}`);
+  const result = await db.runTransaction(async (tx) => {
+    const pair = await tx.get(pairRef);
+    if (!pair.exists || Number(pair.get('expiresAt')) < Date.now()) throw new HttpsError('not-found', 'Mã ghép nối không đúng hoặc đã hết hạn. Tạo mã mới trên app Nhắc việc.');
+    const printerId = String(pair.get('printerId'));
+    const pRef = db.doc(`printers/${printerId}`);
+    const printer = await tx.get(pRef);
+    if (!printer.exists) throw new HttpsError('not-found', 'Máy in đã bị xoá trên app Nhắc việc');
+    const pairGen = randomGen();
+    const now = Date.now();
+    // Mỗi lần ghép nối là một tài khoản riêng: vé của laptop cũ không thể làm mới thành vé mới
+    const authUid = `printer_${printerId}_${pairGen.slice(0, 8)}`;
+    tx.update(pRef, {
+      authUid,
+      paired: true,
+      pairedAt: now,
+      pairGen,
+      publicKey: { kty: 'EC', crv: 'P-256', x: pk.x, y: pk.y },
+      deviceName: String(d.deviceName || '').slice(0, 80),
+      platform: String(d.platform || '').slice(0, 20),
+      appVersion: String(d.appVersion || '').slice(0, 20),
+      lastSeen: now,
+      updatedAt: now,
+    });
+    tx.delete(pairRef);
+    return {
+      printerId,
+      pairGen,
+      authUid,
+      oldAuthUid: String(printer.get('authUid') || ''),
+      storeCode: String(printer.get('storeCode')),
+      printerName: String(printer.get('name') || 'Máy in'),
+    };
+  });
+  const auth = getAuth();
+  const claims = { printer: result.printerId, pg: result.pairGen, store: result.storeCode };
+  // Xoá tài khoản của lần ghép nối trước (laptop cũ mất quyền ngay khi vé hết hạn)
+  if (result.oldAuthUid) await auth.deleteUser(result.oldAuthUid).catch(() => undefined);
+  // Gắn quyền vào tài khoản để vé làm mới vẫn giữ quyền máy in
+  await auth.createUser({ uid: result.authUid, displayName: `Máy in ${result.printerName}`.slice(0, 60) }).catch((e: { code?: string }) => {
+    if (e?.code !== 'auth/uid-already-exists') throw e;
+  });
+  await auth.setCustomUserClaims(result.authUid, claims);
+  const store = await db.doc(`stores/${result.storeCode}`).get();
+  const token = await auth.createCustomToken(result.authUid, claims);
+  logger.info('pairPrinter', { printerId: result.printerId, storeCode: result.storeCode });
+  return { token, printerId: result.printerId, storeCode: result.storeCode, storeName: String(store.get('name') || ''), printerName: result.printerName };
+});
+
+/** Lệnh in quá 10 phút (máy in tắt, chưa nhận) và mã ghép nối hết hạn: xoá hẳn — không giữ thông tin tài khoản khách */
+async function cleanupPrinting(now: number) {
+  const old = await db.collection('printJobs').where('createdAt', '<', now - 10 * 60000).limit(200).get();
+  for (const d of old.docs) await d.ref.delete();
+  const pairs = await db.collection('printerPairings').where('expiresAt', '<', now).limit(100).get();
+  for (const d of pairs.docs) await d.ref.delete();
+}
+
 export const every5Minutes = onSchedule({ schedule: 'every 5 minutes', timeZone: 'Asia/Ho_Chi_Minh', retryCount: 0 }, async () => {
   const now = Date.now();
   await Promise.all([
@@ -659,6 +733,7 @@ export const every5Minutes = onSchedule({ schedule: 'every 5 minutes', timeZone:
     unseenRealerts(now).catch((e) => logger.error('unseenRealerts', e)),
     rollcallReminders(now).catch((e) => logger.error('rollcallReminders', e)),
     storeRoutines(now).catch((e) => logger.error('storeRoutines', e)),
+    cleanupPrinting(now).catch((e) => logger.error('cleanupPrinting', e)),
   ]);
 });
 

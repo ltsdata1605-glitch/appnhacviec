@@ -1,0 +1,96 @@
+# Đóng gói app "Nhắc việc – Cầu nối in" cho Windows và macOS rồi phát hành trên GitHub.
+# Phát hành bản mới: tăng "version" trong bridge/package.json, rồi đẩy tag bridge-v<phiên bản>, ví dụ:
+#   git tag bridge-v1.0.1 && git push origin bridge-v1.0.1
+# App web dẫn link tải cố định .../releases/latest/download/Cau-noi-in-Windows.exe (và bản Mac), nên tên tệp không đổi.
+name: cau-noi-in
+
+on:
+  push:
+    tags: ['bridge-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: cau-noi-in-${{ github.ref }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: bridge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: bridge/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      # Dùng bash vì PowerShell tách tham số -c.x=y thành hai
+      - shell: bash
+        run: npx electron-builder --win nsis --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cau-noi-in-windows
+          retention-days: 7
+          path: bridge/release/Cau-noi-in-Windows.exe
+          if-no-files-found: error
+
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: bridge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: bridge/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npx electron-builder --mac zip --arm64 --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cau-noi-in-mac
+          retention-days: 7
+          path: |
+            bridge/release/Cau-noi-in-Mac-arm64.zip
+            bridge/release/Cau-noi-in-Mac-x64.zip
+          if-no-files-found: error
+
+  phat-hanh:
+    if: startsWith(github.ref, 'refs/tags/bridge-v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: ban-cai
+          merge-multiple: true
+      - name: Tạo bản phát hành
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -l ban-cai
+          v="${TAG#bridge-v}"
+          cat > ghi-chu.md <<NOTES
+          Nhắc việc – Cầu nối in, phiên bản ${v}.
+
+          Cài trên laptop nối máy in nhiệt (Epson TM-T82). App nhận lệnh in phiếu tài khoản từ app Nhắc việc và in ra máy in.
+
+          - Windows 10, 11: tải **Cau-noi-in-Windows.exe**, mở để cài. Nếu Windows báo "Windows protected your PC": bấm **More info → Run anyway**.
+          - Mac chip Apple (M1 trở lên): tải **Cau-noi-in-Mac-arm64.zip**. Mac chip Intel: tải **Cau-noi-in-Mac-x64.zip**. Giải nén, kéo app vào Applications, lần đầu chuột phải vào app → **Open**.
+
+          Sau khi cài: quản lý vào app Nhắc việc → Nhân sự → Máy in phiếu → Thêm máy in, nhập mã 8 ký tự vào app trên laptop.
+          NOTES
+          gh release create "$TAG" ban-cai/* --repo "$GITHUB_REPOSITORY" --title "Cầu nối in ${v}" --notes-file ghi-chu.md --latest

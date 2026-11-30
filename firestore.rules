@@ -246,6 +246,71 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ---------- In phiếu qua máy in nhiệt (app Cầu nối in trên laptop) ----------
+    // App Cầu nối đăng nhập bằng vé riêng do máy chủ cấp khi ghép nối (claim printer + pg).
+    // Ghép nối lại hoặc ngắt kết nối sẽ đổi pairGen, vé cũ mất hiệu lực ngay.
+    function bridge() {
+      return signedIn() && request.auth.token.get('printer', '') is string && request.auth.token.get('printer', '') != ''
+        && request.auth.token.get('pg', '') == get(/databases/$(database)/documents/printers/$(request.auth.token.printer)).data.get('pairGen', '#');
+    }
+    function bridgeOf(pid) { return signedIn() && request.auth.token.get('printer', '') == pid && bridge(); }
+
+    match /printers/{pid} {
+      allow read: if bridgeOf(pid) || inStore(resource.data.storeCode);
+      allow create: if isManagerOf(request.resource.data.storeCode)
+        && request.resource.data.keys().hasOnly(['id', 'storeCode', 'name', 'createdBy', 'createdAt', 'updatedAt', 'paired'])
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.paired == false
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40;
+      // Quản lý: đổi tên, ngắt kết nối (chỉ được xoá khoá, không được gắn khoá khác)
+      // App Cầu nối: báo đang bật và máy in đang chọn
+      allow update: if bridgeOf(pid) && changedOnly(['lastSeen', 'osPrinter', 'appVersion', 'deviceName', 'platform', 'printerReady'])
+        || (isManagerOf(resource.data.storeCode)
+          && changedOnly(['name', 'paired', 'pairGen', 'publicKey', 'updatedAt'])
+          && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40
+          && (!('publicKey' in request.resource.data) || request.resource.data.publicKey == resource.data.get('publicKey', null))
+          && (!('pairGen' in request.resource.data) || request.resource.data.pairGen == resource.data.get('pairGen', null))
+          && (request.resource.data.paired == false || request.resource.data.paired == resource.data.paired));
+      allow delete: if isManagerOf(resource.data.storeCode);
+    }
+
+    // Mã ghép nối 8 ký tự, sống tối đa 15 phút, máy chủ xoá ngay khi dùng
+    match /printerPairings/{code} {
+      allow get, delete: if isManagerOf(resource.data.storeCode);
+      allow create: if isManagerOf(request.resource.data.storeCode)
+        && code.size() == 8
+        && request.resource.data.keys().hasOnly(['id', 'storeCode', 'printerId', 'createdBy', 'createdAt', 'expiresAt'])
+        && request.resource.data.createdBy == request.auth.uid
+        && recent(request.resource.data.createdAt)
+        && request.resource.data.expiresAt is int && request.resource.data.expiresAt > nowMs()
+        && request.resource.data.expiresAt <= nowMs() + 16 * 60000
+        && get(/databases/$(database)/documents/printers/$(request.resource.data.printerId)).data.storeCode == request.resource.data.storeCode;
+    }
+
+    // Lệnh in: nội dung đã mã hoá bằng khoá công khai của máy in (máy chủ, quản lý không đọc được).
+    // In xong app Cầu nối xoá nội dung; máy chủ xoá hẳn lệnh sau 10 phút.
+    match /printJobs/{id} {
+      function validJob(d) {
+        return d.keys().hasOnly(['id', 'storeCode', 'printerId', 'kind', 'createdBy', 'createdByName', 'createdAt', 'status', 'enc'])
+          && d.kind == 'accountSlip' && d.status == 'queued'
+          && d.createdBy == request.auth.uid && recent(d.createdAt)
+          && d.createdByName is string && d.createdByName.size() <= 80
+          && d.enc is map && d.enc.keys().hasOnly(['v', 'epk', 'salt', 'iv', 'ct'])
+          && d.enc.ct is string && d.enc.ct.size() <= 8000;
+      }
+      allow read: if bridgeOf(resource.data.printerId) || (signedIn() && resource.data.createdBy == request.auth.uid);
+      // Người in theo dõi lệnh của mình ngay cả khi lệnh chưa tới máy chủ hoặc đã bị xoá
+      allow get: if signedIn() && resource == null;
+      allow create: if inStore(request.resource.data.storeCode) && validJob(request.resource.data)
+        && get(/databases/$(database)/documents/printers/$(request.resource.data.printerId)).data.storeCode == request.resource.data.storeCode
+        && get(/databases/$(database)/documents/printers/$(request.resource.data.printerId)).data.paired == true;
+      allow update: if bridgeOf(resource.data.printerId)
+        && changedOnly(['status', 'error', 'updatedAt', 'enc', 'printedAt'])
+        && request.resource.data.status in ['printing', 'done', 'error']
+        && (!('enc' in request.resource.data) || request.resource.data.enc == resource.data.enc);
+      allow delete: if bridgeOf(resource.data.printerId) || (signedIn() && resource.data.createdBy == request.auth.uid);
+    }
+
     // ---------- Điểm danh ----------
     match /rollcalls/{id} {
       allow read: if inStore(resource.data.storeCode);

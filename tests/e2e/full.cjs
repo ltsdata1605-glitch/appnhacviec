@@ -815,6 +815,137 @@ async function main() {
   check('Sửa báo cáo trong ngày, số liệu tính lại', !!agg2 && Number(agg2.fields.rev100.integerValue) === 1500 && Number(agg2.fields.orders.integerValue) === 1);
   for (let i = 0; i < 2; i++) await back(C);
 
+  sec('9c. In phiếu tài khoản qua máy in nhiệt (app Cầu nối)');
+  {
+    const fs = require('fs');
+    const path = require('path');
+    const os = require('os');
+    const { execFileSync, spawn } = require('child_process');
+    const BRIDGE = path.join(__dirname, '../../bridge');
+    const ELECTRON = path.join(BRIDGE, 'node_modules/electron/dist/electron');
+    if (!fs.existsSync(ELECTRON) || !fs.existsSync(path.join(BRIDGE, 'dist/main.cjs'))) {
+      check('Có bản build app Cầu nối (npm --prefix bridge ci && npm --prefix bridge run build:emulator)', false);
+    } else {
+      const { _electron } = require('playwright');
+      const TEST_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'cau-noi-in-'));
+      const PRINTED = path.join(TEST_DIR, 'printed');
+      let xvfb = null;
+      const env = { ...process.env, BRIDGE_TEST_DIR: TEST_DIR };
+      if (!env.DISPLAY && process.platform === 'linux') {
+        xvfb = spawn('Xvfb', [':97', '-screen', '0', '1280x900x24'], { stdio: 'ignore' });
+        env.DISPLAY = ':97';
+        await new Promise((r) => setTimeout(r, 800));
+      }
+      const launchBridge = async () => {
+        const app = await _electron.launch({ executablePath: ELECTRON, args: [BRIDGE, '--no-sandbox'], env });
+        const w = await app.firstWindow();
+        w.on('pageerror', (e) => problems.push(`[Cầu nối] lỗi trang: ${e.message}`));
+        return { app, w };
+      };
+      const bridgeHas = async (w, text, timeout = 15000) => {
+        try {
+          await w.getByText(text, { exact: false }).first().waitFor({ state: 'visible', timeout });
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      const pdfText = () => {
+        const files = fs.existsSync(PRINTED) ? fs.readdirSync(PRINTED).filter((f) => f.endsWith('.pdf')).sort() : [];
+        if (!files.length) return '';
+        try {
+          return execFileSync('pdftotext', ['-layout', path.join(PRINTED, files[files.length - 1]), '-'], { encoding: 'utf8' });
+        } catch {
+          return '(không đọc được PDF)';
+        }
+      };
+
+      // Quản lý thêm máy in → mã ghép nối
+      for (const p of [A, C]) await toRoot(p);
+      await tab(A, 'Nhân sự');
+      await cell(A, 'Máy in phiếu');
+      check('Kho chưa có máy in: hiện hướng dẫn', await has(A, 'Chưa có máy in'));
+      await tap(A, '.btn', 'Thêm máy in');
+      await prompt(A, 'Quầy thu ngân', 'Tiếp');
+      const codeEl = A.locator('.pair-code').first();
+      await codeEl.waitFor({ timeout: 10000 });
+      const code = (await codeEl.textContent()).trim();
+      check('Quản lý thêm máy in, nhận mã ghép nối 8 ký tự dạng XXXX-XXXX', /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(code), code);
+
+      // App Cầu nối trên laptop nhập mã
+      let { app, w } = await launchBridge();
+      await w.waitForSelector('#code', { timeout: 20000 });
+      await w.fill('#code', 'ZZZZ-ZZZZ');
+      await w.click('#pair-btn');
+      check('Cầu nối: mã sai bị từ chối', await bridgeHas(w, 'không đúng hoặc đã hết hạn'));
+      await w.fill('#code', code.replace('-', '').toLowerCase());
+      await w.click('#pair-btn');
+      check('Cầu nối: nhập mã (chữ thường vẫn được) → kết nối, đang nhận lệnh in', await bridgeHas(w, 'Đang nhận lệnh in', 25000));
+      check('Cầu nối: hiện đúng tên máy in và kho', (await bridgeHas(w, 'Quầy thu ngân')) && (await bridgeHas(w, 'Kho 910')));
+      const fpBridge = ((await w.locator('b.mono').first().textContent().catch(() => '')) || '').trim();
+      check('iPhone quản lý báo đã kết nối', await has(A, 'Đã kết nối Quầy thu ngân', 15000));
+      const fpPhone = ((await A.locator('.pair-fp b').first().textContent().catch(() => '')) || '').trim();
+      check('Mã khoá trên iPhone trùng mã khoá trên laptop', !!fpBridge && fpBridge === fpPhone, `${fpPhone} / ${fpBridge}`);
+      await tap(A, '.pair-sheet .btn', 'Xong');
+      const pairLeft = await fsQuery('printerPairings', 'storeCode', '910');
+      check('Mã ghép nối đã dùng bị xoá ngay', pairLeft.length === 0);
+      check('Danh sách máy in: Sẵn sàng', await has(A, 'Sẵn sàng', 10000));
+
+      // Nhân viên in phiếu
+      await tab(C, 'Hôm nay');
+      await noBanner(C);
+      await vis(C, '.quick button', 'In phiếu TK').first().click();
+      await C.waitForTimeout(900);
+      check('Nhân viên mở In phiếu TK: máy in của kho sẵn sàng', await has(C, 'Sẵn sàng', 10000));
+      const EMAIL = 'khach.hang.e2e';
+      const PASS = 'Mk@E2e#2024';
+      await C.locator('#slip-email').fill(EMAIL);
+      await C.locator('#slip-pass').fill(PASS);
+      await C.locator('#slip-zalo').fill('0912345678');
+      check('Xem trước phiếu hiện đúng Gmail', (await C.locator('.slip-host').evaluate((el) => el.shadowRoot?.textContent || '')).includes(`${EMAIL}@gmail.com`));
+      await vis(C, '.bottom-bar .btn', 'In phiếu').first().click();
+      check('Nhân viên bấm In: iPhone báo Đã in phiếu', await has(C, 'Đã in phiếu', 20000));
+      const txt = pdfText();
+      check('Laptop in ra phiếu đúng Gmail, mật khẩu, số Zalo', txt.includes(`${EMAIL}@gmail.com`) && txt.includes(PASS) && txt.includes('0912345678'), txt ? '' : 'không có bản in');
+      check('Phiếu có dòng "không lưu trữ thông tin tài khoản"', txt.replace(/\s+/g, ' ').includes('không lưu trữ thông tin tài khoản'));
+      await C.waitForTimeout(1500);
+      check('In xong: ô nhập tự xoá', (await C.locator('#slip-email').inputValue()) === '' && (await C.locator('#slip-pass').inputValue()) === '');
+      const jobsAfter = await fsQuery('printJobs', 'storeCode', '910');
+      check('In xong: lệnh in đã bị xoá khỏi máy chủ', jobsAfter.length === 0, `${jobsAfter.length} lệnh còn lại`);
+      check('Cầu nối ghi nhật ký người in (không có nội dung phiếu)', (await bridgeHas(w, 'Hoa')) && !(await w.content()).includes(PASS));
+
+      // Laptop tắt: lệnh chờ, nội dung trên máy chủ đã mã hoá, huỷ được
+      await app.close();
+      await C.locator('#slip-email').fill('may.tat');
+      await C.locator('#slip-pass').fill('BiMat#123');
+      await vis(C, '.bottom-bar .btn', 'In phiếu').first().click();
+      await C.waitForTimeout(2500);
+      const queued = await fsQuery('printJobs', 'storeCode', '910');
+      const raw = JSON.stringify(queued);
+      check('Lệnh in trên máy chủ chỉ có bản mã hoá (không có Gmail, mật khẩu)', queued.length === 1 && raw.includes('"ct"') && !raw.includes('BiMat#123') && !raw.includes('may.tat'));
+      check('Laptop không nhận lệnh: báo kiểm tra laptop', await has(C, 'Laptop chưa nhận lệnh', 30000));
+      await tap(C, '.print-progress .btn', 'Huỷ lệnh in');
+      await C.waitForTimeout(1500);
+      check('Huỷ lệnh in: lệnh bị xoá', (await fsQuery('printJobs', 'storeCode', '910')).length === 0);
+      await C.locator('.bottom-bar .btn', { hasText: 'Xoá' }).filter({ visible: true }).click();
+
+      // Mở lại app Cầu nối: vẫn giữ kết nối
+      ({ app, w } = await launchBridge());
+      check('Mở lại app Cầu nối: tự kết nối lại, không phải nhập mã', await bridgeHas(w, 'Đang nhận lệnh in', 25000));
+
+      // Quản lý ngắt kết nối → laptop mất quyền ngay
+      await A.locator('.cell', { hasText: 'Quầy thu ngân' }).filter({ visible: true }).first().click();
+      await A.waitForTimeout(500);
+      await action(A, 'Ngắt kết nối laptop');
+      await alertBtn(A, 'Ngắt kết nối');
+      check('Quản lý ngắt kết nối: laptop về màn ghép nối', await bridgeHas(w, 'Quản lý đã ngắt kết nối', 20000));
+      check('Máy in hiện Chưa nối', await has(A, 'Chưa nối', 8000));
+      await app.close();
+      if (xvfb) xvfb.kill();
+      fs.rmSync(TEST_DIR, { recursive: true, force: true });
+    }
+  }
+
   sec('10. Lỗi treo khi lưu trên iPhone (iOS 26)');
   // Đăng nhập (firebaseLocalStorageDb) và dữ liệu (firestore/...) không được ghi IndexedDB.
   // Bộ đếm thống kê của Firebase (firebase-heartbeat-database) có ghi nhưng không ai chờ nó; bị treo vẫn chạy bình thường.

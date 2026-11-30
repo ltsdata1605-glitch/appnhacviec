@@ -111,6 +111,12 @@ async function trigger(fn) {
   await photoTask('lateShotTask', now - 20 * 864e5, now - 2 * 864e5); // việc tạo đã lâu, ảnh mới chụp
   await put(`reports/930_${oldDate}_ar930`, { storeCode: '930', date: oldDate, areaId: 'ar930', areaName: 'Kho', uid: 's930', userName: 'Nhân Viên Ba', photos: [{ url: 'x', thumbUrl: 'y', path: `reports/930/${oldDate}/ar930/s930/1.jpg`, thumbPath: `reports/930/${oldDate}/ar930/s930/1_t.jpg`, capturedAt: now - 50 * 864e5 }], submittedAt: now - 50 * 864e5, attempt: 1 });
 
+  // In phiếu: lệnh in quá 10 phút (laptop tắt) và mã ghép nối hết hạn phải bị xoá hẳn
+  await put('printJobs/oldJob', { storeCode: '930', printerId: 'pr930', kind: 'accountSlip', createdBy: 's930', createdByName: 'Ba', createdAt: now - 11 * 60000, status: 'queued', enc: { v: 1, ct: 'x' } });
+  await put('printJobs/newJob', { storeCode: '930', printerId: 'pr930', kind: 'accountSlip', createdBy: 's930', createdByName: 'Ba', createdAt: now - 60000, status: 'queued', enc: { v: 1, ct: 'x' } });
+  await put('printerPairings/OLDCODE2', { storeCode: '930', printerId: 'pr930', createdBy: 'm930', createdAt: now - 20 * 60000, expiresAt: now - 5 * 60000 });
+  await put('printerPairings/NEWCODE2', { storeCode: '930', printerId: 'pr930', createdBy: 'm930', createdAt: now, expiresAt: now + 10 * 60000 });
+
   console.log('\n■ Hàm every5Minutes (chạy mỗi 5 phút)');
   await trigger('every5Minutes');
   await sleep(300);
@@ -125,6 +131,9 @@ async function trigger(fn) {
   check('Tóm tắt đầu ngày cho nhân viên', s.some((n) => n.title === 'Hôm nay của bạn'));
   const soon = await get('tasks/soon');
   check('Đánh dấu đã nhắc để không nhắc lặp', soon?.reminded?.before === true);
+  check('Xoá lệnh in quá 10 phút chưa in', !(await get('printJobs/oldJob')));
+  check('Giữ lệnh in vừa gửi', !!(await get('printJobs/newJob')));
+  check('Xoá mã ghép nối hết hạn, giữ mã còn hạn', !(await get('printerPairings/OLDCODE2')) && !!(await get('printerPairings/NEWCODE2')));
 
   check('Nhắc lại việc Khẩn chưa xem', s.some((n) => n.title === 'Việc khẩn chưa xem' && n.body.includes('Khẩn chưa xem') && n.level === 'urgent'));
   check('Không nhắc lại việc Khẩn đã xem', !s.some((n) => n.body.includes('Khẩn đã xem')));

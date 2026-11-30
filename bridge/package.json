@@ -1,0 +1,68 @@
+{
+  "name": "nhac-viec-cau-noi-in",
+  "productName": "Nhac viec - Cau noi in",
+  "version": "1.0.0",
+  "description": "Nhắc việc – Cầu nối in: nhận lệnh in phiếu tài khoản từ app Nhắc việc và in ra máy in nhiệt (Epson TM-T82) nối với laptop",
+  "author": "Nhắc việc",
+  "private": true,
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:emulator": "node scripts/build.mjs --mode emulator",
+    "typecheck": "tsc --noEmit -p .",
+    "start": "npm run build && electron .",
+    "pack:win": "npm run build && electron-builder --win nsis --x64 --publish never",
+    "pack:mac": "npm run build && electron-builder --mac zip --arm64 --x64 --publish never"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "22.19.15",
+    "electron": "45.2.2",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.25.12",
+    "firebase": "11.10.0",
+    "typescript": "5.6.3"
+  },
+  "build": {
+    "appId": "vn.nhacviec.caunoiin",
+    "productName": "Nhac viec - Cau noi in",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "mac": {
+      "category": "public.app-category.business",
+      "icon": "build/icon.png",
+      "target": [
+        "zip"
+      ],
+      "identity": "-",
+      "hardenedRuntime": false,
+      "artifactName": "Cau-noi-in-Mac-${arch}.${ext}",
+      "extendInfo": {
+        "NSAppSleepDisabled": true,
+        "LSUIElement": false
+      }
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        "nsis"
+      ],
+      "signAndEditExecutable": true
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "artifactName": "Cau-noi-in-Windows.${ext}"
+    }
+  }
+}

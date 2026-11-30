@@ -432,3 +432,59 @@ export interface SalesRanks {
   total: number;
   updatedAt: number;
 }
+
+// ---------------- In phiếu qua máy in nhiệt ----------------
+/** Máy in nhiệt gắn với laptop chạy app "Nhắc việc – Cầu nối in" */
+export interface Printer {
+  id: string;
+  storeCode: string;
+  name: string; // tên do quản lý đặt, ví dụ "Quầy thu ngân"
+  createdBy: string;
+  createdAt: number;
+  updatedAt?: number;
+  paired: boolean;
+  pairedAt?: number;
+  pairGen?: string;
+  publicKey?: { kty: 'EC'; crv: 'P-256'; x: string; y: string };
+  lastSeen?: number; // app Cầu nối báo mỗi phút
+  deviceName?: string;
+  platform?: string;
+  appVersion?: string;
+  osPrinter?: string; // máy in đang chọn trên laptop, ví dụ "EPSON TM-T82 Receipt"
+  printerReady?: boolean;
+}
+
+export interface PrinterPairing {
+  id: string; // mã 8 ký tự
+  storeCode: string;
+  printerId: string;
+  createdBy: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+/** Nội dung đã mã hoá (ECDH P-256 + HKDF-SHA256 + AES-GCM) */
+export interface Sealed {
+  v: 1;
+  epk: { x: string; y: string };
+  salt: string;
+  iv: string;
+  ct: string;
+}
+
+export type PrintJobStatus = 'queued' | 'printing' | 'done' | 'error';
+
+export interface PrintJob {
+  id: string;
+  storeCode: string;
+  printerId: string;
+  kind: 'accountSlip';
+  createdBy: string;
+  createdByName: string;
+  createdAt: number;
+  status: PrintJobStatus;
+  error?: string;
+  updatedAt?: number;
+  printedAt?: number;
+  enc?: Sealed;
+}

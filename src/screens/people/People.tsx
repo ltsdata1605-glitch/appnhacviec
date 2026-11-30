@@ -12,6 +12,7 @@ import { NavActions, roleLine, useActor } from '../shared';
 import { PersonDetailScreen } from './PersonDetail';
 import { AreasScreen } from './Areas';
 import { StoreSettingsScreen } from './StoreSettings';
+import { PrintersScreen } from '../print/Printers';
 import { LeavesScreen } from './Leaves';
 import { AuditScreen } from './Audit';
 import { AdminScreen } from '../admin/Admin';
@@ -152,6 +153,7 @@ export function PeopleScreen() {
             <Cell icon="grid" iconColor="teal" title="Khu vực 8NTTT" detail={d.areas.filter((a) => a.active).length || undefined} chevron onClick={() => nav.push(<AreasScreen />)} />
             <Cell icon="calendar" iconColor="orange" title="Lịch nghỉ" chevron onClick={() => nav.push(<LeavesScreen />)} />
             <Cell icon="store" iconColor="blue" title="Cài đặt siêu thị" chevron onClick={() => nav.push(<StoreSettingsScreen />)} />
+            <Cell icon="printer" iconColor="gray" title="Máy in phiếu" sub="In phiếu tài khoản cho khách" chevron onClick={() => nav.push(<PrintersScreen />)} />
             <Cell icon="list" iconColor="gray" title="Nhật ký hoạt động" chevron onClick={() => nav.push(<AuditScreen />)} />
             {s.isAdmin && <Cell icon="shieldCheck" iconColor="indigo" title="Quản trị hệ thống" sub="Duyệt quản lý, danh sách kho" chevron onClick={() => nav.push(<AdminScreen />)} />}
           </Group>

@@ -7,6 +7,7 @@ import { HandoverSheet } from '../handover/Handover';
 import { RollcallListScreen, QuickTile, myPendingRollcalls } from '../rollcall/Rollcall';
 import { TaskEditor } from '../tasks/TaskEditor';
 import { SalesScreen } from '../sales/Sales';
+import { AccountSlipScreen } from '../print/AccountSlip';
 
 /** Thao tác nhanh dùng hằng ngày */
 export function QuickActions() {
@@ -23,6 +24,7 @@ export function QuickActions() {
         <QuickTile icon="handover" color="orange" label="Bàn giao ca" onClick={() => ui.sheet((c) => <HandoverSheet close={c} />)} />
         <QuickTile icon="hand" color="indigo" label="Điểm danh" badge={pending} onClick={() => nav.push(<RollcallListScreen />)} />
         <QuickTile icon="compose" color="blue" label="Giao việc" onClick={() => ui.sheet((c) => <TaskEditor close={c} />)} />
+        <QuickTile icon="printer" color="purple" label="In phiếu TK" onClick={() => nav.push(<AccountSlipScreen />)} />
       </div>
     </Section>
   );

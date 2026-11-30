@@ -10,3 +10,4 @@ functions/node_modules
 *.zip
 dist-emulator
 *.tsbuildinfo
+bridge/release

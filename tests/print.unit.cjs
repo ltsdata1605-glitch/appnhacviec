@@ -1,0 +1,61 @@
+// Kiểm thử mã hoá lệnh in và mẫu phiếu (không cần Emulator): node tests/print.unit.cjs
+const { buildSync } = require('esbuild');
+const path = require('path');
+const out = buildSync({ entryPoints: [path.join(__dirname, 'print.unit.entry.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent' });
+const m = { exports: {} };
+new Function('module', 'exports', 'require', out.outputFiles[0].text)(m, m.exports, require);
+const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, slipHtml, slipEmail, EMPTY_SLIP } = m.exports;
+
+let pass = 0, fail = 0;
+const t = async (name, fn) => {
+  try {
+    const ok = await fn();
+    if (ok === false) throw new Error('sai');
+    pass++;
+    console.log('  ✓', name);
+  } catch (e) {
+    fail++;
+    console.log('  ✗', name, '—', e.message);
+  }
+};
+const throws = async (p) => {
+  try {
+    await p;
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+(async () => {
+  const { keys, publicJwk } = await newPrinterKeys();
+  const other = await newPrinterKeys();
+  const slip = { ...EMPTY_SLIP, email: 'khach.hang', password: 'Mk@1<b>"&\'', zaloUser: '0912345678' };
+  const text = encodeSlip(slip, 'Hoa', 1);
+  const ctx = sealContext('p1', 'job1');
+  const sealed = await seal(publicJwk, text, ctx);
+  console.log('Mã hoá');
+  await t('Bản mã không chứa Gmail, mật khẩu', () => !JSON.stringify(sealed).includes('khach.hang') && !JSON.stringify(sealed).includes('Mk@1'));
+  await t('Khoá riêng không xuất ra được', () => keys.privateKey.extractable === false);
+  await t('Máy in mở đúng nội dung', async () => (await unseal(keys.privateKey, sealed, ctx)) === text);
+  await t('Máy in khác không mở được', () => throws(unseal(other.keys.privateKey, sealed, ctx)));
+  await t('Chép bản mã sang lệnh in khác: không mở được', () => throws(unseal(keys.privateKey, sealed, sealContext('p1', 'job2'))));
+  await t('Sửa bản mã: không mở được', () => {
+    const b = Buffer.from(sealed.ct, 'base64');
+    b[3] ^= 1;
+    return throws(unseal(keys.privateKey, { ...sealed, ct: b.toString('base64') }, ctx));
+  });
+  await t('Mỗi lần mã hoá ra bản khác nhau', async () => (await seal(publicJwk, text, ctx)).ct !== sealed.ct);
+  await t('Dấu vân tay khoá: 6 ký tự, ổn định', async () => (await keyFingerprint(publicJwk)) === (await keyFingerprint(publicJwk)) && /^[0-9A-F]{6}$/.test(await keyFingerprint(publicJwk)));
+  console.log('Mẫu phiếu');
+  await t('Gõ tên Gmail tự thêm @gmail.com', () => slipEmail(' khach.hang ') === 'khach.hang@gmail.com' && slipEmail('a@icloud.com') === 'a@icloud.com' && slipEmail('') === '');
+  await t('Giải nội dung đúng mẫu', () => decodeSlip(text).slip.password === slip.password && decodeSlip(text).by === 'Hoa');
+  await t('Nội dung lạ bị từ chối', () => throws(Promise.resolve().then(() => decodeSlip('{"t":"x"}'))));
+  const html = slipHtml(slip, '');
+  await t('Phiếu không chèn được mã HTML từ mật khẩu', () => html.includes('Mk@1&lt;b&gt;&quot;&amp;&#39;') && !html.includes('<b>"&'));
+  await t('Phiếu có Gmail đầy đủ, số Zalo', () => html.includes('khach.hang@gmail.com') && html.includes('0912345678'));
+  await t('Phiếu trống in dòng chấm và @gmail.com', () => { const h = slipHtml(EMPTY_SLIP, ''); return h.includes('class="dots"') && h.includes('@gmail.com') && h.includes('class="pair"'); });
+  await t('Có dòng TGDD/DMX không lưu trữ thông tin', () => html.includes('TGDD/DMX không lưu trữ thông tin tài khoản khách hàng'));
+  console.log(`\n${pass} đạt, ${fail} lỗi`);
+  process.exit(fail ? 1 : 0);
+})();

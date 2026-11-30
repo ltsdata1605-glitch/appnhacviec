@@ -66,6 +66,11 @@ export async function createDemoBackend(): Promise<Backend> {
     const { seedDemo } = await import('./demoSeed');
     store = seedDemo();
   }
+  // Máy in mẫu cho tính năng in phiếu (thêm cả vào dữ liệu thử đã có từ trước)
+  if (!store.printers) {
+    const { DEMO_PRINTER } = await import('./printing');
+    store.printers = { [DEMO_PRINTER.id]: DEMO_PRINTER as unknown as Doc };
+  }
 
   const listeners = new Set<Listener>();
   const authListeners = new Set<(u: AuthUser | null) => void>();
@@ -169,6 +174,17 @@ export async function createDemoBackend(): Promise<Backend> {
     async set(col, id, data, merge) {
       doSet(col, id, data, merge);
       emit(col);
+      // Giả lập app Cầu nối: nhận lệnh, in, xoá nội dung đã mã hoá
+      if (col === 'printJobs' && data.status === 'queued') {
+        const step = (patch: Record<string, unknown>, ms: number) =>
+          setTimeout(() => {
+            if (!colOf(col)[id]) return;
+            doUpdate(col, id, { ...patch, updatedAt: Date.now() });
+            emit(col);
+          }, ms);
+        step({ status: 'printing' }, 700);
+        step({ status: 'done', printedAt: Date.now() + 1900, enc: null }, 1900);
+      }
     },
     async update(col, id, patch) {
       doUpdate(col, id, patch);

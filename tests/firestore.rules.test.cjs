@@ -1,6 +1,6 @@
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
 const fs = require('fs');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, getDocs } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, collection, query, where, getDocs } = require('firebase/firestore');
 
 const VN = 7 * 3600000;
 const vnDate = (ms) => { const d = new Date(ms + VN); return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`; };
@@ -153,6 +153,56 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('QL chỉnh danh mục khai thác của kho', assertSucceeds(updateDoc(doc(mgr, 'stores/1234'), { salesCatalog: [{ key: 'main', name: 'SP chính', items: [{ key: 'tivi', name: 'Tivi' }] }] })));
   await t('NV không chỉnh danh mục khai thác', assertFails(updateDoc(doc(kho, 'stores/1234'), { salesCatalog: [] })));
   await t('NV tự xoá báo cáo trong ngày', assertSucceeds(deleteDoc(doc(kho, 'salesReports/s1'))));
+
+  console.log('In phiếu tài khoản (máy in nhiệt)');
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'printers/p1'), { storeCode: '1234', name: 'Quầy', createdBy: 'mgr', createdAt: now, paired: true, pairGen: 'gen1', publicKey: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' } });
+    await setDoc(doc(db, 'printers/p2'), { storeCode: '5678', name: 'Quầy B', createdBy: 'mgr2', createdAt: now, paired: true, pairGen: 'genB', publicKey: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' } });
+    await setDoc(doc(db, 'printers/p3'), { storeCode: '1234', name: 'Chưa nối', createdBy: 'mgr', createdAt: now, paired: false });
+  });
+  const bridgeAs = (pid, pg) => env.authenticatedContext(`printer_${pid}_${pg}`, { printer: pid, pg, store: '1234' }).firestore();
+  const br = bridgeAs('p1', 'gen1');
+  const brOld = bridgeAs('p1', 'genOLD');
+  const brB = bridgeAs('p2', 'genB');
+  const enc = { v: 1, epk: { x: 'a', y: 'b' }, salt: 's', iv: 'i', ct: 'c' };
+  const job = (by, o = {}) => ({ id: 'j', storeCode: '1234', printerId: 'p1', kind: 'accountSlip', createdBy: by, createdByName: by, createdAt: now, status: 'queued', enc, ...o });
+  await t('NV xem máy in của kho', assertSucceeds(getDocs(query(collection(thungan, 'printers'), where('storeCode', '==', '1234')))));
+  await t('NV kho khác không xem máy in kho này', assertFails(getDoc(doc(mgr2, 'printers/p1'))));
+  await t('NV không thêm máy in', assertFails(setDoc(doc(kho, 'printers/x'), { storeCode: '1234', name: 'X', createdBy: 'kho', createdAt: now, updatedAt: now, paired: false })));
+  await t('QL thêm máy in (chưa nối)', assertSucceeds(setDoc(doc(mgr, 'printers/p4'), { id: 'p4', storeCode: '1234', name: 'Mới', createdBy: 'mgr', createdAt: now, updatedAt: now, paired: false })));
+  await t('QL không tự gắn khoá cho máy in', assertFails(setDoc(doc(mgr, 'printers/p5'), { storeCode: '1234', name: 'Mới', createdBy: 'mgr', createdAt: now, updatedAt: now, paired: true, publicKey: { x: 'm', y: 'm' } })));
+  await t('QL không đổi khoá của máy in đã nối', assertFails(updateDoc(doc(mgr, 'printers/p1'), { publicKey: { kty: 'EC', crv: 'P-256', x: 'evil', y: 'evil' } })));
+  await t('QL tạo mã ghép nối 15 phút', assertSucceeds(setDoc(doc(mgr, 'printerPairings/ABCDEFGH'), { id: 'ABCDEFGH', storeCode: '1234', printerId: 'p4', createdBy: 'mgr', createdAt: now, expiresAt: now + 15 * 60000 })));
+  await t('Mã ghép nối không sống quá 16 phút', assertFails(setDoc(doc(mgr, 'printerPairings/ABCDEFGJ'), { storeCode: '1234', printerId: 'p4', createdBy: 'mgr', createdAt: now, expiresAt: now + 3600000 })));
+  await t('QL kho khác không tạo mã cho máy in kho này', assertFails(setDoc(doc(mgr2, 'printerPairings/ABCDEFGK'), { storeCode: '5678', printerId: 'p1', createdBy: 'mgr2', createdAt: now, expiresAt: now + 60000 })));
+  await t('NV không đọc mã ghép nối', assertFails(getDoc(doc(kho, 'printerPairings/ABCDEFGH'))));
+  await t('NV gửi lệnh in (đã mã hoá) tới máy in của kho', assertSucceeds(setDoc(doc(kho, 'printJobs/j1'), job('kho'))));
+  await t('Không gửi lệnh in kèm nội dung chưa mã hoá', assertFails(setDoc(doc(kho, 'printJobs/j2'), job('kho', { password: 'lo-ra' }))));
+  await t('Không gửi lệnh in hộ người khác', assertFails(setDoc(doc(kho, 'printJobs/j3'), job('thungan'))));
+  await t('Không gửi lệnh in tới máy chưa nối', assertFails(setDoc(doc(kho, 'printJobs/j4'), job('kho', { printerId: 'p3' }))));
+  await t('NV kho khác không gửi lệnh tới máy in kho này', assertFails(setDoc(doc(mgr2, 'printJobs/j5'), job('mgr2', { storeCode: '5678' }))));
+  await t('NV kho khác không gửi lệnh mạo danh kho này', assertFails(setDoc(doc(mgr2, 'printJobs/j6'), job('mgr2'))));
+  await t('Người in xem trạng thái lệnh của mình', assertSucceeds(getDoc(doc(kho, 'printJobs/j1'))));
+  await t('Người in theo dõi lệnh chưa có trên máy chủ', assertSucceeds(getDoc(doc(kho, 'printJobs/chua-co'))));
+  await t('NV khác không xem lệnh in của người khác', assertFails(getDoc(doc(thungan, 'printJobs/j1'))));
+  await t('QL không xem lệnh in của NV', assertFails(getDoc(doc(mgr, 'printJobs/j1'))));
+  await t('Người in không tự đổi trạng thái lệnh', assertFails(updateDoc(doc(kho, 'printJobs/j1'), { status: 'done' })));
+  await t('Cầu nối liệt kê lệnh chờ in của máy mình', assertSucceeds(getDocs(query(collection(br, 'printJobs'), where('printerId', '==', 'p1'), where('status', '==', 'queued')))));
+  await t('Cầu nối không liệt kê lệnh của máy khác', assertFails(getDocs(query(collection(br, 'printJobs'), where('printerId', '==', 'p2'), where('status', '==', 'queued')))));
+  await t('Cầu nối máy khác không đọc lệnh này', assertFails(getDoc(doc(brB, 'printJobs/j1'))));
+  await t('Cầu nối đã bị ngắt (vé cũ) không đọc lệnh', assertFails(getDoc(doc(brOld, 'printJobs/j1'))));
+  await t('Cầu nối nhận lệnh: đang in', assertSucceeds(updateDoc(doc(br, 'printJobs/j1'), { status: 'printing', updatedAt: now })));
+  await t('Cầu nối không sửa người in', assertFails(updateDoc(doc(br, 'printJobs/j1'), { createdBy: 'mgr' })));
+  await t('Cầu nối in xong, xoá nội dung', assertSucceeds(updateDoc(doc(br, 'printJobs/j1'), { status: 'done', printedAt: now, updatedAt: now, enc: deleteField() })));
+  await t('Cầu nối báo nhịp tim, máy in đang chọn', assertSucceeds(updateDoc(doc(br, 'printers/p1'), { lastSeen: now, osPrinter: 'EPSON TM-T82', printerReady: true, appVersion: '1.0.0', deviceName: 'LAPTOP', platform: 'win32' })));
+  await t('Cầu nối không tự đổi khoá, tên máy in', assertFails(updateDoc(doc(br, 'printers/p1'), { name: 'Đổi', publicKey: { x: 'z', y: 'z' } })));
+  await t('Cầu nối vé cũ không báo nhịp tim', assertFails(updateDoc(doc(brOld, 'printers/p1'), { lastSeen: now })));
+  await t('Cầu nối không đọc dữ liệu khác của kho', assertFails(getDoc(doc(br, 'cashCounts/c1'))));
+  await t('Cầu nối không đọc nhân sự', assertFails(getDocs(query(collection(br, 'users'), where('storeCode', '==', '1234')))));
+  await t('Người in xoá lệnh đã xong', assertSucceeds(deleteDoc(doc(kho, 'printJobs/j1'))));
+  await t('QL ngắt kết nối máy in', assertSucceeds(updateDoc(doc(mgr, 'printers/p1'), { paired: false, pairGen: deleteField(), publicKey: deleteField(), updatedAt: now })));
+  await t('Ngắt kết nối xong, cầu nối mất quyền ngay', assertFails(getDocs(query(collection(br, 'printJobs'), where('printerId', '==', 'p1'), where('status', '==', 'queued')))));
 
   console.log(`\n${pass} đạt, ${fail} lỗi`);
   await env.cleanup();

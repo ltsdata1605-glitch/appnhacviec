@@ -6,6 +6,8 @@ cd "$(dirname "$0")/../.."
 FIREBASE=${FIREBASE:-"npx -y firebase-tools@13"}
 npx vite build --mode emulator --outDir dist-emulator
 npm --prefix functions run build
+# App Cầu nối in (Electron) bản dùng Emulator, nếu đã cài: npm --prefix bridge ci
+if [ -d bridge/node_modules ]; then npm --prefix bridge run build:emulator; fi
 npx vite preview --outDir dist-emulator --port 4174 --strictPort > /dev/null 2>&1 &
 PREVIEW=$!
 trap "kill $PREVIEW 2>/dev/null || true" EXIT
