@@ -74,12 +74,4 @@ Bản mới của app Cầu nối: app tự báo trên cửa sổ, bấm vào th
 - Mã nguồn app Cầu nối: [`bridge/`](../bridge). Electron, giao diện nạp Firebase JS SDK, tiến trình chính in im lặng qua `webContents.print`.
 - Mẫu phiếu dùng chung cho xem trước trên iPhone và bản in: [`src/lib/slip.ts`](../src/lib/slip.ts). Mã hoá: [`src/lib/printCrypto.ts`](../src/lib/printCrypto.ts) (ECDH P-256, HKDF-SHA256, AES-GCM 256).
 - Ghép nối: Cloud Function `pairPrinter` cấp vé đăng nhập riêng cho máy in (claim `printer`, `pg`). Ghép lại hoặc ngắt kết nối thì đổi `pg`, vé cũ mất quyền ngay.
-- Phát hành bản mới: tăng `version` trong `bridge/package.json`, đẩy tag `bridge-v<phiên bản>`. GitHub Actions đóng gói bản Windows và Mac rồi tạo bản phát hành.
-
-```bash
-git tag bridge-v1.0.1
-```
-
-```bash
-git push origin bridge-v1.0.1
-```
+- Phát hành bản mới: tăng `version` trong `bridge/package.json` rồi đẩy lên nhánh `main`. GitHub Actions đóng gói bản Windows và Mac, rồi tạo bản phát hành `bridge-v<phiên bản>`. Phiên bản đã phát hành thì chỉ đóng gói để kiểm tra, không phát hành lại.
