@@ -8,6 +8,7 @@ import { extractMentions } from './mentions';
 import { reportId } from './reports';
 import { contribOf, sumAggs } from './sales';
 import { firstRepeatAt, isTarget, itemsOf, markNudged } from './rollcall';
+import { fmt } from './money';
 import type {
   Activity,
   Area,
@@ -550,6 +551,27 @@ export async function saveCashCount(c: Omit<CashCount, 'id' | 'createdAt' | 'dat
     await notifyMentions(c.mentions, c.storeCode, { uid: c.createdBy, name: c.createdByName }, `kiểm quỹ “${c.name}”`, c.note.trim(), `cash:${id}`);
   }
   return id;
+}
+
+export type CashFields = Pick<CashCount, 'name' | 'counts' | 'other' | 'personal' | 'lent' | 'total' | 'sheets' | 'expected' | 'diff' | 'note' | 'mentions'>;
+
+/**
+ * Sửa lần kiểm quỹ đã lưu: giữ nguyên người kiểm, giờ kiểm; ghi lại giờ sửa, người sửa và số liệu trước khi sửa.
+ * Người khác sửa thì báo cho người kiểm.
+ */
+export async function updateCashCount(prev: CashCount, next: CashFields, by: Actor) {
+  const t = now();
+  const before = { at: t, by: by.uid, byName: by.name.slice(0, 80), total: prev.total, personal: prev.personal || 0, lent: prev.lent || 0, expected: prev.expected ?? null, diff: prev.diff ?? null };
+  const edits = [...(prev.edits || []), before].slice(-20);
+  await api().update('cashCounts', prev.id, { ...next, editedAt: t, editedBy: by.uid, editedByName: by.name.slice(0, 80), edits });
+  if (by.uid !== prev.createdBy)
+    await notify([prev.createdBy], prev.storeCode, by, {
+      title: 'Kiểm quỹ của bạn vừa được sửa',
+      body: `${by.name} sửa “${prev.name}”: ${fmt(prev.total)} → ${fmt(next.total)} đ`,
+      link: `cash:${prev.id}`,
+    });
+  const added = next.mentions.filter((u) => !prev.mentions?.includes(u));
+  if (added.length && next.note.trim()) await notifyMentions(added, prev.storeCode, by, `kiểm quỹ “${next.name}”`, next.note.trim(), `cash:${prev.id}`);
 }
 
 export async function deleteCashCount(id: string) {

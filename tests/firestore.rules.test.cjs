@@ -95,7 +95,14 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   const cash = (by, extra = {}) => ({ storeCode: '1234', name: 'Ca sáng', counts: { '500000': 2 }, other: 0, total: 1000000, sheets: 2, expected: null, diff: null, note: '', mentions: [], createdBy: by, createdByName: by, createdAt: Date.now(), date: today, ...extra });
   await t('NV lưu kiểm quỹ của mình', assertSucceeds(setDoc(doc(thungan, 'cashCounts/c1'), cash('thungan', { mentions: ['kho'], note: '@kho mượn 200.000' }))));
   await t('Không lưu kiểm quỹ đứng tên người khác', assertFails(setDoc(doc(thungan, 'cashCounts/c2'), cash('kho'))));
-  await t('Phiếu kiểm quỹ không sửa được', assertFails(updateDoc(doc(thungan, 'cashCounts/c1'), { total: 1 })));
+  const edit1 = (by, o = {}) => ({ total: 600000, personal: 100000, lent: 0, expected: 500000, diff: 0, editedAt: now, editedBy: by, editedByName: by, edits: [{ at: now, by, byName: by, total: 500000, personal: 0, lent: 0, expected: null, diff: null }], ...o });
+  await t('Sửa kiểm quỹ phải ghi giờ sửa, người sửa', assertFails(updateDoc(doc(thungan, 'cashCounts/c1'), { total: 1 })));
+  await t('Người kiểm sửa lần kiểm của mình (ghi giờ sửa, số cũ)', assertSucceeds(updateDoc(doc(thungan, 'cashCounts/c1'), edit1('thungan'))));
+  await t('Sửa không được bỏ lịch sử sửa', assertFails(updateDoc(doc(thungan, 'cashCounts/c1'), edit1('thungan', { edits: [] }))));
+  await t('Sửa không được ghi tên người sửa khác', assertFails(updateDoc(doc(thungan, 'cashCounts/c1'), edit1('mgr', { edits: [1, 2] }))));
+  await t('Sửa không được đổi người kiểm, giờ kiểm', assertFails(updateDoc(doc(thungan, 'cashCounts/c1'), edit1('thungan', { createdAt: now - 1, edits: [1, 2] }))));
+  await t('NV khác không sửa được lần kiểm', assertFails(updateDoc(doc(lead, 'cashCounts/c1'), edit1('lead', { edits: [1, 2] }))));
+  await t('QL sửa được lần kiểm của nhân viên', assertSucceeds(updateDoc(doc(mgr, 'cashCounts/c1'), edit1('mgr', { edits: [1, 2] }))));
   await t('Người được gắn tên xem được phiếu', assertSucceeds(getDoc(doc(kho, 'cashCounts/c1'))));
   await t('NV khác không xem được phiếu', assertFails(getDoc(doc(lead, 'cashCounts/c1'))));
   await t('QL xem được phiếu', assertSucceeds(getDoc(doc(mgr, 'cashCounts/c1'))));

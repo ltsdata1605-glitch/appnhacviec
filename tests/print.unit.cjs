@@ -4,7 +4,7 @@ const path = require('path');
 const out = buildSync({ entryPoints: [path.join(__dirname, 'print.unit.entry.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent' });
 const m = { exports: {} };
 new Function('module', 'exports', 'require', out.outputFiles[0].text)(m, m.exports, require);
-const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP } = m.exports;
+const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText } = m.exports;
 
 let pass = 0, fail = 0;
 const t = async (name, fn) => {
@@ -65,6 +65,15 @@ const throws = async (p) => {
   await t('Phiếu trống in dòng chấm và @gmail.com', () => { const h = slipHtml(EMPTY_SLIP, ''); return h.includes('class="dots"') && h.includes('@gmail.com') && h.includes('class="pair"'); });
   await t('Có dòng TGDD/DMX không lưu trữ thông tin', () => html.includes('TGDD/DMX không lưu trữ thông tin tài khoản khách hàng'));
   await t('Có tiêu đề PHIẾU THÔNG TIN TÀI KHOẢN', () => html.includes('<div class="title">PHIẾU THÔNG TIN TÀI KHOẢN</div>'));
+  console.log('Kiểm quỹ: tiền cá nhân, cho mượn, đang giữ');
+  await t('Ví dụ: đếm 500.000 có 100.000 tiền cá nhân, đang giữ 500.000 → thiếu 100.000', () => { const b = cashBalance({ total: 500000, personal: 100000, lent: 0, expected: 500000 }); return b.fund === 400000 && b.diff === -100000; });
+  await t('Tiền cho mượn tính như vẫn còn trong quỹ', () => cashBalance({ total: 400000, personal: 0, lent: 100000, expected: 500000 }).diff === 0);
+  await t('Chưa nhập Đang giữ thì không tính thừa thiếu', () => cashBalance({ total: 500000, personal: 100000, expected: null }).diff === null);
+  await t('Phiếu cũ (chưa có tiền cá nhân) tính như trước', () => cashBalance({ total: 1500000, expected: 150000 }).diff === 1350000);
+  const cash = { name: 'Ca tối 01/12 · Sơn', counts: { 500000: 1 }, other: 0, personal: 100000, lent: 50000, total: 500000, sheets: 1, expected: 500000, diff: -50000, note: '', storeCode: '910', createdByName: 'Sơn', editedAt: 1 };
+  const doc = cashDocHtml(cash, { storeName: 'ĐMX', storeCode: '910', staffName: 'Sơn', at: 1 }, '');
+  await t('Phiếu in kiểm quỹ: trừ tiền cá nhân, cộng cho mượn, tiền quỹ, đang giữ, thiếu', () => ['Trừ tiền cá nhân', '−100.000', 'Cộng cho mượn', '+50.000', 'Tiền quỹ', '450.000', 'Đang giữ', 'Thiếu', 'Đã sửa lúc'].every((x) => doc.includes(x)));
+  await t('Tin nhắn gửi Zalo có đủ dòng đối chiếu', () => { const tx = cashText(cash); return tx.includes('Tiền cá nhân: −100.000') && tx.includes('Cho mượn: +50.000') && tx.includes('Tiền quỹ: 450.000') && tx.includes('Đang giữ: 500.000') && tx.includes('Chênh lệch: Thiếu 50.000'); });
   console.log(`\n${pass} đạt, ${fail} lỗi`);
   process.exit(fail ? 1 : 0);
 })();

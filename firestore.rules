@@ -191,8 +191,20 @@ service cloud.firestore {
         && recent(request.resource.data.createdAt)
         && request.resource.data.total is number && request.resource.data.total >= 0
         && request.resource.data.mentions is list && request.resource.data.mentions.size() <= 30;
-      // Phiếu kiểm quỹ đã lưu không sửa được; chỉ quản lý được xoá
-      allow update: if false;
+      // Sửa lần kiểm đã lưu: người kiểm, quản lý hoặc người có quyền xem quỹ. Không đổi người kiểm, giờ kiểm;
+      // phải ghi giờ sửa, người sửa (chính mình) và số liệu trước khi sửa.
+      allow update: if ((inStore(resource.data.storeCode) && resource.data.createdBy == request.auth.uid)
+          || isManagerOf(resource.data.storeCode) || can(resource.data.storeCode, 'cash'))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'counts', 'other', 'personal', 'lent', 'total', 'sheets', 'expected', 'diff', 'note', 'mentions', 'editedAt', 'editedBy', 'editedByName', 'edits'])
+        && request.resource.data.editedBy == request.auth.uid
+        && recent(request.resource.data.editedAt)
+        && request.resource.data.total is number && request.resource.data.total >= 0
+        && request.resource.data.mentions is list && request.resource.data.mentions.size() <= 30
+        // Mỗi lần sửa thêm đúng một bản ghi cũ vào lịch sử sửa (giữ tối đa 20)
+        && request.resource.data.edits is list
+        && (resource.data.get('edits', []).size() < 20
+            ? request.resource.data.edits.size() == resource.data.get('edits', []).size() + 1
+            : request.resource.data.edits.size() == 20);
       allow delete: if isManagerOf(resource.data.storeCode);
     }
 

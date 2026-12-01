@@ -57,7 +57,7 @@ const splashes = [
 for (const [w, h] of splashes) {
   const s = 264; // 88pt @3x — trùng với màn hình chờ trong app
   const icon = `<div style="width:${s}px;height:${s}px;border-radius:${Math.round(s * 0.225)}px;overflow:hidden;box-shadow:0 24px 72px rgba(42,131,233,.35)">${iconSvg(s)}</div>`;
-  await shot(`public/splash/splash-${w}x${h}.png`, w, h, icon, '#f2f2f7');
+  await shot(`public/splash/splash-${w}x${h}.png`, w, h, icon, '#ffffff');
   await shot(`public/splash/splash-${w}x${h}-dark.png`, w, h, icon, '#000000');
 }
 await browser.close();

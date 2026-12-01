@@ -1,6 +1,6 @@
 // Mẫu in khổ 80mm cho máy in nhiệt: phiếu kiểm quỹ, báo cáo khai thác.
 // Điện thoại dựng trang, xem trước, rồi gửi nguyên trang (mã hoá) cho app Cầu nối in ra đúng như xem trước.
-import { DENOMS, fmt, toWords } from './money';
+import { DENOMS, cashBalance, fmt, toWords } from './money';
 import { fmtTr, GROUP_META, type SalesDraft, type SalesSummary } from './sales';
 import { SLIP_FONT_MARK, SLIP_PAPER_MM } from './slip';
 import { stamp } from './time';
@@ -54,6 +54,7 @@ body { width: ${SLIP_PAPER_MM}mm; -webkit-print-color-adjust: exact; print-color
 .row { display: flex; align-items: baseline; gap: 1.5mm; padding: .5mm 0; }
 .row .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .row .lead { flex: 1; min-width: 4mm; border-bottom: .35mm dotted #000; transform: translateY(-.9mm); }
+.row.b { font-weight: 700; }
 .right { text-align: right; }
 .big { font-size: 6mm; }
 .note { margin-top: 2mm; font-size: 3.5mm; overflow-wrap: anywhere; }
@@ -85,7 +86,7 @@ function header(title: string, m: DocMeta): string {
 const footer = (m: DocMeta) => `<div class="foot">In lúc ${when(m.printedAt || Date.now())} · App Nhắc việc</div>`;
 
 // ---------------- Phiếu kiểm quỹ ----------------
-export type CashLike = Pick<CashCount, 'name' | 'counts' | 'other' | 'total' | 'sheets' | 'expected' | 'diff' | 'note'>;
+export type CashLike = Pick<CashCount, 'name' | 'counts' | 'other' | 'personal' | 'lent' | 'total' | 'sheets' | 'expected' | 'diff' | 'note' | 'editedAt'>;
 
 const CASH_CSS = `
 .tbl { margin-top: 1mm; }
@@ -107,12 +108,18 @@ export function cashDocHtml(c: CashLike, m: DocMeta, fontCss = ''): string {
     return `<div class="tr"><span class="c1 num">${fmt(d)}</span><span class="c2 num">${n || '–'}</span><span class="c3 num">${n ? fmt(d * n) : '–'}</span></div>`;
   }).join('');
   const other = c.other ? `<div class="tr"><span class="c1">Tiền khác</span><span class="c2"></span><span class="c3 num">${fmt(c.other)}</span></div>` : '';
-  const diff = c.expected === null || c.expected === undefined ? null : (c.diff ?? c.total - c.expected);
-  const book =
+  // Đối chiếu: trừ tiền cá nhân, cộng tiền cho mượn, so với số đang giữ
+  const b = cashBalance(c);
+  const diff = b.diff === null ? null : (c.diff ?? b.diff);
+  const book = [
+    b.personal ? `<div class="row"><span>Trừ tiền cá nhân</span><span class="lead"></span><span class="num">−${fmt(b.personal)}</span></div>` : '',
+    b.lent ? `<div class="row"><span>Cộng cho mượn</span><span class="lead"></span><span class="num">+${fmt(b.lent)}</span></div>` : '',
+    b.adjusted ? `<div class="row b"><span>Tiền quỹ</span><span class="lead"></span><span class="num">${fmt(b.fund)}</span></div>` : '',
     diff === null
       ? ''
-      : `<div class="row"><span>Theo sổ</span><span class="lead"></span><span class="num">${fmt(c.expected!)}</span></div>
-<div class="row"><span>Chênh lệch</span><span class="lead"></span>${diff === 0 ? '<span>Khớp</span>' : `<span>${diff > 0 ? 'Thừa' : 'Thiếu'}</span><span class="num">${fmt(Math.abs(diff))}</span>`}</div>`;
+      : `<div class="row"><span>Đang giữ</span><span class="lead"></span><span class="num">${fmt(c.expected!)}</span></div>
+<div class="row b"><span>Chênh lệch</span><span class="lead"></span>${diff === 0 ? '<span>Khớp</span>' : `<span>${diff > 0 ? 'Thừa' : 'Thiếu'}</span><span class="num">${fmt(Math.abs(diff))}</span>`}</div>`,
+  ].join('');
   const body = `${header('PHIẾU KIỂM QUỸ', m)}
 <div class="meta">
   <div><span>Lần kiểm</span><b>${esc(shift)}</b></div>
@@ -129,6 +136,7 @@ export function cashDocHtml(c: CashLike, m: DocMeta, fontCss = ''): string {
 <div class="words">Bằng chữ: ${esc(toWords(c.total))}</div>
 ${book ? `<div class="line"></div>${book}` : ''}
 ${c.note?.trim() ? `<div class="note">Ghi chú: ${esc(c.note.trim())}</div>` : ''}
+${c.editedAt ? `<div class="note">Đã sửa lúc ${when(c.editedAt)}</div>` : ''}
 <div class="sign">
   <div><b>Người kiểm</b><i>(Ký, ghi rõ họ tên)</i><div class="space"></div><b>${esc(m.staffName)}</b></div>
   <div><b>Người nhận</b><i>(Ký, ghi rõ họ tên)</i><div class="space"></div></div>

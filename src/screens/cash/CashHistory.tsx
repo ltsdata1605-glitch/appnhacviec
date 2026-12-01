@@ -6,13 +6,14 @@ import { useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Empty, Group, Loading, Pill, Section, Segmented } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { MentionText } from '../../ui/Mention';
-import { DENOMS, DENOM_STYLE, fmt, toWords } from '../../lib/money';
+import { DENOMS, DENOM_STYLE, cashBalance, diffColor, diffText, fmt, toWords } from '../../lib/money';
 import { cashImage, cashText, shareImage, shareText } from '../../lib/cashExport';
 import { deleteCashCount } from '../../lib/actions';
 import { addDays, longDate, stamp, vnAt, vnDate, vnTime } from '../../lib/time';
 import type { CashCount } from '../../lib/types';
 import { cashDocHtml } from '../../lib/printDocs';
 import { openPrintDoc } from '../print/target';
+import { CashCountScreen } from './CashCount';
 
 type Range = 'today' | 'yesterday' | '7' | '30';
 
@@ -115,6 +116,7 @@ export function CashHistoryScreen() {
                     <span className="row gap6">
                       <span className="grow ellipsis">
                         {c.createdByName}
+                        {c.editedAt ? ' · đã sửa' : ''}
                         {c.note ? ` · ${c.note}` : ''}
                       </span>
                       <DiffPill c={c} />
@@ -142,25 +144,36 @@ export function CashDetailScreen({ id }: { id: string }) {
   if (!c) return <Page title="Kiểm quỹ" large={false}><Empty icon="lock" title="Không xem được lần kiểm này" text="Lần kiểm có thể đã bị xoá hoặc bạn không có quyền xem." /></Page>;
   const rows = DENOMS.filter((x) => c.counts[String(x)]);
   const by = d.byUid(c.createdBy);
+  const bal = cashBalance(c);
+  const canEdit = c.createdBy === s.auth?.uid || s.isManager || s.can('cash');
 
   return (
     <Page
       title={c.name}
       large={false}
       right={
-        s.isManager ? (
-          <button
-            className="glass-btn icon"
-            aria-label="Xoá"
-            onClick={async () => {
-              if (await ui.confirm('Xoá lần kiểm này?', 'Không thể hoàn tác.', 'Xoá', true)) {
-                await deleteCashCount(c.id);
-                nav.pop();
-              }
-            }}
-          >
-            <Icon name="trash" size={20} />
-          </button>
+        canEdit || s.isManager ? (
+          <>
+            {canEdit && (
+              <button className="glass-btn icon" aria-label="Sửa kiểm quỹ" onClick={() => nav.push(<CashCountScreen edit={c} />)}>
+                <Icon name="pencil" size={19} />
+              </button>
+            )}
+            {s.isManager && (
+              <button
+                className="glass-btn icon"
+                aria-label="Xoá"
+                onClick={async () => {
+                  if (await ui.confirm('Xoá lần kiểm này?', 'Không thể hoàn tác.', 'Xoá', true)) {
+                    await deleteCashCount(c.id);
+                    nav.pop();
+                  }
+                }}
+              >
+                <Icon name="trash" size={20} />
+              </button>
+            )}
+          </>
         ) : undefined
       }
       footer={
@@ -201,6 +214,12 @@ export function CashDetailScreen({ id }: { id: string }) {
             {c.createdByName} · {stamp(c.createdAt)}
           </div>
         </div>
+        {c.editedAt ? (
+          <div className="t-foot c-orange semibold" style={{ marginTop: 4 }}>
+            <Icon name="pencil" size={12} stroke={2.4} /> Đã sửa lúc {stamp(c.editedAt)}
+            {c.editedByName ? ` · ${c.editedByName}` : ''}
+          </div>
+        ) : null}
         <div className="t-large tnum" style={{ marginTop: 4 }}>
           {fmt(c.total)}
           <span className="t-title3 c2"> đ</span>
@@ -208,9 +227,7 @@ export function CashDetailScreen({ id }: { id: string }) {
         <div className="t-sub c2">{toWords(c.total)}</div>
         <div className="row gap8 mt8">
           <Pill>{c.sheets} tờ</Pill>
-          {c.diff !== null && c.diff !== undefined && (
-            <Pill color={c.diff === 0 ? 'green' : c.diff > 0 ? 'orange' : 'red'}>{c.diff === 0 ? 'Khớp sổ' : c.diff > 0 ? `Thừa ${fmt(c.diff)}` : `Thiếu ${fmt(-c.diff)}`}</Pill>
-          )}
+          {bal.diff !== null && <Pill color={diffColor(c.diff ?? bal.diff)}>{diffText(c.diff ?? bal.diff)}</Pill>}
         </div>
       </div>
       <div style={{ padding: '14px calc(16px + var(--safe-right)) 0 calc(16px + var(--safe-left))' }}>
@@ -230,19 +247,54 @@ export function CashDetailScreen({ id }: { id: string }) {
               <span className="cash-v tnum">{fmt(c.other)}</span>
             </div>
           )}
-          {c.expected !== null && c.expected !== undefined && (
-            <div className="cash-row">
-              <span className="cash-lbl tint">Theo sổ</span>
-              <span className="cash-v tnum c2">{fmt(c.expected)}</span>
-            </div>
-          )}
         </div>
+        {(bal.adjusted || bal.diff !== null) && (
+          <div className="cash-list static" style={{ marginTop: 10 }}>
+            {bal.personal > 0 && (
+              <div className="cash-row">
+                <span className="cash-lbl">Tiền cá nhân</span>
+                <span className="cash-v tnum c2">−{fmt(bal.personal)}</span>
+              </div>
+            )}
+            {bal.lent > 0 && (
+              <div className="cash-row">
+                <span className="cash-lbl">Cho mượn</span>
+                <span className="cash-v tnum c2">+{fmt(bal.lent)}</span>
+              </div>
+            )}
+            {bal.adjusted && (
+              <div className="cash-row">
+                <span className="cash-lbl">Tiền quỹ</span>
+                <span className="cash-v tnum">{fmt(bal.fund)}</span>
+              </div>
+            )}
+            {c.expected !== null && c.expected !== undefined && (
+              <div className="cash-row">
+                <span className="cash-lbl tint">Đang giữ</span>
+                <span className="cash-v tnum c2">{fmt(c.expected)}</span>
+              </div>
+            )}
+          </div>
+        )}
         {c.note && (
           <div className="card t-body" style={{ marginTop: 10, padding: '10px 14px' }}>
             <span className="t-foot c2 semibold" style={{ display: 'block', marginBottom: 2 }}>
               Ghi chú
             </span>
             <MentionText text={c.note} />
+          </div>
+        )}
+        {!!c.edits?.length && (
+          <div className="card" style={{ marginTop: 10, padding: '10px 14px' }}>
+            <span className="t-foot c2 semibold" style={{ display: 'block', marginBottom: 4 }}>
+              Lịch sử sửa ({c.edits.length})
+            </span>
+            {[...c.edits].reverse().map((e, i) => (
+              <div key={i} className="t-foot" style={{ padding: '3px 0' }}>
+                <b className="tnum">{stamp(e.at)}</b> · {e.byName} sửa. Trước đó: <span className="tnum">{fmt(e.total)} đ</span>
+                {e.diff !== null && e.diff !== undefined ? ` · ${diffText(e.diff)}` : ''}
+              </div>
+            ))}
           </div>
         )}
       </div>

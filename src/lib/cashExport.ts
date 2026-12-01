@@ -1,9 +1,9 @@
 // Xuất kiểm quỹ: nội dung chữ để gửi Zalo và ảnh phiếu kiểm quỹ.
-import { DENOMS, fmt, toWords } from './money';
+import { DENOMS, cashBalance, diffText, fmt, toWords } from './money';
 import { stamp } from './time';
 import type { CashCount } from './types';
 
-export function cashText(c: Pick<CashCount, 'name' | 'counts' | 'other' | 'total' | 'sheets' | 'expected' | 'diff' | 'note' | 'createdByName' | 'storeCode'> & { createdAt?: number }): string {
+export function cashText(c: Pick<CashCount, 'name' | 'counts' | 'other' | 'personal' | 'lent' | 'total' | 'sheets' | 'expected' | 'diff' | 'note' | 'createdByName' | 'storeCode' | 'editedAt'> & { createdAt?: number }): string {
   const lines: string[] = [];
   lines.push(`KIỂM QUỸ · ${c.name}`);
   lines.push(`Kho ${c.storeCode} · ${stamp(c.createdAt || Date.now()).slice(0, 16)} · ${c.createdByName}`);
@@ -16,12 +16,25 @@ export function cashText(c: Pick<CashCount, 'name' | 'counts' | 'other' | 'total
   lines.push('');
   lines.push(`TỔNG: ${fmt(c.total)} đ (${c.sheets} tờ)`);
   lines.push(toWords(c.total));
-  if (c.expected !== null && c.expected !== undefined) {
-    const diff = c.diff ?? c.total - c.expected;
-    lines.push(`Theo sổ: ${fmt(c.expected)} · ${diff === 0 ? 'Khớp' : diff > 0 ? `Thừa ${fmt(diff)}` : `Thiếu ${fmt(-diff)}`}`);
-  }
+  for (const [label, value] of balanceLines(c)) lines.push(`${label}: ${value}`);
   if (c.note?.trim()) lines.push(`Ghi chú: ${c.note.trim()}`);
+  if (c.editedAt) lines.push(`(Đã sửa lúc ${stamp(c.editedAt).slice(0, 16)})`);
   return lines.join('\n');
+}
+
+/** Các dòng đối chiếu: tiền cá nhân, cho mượn, tiền quỹ, đang giữ và thừa / thiếu */
+export function balanceLines(c: { total: number; personal?: number; lent?: number; expected: number | null; diff?: number | null }): [string, string, number?][] {
+  const b = cashBalance(c);
+  const out: [string, string, number?][] = [];
+  if (b.personal) out.push(['Tiền cá nhân', `−${fmt(b.personal)}`]);
+  if (b.lent) out.push(['Cho mượn', `+${fmt(b.lent)}`]);
+  if (b.adjusted) out.push(['Tiền quỹ', fmt(b.fund)]);
+  if (b.diff !== null) {
+    const diff = c.diff ?? b.diff;
+    out.push(['Đang giữ', fmt(c.expected!)]);
+    out.push(['Chênh lệch', diffText(diff), diff]);
+  }
+  return out;
 }
 
 export async function shareText(text: string): Promise<'shared' | 'copied' | 'failed'> {
@@ -49,7 +62,8 @@ export async function cashImage(c: Parameters<typeof cashText>[0] & { storeName?
   const pad = 72;
   const rowH = 76;
   const noteLines = c.note?.trim() ? wrap(c.note.trim(), 34) : [];
-  const H = 520 + rows.length * rowH + (c.expected !== null && c.expected !== undefined ? 90 : 0) + (noteLines.length ? 70 + noteLines.length * 48 : 0) + 120;
+  const extra = balanceLines(c);
+  const H = 520 + rows.length * rowH + (extra.length ? 40 + extra.length * 56 : 0) + (noteLines.length ? 70 + noteLines.length * 48 : 0) + 120;
   const cv = document.createElement('canvas');
   cv.width = W;
   cv.height = H;
@@ -107,16 +121,16 @@ export async function cashImage(c: Parameters<typeof cashText>[0] & { storeName?
   g.fillStyle = '#6c6c70';
   g.font = font(500, 30);
   g.fillText(toWords(c.total), pad, y, W - pad * 2);
-  if (c.expected !== null && c.expected !== undefined) {
-    const diff = c.diff ?? c.total - c.expected;
-    y += 70;
-    g.fillStyle = '#000';
+  if (extra.length) y += 40;
+  for (const [label, value, diff] of extra) {
+    y += 56;
+    g.fillStyle = '#3a3a3c';
     g.font = font(500, 34);
-    g.fillText(`Theo sổ: ${fmt(c.expected)}`, pad, y);
+    g.fillText(label, pad, y);
     g.textAlign = 'right';
-    g.fillStyle = diff === 0 ? '#248a3d' : diff > 0 ? '#c93400' : '#d70015';
-    g.font = font(700, 36);
-    g.fillText(diff === 0 ? 'Khớp sổ' : diff > 0 ? `Thừa ${fmt(diff)}` : `Thiếu ${fmt(-diff)}`, W - pad, y);
+    g.fillStyle = diff === undefined ? '#000' : diff === 0 ? '#248a3d' : diff > 0 ? '#c93400' : '#d70015';
+    g.font = font(diff === undefined ? 600 : 700, 36);
+    g.fillText(value, W - pad, y);
     g.textAlign = 'left';
   }
   if (noteLines.length) {

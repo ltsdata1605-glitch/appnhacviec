@@ -63,3 +63,18 @@ export const DENOM_STYLE: Record<number, { bg: string; fg: string }> = {
   1000: { bg: '#ecf9d8', fg: '#3f6212' },
   500: { bg: '#e6e9ef', fg: '#334155' },
 };
+
+/**
+ * Đối chiếu quỹ. Ví dụ: đếm được 500.000 (trong đó 100.000 tiền cá nhân), đang giữ 500.000
+ * → tiền quỹ 400.000 → thiếu 100.000. Tiền đã cho mượn tính như vẫn còn trong quỹ.
+ */
+export function cashBalance(c: { total: number; personal?: number | null; lent?: number | null; expected?: number | null }) {
+  const personal = c.personal || 0;
+  const lent = c.lent || 0;
+  const fund = c.total - personal + lent;
+  const diff = c.expected === null || c.expected === undefined ? null : fund - c.expected;
+  return { personal, lent, fund, diff, adjusted: personal > 0 || lent > 0 };
+}
+
+export const diffText = (diff: number) => (diff === 0 ? 'Khớp' : diff > 0 ? `Thừa ${fmt(diff)}` : `Thiếu ${fmt(-diff)}`);
+export const diffColor = (diff: number) => (diff === 0 ? 'green' : diff > 0 ? 'orange' : 'red');

@@ -657,25 +657,49 @@ async function main() {
   await tab(C, 'Hôm nay');
   await C.locator('.quick button', { hasText: 'Kiểm quỹ' }).click();
   await C.waitForTimeout(900);
-  const cf = (label, v) => C.getByLabel(label, { exact: true }).fill(v);
+  // Nhập bằng bàn phím số của app (không bật bàn phím iPhone): chạm ô rồi bấm phím
+  const padKey = (page, k) => top(page).locator(`.cash-pad [data-k="${k}"]`).first().click();
+  const cf = async (label, v, page = C) => {
+    await top(page).getByLabel(label, { exact: true }).first().click();
+    for (const ch of v) await padKey(page, ch);
+  };
+  const fieldText = async (label, page = C) => ((await top(page).getByLabel(label, { exact: true }).first().innerText()) || '').trim();
   await cf('Số tờ 500.000', '2');
-  await cf('Số tờ 100.000', '5');
-  await cf('Số tiền theo sổ', '150000');
-  await cf('Số tờ 20.000', '3b');
-  check('Ô số tờ chỉ nhận chữ số', (await C.getByLabel('Số tờ 20.000', { exact: true }).inputValue()) === '3');
-  await cf('Số tờ 20.000', '');
-  const inp = await C.getByLabel('Số tờ 500.000', { exact: true }).evaluate((el) => ({ mode: el.inputMode, size: parseFloat(getComputedStyle(el).fontSize) }));
-  check('Dùng bàn phím số iPhone, chữ ≥16px (không tự phóng to)', inp.mode === 'numeric' && inp.size >= 16, JSON.stringify(inp));
+  check('Chạm ô: hiện bàn phím số của app, không bật bàn phím iPhone', (await top(C).locator('.cash-pad').isVisible()) && (await top(C).locator('input[inputmode="numeric"]').count()) === 0);
+  await padKey(C, 'next');
+  check('Bấm Tiếp: sang mệnh giá kế tiếp', (await top(C).locator('.cash-in.on').getAttribute('aria-label')) === 'Số tờ 200.000');
+  await padKey(C, 'next');
+  for (const ch of '5') await padKey(C, ch);
+  check('Gõ tiếp vào ô kế tiếp (100.000 × 5)', (await fieldText('Số tờ 100.000')) === '5');
+  await cf('Số tờ 20.000', '37');
+  await padKey(C, 'back');
+  check('Phím xoá lùi bỏ chữ số cuối', (await fieldText('Số tờ 20.000')) === '3');
+  await padKey(C, 'clear');
+  check('Phím C xoá cả ô', (await fieldText('Số tờ 20.000')) === '0');
+  const keyH = await top(C).locator('.cash-pad .pad-k').first().evaluate((el) => el.getBoundingClientRect().height);
+  check('Phím bấm đủ lớn cho ngón tay (≥ 42px)', keyH >= 42, `${keyH}px`);
+  // Ví dụ của chủ app: tổng 1.500.000 có 100.000 tiền cá nhân, đang giữ 1.500.000 → thiếu 100.000
+  await cf('Tiền cá nhân', '100000');
+  await cf('Đang giữ', '1500');
+  await padKey(C, '000');
+  await padKey(C, 'done');
   check('Kiểm quỹ: tổng tiền tự cộng (2×500k + 5×100k)', await has(C, '1.500.000'));
   check('Kiểm quỹ: đọc thành chữ', await has(C, 'Một triệu năm trăm nghìn đồng'));
-  check('Kiểm quỹ: báo chênh lệch so với sổ', await has(C, 'Thừa 1.350.000'));
+  check('Trừ tiền cá nhân khi đối chiếu: Tiền quỹ 1.400.000, Thiếu 100.000', (await has(C, 'Thiếu 100.000')) && (await top(C).locator('.cash-result').innerText()).includes('1.400.000'));
+  await cf('Cho mượn', '100000');
+  await padKey(C, 'done');
+  check('Cộng tiền cho mượn: khớp quỹ', (await top(C).locator('.cash-result .pill').innerText()).trim() === 'Khớp');
+  await cf('Cho mượn', '');
+  await padKey(C, 'clear');
+  await padKey(C, 'done');
+  check('Khu tổng tiền có 3 ô: Tiền cá nhân, Cho mượn, Đang giữ', (await top(C).locator('.cash-sum .cash-tile').count()) === 3);
   const fit = await C.evaluate(() => {
     const el = [...document.querySelectorAll('.scroll.fixed-body')].pop();
     const list = el.querySelector('.cash-list');
     const note = el.querySelector('.cash-note').getBoundingClientRect();
     return el.scrollHeight <= el.clientHeight + 1 && list.scrollHeight <= list.clientHeight + 1 && note.bottom <= innerHeight;
   });
-  check('Kiểm quỹ vừa một màn hình: đủ 10 mệnh giá, số tờ và ghi chú, không cuộn', fit);
+  check('Kiểm quỹ vừa một màn hình: đủ 10 mệnh giá, khu tổng tiền và ghi chú, không cuộn', fit);
   await shot(C, 'cash');
   const ta = C.getByLabel('Ghi chú kiểm quỹ');
   await ta.click();
@@ -688,7 +712,7 @@ async function main() {
   check('Chọn tên chèn đầy đủ "@Lê Trường Sơn"', noteVal.startsWith('@Lê Trường Sơn mượn'), JSON.stringify(noteVal));
   await C.locator('.cash-actions .btn', { hasText: 'Lưu kiểm quỹ' }).click();
   await C.waitForTimeout(1500);
-  check('Bấm Lưu là lưu ngay, máy đếm làm mới', (await has(C, 'Đã lưu kiểm quỹ')) && (await C.getByLabel('Số tờ 500.000', { exact: true }).inputValue()) === '');
+  check('Bấm Lưu là lưu ngay, máy đếm làm mới', (await has(C, 'Đã lưu kiểm quỹ')) && (await fieldText('Số tờ 500.000')) === '0');
   const adminUid = (await fsQuery('users', 'email', 'admin.son@test.vn'))[0].name.split('/').pop();
   const aNotes = await fsQuery('notifications', 'uid', adminUid);
   check('Người được gắn tên nhận thông báo "đã nhắc đến bạn"', aNotes.some((n) => /đã nhắc đến bạn/.test(n.fields.title.stringValue) && /mượn 200.000/.test(n.fields.body.stringValue)));
@@ -698,7 +722,19 @@ async function main() {
   await top(C).locator('.cell').first().click();
   await C.waitForTimeout(1000);
   check('Xem lại phiếu: ghi chú có tên được gắn', await has(C, '@Lê Trường Sơn'));
+  check('Phiếu đã lưu ghi Tiền cá nhân, Tiền quỹ, Đang giữ', (await has(C, 'Tiền cá nhân')) && (await has(C, 'Đang giữ')) && (await has(C, 'Thiếu 100.000')));
   await shot(C, 'cash-detail');
+  // Sửa lần kiểm đã lưu: ghi giờ sửa và số cũ
+  await tap(C, '.glass-btn[aria-label="Sửa kiểm quỹ"]');
+  await C.waitForTimeout(900);
+  check('Mở sửa kiểm quỹ: số cũ đã điền sẵn', (await has(C, 'Sửa kiểm quỹ')) && (await fieldText('Số tờ 500.000')) === '2');
+  await cf('Số tờ 50.000', '2');
+  await padKey(C, 'done');
+  await tap(C, '.cash-actions .btn', 'Lưu thay đổi');
+  check('Lưu thay đổi: quay lại phiếu, tổng mới', (await has(C, 'Đã lưu thay đổi')) && (await has(C, '1.600.000')));
+  check('Phiếu ghi giờ sửa và lịch sử sửa (số trước khi sửa)', (await has(C, 'Đã sửa lúc')) && (await has(C, 'Lịch sử sửa (1)')) && (await has(C, 'Trước đó: 1.500.000')));
+  const cashDoc = (await fsQuery('cashCounts', 'storeCode', '910')).find((x) => Number(x.fields.total.integerValue) === 1600000);
+  check('Máy chủ lưu giờ sửa, người sửa', !!cashDoc?.fields?.editedAt?.integerValue && cashDoc.fields.editedBy.stringValue === hoaUid && cashDoc.fields.edits.arrayValue.values.length === 1);
   for (let i = 0; i < 3; i++) await back(C);
 
   await tab(A, 'Tổng quan');
@@ -1070,8 +1106,10 @@ async function main() {
       await noBanner(C);
       await vis(C, '.quick button', 'Kiểm quỹ').first().click();
       await C.waitForTimeout(900);
-      await C.getByLabel('Số tờ 500.000', { exact: true }).fill('4');
-      await C.getByLabel('Số tờ 200.000', { exact: true }).fill('1');
+      await cf('Số tờ 500.000', '4');
+      await padKey(C, 'next');
+      await padKey(C, '1');
+      await padKey(C, 'done');
       await tap(C, '.cash-actions .btn[aria-label="In phiếu"]');
       await C.waitForTimeout(900);
       const cashPreview = await C.locator('.slip-host').last().evaluate((el) => el.shadowRoot?.textContent || '');

@@ -302,17 +302,38 @@ export interface CashCount {
   storeCode: string;
   name: string; // tên lần kiểm, ví dụ "Ca sáng 25/11"
   counts: Record<string, number>; // mệnh giá → số tờ
-  other: number; // tiền khác (xu, tiền lẻ ngoài bảng)
-  total: number;
+  other: number; // kiểu cũ: tiền khác (xu, tiền lẻ) cộng vào tổng; bản mới luôn 0
+  total: number; // tổng tiền đếm được (gồm cả tiền cá nhân đang để chung)
   sheets: number;
-  expected: number | null; // số tiền theo sổ / hệ thống
-  diff: number | null; // total - expected
+  /** Tiền cá nhân mang theo, đang nằm chung trong số tiền đếm được: trừ ra khi đối chiếu */
+  personal?: number;
+  /** Tiền quỹ đã cho mượn (không có trong số đếm được): cộng vào khi đối chiếu */
+  lent?: number;
+  expected: number | null; // số tiền đang giữ (theo sổ / hệ thống)
+  diff: number | null; // (total - personal + lent) - expected
   note: string;
   mentions: string[];
   createdBy: string;
   createdByName: string;
   createdAt: number;
   date: string;
+  /** Lần sửa gần nhất */
+  editedAt?: number | null;
+  editedBy?: string | null;
+  editedByName?: string | null;
+  /** Số liệu trước mỗi lần sửa (giữ 20 lần gần nhất) */
+  edits?: CashEdit[];
+}
+
+export interface CashEdit {
+  at: number;
+  by: string;
+  byName: string;
+  total: number;
+  personal: number;
+  lent: number;
+  expected: number | null;
+  diff: number | null;
 }
 
 // ---------------- Điểm danh ----------------
