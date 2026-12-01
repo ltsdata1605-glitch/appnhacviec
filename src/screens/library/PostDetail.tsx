@@ -6,6 +6,7 @@ import { useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Empty, Group, Loading, Pill, Section } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { PhotoViewer } from '../../ui/PhotoViewer';
+import { ImageCarousel, useDownload } from '../../ui/ImageCarousel';
 import { POST_CATEGORIES } from '../../lib/constants';
 import { dmy, friendly } from '../../lib/time';
 import { ackPost, deletePost, notify } from '../../lib/actions';
@@ -22,7 +23,9 @@ export function PostDetailScreen({ id }: { id: string }) {
   const actor = useActor();
   const { data: p, loading } = useDoc<Post>('posts', id);
   const [viewer, setViewer] = useState<number | null>(null);
+  const download = useDownload();
   const images = (p?.attachments || []).filter((a) => a.type.startsWith('image/'));
+  const files = (p?.attachments || []).filter((a) => !a.type.startsWith('image/'));
   if (loading) return <Page title="Thư viện" large={false}><Loading /></Page>;
   if (!p) return <Page title="Thư viện" large={false}><Empty icon="doc" title="Không tìm thấy bài viết" /></Page>;
 
@@ -99,29 +102,52 @@ export function PostDetailScreen({ id }: { id: string }) {
         <Prose text={p.body} />
       </article>
 
-      {p.attachments.length > 0 && (
-        <Section title="Tệp đính kèm" small>
+      {images.length > 0 && (
+        <Section title={images.length > 1 ? `Hình ảnh (${images.length})` : 'Hình ảnh'} small action={images.length > 1 ? 'Tải tất cả' : undefined} onAction={() => download(images)}>
+          <ImageCarousel images={images} onOpen={setViewer} onSave={(i) => download([images[i]])} />
+        </Section>
+      )}
+      {files.length > 0 && (
+        <Section title="Tệp đính kèm" small footer="Chạm để xem, bấm biểu tượng tải để lưu về máy.">
           <Group>
-            {p.attachments.map((a, i) => {
-              const img = a.type.startsWith('image/');
-              return (
-                <Cell
-                  key={i}
-                  icon={img ? 'photo' : 'doc'}
-                  iconColor={a.type.includes('pdf') ? 'red' : 'blue'}
-                  title={a.name}
-                  sub={a.size ? `${Math.round(a.size / 1024)} KB` : undefined}
-                  trailing={img ? undefined : <Icon name="arrowUpRight" size={18} className="c3" />}
-                  chevron={img}
-                  // Ảnh: mở trong khung xem có phóng to; tệp khác: mở bằng trình xem của máy
-                  onClick={() => (img ? setViewer(images.findIndex((x) => x.url === a.url)) : window.open(a.url, '_blank', 'noopener'))}
-                />
-              );
-            })}
+            {files.map((a, i) => (
+              <Cell
+                key={i}
+                icon="doc"
+                iconColor={a.type.includes('pdf') ? 'red' : 'blue'}
+                title={a.name}
+                sub={a.size ? `${a.size >= 1048576 ? `${(a.size / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(a.size / 1024))} KB`}` : undefined}
+                trailing={
+                  // Nằm trong một dòng bấm được nên dùng span (không lồng nút trong nút)
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    className="file-dl"
+                    aria-label={`Tải ${a.name} về máy`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void download([a]);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      void download([a]);
+                    }}
+                  >
+                    <Icon name="download" size={18} stroke={2.2} />
+                  </span>
+                }
+                // Tệp khác: mở bằng trình xem của máy
+                onClick={() => window.open(a.url, '_blank', 'noopener')}
+              />
+            ))}
           </Group>
         </Section>
       )}
-      {viewer !== null && <PhotoViewer photos={images.map((a) => ({ url: a.url, thumbUrl: a.url, capturedAt: 0 }))} index={Math.max(0, viewer)} title={p.title} onClose={() => setViewer(null)} />}
+      {viewer !== null && (
+        <PhotoViewer photos={images.map((a) => ({ url: a.url, thumbUrl: a.url, capturedAt: 0 }))} index={Math.max(0, viewer)} title={p.title} onClose={() => setViewer(null)} onSave={(i) => download([images[i]])} />
+      )}
 
       {p.requireAck && !need && !canEdit && (
         <Section>

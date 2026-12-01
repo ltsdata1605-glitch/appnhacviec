@@ -2391,3 +2391,124 @@ body,
     background: #000;
   }
 }
+
+/* ---------- Ảnh xem ngay trong bài viết: vuốt ngang, chạm phóng to, tải về ---------- */
+.ic-track {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  padding: 0 calc(20px + var(--safe-right)) 2px calc(20px + var(--safe-left));
+  scroll-padding: 0 calc(20px + var(--safe-right)) 0 calc(20px + var(--safe-left));
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.ic-track::-webkit-scrollbar {
+  display: none;
+}
+.ic-slide {
+  flex: 0 0 100%;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+/* Nhiều ảnh: chừa mép ảnh kế bên để biết vuốt sang được */
+.ic-track.multi .ic-slide {
+  flex-basis: calc(100% - 44px);
+}
+.ic-img {
+  display: block;
+  width: 100%;
+  min-height: 140px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--fill-4);
+  box-shadow: var(--shadow-card);
+}
+.ic-img img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 72vh;
+  object-fit: contain;
+}
+.ic-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 10px calc(20px + var(--safe-right)) 0 calc(20px + var(--safe-left));
+}
+.ic-count {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ic-dots {
+  display: flex;
+  gap: 6px;
+}
+.ic-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--fill-2);
+  cursor: pointer;
+  transition: background 0.2s, transform 0.2s;
+}
+.ic-dots i.on {
+  background: var(--tint);
+  transform: scale(1.15);
+}
+.ic-save {
+  justify-self: end;
+  gap: 5px;
+}
+.file-dl {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-right: -4px;
+  border-radius: 50%;
+  color: var(--tint);
+  background: color-mix(in srgb, var(--tint) 12%, transparent);
+}
+.file-dl:active {
+  transform: scale(0.92);
+}
+.post-thumb {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--fill-4);
+  box-shadow: inset 0 0 0 0.5px var(--separator);
+}
+.post-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.post-thumb b {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 10.5px;
+  line-height: 16px;
+  text-align: center;
+}

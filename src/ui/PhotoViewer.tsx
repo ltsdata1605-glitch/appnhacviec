@@ -34,7 +34,7 @@ function fit(w: number, h: number, W: number, H: number) {
 
 type ViewerPhoto = Photo & { label?: string };
 
-export function PhotoViewer({ photos, index, title, onClose }: { photos: ViewerPhoto[]; index: number; title: string; onClose: () => void }) {
+export function PhotoViewer({ photos, index, title, onClose, onSave }: { photos: ViewerPhoto[]; index: number; title: string; onClose: () => void; onSave?: (i: number) => void }) {
   const n = photos.length;
   const [i, setI] = useState(Math.min(Math.max(0, index), n - 1));
   const [chrome, setChrome] = useState(true);
@@ -455,6 +455,11 @@ export function PhotoViewer({ photos, index, title, onClose }: { photos: ViewerP
             {[n > 1 ? `${i + 1} / ${n}` : '', note].filter(Boolean).join(' · ')}
           </div>
         </div>
+        {onSave && (
+          <button className="glass-btn icon" aria-label="Tải ảnh về máy" onClick={() => onSave(i)}>
+            <Icon name="download" size={19} stroke={2.2} />
+          </button>
+        )}
         <button
           className="glass-btn icon"
           aria-label={zoomed ? 'Thu nhỏ' : 'Phóng to'}

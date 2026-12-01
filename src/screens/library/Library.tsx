@@ -3,7 +3,7 @@ import { useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Cell, Empty, Group, Pill, SearchBar, Section, SkeletonList } from '../../ui/controls';
+import { Cell, Empty, Group, Img, Pill, SearchBar, Section, SkeletonList } from '../../ui/controls';
 import { Icon, type IconName } from '../../ui/Icon';
 import { POST_CATEGORIES } from '../../lib/constants';
 import { CHAIN_LABEL, CRITERIA } from '../../lib/criteria';
@@ -116,11 +116,24 @@ export function PostGroup({ posts, uid, onOpen }: { posts: Post[]; uid: string; 
       {posts.map((p) => {
         const cat = POST_CATEGORIES.find((c) => c.key === p.category)!;
         const need = needsAck(p, uid);
+        // Ảnh đầu tiên của bài: xem nhanh ngay trong danh sách
+        const imgs = (p.attachments || []).filter((a) => a.type.startsWith('image/'));
+        const thumb = imgs[0];
+        const imgCount = imgs.length;
         return (
           <Cell
             key={p.id}
-            icon={cat.icon as IconName}
+            icon={thumb ? undefined : (cat.icon as IconName)}
             iconColor={cat.color}
+            leading={
+              thumb ? (
+                <span className="post-thumb">
+                  <Img src={thumb.url} alt={thumb.name} />
+                  {imgCount > 1 && <b className="tnum">{imgCount}</b>}
+                </span>
+              ) : undefined
+            }
+            sepInset={thumb ? 70 : undefined}
             title={<span className={need ? 'semibold' : ''}>{p.title}</span>}
             sub={
               <span className="row gap6 wrap">

@@ -3,6 +3,8 @@
  * Vai trò: Admin (kiêm Quản lý kho 910), Quản lý kho 911, Nhân viên kho 910, PG Samsung kho 910, Nhân viên kho 911.
  */
 const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
 
 const BASE = process.env.BASE || 'http://localhost:4174';
 const PROJECT = 'demo-nhacviec';
@@ -507,11 +509,38 @@ async function main() {
   await tap(A, '.glass-btn[aria-label="Đăng bài"]');
   await sheet(A).locator('input[placeholder="Tiêu đề"]').fill('Nội quy ca tối');
   await sheet(A).locator('textarea').first().fill('- Đóng cửa lúc 22h\n- Tắt đèn pha');
+  // Kèm 2 ảnh và 1 tệp PDF
+  const ROOT = path.join(__dirname, '..', '..');
+  await sheet(A).locator('input[type="file"]').setInputFiles([
+    { name: 'so-do-ca-toi.png', mimeType: 'image/png', buffer: fs.readFileSync(path.join(ROOT, 'public/icons/icon-512.png')) },
+    { name: 'bang-phan-ca.png', mimeType: 'image/png', buffer: fs.readFileSync(path.join(ROOT, 'public/icons/icon-192.png')) },
+    { name: 'noi-quy.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n') },
+  ]);
+  for (let i = 0; i < 40 && (await sheet(A).getByText('Đang tải lên').count()); i++) await A.waitForTimeout(500);
+  check('Đính kèm 2 ảnh và 1 tệp PDF', (await sheet(A).locator('.cell', { hasText: 'noi-quy.pdf' }).count()) === 1 && (await sheet(A).locator('.cell', { hasText: '.png' }).count()) === 2);
   await sheetDone(A, 'Đăng');
   check('Quản lý đăng bài yêu cầu xác nhận', await has(A, 'Nội quy ca tối'));
   await tab(C, 'Thư viện');
   check('Nhân viên thấy bài cần xác nhận', await has(C, 'Cần xác nhận đã đọc'));
+  check('Danh sách bài có ảnh nhỏ xem nhanh (2 ảnh)', (await vis(C, '.cell', 'Nội quy ca tối').first().locator('.post-thumb b').innerText().catch(() => '')) === '2');
   await cell(C, 'Nội quy ca tối');
+  const libTop = C.locator('.screen:not([aria-hidden="true"])').filter({ visible: true }).last();
+  await C.waitForTimeout(1500);
+  const shown = await libTop.locator('.ic-img img').evaluateAll((els) => els.filter((e) => e.complete && e.naturalWidth > 0).length);
+  check('Ảnh hiện ngay trong bài, không cần bấm mở', shown === 2, `${shown} ảnh`);
+  check('Ghi số ảnh 1 / 2', (await libTop.locator('.ic-count').innerText()) === '1 / 2');
+  await libTop.locator('.ic-track').evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+  await C.waitForTimeout(700);
+  check('Vuốt ngang xem ảnh kế tiếp: 2 / 2', (await libTop.locator('.ic-count').innerText()) === '2 / 2');
+  const [imgDl] = await Promise.all([C.waitForEvent('download', { timeout: 10000 }).catch(() => null), libTop.locator('.ic-save').click()]);
+  check('Tải ảnh về máy', !!imgDl && imgDl.suggestedFilename() === 'bang-phan-ca.png', imgDl ? imgDl.suggestedFilename() : 'không có tệp tải về');
+  const [pdfDl] = await Promise.all([C.waitForEvent('download', { timeout: 10000 }).catch(() => null), libTop.locator('.file-dl').first().click()]);
+  check('Tải tệp PDF về máy', !!pdfDl && pdfDl.suggestedFilename() === 'noi-quy.pdf', pdfDl ? pdfDl.suggestedFilename() : 'không có tệp tải về');
+  await libTop.locator('.ic-img').first().click();
+  await C.waitForTimeout(900);
+  check('Chạm ảnh: mở xem to, có nút tải ảnh', (await C.locator('.pv-top .glass-btn[aria-label="Tải ảnh về máy"]').count()) === 1);
+  await C.locator('.pv-top .glass-btn[aria-label="Đóng"]').click();
+  await C.waitForTimeout(700);
   await tap(C, '.btn', 'Tôi đã đọc và hiểu');
   check('Nhân viên xác nhận đã đọc', await hasNot(C, 'Tôi đã đọc và hiểu', 800));
   await back(C);

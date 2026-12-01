@@ -269,7 +269,12 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
     {
       id: 'p2', storeCode: STORE, category: 'campaign', title: 'Triển khai Black Friday 2026',
       body: 'Thời gian: 27/11 – 30/11.\n\n- Thay toàn bộ POSM, PP ô kính theo bộ nhận diện mới.\n- Tivi mở video CTKM của hệ thống.\n- Mỗi line chụp ảnh sau khi thay bảng giá và gửi trong mục Công việc.',
-      attachments: [], audience: { type: 'all' }, pinned: false, requireAck: true, version: 2,
+      attachments: [
+        { name: 'POSM-mau.png', url: '/splash/splash-1179x2556.png', type: 'image/png', size: 92000 },
+        { name: 'Bieu-tuong.png', url: '/icons/icon-1024.png', type: 'image/png', size: 64000 },
+        { name: 'Huong-dan-trung-bay.pdf', url: '/icons/icon-512.png', type: 'application/pdf', size: 1250000 },
+      ],
+      audience: { type: 'all' }, pinned: false, requireAck: true, version: 2,
       acks: { 'u-quan': { at: t - 86400000, v: 2, name: 'Trần Minh Quân' }, 'u-mai': { at: t - 80000000, v: 2, name: 'Võ Thị Mai' }, 'u-nam': { at: t - 90000000, v: 1, name: 'Lê Hoàng Nam' } },
       createdBy: 'u-quan', createdByName: 'Trần Minh Quân', createdAt: t - 2 * 86400000, updatedAt: t - 86400000,
     },
