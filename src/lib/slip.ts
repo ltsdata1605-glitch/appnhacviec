@@ -70,6 +70,7 @@ export function slipFontCss(url: (file: SlipFontFile) => string): string {
 
 // ---------------- Dựng phiếu ----------------
 export const SLIP_PAPER_MM = 80;
+export const SLIP_TITLE = 'PHIẾU THÔNG TIN TÀI KHOẢN';
 const CONTENT_MM = 70; // chừa 5mm mỗi bên: máy in nhiệt 80mm chỉ in được 72mm ở giữa
 const MONO_ADVANCE = 0.6; // JetBrains Mono: mỗi ký tự rộng 0,6 cỡ chữ
 
@@ -131,6 +132,7 @@ ${fontCss}
 html, body { margin: 0; padding: 0; background: #fff; color: #000; }
 body { width: ${SLIP_PAPER_MM}mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .slip { width: ${SLIP_PAPER_MM}mm; padding: 2mm ${(SLIP_PAPER_MM - CONTENT_MM) / 2}mm 5mm; font-family: 'Slip Label', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif; font-weight: 700; font-size: 4.6mm; line-height: 1.1; }
+.title { text-align: center; font-size: 5.6mm; line-height: 1.15; letter-spacing: .15mm; padding: 1mm 0 2.4mm; margin-bottom: 1.2mm; border-bottom: .5mm solid #000; white-space: nowrap; }
 .row { display: flex; align-items: flex-end; gap: 1mm; min-height: 8mm; padding-bottom: .4mm; white-space: nowrap; }
 .row.lbl-only { min-height: 6.4mm; }
 .dots { flex: 1; min-width: 6mm; height: 1px; border-bottom: .55mm dotted #000; margin-bottom: .9mm; }
@@ -152,6 +154,7 @@ body { width: ${SLIP_PAPER_MM}mm; -webkit-print-color-adjust: exact; print-color
 .note { font-size: 3.7mm; line-height: 1.25; }
 </style></head>
 <body><div class="slip">
+<div class="title">${SLIP_TITLE}</div>
 ${account}
 ${password}
 ${socials}

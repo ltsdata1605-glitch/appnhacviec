@@ -1,7 +1,7 @@
 {
   "name": "nhac-viec-cau-noi-in",
   "productName": "Nhac viec - Cau noi in",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Nhắc việc – Cầu nối in: nhận lệnh in phiếu tài khoản từ app Nhắc việc và in ra máy in nhiệt (Epson TM-T82) nối với laptop",
   "author": "Nhắc việc",
   "private": true,
