@@ -3,7 +3,8 @@
 // app Cầu nối nhận lệnh, giải mã, in, rồi xoá nội dung. Không lưu mật khẩu ở đâu cả.
 import { api, F } from './backend';
 import { seal, sealContext } from './printCrypto';
-import { encodeSlip, type AccountSlip } from './slip';
+import { encodeDoc, encodeSlip, type AccountSlip } from './slip';
+import type { PrintKind } from './printDocs';
 import type { Printer, PrintJob } from './types';
 
 /** App Cầu nối báo mỗi phút; quá 2,5 phút không báo coi như laptop đã tắt hoặc mất mạng */
@@ -61,15 +62,24 @@ export const unpairPrinter = (p: Printer) => api().update('printers', p.id, { pa
 
 export const removePrinter = (p: Printer) => api().remove('printers', p.id);
 
-/** Gửi phiếu tới máy in. Trả về mã lệnh in để theo dõi. */
-export async function sendSlip(p: Printer, slip: AccountSlip, by: { uid: string; name: string }, id = api().newId(), osPrinter?: string): Promise<string> {
+/** Gửi phiếu tài khoản tới máy in. Trả về mã lệnh in để theo dõi. */
+export function sendSlip(p: Printer, slip: AccountSlip, by: { uid: string; name: string }, id = api().newId(), osPrinter?: string): Promise<string> {
+  return sendPayload(p, 'accountSlip', (at) => encodeSlip(slip, by.name, at), by, id, osPrinter);
+}
+
+/** Gửi phiếu đã dựng sẵn (kiểm quỹ, khai thác) tới máy in */
+export function sendDoc(p: Printer, kind: PrintKind, title: string, html: string, by: { uid: string; name: string }, id = api().newId(), osPrinter?: string): Promise<string> {
+  return sendPayload(p, kind, (at) => encodeDoc(kind, title, html, by.name, at), by, id, osPrinter);
+}
+
+async function sendPayload(p: Printer, kind: PrintKind, payload: (at: number) => string, by: { uid: string; name: string }, id: string, osPrinter?: string): Promise<string> {
   if (!p.paired || !p.publicKey) throw new Error('Máy in chưa kết nối với laptop');
   const at = Date.now();
-  const enc = await seal(p.publicKey, encodeSlip(slip, by.name, at), sealContext(p.id, id));
+  const enc = await seal(p.publicKey, payload(at), sealContext(p.id, id));
   await api().set('printJobs', id, {
     storeCode: p.storeCode,
     printerId: p.id,
-    kind: 'accountSlip',
+    kind,
     createdBy: by.uid,
     createdByName: by.name.slice(0, 80),
     createdAt: at,

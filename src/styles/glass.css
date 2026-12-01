@@ -2095,3 +2095,101 @@ html.ig-on body {
 .rc-group + .rc-group {
   margin-top: 2px;
 }
+/* Điểm danh: người phụ trách, thẻ số liệu, bảng theo nhóm */
+.rc-owner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--purple) 10%, transparent);
+  color: var(--purple-text);
+  font-size: 14px;
+}
+.rc-owner b {
+  color: var(--label);
+  font-weight: 600;
+}
+.rc-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.rc-kpi {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 8px 4px 7px;
+  border-radius: 14px;
+  background: var(--fill-4);
+  min-width: 0;
+}
+.rc-kpi b {
+  font-family: var(--font-round);
+  font-size: 21px;
+  line-height: 26px;
+  font-weight: 700;
+}
+.rc-kpi span {
+  font-size: 12px;
+  color: var(--label-2);
+  white-space: nowrap;
+}
+.rc-kpi.green b {
+  color: var(--green);
+}
+.rc-kpi.orange b {
+  color: var(--orange);
+}
+.rc-kpi.red b {
+  color: var(--red);
+}
+.rc-kpi.gray b {
+  color: var(--label-2);
+}
+.rc-table {
+  padding: 6px 14px 8px;
+}
+.rc-tr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 42px 42px 92px;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0;
+  font-size: 15px;
+}
+.rc-tr + .rc-tr {
+  border-top: 0.5px solid var(--separator);
+}
+.rc-tr > span:nth-child(2),
+.rc-tr > span:nth-child(3) {
+  text-align: center;
+}
+.rc-th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--label-2);
+  text-transform: uppercase;
+  letter-spacing: 0.2px;
+  padding-bottom: 6px;
+}
+.rc-pct {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rc-pct .bar {
+  flex: 1;
+  height: 5px;
+}
+.rc-pct .tnum {
+  width: 34px;
+  text-align: right;
+  font-size: 13px;
+  color: var(--label-2);
+}
+.cash-actions .cash-act {
+  padding: 0 12px;
+  gap: 5px;
+}

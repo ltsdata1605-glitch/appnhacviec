@@ -160,6 +160,7 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
     await setDoc(doc(db, 'rollcalls/rc1'), { storeCode: '1234', title: 'A', items: [{ id: 'i1', text: 'x' }, { id: 'i2', text: 'y' }], audience: { type: 'all' }, createdBy: 'mgr', createdAt: now, doneBy: {} });
     await setDoc(doc(db, 'rollcalls/rcClosed'), { storeCode: '1234', title: 'B', items: [{ id: 'i1', text: 'x' }], audience: { type: 'all' }, createdBy: 'mgr', createdAt: now, closed: true });
     await setDoc(doc(db, 'rollcalls/rcB'), { storeCode: '5678', title: 'C', items: [{ id: 'i1', text: 'x' }], audience: { type: 'all' }, createdBy: 'mgr2', createdAt: now });
+    await setDoc(doc(db, 'rollcalls/rcOwn'), { storeCode: '1234', title: 'D', items: [{ id: 'i1', text: 'x' }], audience: { type: 'all' }, owners: ['thungan'], repeatMinutes: 30, repeatNextAt: now, createdBy: 'mgr', createdAt: now, doneBy: {} });
   });
   const prog = (rc, uid, o = {}) => ({ id: `${rc}_${uid}`, rollcallId: rc, storeCode: '1234', uid, name: uid, items: { i1: now }, doneAt: null, rcCreatedAt: now, updatedAt: now, ...o });
   await t('NV ghi tiến độ của mình', assertSucceeds(setDoc(doc(kho, 'rollcallProgress/rc1_kho'), prog('rc1', 'kho'))));
@@ -170,13 +171,24 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('Không ghi vào điểm danh kho khác', assertFails(setDoc(doc(kho, 'rollcallProgress/rcB_kho'), prog('rcB', 'kho'))));
   await t('Không thêm trường lạ', assertFails(setDoc(doc(thungan, 'rollcallProgress/rc1_thungan'), prog('rc1', 'thungan', { doneBy: { x: 1 } }))));
   await t('NV xem tiến độ của mình', assertSucceeds(getDocs(query(collection(kho, 'rollcallProgress'), where('storeCode', '==', '1234'), where('uid', '==', 'kho'), where('rcCreatedAt', '>=', 0)))));
-  await t('NV không xem tiến độ người khác', assertFails(getDoc(doc(thungan, 'rollcallProgress/rc1_kho'))));
-  await t('NV không liệt kê tiến độ cả kho', assertFails(getDocs(query(collection(thungan, 'rollcallProgress'), where('storeCode', '==', '1234'), where('rollcallId', '==', 'rc1')))));
+  await t('NV cùng kho xem ai đã xong, ai chưa', assertSucceeds(getDoc(doc(thungan, 'rollcallProgress/rc1_kho'))));
+  await t('NV xem tiến độ chung theo điểm danh', assertSucceeds(getDocs(query(collection(thungan, 'rollcallProgress'), where('storeCode', '==', '1234'), where('rollcallId', '==', 'rc1')))));
+  await t('Kho khác không liệt kê tiến độ', assertFails(getDocs(query(collection(mgr2, 'rollcallProgress'), where('storeCode', '==', '1234'), where('rollcallId', '==', 'rc1')))));
   await t('QL xem tiến độ cả kho theo điểm danh', assertSucceeds(getDocs(query(collection(mgr, 'rollcallProgress'), where('storeCode', '==', '1234'), where('rollcallId', '==', 'rc1')))));
   await t('QL kho khác không xem', assertFails(getDoc(doc(mgr2, 'rollcallProgress/rc1_kho'))));
   await t('NV không tự ghi ai đã xong vào điểm danh', assertFails(updateDoc(doc(kho, 'rollcalls/rc1'), { 'doneBy.kho': now })));
   await t('NV không xoá tiến độ', assertFails(deleteDoc(doc(kho, 'rollcallProgress/rc1_kho'))));
   await t('QL xoá tiến độ', assertSucceeds(deleteDoc(doc(mgr, 'rollcallProgress/rc1_kho'))));
+  // Người phụ trách: chỉ đóng / mở lại
+  const closeBy = (name, closed = true) => ({ closed, closedAt: closed ? now : null, closedByName: closed ? name : null, repeatNextAt: null, updatedAt: now });
+  await t('Người phụ trách đóng điểm danh', assertSucceeds(updateDoc(doc(thungan, 'rollcalls/rcOwn'), closeBy('Thu ngân'))));
+  await t('Người phụ trách mở lại điểm danh', assertSucceeds(updateDoc(doc(thungan, 'rollcalls/rcOwn'), { ...closeBy('', false), repeatNextAt: now + 1800000 })));
+  await t('Người phụ trách không sửa nội dung', assertFails(updateDoc(doc(thungan, 'rollcalls/rcOwn'), { title: 'x', updatedAt: now })));
+  await t('Người phụ trách không đổi người phụ trách', assertFails(updateDoc(doc(thungan, 'rollcalls/rcOwn'), { owners: ['thungan', 'kho'], updatedAt: now })));
+  await t('Người phụ trách không tự ghi ai đã xong', assertFails(updateDoc(doc(thungan, 'rollcalls/rcOwn'), { 'doneBy.kho': now, updatedAt: now })));
+  await t('Không phải người phụ trách thì không đóng', assertFails(updateDoc(doc(kho, 'rollcalls/rcOwn'), closeBy('Kho'))));
+  await t('Người phụ trách không xoá điểm danh', assertFails(deleteDoc(doc(thungan, 'rollcalls/rcOwn'))));
+  await t('Ai trong kho cũng gửi nhắc điểm danh', assertSucceeds(setDoc(doc(kho, 'notifications/nudge1'), { uid: 'thungan', storeCode: '1234', fromUid: 'kho', fromName: 'Kho', title: 'Kho nhắc bạn điểm danh', body: 'D', link: 'rollcall:rcOwn', level: 'high', urgent: false, read: false, createdAt: now })));
 
   console.log('In phiếu tài khoản (máy in nhiệt)');
   await env.withSecurityRulesDisabled(async (ctx) => {

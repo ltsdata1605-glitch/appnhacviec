@@ -14,6 +14,8 @@ import { extractMentions } from '../../lib/mentions';
 import { dm, now, vnMinutesOfDay, vnTime } from '../../lib/time';
 import { shortName } from '../../lib/text';
 import { useActor } from '../shared';
+import { cashDocHtml } from '../../lib/printDocs';
+import { PrintDocSheet } from '../print/target';
 import { CashHistoryScreen } from './CashHistory';
 
 const MAX_COUNT = 9999;
@@ -189,6 +191,12 @@ export function CashCountScreen() {
     await shareImage(blob, `kiem-quy-${Date.now()}.png`);
   };
 
+  /** In phiếu kiểm quỹ ra máy in nhiệt ở quầy */
+  const print = () => {
+    const html = cashDocHtml(record(), { storeName: s.store?.name || '', storeCode: s.storeCode || '', staffName: actor.name, staffCode: s.profile?.userCode, at: now() });
+    ui.sheet((c) => <PrintDocSheet kind="cashCount" title="Phiếu kiểm quỹ" html={html} close={c} />);
+  };
+
   const save = async () => {
     (document.activeElement as HTMLElement | null)?.blur();
     setBusy(true);
@@ -283,13 +291,17 @@ export function CashCountScreen() {
         </div>
 
         <div className="cash-actions">
-          <button className="btn gray md" onClick={share} aria-label="Gửi">
+          <button className="btn gray md cash-act" onClick={share} aria-label="Gửi">
             <Icon name="share" size={19} />
             Gửi
           </button>
-          <button className="btn gray md" onClick={image} aria-label="Xuất ảnh">
+          <button className="btn gray md cash-act" onClick={image} aria-label="Xuất ảnh">
             <Icon name="photo" size={19} />
             Ảnh
+          </button>
+          <button className="btn gray md cash-act" onClick={print} aria-label="In phiếu" disabled={total === 0}>
+            <Icon name="printer" size={19} />
+            In
           </button>
           <button className="btn md grow" onClick={save} disabled={total === 0 || busy}>
             {busy ? (

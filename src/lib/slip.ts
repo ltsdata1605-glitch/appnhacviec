@@ -52,6 +52,34 @@ export function decodeSlip(text: string): SlipPayload {
   return { t: 'accountSlip', v: 1, slip, by: String(p.by || '').slice(0, 80), at: Number(p.at) || 0, html };
 }
 
+/** Lệnh in phiếu khác (báo cáo khai thác, kiểm quỹ): điện thoại dựng sẵn trang in */
+export interface DocPayload {
+  t: 'doc';
+  v: 1;
+  kind: string;
+  title: string;
+  html: string;
+  by: string;
+  at: number;
+}
+
+export function encodeDoc(kind: string, title: string, html: string, by: string, at: number): string {
+  const p: DocPayload = { t: 'doc', v: 1, kind, title: title.slice(0, 80), html, by, at };
+  return JSON.stringify(p);
+}
+
+/** App Cầu nối: đọc mọi loại lệnh in. Trả về trang cần in (đã kiểm tra) hoặc thông tin phiếu tài khoản. */
+export function decodePrint(text: string): { kind: string; title: string; by: string; html?: string; slip?: AccountSlip } {
+  const p = JSON.parse(text) as { t?: string };
+  if (p && p.t === 'doc') {
+    const d = p as DocPayload;
+    if (d.v !== 1 || typeof d.html !== 'string' || d.html.length > SLIP_HTML_MAX || !d.html.includes('class="slip')) throw new Error('Lệnh in không đúng mẫu');
+    return { kind: String(d.kind || 'doc').slice(0, 30), title: String(d.title || '').slice(0, 80), by: String(d.by || '').slice(0, 80), html: d.html };
+  }
+  const s = decodeSlip(text);
+  return { kind: 'accountSlip', title: 'Phiếu tài khoản', by: s.by, html: s.html, slip: s.slip };
+}
+
 /** App Cầu nối: chèn phông chữ đi kèm app vào trang phiếu nhận từ điện thoại */
 export function withSlipFonts(html: string, fontCss: string): string {
   return html.includes(SLIP_FONT_MARK) ? html.replace(SLIP_FONT_MARK, fontCss) : html.replace('<style>', `<style>${fontCss}`);

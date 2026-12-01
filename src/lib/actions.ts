@@ -7,7 +7,7 @@ import { isActor } from './tasks';
 import { extractMentions } from './mentions';
 import { reportId } from './reports';
 import { contribOf, sumAggs } from './sales';
-import { isTarget, itemsOf } from './rollcall';
+import { firstRepeatAt, isTarget, itemsOf, markNudged } from './rollcall';
 import type {
   Activity,
   Area,
@@ -622,17 +622,37 @@ export async function submitHandover(storeCode: string, by: Actor, shift: string
 export { inAudience, rollcallDone } from './rollcall';
 
 /** Phần quản lý được sửa; tiến độ (doneBy, progress) không bao giờ ghi đè từ máy người sửa */
-const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'remindBefore', 'reminded'] as const;
+const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'remindBefore', 'reminded', 'owners', 'repeatMinutes', 'repeatNextAt'] as const;
 
-export async function saveRollcall(rc: Partial<Rollcall> & { storeCode: string }, by: Actor, members: UserProfile[], newId?: string) {
+/**
+ * Tạo / sửa điểm danh. Người phụ trách mới được báo riêng; người điểm danh được báo khi tạo.
+ * prevOwners: người phụ trách trước khi sửa (để chỉ báo người mới thêm).
+ */
+export async function saveRollcall(rc: Partial<Rollcall> & { storeCode: string }, by: Actor, members: UserProfile[], newId?: string, prevOwners: string[] = []) {
   const t = now();
   const isNew = !rc.id;
   const id = rc.id || newId || api().newId();
   const mentions = extractMentions(rc.body || '', members);
+  const owners = (rc.owners || []).slice(0, 20);
+  const repeatNextAt = rc.repeatMinutes !== undefined ? firstRepeatAt(rc.repeatMinutes, t) : undefined;
+  const due = rc.dueAt ? ` · Hạn ${dueText(rc.dueAt)}` : '';
+  const audienceOf = (r: Rollcall) => members.filter((m) => inAudienceOf(r, m)).map((m) => m.uid);
+  const tellOwners = async (uids: string[], title: string, audience: string[]) => {
+    for (const u of uids)
+      await notify([u], rc.storeCode, by, {
+        title: `Bạn phụ trách điểm danh · ${title}`,
+        body: `Theo dõi, nhắc ${audience.length} người hoàn tất${due}${audience.includes(u) ? ' · Bạn cũng cần điểm danh' : ''}`,
+        link: `rollcall:${id}`,
+        level: 'high',
+      });
+  };
   if (!isNew) {
-    const patch: Record<string, unknown> = { mentions, updatedAt: t };
-    for (const k of RC_EDITABLE) if (rc[k] !== undefined) patch[k] = rc[k];
+    const patch: Record<string, unknown> = { mentions, updatedAt: t, owners };
+    for (const k of RC_EDITABLE) if (k !== 'owners' && rc[k] !== undefined) patch[k] = rc[k];
+    if (repeatNextAt !== undefined) patch.repeatNextAt = rc.closed ? null : repeatNextAt;
     await api().update('rollcalls', id, patch);
+    const added = owners.filter((u) => !prevOwners.includes(u));
+    if (added.length) await tellOwners(added, rc.title || '', audienceOf({ ...(rc as Rollcall), id }));
     return id;
   }
   const data = {
@@ -640,6 +660,9 @@ export async function saveRollcall(rc: Partial<Rollcall> & { storeCode: string }
     items: [],
     remindBefore: 60,
     ...rc,
+    owners,
+    repeatMinutes: rc.repeatMinutes ?? null,
+    repeatNextAt: repeatNextAt ?? null,
     id,
     doneBy: {},
     mentions,
@@ -650,10 +673,16 @@ export async function saveRollcall(rc: Partial<Rollcall> & { storeCode: string }
     reminded: {},
   };
   await api().set('rollcalls', id, data as Record<string, unknown>);
-  const audience = members.filter((m) => inAudienceOf(data as unknown as Rollcall, m)).map((m) => m.uid);
-  const due = data.dueAt ? ` · Hạn ${dueText(data.dueAt as number)}` : '';
-  await notify(audience, rc.storeCode, by, { title: `Điểm danh mới · ${data.title}`, body: `${(data.items as unknown[]).length} việc cần xác nhận${due}`, link: `rollcall:${id}`, level: 'high' });
-  const extra = mentions.filter((u) => !audience.includes(u));
+  const audience = audienceOf(data as unknown as Rollcall);
+  const plainOwners = owners.filter((u) => u !== by.uid);
+  await notify(
+    audience.filter((u) => !plainOwners.includes(u)),
+    rc.storeCode,
+    by,
+    { title: `Điểm danh mới · ${data.title}`, body: `${(data.items as unknown[]).length} việc cần xác nhận${due}`, link: `rollcall:${id}`, level: 'high' },
+  );
+  if (plainOwners.length) await tellOwners(plainOwners, data.title as string, audience);
+  const extra = mentions.filter((u) => !audience.includes(u) && !owners.includes(u));
   if (extra.length) await notifyMentions(extra, rc.storeCode, by, `điểm danh “${data.title}”`, (data.body as string) || '', `rollcall:${id}`);
   return id;
 }
@@ -699,12 +728,23 @@ function writeProgress(rc: Rollcall, by: Actor, items: Record<string, number>, d
   });
 }
 
+/** Ai trong kho cũng nhắc được người chưa xong; thông báo ghi rõ ai nhắc. Mỗi máy chặn nhắc dồn 10 phút/người. */
 export async function nudgeRollcall(rc: Rollcall, by: Actor, uids: string[]) {
-  await notify(uids, rc.storeCode, by, { title: 'Nhắc điểm danh', body: `${by.name} nhắc bạn hoàn tất: ${rc.title}`, link: `rollcall:${rc.id}`, level: 'high' });
+  const due = rc.dueAt ? ` · hạn ${dueText(rc.dueAt)}` : '';
+  await notify(uids, rc.storeCode, by, { title: `${by.name} nhắc bạn điểm danh`, body: `${rc.title}${due}`, link: `rollcall:${rc.id}`, level: 'high' });
+  markNudged(rc.id, uids);
 }
 
-export async function closeRollcall(rc: Rollcall, closed: boolean) {
-  await api().update('rollcalls', rc.id, { closed, updatedAt: now() });
+/** Đóng / mở lại: quản lý, người tạo hoặc người phụ trách. Mở lại thì nhắc lại tiếp (nếu có bật). */
+export async function closeRollcall(rc: Rollcall, closed: boolean, by?: Actor) {
+  const t = now();
+  await api().update('rollcalls', rc.id, {
+    closed,
+    closedAt: closed ? t : null,
+    closedByName: closed && by ? by.name.slice(0, 80) : null,
+    repeatNextAt: closed ? null : firstRepeatAt(rc.repeatMinutes, t),
+    updatedAt: t,
+  });
 }
 
 /** Xoá điểm danh; máy chủ tự xoá các bản ghi tiến độ đi kèm */

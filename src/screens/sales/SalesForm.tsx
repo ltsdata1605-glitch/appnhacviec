@@ -12,6 +12,8 @@ import { now, stamp, vnTime, dm } from '../../lib/time';
 import { shareImage, shareText } from '../../lib/cashExport';
 import { salesCard } from './salesCard';
 import { useActor } from '../shared';
+import { salesDocHtml } from '../../lib/printDocs';
+import { PrintDocSheet } from '../print/target';
 import type { SalesGroupKey, SalesReport } from '../../lib/types';
 
 const MAX_QTY = 999;
@@ -115,6 +117,18 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
   const reset = async () => {
     if (!sum.qty && !draft.revenueExpr && !draft.note) return;
     if (await ui.confirm('Làm mới báo cáo?', 'Các số đang nhập sẽ bị xoá.', 'Làm mới', true)) setDraft(emptyDraft());
+  };
+
+  /** In báo cáo đơn này ra máy in nhiệt ở quầy */
+  const print = () => {
+    const html = salesDocHtml(sum, draft, catalog, {
+      storeName: s.store?.name || '',
+      storeCode: s.storeCode || '',
+      staffName: report?.userName || actor.name,
+      staffCode: report ? report.userCode : s.profile?.userCode,
+      at,
+    });
+    ui.sheet((c) => <PrintDocSheet kind="salesReport" title="Báo cáo khai thác" html={html} close={c} />);
   };
 
   const image = async () => {
@@ -345,6 +359,9 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
         </button>
         <button type="button" className="glass-btn icon" onClick={image} aria-label="Xuất ảnh báo cáo" disabled={!canSave}>
           <Icon name="photo" size={19} />
+        </button>
+        <button type="button" className="glass-btn icon" onClick={print} aria-label="In báo cáo" disabled={!canSave}>
+          <Icon name="printer" size={19} />
         </button>
         <button type="button" className="btn md sales-send" onClick={submit} disabled={!canSave}>
           {busy ? (

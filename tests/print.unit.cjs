@@ -4,7 +4,7 @@ const path = require('path');
 const out = buildSync({ entryPoints: [path.join(__dirname, 'print.unit.entry.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent' });
 const m = { exports: {} };
 new Function('module', 'exports', 'require', out.outputFiles[0].text)(m, m.exports, require);
-const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP } = m.exports;
+const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP } = m.exports;
 
 let pass = 0, fail = 0;
 const t = async (name, fn) => {
@@ -53,6 +53,9 @@ const throws = async (p) => {
   await t('Nội dung lạ bị từ chối', () => throws(Promise.resolve().then(() => decodeSlip('{"t":"x"}'))));
   await t('Lệnh in kèm đúng trang phiếu đã xem trước', () => decodeSlip(text).html === slipHtml(slip, ''));
   await t('App Cầu nối chèn phông chữ vào trang phiếu', () => withSlipFonts(decodeSlip(text).html, '@font-face{x}').includes('@font-face{x}'));
+  await t('Lệnh in phiếu kiểm quỹ: laptop nhận đúng trang', () => { const p = decodePrint(encodeDoc('cashCount', 'Phiếu kiểm quỹ', '<div class="slip doc">x</div>', 'Hoa', 1)); return p.kind === 'cashCount' && p.html.includes('slip doc') && p.by === 'Hoa'; });
+  await t('Lệnh in không phải trang phiếu bị từ chối', () => throws(Promise.resolve().then(() => decodePrint(encodeDoc('cashCount', 'x', '<script>x</script>', 'Hoa', 1)))));
+  await t('Phiếu tài khoản vẫn đọc được qua bộ đọc chung', () => decodePrint(text).slip.password === slip.password);
   await t('Trang phiếu lạ (không phải phiếu) bị bỏ qua', () => decodeSlip(JSON.stringify({ ...JSON.parse(text), html: '<b>x</b>' })).html === undefined);
   const html = slipHtml(slip, '');
   await t('Phiếu không chèn được mã HTML từ mật khẩu', () => html.includes('Mk@1&lt;b&gt;&quot;&amp;&#39;') && !html.includes('<b>"&'));

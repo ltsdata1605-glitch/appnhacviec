@@ -728,33 +728,47 @@ async function main() {
   check('Bộ phận nhận hoàn tất việc bàn giao', await has(A, 'Hoàn tất'));
   await back(A);
 
-  // Điểm danh
+  // Điểm danh: mọi người (kể cả quản lý, admin) cùng điểm danh, cùng xem tiến độ; Hoa phụ trách
   await A.locator('.quick button', { hasText: 'Điểm danh' }).click();
   await A.waitForTimeout(800);
   await tap(A, '.glass-btn[aria-label="Tạo điểm danh"]');
   await sheet(A).locator('input[placeholder^="Tiêu đề"]').fill('Thay POSM tháng 12');
   await sheet(A).locator('input[placeholder="Việc 1"]').fill('Gỡ POSM cũ');
   await sheet(A).locator('input[placeholder="Việc 2"]').fill('Dán POSM mới và chụp ảnh');
+  check('Mặc định "Tất cả" gồm cả quản lý (2 người)', await has(A, 'Tất cả mọi người (2)'));
+  await sheet(A).locator('.cell', { hasText: 'Người phụ trách' }).click();
+  await A.waitForTimeout(500);
+  await sheet(A).locator('.cell', { hasText: 'Nguyễn Thị Hoa' }).first().click();
+  await sheetDone(A);
+  check('Chọn người phụ trách', (await sheet(A).locator('.cell', { hasText: 'Người phụ trách' }).innerText()).includes('Nguyễn Thị Hoa'));
+  await sheet(A).locator('.cell', { hasText: 'Nhắc lại người chưa xong' }).click();
+  await action(A, 'Mỗi 30 phút');
+  check('Bật nhắc lại mỗi 30 phút', (await sheet(A).locator('.cell', { hasText: 'Nhắc lại người chưa xong' }).innerText()).includes('Mỗi 30 phút'));
   // Hạn hôm nay (Hoa được duyệt nghỉ ngày mai: hạn ngày mai thì Hoa không bị tính)
   await sheet(A).locator('.field input[type="date"]').fill(new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10));
   await sheet(A).locator('.field input[type="time"]').fill('23:59');
   await sheetDone(A, 'Tạo');
   check('Quản lý tạo điểm danh 2 việc', await has(A, 'Thay POSM tháng 12'));
-  await C.waitForTimeout(1500);
+  const rcDoc = (await fsQuery('rollcalls', 'storeCode', '910')).find((x) => x.fields.title.stringValue === 'Thay POSM tháng 12');
+  const rcId = rcDoc.name.split('/').pop();
+  check('Lưu người phụ trách và lịch nhắc lại', rcDoc.fields.owners?.arrayValue?.values?.[0]?.stringValue === hoaUid && Number(rcDoc.fields.repeatNextAt?.integerValue) > Date.now() + 25 * 60000);
+  check('Người phụ trách nhận thông báo riêng', await has(C, 'Bạn phụ trách điểm danh', 10000));
+  await C.waitForTimeout(800);
   await tab(C, 'Hôm nay');
   check('Nhân viên thấy "Cần điểm danh"', await has(C, 'Thay POSM tháng 12'));
   await vis(C, '.cell', 'Thay POSM tháng 12').first().click();
   await C.waitForTimeout(900);
+  check('Trang điểm danh ghi người phụ trách', (await has(C, 'Phụ trách:')) && (await top(C).locator('.rc-owner').innerText()).includes('bạn'));
+  check('Nhân viên cũng thấy tiến độ chung của cả kho', (await has(C, 'Tiến độ chung')) && (await has(C, 'Hoàn tất 0/2')));
   await top(C).locator('.rc-item').nth(0).click();
   await C.waitForTimeout(700);
   check('Tích 1/2 việc chưa tính hoàn tất', !(await has(C, 'Bạn đã điểm danh hoàn tất', 800)));
   await top(C).locator('.rc-item').nth(1).click();
   await C.waitForTimeout(1000);
   check('Tích đủ 2 việc thì hoàn tất điểm danh', await has(C, 'Bạn đã điểm danh hoàn tất'));
+  check('Nhân viên thấy ngay mình đã tính vào tiến độ', await has(C, 'Hoàn tất 1/2', 8000));
   await shot(C, 'rollcall');
   // Tiến độ lưu riêng từng người, máy chủ cộng vào doneBy
-  const rcDoc = (await fsQuery('rollcalls', 'storeCode', '910')).find((x) => x.fields.title.stringValue === 'Thay POSM tháng 12');
-  const rcId = rcDoc.name.split('/').pop();
   const doneByOf = async () => (await fsGet(`rollcalls/${rcId}`))?.fields?.doneBy?.mapValue?.fields || {};
   let doneBy = {};
   for (let i = 0; i < 20 && !doneBy[hoaUid]; i++) {
@@ -767,40 +781,72 @@ async function main() {
 
   await vis(A, '.cell', 'Thay POSM tháng 12').first().click();
   await A.waitForTimeout(1200);
-  check('Quản lý là người tạo: không phải tự điểm danh', await has(A, 'Bạn là người tạo, không cần tự điểm danh'));
-  check('Quản lý thấy tổng tiến độ (không tính quản lý)', await has(A, 'Hoàn tất 1/1'));
+  check('Quản lý (người tạo) cũng phải điểm danh', await has(A, 'Xác nhận tất cả 2 việc'));
+  check('Tổng tiến độ tính cả quản lý', await has(A, 'Hoàn tất 1/2'));
+  check('Bảng số liệu: đã xong / chưa xong / trễ / nghỉ', (await top(A).locator('.rc-kpi').count()) === 4 && (await top(A).locator('.rc-kpi.orange b').innerText()) === '1');
+  check('Bảng thống kê theo nhóm (Quản lý, bộ phận)', (await has(A, 'Thống kê theo nhóm')) && (await top(A).locator('.rc-tr').count()) === 3);
   check('Quản lý thấy thống kê từng việc', (await has(A, 'Từng việc')) && (await A.locator('.rc-istat').filter({ visible: true }).count()) === 2);
   await tap(A, '.segmented button', 'Đã xong');
   check('Lọc Đã xong: thấy người đã xong theo bộ phận', await has(A, 'Nguyễn Thị Hoa'));
 
-  // Bỏ tích: hết hoàn tất, quản lý thấy ngay
+  // Bỏ tích: hết hoàn tất, mọi người thấy ngay
   await top(C).locator('.rc-item').nth(1).click();
-  check('Bỏ tích một việc: hết hoàn tất', await has(A, 'Hoàn tất 0/1', 8000));
+  check('Bỏ tích một việc: hết hoàn tất', await has(A, 'Hoàn tất 0/2', 8000));
   for (let i = 0; i < 20 && (await doneByOf())[hoaUid]; i++) await C.waitForTimeout(500);
   check('Máy chủ bỏ người đó khỏi danh sách đã xong', !(await doneByOf())[hoaUid]);
   await tap(A, '.segmented button', 'Chưa xong');
   await tap(A, '.btn', 'Chép danh sách');
   const rcClip = await A.evaluate(() => navigator.clipboard.readText()).catch(() => '');
-  check('Chép danh sách chưa xong để gửi Zalo', rcClip.includes('Chưa hoàn tất 1/1') && rcClip.includes('Nguyễn Thị Hoa'), rcClip.split('\n')[1]);
+  check('Chép danh sách chưa xong để gửi Zalo (gồm cả quản lý)', rcClip.includes('Chưa hoàn tất 2/2') && rcClip.includes('Nguyễn Thị Hoa') && rcClip.includes('Lê Trường Sơn'), rcClip.split('\n')[2]);
   await vis(A, '.cell', 'Nguyễn Thị Hoa').first().click();
   await A.waitForTimeout(400);
-  await action(A, 'Nhắc riêng');
+  await action(A, 'Nhắc Nguyễn Thị Hoa');
   check('Nhắc riêng một người', await has(A, 'Đã nhắc Nguyễn Thị Hoa'));
-  check('Người được nhắc riêng nhận thông báo', await has(C, 'Nhắc điểm danh', 10000));
+  check('Thông báo ghi rõ ai nhắc', await has(C, 'Lê Trường Sơn nhắc bạn điểm danh', 10000));
+  await A.waitForTimeout(1500);
+  await vis(A, '.cell', 'Nguyễn Thị Hoa').first().click();
+  await A.waitForTimeout(400);
+  await action(A, 'Nhắc Nguyễn Thị Hoa');
+  check('Chặn nhắc dồn: nhắc lại cùng người trong 10 phút', await has(A, 'Bạn vừa nhắc'));
+
+  // Nhân viên cũng nhắc được người khác (kể cả quản lý)
+  await C.waitForTimeout(1500);
+  await tap(C, '.segmented button', 'Chưa xong');
+  await vis(C, '.cell', 'Lê Trường Sơn').first().click();
+  await C.waitForTimeout(400);
+  await action(C, 'Nhắc Lê Trường Sơn');
+  check('Nhân viên nhắc được quản lý', await has(C, 'Đã nhắc Lê Trường Sơn'));
+  check('Quản lý nhận nhắc từ nhân viên', await has(A, 'Nguyễn Thị Hoa nhắc bạn điểm danh', 10000));
 
   // Nghỉ phép được duyệt vào ngày hạn chót: không tính
   const dueAt = Number((await fsGet(`rollcalls/${rcId}`)).fields.dueAt.integerValue);
   const dueDate = new Date(dueAt + 7 * 3600000).toISOString().slice(0, 10);
   await fsSet('leaves/e2e-leave-hoa', { storeCode: '910', uid: hoaUid, date: dueDate, status: 'approved', reason: 'Thử' });
-  check('Người nghỉ phép không bị tính', (await has(A, '1 người nghỉ phép không tính', 8000)) && (await has(A, 'Hoàn tất 0/0')));
+  check('Người nghỉ phép không bị tính', (await has(A, 'Hoàn tất 0/1', 8000)) && (await top(A).locator('.rc-kpi.gray b').innerText()) === '1');
   await fetch(`${FS}/leaves/e2e-leave-hoa`, { method: 'DELETE', headers: { Authorization: 'Bearer owner' } });
-  check('Hết nghỉ phép thì tính lại', await has(A, 'Hoàn tất 0/1', 8000));
+  check('Hết nghỉ phép thì tính lại', await has(A, 'Hoàn tất 0/2', 8000));
 
   // Xác nhận một lần các việc còn lại
   await tap(C, '.bottom-bar .btn', 'Xác nhận 1 việc còn lại');
   await alertBtn(C, 'Xác nhận');
   check('Xác nhận tất cả việc còn lại một lần', await has(C, 'Bạn đã điểm danh hoàn tất'));
-  check('Quản lý thấy hoàn tất ngay', await has(A, 'Hoàn tất 1/1', 8000));
+  check('Quản lý thấy hoàn tất ngay', await has(A, 'Hoàn tất 1/2', 8000));
+  await tap(A, '.bottom-bar .btn', 'Xác nhận tất cả 2 việc');
+  await alertBtn(A, 'Xác nhận');
+  check('Quản lý tự điểm danh xong', (await has(A, 'Bạn đã điểm danh hoàn tất')) && (await has(A, 'Hoàn tất 2/2', 8000)));
+  check('Mọi người xong: người phụ trách được báo', await has(C, 'Mọi người đã điểm danh xong', 12000));
+  let rcAfter = null;
+  for (let i = 0; i < 20; i++) {
+    rcAfter = (await fsGet(`rollcalls/${rcId}`))?.fields;
+    if (rcAfter?.reminded?.mapValue?.fields?.allDone?.booleanValue) break;
+    await C.waitForTimeout(500);
+  }
+  check('Mọi người xong thì dừng nhắc lại', !!rcAfter?.reminded?.mapValue?.fields?.allDone?.booleanValue && !rcAfter?.repeatNextAt?.integerValue);
+  // Người phụ trách (nhân viên) đóng điểm danh
+  await tap(C, '.btn', 'Đóng điểm danh');
+  await alertBtn(C, 'Đóng');
+  check('Người phụ trách đóng điểm danh', await has(C, 'Đã đóng điểm danh'));
+  check('Mọi người thấy ai đóng, lúc nào', await has(A, 'Đã đóng bởi Nguyễn Thị Hoa', 8000));
   await back(C);
   await back(A);
 
@@ -1017,6 +1063,46 @@ async function main() {
       // Mở lại app Cầu nối: vẫn giữ kết nối
       ({ app, w } = await launchBridge());
       check('Mở lại app Cầu nối: tự kết nối lại, không phải nhập mã', await bridgeHas(w, 'Đang nhận lệnh in', 25000));
+
+      // In phiếu kiểm quỹ và báo cáo khai thác trên cùng máy in
+      await toRoot(C);
+      await tab(C, 'Hôm nay');
+      await noBanner(C);
+      await vis(C, '.quick button', 'Kiểm quỹ').first().click();
+      await C.waitForTimeout(900);
+      await C.getByLabel('Số tờ 500.000', { exact: true }).fill('4');
+      await C.getByLabel('Số tờ 200.000', { exact: true }).fill('1');
+      await tap(C, '.cash-actions .btn[aria-label="In phiếu"]');
+      await C.waitForTimeout(900);
+      const cashPreview = await C.locator('.slip-host').last().evaluate((el) => el.shadowRoot?.textContent || '');
+      check('In kiểm quỹ: xem trước phiếu có tiêu đề và người kiểm', cashPreview.includes('PHIẾU KIỂM QUỸ') && cashPreview.includes('Nguyễn Thị Hoa'));
+      await sheetDone(C, 'In');
+      check('In kiểm quỹ: iPhone báo đã in', await has(C, 'Đã in', 20000));
+      const cashTxt = pdfText().replace(/[ \t]+/g, ' ');
+      check(
+        'Phiếu kiểm quỹ in ra: tiêu đề, kho, người kiểm, thời gian, mệnh giá, tổng, bằng chữ, chỗ ký',
+        ['PHIẾU KIỂM QUỸ', 'Mã kho', 'Người kiểm', 'Nguyễn Thị Hoa', 'Thời gian', '500.000', 'TỔNG CỘNG', 'Bằng chữ', 'Người nhận'].every((x) => cashTxt.includes(x)),
+        cashTxt.split('\n').slice(0, 4).join(' | '),
+      );
+      await C.waitForTimeout(1500);
+      await back(C);
+      await noBanner(C);
+      await vis(C, '.quick button', 'Khai thác').first().click();
+      await C.waitForTimeout(900);
+      await C.getByLabel('Tổng doanh thu thực (triệu đồng)').fill('7');
+      await C.waitForTimeout(300);
+      await tap(C, '.glass-btn[aria-label="In báo cáo"]');
+      await C.waitForTimeout(900);
+      const salesPreview = await C.locator('.slip-host').last().evaluate((el) => el.shadowRoot?.textContent || '');
+      check('In khai thác: xem trước báo cáo', salesPreview.includes('BÁO CÁO KHAI THÁC') && salesPreview.includes('Nguyễn Thị Hoa'));
+      await sheetDone(C, 'In');
+      check('In khai thác: iPhone báo đã in', await has(C, 'Đã in', 20000));
+      const salesTxt = pdfText().replace(/[ \t]+/g, ' ');
+      check('Báo cáo khai thác in ra: tiêu đề, nhân viên, thời gian, doanh thu', ['BÁO CÁO KHAI THÁC', 'Nguyễn Thị Hoa', 'Thời gian', 'DOANH THU'].every((x) => salesTxt.includes(x)), salesTxt.split('\n').slice(0, 4).join(' | '));
+      check('Cầu nối ghi nhật ký loại phiếu đã in', (await bridgeHas(w, 'Kiểm quỹ', 5000)) && (await bridgeHas(w, 'Khai thác', 5000)));
+      await C.waitForTimeout(1500);
+      await C.getByLabel('Tổng doanh thu thực (triệu đồng)').fill('');
+      await toRoot(C);
 
       // Quản lý ngắt kết nối → laptop mất quyền ngay
       await A.locator('.cell', { hasText: 'Quầy thu ngân' }).filter({ visible: true }).first().click();

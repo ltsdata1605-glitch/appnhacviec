@@ -22,7 +22,7 @@ import {
 } from '../../lib/printing';
 import { stamp } from '../../lib/time';
 import type { Printer } from '../../lib/types';
-import { usePrinters, useTick } from './AccountSlip';
+import { usePrinters, useTick } from './target';
 
 const PLATFORM: Record<string, string> = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' };
 

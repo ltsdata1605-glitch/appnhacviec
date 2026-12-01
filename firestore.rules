@@ -294,7 +294,7 @@ service cloud.firestore {
       function validJob(d) {
         return d.keys().hasOnly(['id', 'storeCode', 'printerId', 'kind', 'createdBy', 'createdByName', 'createdAt', 'status', 'enc', 'osPrinter'])
           && (!('osPrinter' in d) || (d.osPrinter is string && d.osPrinter.size() <= 120))
-          && d.kind == 'accountSlip' && d.status == 'queued'
+          && d.kind in ['accountSlip', 'salesReport', 'cashCount'] && d.status == 'queued'
           && d.createdBy == request.auth.uid && recent(d.createdAt)
           && d.createdByName is string && d.createdByName.size() <= 80
           && d.enc is map && d.enc.keys().hasOnly(['v', 'epk', 'salt', 'iv', 'ct'])
@@ -320,11 +320,16 @@ service cloud.firestore {
       allow update: if ((isManagerOf(resource.data.storeCode) || (can(resource.data.storeCode, 'assign') && resource.data.createdBy == request.auth.uid))
           && request.resource.data.storeCode == resource.data.storeCode)
         || (inStore(resource.data.storeCode) && changedOnly(['progress'])
-            && request.resource.data.progress.diff(resource.data.get('progress', {})).affectedKeys().hasOnly([request.auth.uid]));
+            && request.resource.data.progress.diff(resource.data.get('progress', {})).affectedKeys().hasOnly([request.auth.uid]))
+        // Người phụ trách: chỉ đóng / mở lại điểm danh
+        || (inStore(resource.data.storeCode) && resource.data.get('owners', []).hasAny([request.auth.uid])
+            && changedOnly(['closed', 'closedAt', 'closedByName', 'repeatNextAt', 'updatedAt'])
+            && request.resource.data.closed is bool
+            && (request.resource.data.get('closedByName', null) == null || (request.resource.data.closedByName is string && request.resource.data.closedByName.size() <= 80)));
       allow delete: if isManagerOf(resource.data.storeCode) || (can(resource.data.storeCode, 'assign') && resource.data.createdBy == request.auth.uid);
     }
 
-    // Tiến độ điểm danh: mỗi người một bản ghi {rollcallId}_{uid}, chỉ chính người đó ghi.
+    // Tiến độ điểm danh: mỗi người một bản ghi {rollcallId}_{uid}, chỉ chính người đó ghi, cả kho cùng xem.
     // Máy chủ tự cộng ai đã xong vào doneBy của điểm danh.
     match /rollcallProgress/{pid} {
       function validProg(d) {
@@ -336,7 +341,8 @@ service cloud.firestore {
           && d.rcCreatedAt is int && d.updatedAt is int;
       }
       function rcOf(d) { return get(/databases/$(database)/documents/rollcalls/$(d.rollcallId)).data; }
-      allow read: if (inStore(resource.data.storeCode) && resource.data.uid == request.auth.uid) || can(resource.data.storeCode, 'assign');
+      // Ai trong kho cũng xem được ai đã xong, ai chưa
+      allow read: if inStore(resource.data.storeCode);
       // Theo dõi bản ghi của mình trước khi tạo
       allow get: if signedIn() && resource == null;
       allow create, update: if validProg(request.resource.data) && inStore(request.resource.data.storeCode)

@@ -8,7 +8,7 @@ import { connectAuthEmulator, indexedDBLocalPersistence, initializeAuth, onAuthS
 import { collection, connectFirestoreEmulator, deleteField, doc, initializeFirestore, onSnapshot, query, runTransaction, updateDoc, where, type Unsubscribe } from 'firebase/firestore';
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
 import { keyFingerprint, newPrinterKeys, sealContext, unseal } from '../../../src/lib/printCrypto';
-import { decodeSlip, slipFontCss, slipHtml, withSlipFonts, SLIP_PAPER_MM, type AccountSlip, type SlipFontFile } from '../../../src/lib/slip';
+import { decodePrint, slipFontCss, slipHtml, withSlipFonts, SLIP_PAPER_MM, type AccountSlip, type SlipFontFile } from '../../../src/lib/slip';
 import type { Printer, PrintJob } from '../../../src/lib/types';
 import type { UpdateState } from '../main/updateTypes';
 
@@ -36,6 +36,7 @@ interface BridgeApi {
 const bridge = (window as unknown as { bridge: BridgeApi }).bridge;
 
 const HEARTBEAT_MS = 60_000;
+const KIND_LABEL: Record<string, string> = { accountSlip: 'Phiếu tài khoản', salesReport: 'Báo cáo khai thác', cashCount: 'Phiếu kiểm quỹ' };
 /** Laptop nhận lệnh trễ quá mức này (khách đã đi) thì không in nữa */
 const MAX_AGE_MS = 5 * 60_000;
 const FONT_CSS = slipFontCss((f: SlipFontFile) => __SLIP_FONTS__[f]);
@@ -344,20 +345,22 @@ async function handleJob(id: string) {
   if (!job) return;
 
   let result: { ok: boolean; error?: string };
+  let kindLabel = KIND_LABEL[job.kind] || 'Phiếu';
   // Người in chọn máy in trên điện thoại; không có trên laptop thì in máy in mặc định của laptop
   const device = hasPrinter(job.osPrinter) ? job.osPrinter! : st.osPrinter;
   if (!hasPrinter(device)) result = { ok: false, error: 'Laptop chưa chọn máy in hoặc máy in chưa cắm. Kiểm tra app Cầu nối in trên laptop.' };
   else {
     try {
-      const payload = decodeSlip(await unseal(keys.privateKey, job.enc!, sealContext(p.printerId, job.id)));
-      // In đúng trang phiếu điện thoại đã xem trước; điện thoại bản cũ thì dựng bằng mẫu đi kèm app
-      const html = payload.html ? withSlipFonts(payload.html, FONT_CSS) : slipHtml(payload.slip, FONT_CSS);
+      const payload = decodePrint(await unseal(keys.privateKey, job.enc!, sealContext(p.printerId, job.id)));
+      // In đúng trang điện thoại đã xem trước (phiếu tài khoản, kiểm quỹ, khai thác); điện thoại bản cũ thì dựng phiếu tài khoản bằng mẫu đi kèm app
+      const html = payload.html ? withSlipFonts(payload.html, FONT_CSS) : slipHtml(payload.slip!, FONT_CSS);
+      kindLabel = payload.title;
       result = await bridge.print({ html, deviceName: device, ...printOpts() });
     } catch {
       result = { ok: false, error: 'Không mở được lệnh in (khoá không khớp). Quản lý cần ghép nối lại máy in.' };
     }
   }
-  addLog({ at: Date.now(), by: job.createdByName, ok: result.ok, error: result.error });
+  addLog({ at: Date.now(), by: `${job.createdByName} · ${kindLabel}`, ok: result.ok, error: result.error });
   render();
   try {
     await updateDoc(

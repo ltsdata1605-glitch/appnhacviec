@@ -325,7 +325,7 @@ export interface Media {
 }
 
 export interface RollcallAudience {
-  // all: nhân viên + PG (không gồm quản lý) · everyone: kể cả quản lý
+  // all / everyone: mọi người đang làm trong kho, gồm cả quản lý (everyone là cách ghi cũ)
   type: 'all' | 'everyone' | 'department' | 'brand' | 'role' | 'people';
   value?: string | null;
   uids?: string[];
@@ -341,6 +341,12 @@ export interface Rollcall {
   audience: RollcallAudience;
   dueAt: number | null;
   remindBefore: number | null; // phút
+  /** Nhắc lại người chưa xong mỗi chừng này phút (máy chủ gửi, tránh giờ yên lặng) */
+  repeatMinutes?: number | null;
+  /** Lần nhắc lại kế tiếp: máy chủ đọc để gửi rồi dời tiếp */
+  repeatNextAt?: number | null;
+  /** Người phụ trách: theo dõi, nhắc, đóng điểm danh; nhận báo cáo khi hết hạn và khi mọi người xong */
+  owners?: string[];
   /** Kiểu cũ: tiến độ của mọi người nằm chung trong điểm danh. Bản mới lưu mỗi người một bản ghi rollcallProgress. */
   progress?: Record<string, { items: Record<string, number>; doneAt?: number | null; name: string }>;
   /** Ai đã hoàn tất, lúc nào: máy chủ cộng từ rollcallProgress (app không tự ghi) */
@@ -351,7 +357,9 @@ export interface Rollcall {
   createdAt: number;
   updatedAt: number;
   closed?: boolean;
-  reminded?: { before?: boolean; due?: boolean };
+  closedAt?: number | null;
+  closedByName?: string | null;
+  reminded?: { before?: boolean; due?: boolean; allDone?: boolean };
 }
 
 /** Tiến độ điểm danh của một người: rollcallProgress/{rollcallId}_{uid} */
@@ -496,7 +504,7 @@ export interface PrintJob {
   id: string;
   storeCode: string;
   printerId: string;
-  kind: 'accountSlip';
+  kind: 'accountSlip' | 'salesReport' | 'cashCount';
   createdBy: string;
   createdByName: string;
   createdAt: number;

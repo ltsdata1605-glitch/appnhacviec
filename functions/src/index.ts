@@ -422,8 +422,13 @@ interface RollcallDoc {
   /** Kiểu mới: máy chủ cộng từ rollcallProgress */
   doneBy?: Record<string, number>;
   createdBy: string;
+  createdAt?: number;
+  /** Người phụ trách (không chọn thì người tạo phụ trách) */
+  owners?: string[];
+  repeatMinutes?: number | null;
+  repeatNextAt?: number | null;
   closed?: boolean;
-  reminded?: { before?: boolean; due?: boolean };
+  reminded?: { before?: boolean; due?: boolean; allDone?: boolean; repeats?: number };
 }
 
 interface RollcallProgressDoc {
@@ -434,12 +439,10 @@ interface RollcallProgressDoc {
   doneAt?: number | null;
 }
 
-/** Giống app: "Tất cả nhân viên, PG" không gồm quản lý; người tạo không phải tự điểm danh */
-function inAudience(a: RollcallDoc['audience'], u: User, createdBy?: string): boolean {
-  if (createdBy && u.uid === createdBy && a.type !== 'people') return false;
+/** Giống app: "Tất cả" là mọi người đang làm trong kho, quản lý và người tạo cũng điểm danh */
+function inAudience(a: RollcallDoc['audience'], u: User): boolean {
   switch (a.type) {
     case 'all':
-      return u.role !== 'manager';
     case 'everyone':
       return true;
     case 'department':
@@ -456,6 +459,36 @@ function inAudience(a: RollcallDoc['audience'], u: User, createdBy?: string): bo
 }
 
 const rcDone = (r: RollcallDoc, uid: string) => !!(r.doneBy?.[uid] || r.progress?.[uid]?.doneAt);
+const rcOwners = (r: RollcallDoc) => (r.owners?.length ? r.owners : [r.createdBy]);
+
+/** Người cần điểm danh (đã bỏ người nghỉ phép được duyệt vào ngày hạn chót, không có hạn thì hôm nay) */
+async function rollcallTargets(r: RollcallDoc, list?: User[]): Promise<User[]> {
+  const all = list || (await members(r.storeCode));
+  const leaveSnap = await db.collection('leaves').where('storeCode', '==', r.storeCode).where('date', '==', vnDate(r.dueAt || Date.now())).get();
+  const off = new Set(leaveSnap.docs.map((l) => l.data() as Leave).filter((l) => l.status === 'approved').map((l) => l.uid));
+  return all.filter((u) => inAudience(r.audience, u) && !off.has(u.uid));
+}
+
+/** Người cuối cùng vừa xong: báo người phụ trách (một lần), dừng nhắc lại */
+async function checkAllDone(rref: FirebaseFirestore.DocumentReference) {
+  const r = (await rref.get()).data() as RollcallDoc | undefined;
+  if (!r || r.closed || r.reminded?.allDone) return;
+  const targets = await rollcallTargets(r);
+  if (!targets.length || targets.some((u) => !rcDone(r, u.uid))) return;
+  const first = await db.runTransaction(async (tx) => {
+    const cur = (await tx.get(rref)).data() as RollcallDoc | undefined;
+    if (!cur || cur.reminded?.allDone) return false;
+    tx.update(rref, { 'reminded.allDone': true, repeatNextAt: null });
+    return true;
+  });
+  if (!first) return;
+  await createNotes([...new Set([...rcOwners(r), r.createdBy])], r.storeCode, {
+    title: 'Mọi người đã điểm danh xong',
+    body: `${r.title} · ${targets.length}/${targets.length} người hoàn tất. Mở để xem và đóng điểm danh.`,
+    link: `rollcall:${rref.id}`,
+    level: 'normal',
+  });
+}
 
 /** Hoàn tất khi đã xác nhận đủ mọi việc hiện có của điểm danh */
 function completeAt(items: RollcallDoc['items'], got: Record<string, number> | undefined, claimed?: number | null): number | null {
@@ -485,6 +518,7 @@ export const onRollcallProgressWritten = onDocumentWritten('rollcallProgress/{pi
   if (d && (d.doneAt ?? null) !== doneAt) await after!.ref.update({ doneAt });
   const cur = r.doneBy?.[ref0.uid] ?? null;
   if (cur !== doneAt) await rref.update({ [`doneBy.${ref0.uid}`]: doneAt ?? FieldValue.delete() });
+  if (doneAt && !cur) await checkAllDone(rref);
 });
 
 /** Sửa danh sách việc thì tính lại ai đã xong; xoá điểm danh thì xoá tiến độ đi kèm */
@@ -519,11 +553,11 @@ async function rollcallReminders(now: number) {
     const r = doc.data() as RollcallDoc;
     if (r.closed || !r.dueAt) continue;
     const rm = r.reminded || {};
+    if (rm.before && rm.due) continue;
     const list = await members(r.storeCode);
     // Người nghỉ phép được duyệt vào ngày hạn chót: không tính, không nhắc
-    const leaveSnap = await db.collection('leaves').where('storeCode', '==', r.storeCode).where('date', '==', vnDate(r.dueAt)).get();
-    const off = new Set(leaveSnap.docs.map((l) => l.data() as Leave).filter((l) => l.status === 'approved').map((l) => l.uid));
-    const pending = list.filter((u) => inAudience(r.audience, u, r.createdBy) && !off.has(u.uid) && !rcDone(r, u.uid));
+    const targets = await rollcallTargets(r, list);
+    const pending = targets.filter((u) => !rcDone(r, u.uid));
     const time = new Date(r.dueAt + VN).toISOString().slice(11, 16);
     const patch: Record<string, boolean> = {};
     if (r.remindBefore && !rm.before && now >= r.dueAt - r.remindBefore * 60000 && now < r.dueAt) {
@@ -532,10 +566,11 @@ async function rollcallReminders(now: number) {
     }
     if (!rm.due && now >= r.dueAt) {
       await createNotes(pending.map((u) => u.uid), r.storeCode, { title: 'Đã hết hạn điểm danh', body: `${r.title} — bạn chưa hoàn tất`, link: `rollcall:${doc.id}`, level: 'urgent' });
-      const managers = [...new Set([r.createdBy, ...list.filter((u) => u.role === 'manager').map((u) => u.uid)])];
+      // Báo cáo khi hết hạn: người phụ trách + người tạo; chưa chọn người phụ trách thì người tạo + quản lý
+      const leads = r.owners?.length ? [...r.owners, r.createdBy] : [r.createdBy, ...list.filter((u) => u.role === 'manager').map((u) => u.uid)];
       if (pending.length)
-        await createNotes(managers, r.storeCode, {
-          title: `${pending.length} người chưa điểm danh`,
+        await createNotes([...new Set(leads)], r.storeCode, {
+          title: `Hết hạn: ${pending.length}/${targets.length} người chưa điểm danh`,
           body: `${r.title}: ${pending.slice(0, 6).map((u) => u.fullName).join(', ')}${pending.length > 6 ? '…' : ''}`,
           link: `rollcall:${doc.id}`,
           level: 'high',
@@ -543,6 +578,49 @@ async function rollcallReminders(now: number) {
       patch['reminded.due'] = true;
     }
     if (Object.keys(patch).length) await doc.ref.update(patch);
+  }
+}
+
+/**
+ * Nhắc lại người chưa xong theo chu kỳ người tạo chọn (30 phút → 4 giờ), giống nhắc việc.
+ * Dừng khi đã đóng, mọi người đã xong, hoặc quá hạn 12 giờ (không có hạn: 3 ngày sau khi tạo).
+ * Giờ yên lặng của kho thì bỏ qua lượt đó, không dồn thông báo.
+ */
+async function rollcallRepeats(now: number) {
+  const snap = await db.collection('rollcalls').where('repeatNextAt', '<=', now).limit(200).get();
+  for (const doc of snap.docs) {
+    const r = doc.data() as RollcallDoc;
+    const every = (r.repeatMinutes || 0) * 60000;
+    const stopAt = r.dueAt ? r.dueAt + 12 * 3600000 : (r.createdAt || now) + 3 * 86400000;
+    if (r.closed || !every || now > stopAt || r.reminded?.allDone) {
+      await doc.ref.update({ repeatNextAt: null });
+      continue;
+    }
+    const next = { repeatNextAt: now + every - 30000 };
+    const store = await getStore(r.storeCode);
+    if (store && isQuiet(vnMinutes(now), store.quietStart || '22:00', store.quietEnd || '06:00')) {
+      await doc.ref.update(next);
+      continue;
+    }
+    const pending = (await rollcallTargets(r)).filter((u) => !rcDone(r, u.uid));
+    if (!pending.length) {
+      await doc.ref.update({ repeatNextAt: null });
+      continue;
+    }
+    const count = (r.reminded?.repeats || 0) + 1;
+    const late = r.dueAt && now > r.dueAt;
+    const time = r.dueAt ? new Date(r.dueAt + VN).toISOString().slice(11, 16) : '';
+    await createNotes(
+      pending.map((u) => u.uid),
+      r.storeCode,
+      {
+        title: late ? 'Điểm danh đã quá hạn' : 'Nhắc điểm danh',
+        body: `${r.title} — bạn chưa hoàn tất${r.dueAt ? (late ? ` (hạn ${time})` : ` · hạn ${time}`) : ''} · nhắc lần ${count}`,
+        link: `rollcall:${doc.id}`,
+        level: 'high',
+      },
+    );
+    await doc.ref.update({ ...next, 'reminded.repeats': count });
   }
 }
 
@@ -808,6 +886,7 @@ export const every5Minutes = onSchedule({ schedule: 'every 5 minutes', timeZone:
     taskReminders(now).catch((e) => logger.error('taskReminders', e)),
     unseenRealerts(now).catch((e) => logger.error('unseenRealerts', e)),
     rollcallReminders(now).catch((e) => logger.error('rollcallReminders', e)),
+    rollcallRepeats(now).catch((e) => logger.error('rollcallRepeats', e)),
     storeRoutines(now).catch((e) => logger.error('storeRoutines', e)),
     cleanupPrinting(now).catch((e) => logger.error('cleanupPrinting', e)),
   ]);

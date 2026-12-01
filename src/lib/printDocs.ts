@@ -1,0 +1,192 @@
+// Mẫu in khổ 80mm cho máy in nhiệt: phiếu kiểm quỹ, báo cáo khai thác.
+// Điện thoại dựng trang, xem trước, rồi gửi nguyên trang (mã hoá) cho app Cầu nối in ra đúng như xem trước.
+import { DENOMS, fmt, toWords } from './money';
+import { fmtTr, GROUP_META, type SalesDraft, type SalesSummary } from './sales';
+import { SLIP_FONT_MARK, SLIP_PAPER_MM } from './slip';
+import { stamp } from './time';
+import type { CashCount, SalesGroup } from './types';
+
+export type PrintKind = 'accountSlip' | 'salesReport' | 'cashCount';
+
+export const PRINT_KIND_LABEL: Record<PrintKind, string> = {
+  accountSlip: 'Phiếu tài khoản',
+  salesReport: 'Báo cáo khai thác',
+  cashCount: 'Phiếu kiểm quỹ',
+};
+
+export interface DocMeta {
+  storeName: string;
+  storeCode: string;
+  staffName: string;
+  staffCode?: string | null;
+  at: number; // lúc lập phiếu
+  printedAt?: number;
+}
+
+const CONTENT_MM = 66;
+const SIDE_MM = (SLIP_PAPER_MM - CONTENT_MM) / 2;
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+/** "10:43 · 02/12/2026" */
+const when = (ms: number) => {
+  const s = stamp(ms); // "02/12/2026 10:43:15"
+  return `${s.slice(11, 16)} · ${s.slice(0, 10)}`;
+};
+const staffLine = (m: DocMeta) => `${m.staffCode ? `${esc(m.staffCode)} · ` : ''}${esc(m.staffName)}`;
+
+const BASE_CSS = `
+@page { size: ${SLIP_PAPER_MM}mm auto; margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: #fff; color: #000; }
+body { width: ${SLIP_PAPER_MM}mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.slip { width: ${SLIP_PAPER_MM}mm; padding: 1mm ${SIDE_MM}mm 4mm; font-family: 'Slip Label', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif; font-weight: 700; font-size: 3.7mm; line-height: 1.2; }
+.num { font-family: 'Slip Mono', Consolas, 'Courier New', monospace; font-weight: 700; white-space: nowrap; letter-spacing: -0.1mm; }
+.hd { text-align: center; }
+.store { font-size: 4.4mm; line-height: 1.15; text-transform: uppercase; }
+.sub { font-size: 3.3mm; margin-top: .6mm; }
+.title { text-align: center; font-size: 5.6mm; letter-spacing: .15mm; margin: 2.4mm 0 2mm; padding: 1.6mm 0; border-top: .5mm solid #000; border-bottom: .5mm solid #000; }
+.meta { display: grid; gap: .8mm; margin-bottom: 2.4mm; }
+.meta div { display: flex; gap: 1.5mm; align-items: baseline; }
+.meta span { flex: none; width: 20mm; }
+.meta b { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+.line { border-top: .35mm dashed #000; margin: 2mm 0; }
+.rule { border-top: .5mm solid #000; margin: 2mm 0; }
+.row { display: flex; align-items: baseline; gap: 1.5mm; padding: .5mm 0; }
+.row .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.row .lead { flex: 1; min-width: 4mm; border-bottom: .35mm dotted #000; transform: translateY(-.9mm); }
+.right { text-align: right; }
+.big { font-size: 6mm; }
+.note { margin-top: 2mm; font-size: 3.5mm; overflow-wrap: anywhere; }
+.sign { display: flex; gap: 4mm; margin-top: 4mm; text-align: center; }
+.sign > div { flex: 1; }
+.sign i { display: block; font-style: normal; font-size: 2.9mm; margin-top: .4mm; }
+.sign .space { height: 15mm; }
+.foot { text-align: center; font-size: 2.9mm; margin-top: 3.5mm; }
+`;
+
+function shell(title: string, body: string, css: string, fontCss: string): string {
+  return `<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+${fontCss}
+${SLIP_FONT_MARK}
+${BASE_CSS}
+${css}
+</style></head>
+<body><div class="slip doc">
+${body}
+</div></body></html>`;
+}
+
+function header(title: string, m: DocMeta): string {
+  return `<div class="hd"><div class="store">${esc(m.storeName || `Siêu thị ${m.storeCode}`)}</div><div class="sub">Mã kho ${esc(m.storeCode)}</div></div>
+<div class="title">${esc(title)}</div>`;
+}
+
+const footer = (m: DocMeta) => `<div class="foot">In lúc ${when(m.printedAt || Date.now())} · App Nhắc việc</div>`;
+
+// ---------------- Phiếu kiểm quỹ ----------------
+export type CashLike = Pick<CashCount, 'name' | 'counts' | 'other' | 'total' | 'sheets' | 'expected' | 'diff' | 'note'>;
+
+const CASH_CSS = `
+.tbl { margin-top: 1mm; }
+.th { display: flex; font-size: 3.2mm; padding-bottom: .8mm; border-bottom: .35mm solid #000; margin-bottom: .6mm; }
+.tr { display: flex; align-items: baseline; padding: .55mm 0; font-size: 3.6mm; }
+.c1 { width: 22mm; }
+.c2 { width: 12mm; text-align: right; }
+.c3 { flex: 1; text-align: right; }
+.tr.zero { opacity: 1; }
+.grand { display: flex; align-items: baseline; gap: 2mm; margin-top: 1.2mm; }
+.grand span { flex: 1; font-size: 4.6mm; }
+.words { font-size: 3.3mm; margin-top: 1mm; font-style: normal; }
+`;
+
+export function cashDocHtml(c: CashLike, m: DocMeta, fontCss = ''): string {
+  const shift = c.name.split(' · ')[0] || c.name;
+  const rows = DENOMS.map((d) => {
+    const n = c.counts[String(d)] || 0;
+    return `<div class="tr"><span class="c1 num">${fmt(d)}</span><span class="c2 num">${n || '–'}</span><span class="c3 num">${n ? fmt(d * n) : '–'}</span></div>`;
+  }).join('');
+  const other = c.other ? `<div class="tr"><span class="c1">Tiền khác</span><span class="c2"></span><span class="c3 num">${fmt(c.other)}</span></div>` : '';
+  const diff = c.expected === null || c.expected === undefined ? null : (c.diff ?? c.total - c.expected);
+  const book =
+    diff === null
+      ? ''
+      : `<div class="row"><span>Theo sổ</span><span class="lead"></span><span class="num">${fmt(c.expected!)}</span></div>
+<div class="row"><span>Chênh lệch</span><span class="lead"></span>${diff === 0 ? '<span>Khớp</span>' : `<span>${diff > 0 ? 'Thừa' : 'Thiếu'}</span><span class="num">${fmt(Math.abs(diff))}</span>`}</div>`;
+  const body = `${header('PHIẾU KIỂM QUỸ', m)}
+<div class="meta">
+  <div><span>Lần kiểm</span><b>${esc(shift)}</b></div>
+  <div><span>Người kiểm</span><b>${staffLine(m)}</b></div>
+  <div><span>Thời gian</span><b>${when(m.at)}</b></div>
+</div>
+<div class="tbl">
+  <div class="th"><span class="c1">Mệnh giá</span><span class="c2">Số tờ</span><span class="c3">Thành tiền</span></div>
+  ${rows}${other}
+</div>
+<div class="rule"></div>
+<div class="row"><span>Tổng số tờ</span><span class="lead"></span><span class="num">${c.sheets}</span></div>
+<div class="grand"><span>TỔNG CỘNG</span><b class="num big">${fmt(c.total)} đ</b></div>
+<div class="words">Bằng chữ: ${esc(toWords(c.total))}</div>
+${book ? `<div class="line"></div>${book}` : ''}
+${c.note?.trim() ? `<div class="note">Ghi chú: ${esc(c.note.trim())}</div>` : ''}
+<div class="sign">
+  <div><b>Người kiểm</b><i>(Ký, ghi rõ họ tên)</i><div class="space"></div><b>${esc(m.staffName)}</b></div>
+  <div><b>Người nhận</b><i>(Ký, ghi rõ họ tên)</i><div class="space"></div></div>
+</div>
+${footer(m)}`;
+  return shell('Phiếu kiểm quỹ', body, CASH_CSS, fontCss);
+}
+
+// ---------------- Báo cáo khai thác ----------------
+const SALES_CSS = `
+.rev { display: flex; align-items: baseline; gap: 2mm; margin-top: 1mm; }
+.rev span { flex: 1; font-size: 4.6mm; }
+.expr { text-align: right; font-size: 3.2mm; margin-top: .4mm; }
+.flags { margin-top: 1.4mm; font-size: 3.6mm; }
+.grp { display: flex; align-items: baseline; margin-top: 2.2mm; padding-bottom: .5mm; border-bottom: .35mm solid #000; font-size: 3.6mm; }
+.grp span { flex: 1; }
+.it { display: flex; align-items: baseline; gap: 1.5mm; padding: .6mm 0 0 2mm; font-size: 3.6mm; }
+.it .lead { flex: 1; min-width: 4mm; border-bottom: .35mm dotted #000; transform: translateY(-.9mm); }
+.qty { display: flex; align-items: baseline; gap: 2mm; margin-top: 1mm; }
+.qty span { flex: 1; font-size: 4.4mm; }
+`;
+
+export function salesDocHtml(sum: SalesSummary, d: Pick<SalesDraft, 'flags' | 'note' | 'revenueExpr'>, catalog: SalesGroup[], m: DocMeta, fontCss = ''): string {
+  const expr = d.revenueExpr.replace(/\s+/g, '');
+  const showExpr = /[+-]/.test(expr.replace(/^[+-]/, ''));
+  const flags = [d.flags.traGop && 'Trả góp', d.flags.moVi && 'Mở Ví', d.flags.chienGia && 'Chiến giá'].filter(Boolean) as string[];
+  const groups: string[] = [];
+  for (const g of catalog) {
+    const rows: string[] = [];
+    for (const x of g.items) {
+      if (x.money && sum.amounts[x.key]) rows.push(`<div class="it"><span>${esc(x.name)}</span><span class="lead"></span><span class="num">${fmtTr(sum.amounts[x.key])} Tr</span></div>`);
+      else if (!x.money && sum.items[x.key]) rows.push(`<div class="it"><span>${esc(x.name)}</span><span class="lead"></span><span class="num">${sum.items[x.key]}</span></div>`);
+    }
+    for (const e of sum.extras.filter((e) => e.group === g.key)) rows.push(`<div class="it"><span>${esc(e.name)}</span><span class="lead"></span><span class="num">${e.qty}</span></div>`);
+    // Mặt hàng đã báo cáo nhưng nay không còn trong danh mục
+    if (rows.length) groups.push(`<div class="grp"><span>${esc(GROUP_META[g.key].name.toUpperCase())}</span><b class="num">${sum.groupQty[g.key] || 0}</b></div>${rows.join('')}`);
+  }
+  const known = new Set(catalog.flatMap((g) => g.items.map((x) => x.key)));
+  const orphan = Object.keys({ ...sum.items, ...sum.amounts }).filter((k) => !known.has(k));
+  if (orphan.length)
+    groups.push(
+      `<div class="grp"><span>KHÁC</span><b class="num"></b></div>${orphan
+        .map((k) => `<div class="it"><span>${esc(sum.names[k] || k)}</span><span class="lead"></span><span class="num">${sum.amounts[k] ? `${fmtTr(sum.amounts[k])} Tr` : sum.items[k]}</span></div>`)
+        .join('')}`,
+    );
+
+  const body = `${header('BÁO CÁO KHAI THÁC', m)}
+<div class="meta">
+  <div><span>Nhân viên</span><b>${staffLine(m)}</b></div>
+  <div><span>Thời gian</span><b>${when(m.at)}</b></div>
+</div>
+<div class="rev"><span>DOANH THU</span><b class="num big">${fmtTr(sum.revenue)} Tr</b></div>
+${showExpr ? `<div class="expr num">(${esc(expr.replace(/\./g, ','))})</div>` : ''}
+${flags.length ? `<div class="flags">Hình thức: ${flags.join(' · ')}</div>` : ''}
+${groups.join('\n')}
+<div class="rule"></div>
+<div class="qty"><span>TỔNG SỐ MÓN</span><b class="num big">${sum.qty}</b></div>
+${d.note.trim() ? `<div class="note">Ghi chú: ${esc(d.note.trim())}</div>` : ''}
+${footer(m)}`;
+  return shell('Báo cáo khai thác', body, SALES_CSS, fontCss);
+}

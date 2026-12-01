@@ -15,6 +15,9 @@ import { SalesStats } from './SalesStats';
 import { SalesCatalogScreen } from './SalesCatalog';
 import { salesCard } from './salesCard';
 import type { SalesReport } from '../../lib/types';
+import { catalogOf } from '../../lib/sales';
+import { salesDocHtml } from '../../lib/printDocs';
+import { PrintDocSheet } from '../print/target';
 
 type Tab = 'new' | 'log' | 'stats';
 
@@ -204,6 +207,23 @@ export function SalesDetailScreen({ id }: { id: string }) {
           <button className="btn gray" style={{ flex: 1 }} onClick={image}>
             <Icon name="photo" size={18} />
             Ảnh
+          </button>
+          <button
+            className="btn gray"
+            style={{ flex: 1 }}
+            onClick={() => {
+              const html = salesDocHtml(summaryOfReport(r), { flags: r.flags, note: r.note || '', revenueExpr: r.revenueExpr || '' }, catalogOf(s.store?.salesCatalog), {
+                storeName: s.store?.name || '',
+                storeCode: r.storeCode,
+                staffName: r.userName,
+                staffCode: r.userCode,
+                at: r.createdAt,
+              });
+              ui.sheet((c) => <PrintDocSheet kind="salesReport" title="Báo cáo khai thác" html={html} close={c} />);
+            }}
+          >
+            <Icon name="printer" size={18} />
+            In
           </button>
         </>
       }

@@ -98,6 +98,13 @@ async function trigger(fn) {
   await put('users/s930b', { uid: 's930b', email: 's930b@test.vn', fullName: 'Nghỉ Phép Ba', role: 'staff', status: 'active', storeCode: '930', department: 'Kho', createdAt: now - 864e5 * 10, approvedAt: now - 864e5 * 10 });
   await put('users/s930c', { uid: 's930c', email: 's930c@test.vn', fullName: 'Đã Xong Ba', role: 'staff', status: 'active', storeCode: '930', department: 'Kho', createdAt: now - 864e5 * 10, approvedAt: now - 864e5 * 10 });
   await put('leaves/lv930b', { storeCode: '930', uid: 's930b', date: vnDate(now - 10 * 60000), status: 'approved', reason: 'Nghỉ' });
+  // Điểm danh có người phụ trách (s930c) và nhắc lại mỗi 30 phút
+  const rcBase = { storeCode: '930', body: '', media: [], items: [{ id: 'i1', text: 'A' }], remindBefore: null, createdAt: now - 3600000, reminded: {} };
+  // Hạn 20 phút nữa: cùng ngày với ngày nghỉ của s930b (tránh lệch ngày khi chạy gần nửa đêm)
+  await put('rollcalls/rcRepeat', { ...rcBase, title: 'Điểm danh nhắc lại', audience: { type: 'all' }, dueAt: now + 20 * 60000, owners: ['s930c'], repeatMinutes: 30, repeatNextAt: now - 1000, doneBy: { s930c: now - 60000 }, createdBy: 'm930' });
+  await put('rollcalls/rcRepeatClosed', { ...rcBase, title: 'Điểm danh đã đóng', audience: { type: 'all' }, dueAt: now + 3 * 3600000, repeatMinutes: 30, repeatNextAt: now - 1000, closed: true, createdBy: 'm930' });
+  await put('rollcalls/rcRepeatOld', { ...rcBase, title: 'Điểm danh quá hạn lâu', audience: { type: 'all' }, dueAt: now - 13 * 3600000, repeatMinutes: 60, repeatNextAt: now - 1000, createdBy: 'm930', reminded: { before: true, due: true } });
+  await put('rollcalls/rcOwned', { ...rcBase, title: 'Điểm danh có phụ trách', audience: { type: 'role', value: 'staff' }, dueAt: now - 10 * 60000, owners: ['s930c'], doneBy: { s930c: now - 60000 }, createdBy: 's930', reminded: {} });
   await put('taskTemplates/tplA', {
     storeCode: '930', title: 'Kiểm quỹ đầu ca', scope: 'department', department: 'Kho', priority: 'normal', checklist: ['Đếm tiền'],
     requirePhoto: false, requireApproval: false, completionMode: 'any', remindBefore: 15, recurrence: { type: 'daily', time: '08:30' }, active: true, lastGenerated: null, createdBy: 'm930', createdAt: now,
@@ -152,6 +159,17 @@ async function trigger(fn) {
   check('Điểm danh: không nhắc người đã xong (máy chủ ghi doneBy)', !(await notesOf('s930c')).some((n) => n.link === 'rollcall:rcLate'));
   check('Điểm danh: vẫn nhắc người đó ở điểm danh khác chưa xong', (await notesOf('s930c')).some((n) => n.link === 'rollcall:rcSoon'));
   check('Báo quản lý chỉ người chưa xong thật', m.some((n) => /chưa điểm danh/.test(n.title) && !n.body.includes('Nghỉ Phép Ba') && !n.body.includes('Đã Xong Ba')));
+  check('Quản lý cũng điểm danh: được nhắc khi chưa xong', m.some((n) => n.title === 'Sắp hết hạn điểm danh' && n.body.includes('Điểm danh sắp hạn')));
+  const sc = await notesOf('s930c');
+  check('Báo cáo hết hạn gửi người phụ trách', sc.some((n) => n.link === 'rollcall:rcOwned' && /chưa điểm danh/.test(n.title) && n.body.includes('Nhân Viên Ba')));
+  check('Có người phụ trách: không báo cáo dồn cho mọi quản lý', !m.some((n) => n.link === 'rollcall:rcOwned' && /chưa điểm danh/.test(n.title)));
+  check('Nhắc lại định kỳ người chưa xong (ghi lần nhắc)', s.some((n) => n.link === 'rollcall:rcRepeat' && n.title === 'Nhắc điểm danh' && n.body.includes('nhắc lần 1')));
+  check('Nhắc lại cả quản lý chưa xong', m.some((n) => n.link === 'rollcall:rcRepeat' && n.title === 'Nhắc điểm danh'));
+  check('Không nhắc lại người đã xong', !sc.some((n) => n.link === 'rollcall:rcRepeat'));
+  const rep = await get('rollcalls/rcRepeat');
+  check('Dời lần nhắc kế tiếp sau 30 phút', rep?.reminded?.repeats === 1 && rep?.repeatNextAt > now + 25 * 60000);
+  check('Điểm danh đã đóng: dừng nhắc lại', (await get('rollcalls/rcRepeatClosed'))?.repeatNextAt == null && !s.some((n) => n.link === 'rollcall:rcRepeatClosed'));
+  check('Quá hạn 12 giờ: dừng nhắc lại', (await get('rollcalls/rcRepeatOld'))?.repeatNextAt == null && !s.some((n) => n.link === 'rollcall:rcRepeatOld'));
   const before = s.length;
   await trigger('every5Minutes');
   await sleep(300);
@@ -159,6 +177,7 @@ async function trigger(fn) {
   const dupTask = s2.filter((n) => n.title === 'Sắp đến hạn').length;
   check('Chạy lần 2 không nhắc trùng việc', dupTask === 1, `số thông báo ${before} → ${s2.length}`);
   check('Không nhắc lại việc Khẩn dồn dập (cách 5 phút)', s2.filter((n) => n.title === 'Việc khẩn chưa xem').length === 1);
+  check('Không nhắc lại điểm danh trước chu kỳ 30 phút', s2.filter((n) => n.link === 'rollcall:rcRepeat').length === 1);
 
   console.log('\n■ Hàm daily (0h05 hằng ngày)');
   await trigger('daily');

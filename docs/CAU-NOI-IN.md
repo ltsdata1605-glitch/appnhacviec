@@ -57,6 +57,15 @@ Một kho có thể ghép nhiều máy in (nhiều quầy). Nhân viên chọn m
 
 Để trống hết rồi bấm **In phiếu trống** để in phiếu cho khách tự ghi tay.
 
+## In phiếu kiểm quỹ và báo cáo khai thác
+
+Cùng máy in nhiệt, cùng app Cầu nối in, không cần cài thêm gì.
+
+- **Phiếu kiểm quỹ**: trong **Kiểm quỹ**, nhập xong bấm **In** (hoặc mở một lần kiểm cũ trong lịch sử rồi bấm **In**). Phiếu có tên siêu thị, mã kho, lần kiểm, người kiểm (mã và tên), ngày giờ, bảng mệnh giá – số tờ – thành tiền, tổng cộng, số tiền bằng chữ, chênh lệch so với sổ, ghi chú, chỗ ký của người kiểm và người nhận.
+- **Báo cáo khai thác**: trong màn nhập báo cáo khai thác bấm nút máy in trên thanh dưới, hoặc mở một báo cáo đã gửi rồi bấm **In**. Phiếu có nhân viên, ngày giờ, doanh thu, hình thức, từng nhóm sản phẩm và số lượng, tổng số món, ghi chú.
+
+Trước khi in, app hiện bản xem trước và cho chọn máy in. Bản in giống hệt bản xem trước.
+
 ## Căn chỉnh bản in (làm một lần trên laptop)
 
 Trong app Cầu nối in, mục **Căn chỉnh bản in**:
@@ -88,7 +97,7 @@ Từ bản 1.1.0, app Cầu nối tự cập nhật giống app Tools:
 ## Dành cho người phát triển
 
 - Mã nguồn app Cầu nối: [`bridge/`](../bridge). Electron, giao diện nạp Firebase JS SDK, tiến trình chính in im lặng qua `webContents.print`.
-- Mẫu phiếu dùng chung cho xem trước trên iPhone và bản in: [`src/lib/slip.ts`](../src/lib/slip.ts). Mã hoá: [`src/lib/printCrypto.ts`](../src/lib/printCrypto.ts) (ECDH P-256, HKDF-SHA256, AES-GCM 256).
+- Mẫu phiếu dùng chung cho xem trước trên iPhone và bản in: [`src/lib/slip.ts`](../src/lib/slip.ts) (phiếu tài khoản), [`src/lib/printDocs.ts`](../src/lib/printDocs.ts) (kiểm quỹ, khai thác). Mã hoá: [`src/lib/printCrypto.ts`](../src/lib/printCrypto.ts) (ECDH P-256, HKDF-SHA256, AES-GCM 256).
 - Ghép nối: Cloud Function `pairPrinter` cấp vé đăng nhập riêng cho máy in (claim `printer`, `pg`). Ghép lại hoặc ngắt kết nối thì đổi `pg`, vé cũ mất quyền ngay.
 - Đẩy lên nhánh `main`: GitHub Actions đóng gói bản Windows và Mac và chạy thử tự cập nhật thật trên cả hai, **không phát hành**. Bộ cài thử tải ở mục **Artifacts** của lượt chạy, cài tay lên laptop để kiểm thử.
 - Phát hành (mọi laptop tự cập nhật): **chỉ khi chủ app đã kiểm thử và yêu cầu**. Vào Actions → workflow `cau-noi-in` → **Run workflow**, đánh dấu `phat_hanh`. Tạo bản phát hành `bridge-v<phiên bản>` theo `bridge/package.json`, kèm `latest.yml`, `latest-mac.yml`.
