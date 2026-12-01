@@ -113,8 +113,9 @@ try {
       const f = path.join(userData, 'cap-nhat.json');
       reopened = fs.existsSync(f) && JSON.parse(fs.readFileSync(f, 'utf8')).lastRunVersion === newVersion;
     } else {
-      const list = spawnSync('tasklist', ['/FI', `IMAGENAME eq ${productName}.exe`], { encoding: 'utf8' }).stdout || '';
-      reopened = list.includes(`${productName}.exe`);
+      // Dạng CSV không cắt tên tiến trình (dạng bảng cắt còn 25 ký tự)
+      const list = spawnSync('tasklist', ['/FO', 'CSV', '/NH', '/FI', `IMAGENAME eq ${productName}.exe`], { encoding: 'utf8' }).stdout || '';
+      reopened = list.includes(`"${productName}.exe"`);
     }
   }
   check('Bản mới tự mở lại', reopened);
