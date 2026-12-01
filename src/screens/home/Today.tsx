@@ -14,7 +14,8 @@ import { ReportDetailScreen } from '../reports/ReportDetail';
 import { PostDetailScreen } from '../library/PostDetail';
 import { AreaCard } from '../reports/AreaCard';
 import { QuickActions } from './QuickActions';
-import { RollcallDetailScreen, myPendingRollcalls } from '../rollcall/Rollcall';
+import { RollcallDetailScreen } from '../rollcall/Rollcall';
+import { itemsOf, myPendingRollcalls } from '../../lib/rollcall';
 
 /** Các việc của riêng tôi hôm nay — dùng cho Nhân viên, PG và mục "Của tôi" của Quản lý */
 function useMyDay() {
@@ -24,7 +25,7 @@ function useMyDay() {
   const today = vnDate();
   const myAreas = useMemo(() => (s.store ? todayBoard(d.areas, d.reports, s.store, d.leaves).filter((x) => x.responsible === me.uid) : []), [d, s.store, me.uid]);
   const handovers = sortTasks(d.tasks.filter((t) => t.kind === 'handover' && isActor(t, me) && isOpen(t, me.uid)));
-  const rollcalls = myPendingRollcalls(d.rollcalls, me).sort((a, b) => (a.dueAt || Infinity) - (b.dueAt || Infinity));
+  const rollcalls = myPendingRollcalls(d.rollcalls, me, d.rcMine).sort((a, b) => (a.dueAt || Infinity) - (b.dueAt || Infinity));
   const mine = sortTasks(d.tasks.filter((t) => t.kind !== 'handover' && t.scope === 'personal' && t.assigneeUid === me.uid && isOpen(t, me.uid)));
   const group = sortTasks(d.tasks.filter((t) => t.kind !== 'handover' && t.scope !== 'personal' && isActor(t, me) && isOpen(t, me.uid) && (!t.dueAt || vnDate(t.dueAt) <= vnDate(now() + 2 * 86400000))));
   const doneToday = d.tasks.filter((t) => isActor(t, me) && !isOpen(t, me.uid) && ((t.completedAt && vnDate(t.completedAt) === today) || (t.completions?.[me.uid] && vnDate(t.completions[me.uid]) === today))).length;
@@ -72,7 +73,7 @@ export function MyDaySections({ goTab }: { goTab: (k: string) => void }) {
                 icon="hand"
                 iconColor="indigo"
                 title={r.title}
-                sub={`${Object.keys(r.progress?.[me.uid]?.items || {}).length}/${r.items.length} việc${r.dueAt ? ` · Hạn ${dueLabel(r.dueAt)}` : ''}`}
+                sub={`${Object.keys(itemsOf(r, me.uid, d.rcMine[r.id])).length}/${r.items.length} việc${r.dueAt ? ` · Hạn ${dueLabel(r.dueAt)}` : ''}`}
                 chevron
                 onClick={() => nav.push(<RollcallDetailScreen id={r.id} />)}
               />

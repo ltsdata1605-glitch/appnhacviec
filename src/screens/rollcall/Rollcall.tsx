@@ -1,25 +1,30 @@
 // Điểm danh: nội dung (chữ, ảnh, video, link) + nhiều đầu việc; từng người tích đủ mới hoàn tất.
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { useDoc, useSession, useStoreData } from '../../state/session';
+import { useDoc, useSession, useStoreData, useWatch } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI, SheetHead } from '../../ui/Overlay';
-import { Avatar, Cell, Check, Empty, Group, Img, Loading, Pill, Ring, Section, Segmented, Switch } from '../../ui/controls';
+import { Avatar, Cell, Check, Empty, Group, Img, Loading, Pill, Ring, SearchBar, Section, Segmented, SkeletonList, Switch } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { MentionInput, MentionText } from '../../ui/Mention';
 import { api } from '../../lib/backend';
 import { compressImageFile } from '../../lib/image';
-import { closeRollcall, deleteRollcall, inAudience, nudgeRollcall, rollcallDone, saveErrorText, saveRollcall, toggleRollcallItem } from '../../lib/actions';
+import { closeRollcall, confirmAllRollcall, deleteRollcall, nudgeRollcall, saveErrorText, saveRollcall, toggleRollcallItem } from '../../lib/actions';
+import { doneAtOf, inAudience, isTarget, itemsOf, myPendingRollcalls, notDoneText, rollcallCount, rollcallDone, rollcallPeople } from '../../lib/rollcall';
+import { shareText } from '../../lib/cashExport';
+import { matches } from '../../lib/text';
 import { REMIND_OPTIONS } from '../../lib/constants';
 import { addDays, dueLabel, fromInputs, friendly, now, vnDate, vnTime } from '../../lib/time';
 import { PersonPicker, useActor } from '../shared';
 import { PhotoViewer } from '../../ui/PhotoViewer';
-import type { Media, Rollcall, RollcallAudience, UserProfile } from '../../lib/types';
+import type { Media, Rollcall, RollcallAudience, RollcallProgress, UserProfile } from '../../lib/types';
 
 export function audienceLabel(a: RollcallAudience, nameOf: (u: string) => string): string {
   switch (a.type) {
     case 'all':
       return 'Tất cả nhân viên, PG';
+    case 'everyone':
+      return 'Tất cả, kể cả quản lý';
     case 'department':
       return `Bộ phận ${a.value}`;
     case 'brand':
@@ -29,13 +34,11 @@ export function audienceLabel(a: RollcallAudience, nameOf: (u: string) => string
     case 'people':
       return (a.uids || []).length <= 2 ? (a.uids || []).map(nameOf).join(', ') : `${(a.uids || []).length} người`;
   }
+  return '';
 }
 
-/** Danh sách điểm danh mà người dùng cần làm (chưa hoàn tất, chưa đóng) */
-export function myPendingRollcalls(list: Rollcall[], me: UserProfile | null): Rollcall[] {
-  if (!me) return [];
-  return list.filter((r) => !r.closed && inAudience(r.audience, me) && !rollcallDone(r, me.uid));
-}
+/** Nhóm hiển thị của một người: bộ phận, PG theo hãng */
+const groupOf = (u: UserProfile) => (u.role === 'pg' ? `PG ${u.brand || ''}`.trim() : u.role === 'manager' ? 'Quản lý' : u.department || 'Chưa xếp bộ phận');
 
 /** Tự nhận diện liên kết trong nội dung */
 function Linkified({ text }: { text: string }) {
@@ -63,13 +66,14 @@ export function RollcallListScreen() {
   const me = s.profile;
   const canCreate = s.can('assign');
   const [seg, setSeg] = useState<'todo' | 'done' | 'closed'>('todo');
-  const mine = d.rollcalls.filter((r) => me && inAudience(r.audience, me));
   const list = useMemo(() => {
-    const base = canCreate ? d.rollcalls : mine;
+    const forMe = (r: Rollcall) => !!me && isTarget(r, me);
+    const doneMe = (r: Rollcall) => !!me && rollcallDone(r, me.uid, d.rcMine[r.id]);
+    const base = canCreate ? d.rollcalls : d.rollcalls.filter(forMe);
     if (seg === 'closed') return base.filter((r) => r.closed);
-    if (seg === 'done') return base.filter((r) => !r.closed && me && inAudience(r.audience, me) && rollcallDone(r, me.uid));
-    return base.filter((r) => !r.closed && (canCreate ? !(me && inAudience(r.audience, me) && rollcallDone(r, me.uid)) || r.createdBy === me?.uid : !rollcallDone(r, me!.uid)));
-  }, [d.rollcalls, mine, seg, canCreate, me]);
+    if (seg === 'done') return base.filter((r) => !r.closed && forMe(r) && doneMe(r));
+    return base.filter((r) => !r.closed && (canCreate ? !(forMe(r) && doneMe(r)) || r.createdBy === me?.uid : !doneMe(r)));
+  }, [d.rollcalls, d.rcMine, seg, canCreate, me]);
   const sorted = [...list].sort((a, b) => (a.dueAt || Infinity) - (b.dueAt || Infinity) || b.createdAt - a.createdAt);
 
   return (
@@ -89,7 +93,7 @@ export function RollcallListScreen() {
             value={seg}
             onChange={setSeg}
             options={[
-              { value: 'todo', label: 'Cần làm', count: myPendingRollcalls(d.rollcalls, me).length },
+              { value: 'todo', label: 'Cần làm', count: myPendingRollcalls(d.rollcalls, me, d.rcMine).length },
               { value: 'done', label: 'Đã xong' },
               { value: 'closed', label: 'Đã đóng' },
             ]}
@@ -120,21 +124,22 @@ function RollcallRow({ r, onClick }: { r: Rollcall; onClick: () => void }) {
   const s = useSession();
   const d = useStoreData();
   const me = s.profile;
-  const audience = d.active.filter((m) => inAudience(r.audience, m));
-  const done = audience.filter((m) => rollcallDone(r, m.uid)).length;
-  const mineItems = me ? Object.keys(r.progress?.[me.uid]?.items || {}).length : 0;
-  const forMe = !!me && inAudience(r.audience, me);
-  const overdue = r.dueAt && r.dueAt < now() && forMe && !rollcallDone(r, me!.uid);
+  const mine = d.rcMine[r.id];
+  const { done, total } = rollcallCount(r, d.active, d.leaves);
+  const forMe = !!me && isTarget(r, me);
+  const meDone = !!me && rollcallDone(r, me.uid, mine);
+  const mineItems = me ? Object.keys(itemsOf(r, me.uid, mine)).length : 0;
+  const overdue = r.dueAt && r.dueAt < now() && forMe && !meDone;
   return (
     <Cell
       leading={
         s.can('assign') ? (
-          <Ring value={done} total={audience.length || 1} size={40} width={5} color="var(--indigo)">
+          <Ring value={done} total={total || 1} size={40} width={5} color="var(--indigo)">
             <span className="t-cap2 semibold tnum">{done}</span>
           </Ring>
         ) : (
-          <span className={`cell-icon bg-${forMe && rollcallDone(r, me!.uid) ? 'green' : 'indigo'}`} style={{ width: 40, height: 40, borderRadius: 12 }}>
-            <Icon name={forMe && rollcallDone(r, me!.uid) ? 'check' : 'hand'} size={21} stroke={2} />
+          <span className={`cell-icon bg-${forMe && meDone ? 'green' : 'indigo'}`} style={{ width: 40, height: 40, borderRadius: 12 }}>
+            <Icon name={forMe && meDone ? 'check' : 'hand'} size={21} stroke={2} />
           </span>
         )
       }
@@ -143,8 +148,8 @@ function RollcallRow({ r, onClick }: { r: Rollcall; onClick: () => void }) {
       sub={
         <span className="row gap6 wrap">
           {r.dueAt && <span className={overdue ? 'c-red semibold' : ''}>{overdue ? 'Quá hạn · ' : 'Hạn '}{dueLabel(r.dueAt)}</span>}
-          {forMe && !rollcallDone(r, me!.uid) && <span>· {mineItems}/{r.items.length} việc</span>}
-          {s.can('assign') && <span>· {done}/{audience.length} người</span>}
+          {forMe && !meDone && <span>· {mineItems}/{r.items.length} việc</span>}
+          {s.can('assign') && <span>· {done}/{total} người</span>}
         </span>
       }
       chevron
@@ -161,25 +166,50 @@ export function RollcallDetailScreen({ id }: { id: string }) {
   const actor = useActor();
   const { data: r, loading } = useDoc<Rollcall>('rollcalls', id);
   const [viewer, setViewer] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
   const me = s.profile;
   if (loading) return <Page title="Điểm danh" large={false}><Loading /></Page>;
   if (!r) return <Page title="Điểm danh" large={false}><Empty icon="hand" title="Không tìm thấy" /></Page>;
 
-  const forMe = !!me && inAudience(r.audience, me);
-  const mine = r.progress?.[actor.uid];
-  const iDone = rollcallDone(r, actor.uid);
+  const mine = d.rcMine[r.id] || null;
+  const forMe = !!me && isTarget(r, me);
+  const myItems = itemsOf(r, actor.uid, mine);
+  const myDoneAt = doneAtOf(r, actor.uid, mine);
+  const iDone = !!myDoneAt;
+  const left = r.items.filter((it) => !myItems[it.id]).length;
   const manage = s.isManager || r.createdBy === actor.uid;
-  const audience = d.active.filter((m) => inAudience(r.audience, m));
-  const doneList = audience.filter((m) => rollcallDone(r, m.uid));
-  const notDone = audience.filter((m) => !rollcallDone(r, m.uid));
   const images = r.media.filter((m) => m.type === 'image');
   const videos = r.media.filter((m) => m.type === 'video');
   const links = r.media.filter((m) => m.type === 'link' || m.type === 'file');
+  const canTick = forMe && !r.closed;
 
   const toggle = async (itemId: string) => {
-    if (!forMe || r.closed) return;
-    const all = await toggleRollcallItem(r, itemId, actor);
-    if (all) ui.toast({ text: 'Đã điểm danh hoàn tất', icon: 'check', color: 'green' });
+    if (!canTick) return;
+    try {
+      const all = await toggleRollcallItem(r, itemId, actor, mine);
+      if (all) ui.toast({ text: 'Đã điểm danh hoàn tất', icon: 'check', color: 'green' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });
+    }
+  };
+
+  const confirmAll = async () => {
+    if (!canTick || !left) return;
+    const ok = await ui.confirm(
+      left === r.items.length ? `Xác nhận đã làm đủ ${left} việc?` : `Xác nhận ${left} việc còn lại?`,
+      r.items.filter((it) => !myItems[it.id]).map((it) => `• ${it.text}`).join('\n'),
+      'Xác nhận',
+    );
+    if (!ok) return;
+    setSaving(true);
+    try {
+      await confirmAllRollcall(r, actor, mine);
+      ui.toast({ text: 'Đã điểm danh hoàn tất', icon: 'check', color: 'green' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });
+    } finally {
+      setSaving(false);
+    }
   };
 
   const more = async () => {
@@ -207,6 +237,14 @@ export function RollcallDetailScreen({ id }: { id: string }) {
         manage ? (
           <button className="glass-btn icon" onClick={more} aria-label="Tuỳ chọn">
             <Icon name="ellipsis" size={22} />
+          </button>
+        ) : undefined
+      }
+      footer={
+        canTick && left > 0 ? (
+          <button className="btn" style={{ flex: 1 }} onClick={confirmAll} disabled={saving}>
+            {saving ? <span className="spinner" style={{ borderTopColor: '#fff' }} /> : <Icon name="checklist" size={19} stroke={2} />}
+            {left === r.items.length ? `Xác nhận tất cả ${left} việc` : `Xác nhận ${left} việc còn lại`}
           </button>
         ) : undefined
       }
@@ -270,12 +308,16 @@ export function RollcallDetailScreen({ id }: { id: string }) {
         </Section>
       )}
 
-      <Section title={`Việc cần xác nhận (${r.items.length})`} small footer={forMe ? (iDone ? undefined : 'Tích đủ tất cả việc để hoàn tất điểm danh.') : 'Bạn không nằm trong danh sách cần điểm danh.'}>
+      <Section
+        title={`Việc cần xác nhận (${r.items.length})`}
+        small
+        footer={forMe ? (iDone || r.closed ? undefined : 'Chạm từng việc để xác nhận, hoặc bấm nút bên dưới để xác nhận tất cả một lần.') : r.createdBy === actor.uid ? 'Bạn là người tạo, không cần tự điểm danh.' : 'Bạn không nằm trong danh sách cần điểm danh.'}
+      >
         <Group>
           {r.items.map((it, i) => {
-            const at = mine?.items?.[it.id];
+            const at = myItems[it.id];
             return (
-              <button key={it.id} className="cell rc-item" style={{ ['--sep-inset' as string]: '58px' }} onClick={() => toggle(it.id)} disabled={!forMe || !!r.closed}>
+              <button key={it.id} className="cell rc-item" style={{ ['--sep-inset' as string]: '58px' }} onClick={() => toggle(it.id)} disabled={!canTick}>
                 <Check on={!!at} color="green" />
                 <div className="cell-body">
                   <div className="cell-title" style={{ textDecoration: at ? 'line-through' : undefined, color: at ? 'var(--label-2)' : undefined }}>
@@ -293,55 +335,204 @@ export function RollcallDetailScreen({ id }: { id: string }) {
             <span className="notice-icon bg-green">
               <Icon name="check" size={18} stroke={2.4} />
             </span>
-            <div className="t-sub">Bạn đã điểm danh hoàn tất lúc {vnTime(mine!.doneAt!)}.</div>
+            <div className="t-sub">Bạn đã điểm danh hoàn tất lúc {vnTime(myDoneAt!)}.</div>
           </div>
         )}
       </Section>
 
-      {manage && (
-        <Section
-          title={`Hoàn tất ${doneList.length}/${audience.length}`}
-          small
-          action={notDone.length && !r.closed ? `Nhắc ${notDone.length} người` : undefined}
-          onAction={async () => {
-            await nudgeRollcall(r, actor, notDone.map((m) => m.uid));
-            ui.toast({ text: `Đã nhắc ${notDone.length} người`, icon: 'bell', color: 'orange' });
-          }}
-        >
-          <div className="card" style={{ paddingBottom: 12 }}>
-            <div className="bar">
-              <i style={{ width: `${audience.length ? (doneList.length / audience.length) * 100 : 0}%`, background: 'var(--green)' }} />
-            </div>
-          </div>
-          {notDone.length > 0 && (
-            <>
-              <div className="section-head" style={{ paddingTop: 14 }}>
-                <div className="h small">Chưa hoàn tất ({notDone.length})</div>
-              </div>
-              <Group>
-                {notDone.map((m) => {
-                  const n = Object.keys(r.progress?.[m.uid]?.items || {}).length;
-                  return <Cell key={m.uid} leading={<Avatar name={m.fullName} src={m.photoURL} size={32} />} sepInset={60} title={m.fullName} detail={`${n}/${r.items.length}`} />;
-                })}
-              </Group>
-            </>
-          )}
-          {doneList.length > 0 && (
-            <>
-              <div className="section-head" style={{ paddingTop: 14 }}>
-                <div className="h small">Đã hoàn tất ({doneList.length})</div>
-              </div>
-              <Group>
-                {doneList.map((m) => (
-                  <Cell key={m.uid} leading={<Avatar name={m.fullName} src={m.photoURL} size={32} />} sepInset={60} title={m.fullName} detail={friendly(r.progress[m.uid].doneAt!)} />
-                ))}
-              </Group>
-            </>
-          )}
-        </Section>
-      )}
+      {manage && <ProgressPanel r={r} />}
       {viewer !== null && <PhotoViewer photos={images.map((m) => ({ url: m.url, thumbUrl: m.thumbUrl || m.url, capturedAt: 0 }))} index={viewer} title={r.title} onClose={() => setViewer(null)} />}
     </Page>
+  );
+}
+
+type PFilter = 'todo' | 'done' | 'leave';
+
+/** Tiến độ cho quản lý: tổng quan, từng việc, từng người theo bộ phận, nhắc riêng, chép danh sách */
+function ProgressPanel({ r }: { r: Rollcall }) {
+  const s = useSession();
+  const d = useStoreData();
+  const ui = useUI();
+  const actor = useActor();
+  const progress = useWatch<RollcallProgress>('rollcallProgress', s.storeCode ? [['storeCode', '==', s.storeCode], ['rollcallId', '==', r.id]] : null, [r.id]);
+  const [filter, setFilter] = useState<PFilter>('todo');
+  const [q, setQ] = useState('');
+  const byUid = useMemo(() => new Map(progress.data.map((p) => [p.uid, p])), [progress.data]);
+  const { targets, onLeave: off } = rollcallPeople(r, d.active, d.leaves);
+  const itemsOfUser = (uid: string) => itemsOf(r, uid, byUid.get(uid));
+  const doneAtOfUser = (uid: string) => byUid.get(uid)?.doneAt || r.doneBy?.[uid] || r.progress?.[uid]?.doneAt || null;
+  const done = targets.filter((m) => doneAtOfUser(m.uid));
+  const notDone = targets.filter((m) => !doneAtOfUser(m.uid));
+  const pct = targets.length ? Math.round((done.length / targets.length) * 100) : 0;
+  const list = (filter === 'todo' ? notDone : filter === 'done' ? done : off).filter((m) => !q.trim() || matches(`${m.fullName} ${m.userCode || ''} ${groupOf(m)}`, q));
+  const groups = useMemo(() => {
+    const g = new Map<string, UserProfile[]>();
+    list.forEach((m) => g.set(groupOf(m), [...(g.get(groupOf(m)) || []), m]));
+    return [...g.entries()].sort((a, b) => a[0].localeCompare(b[0], 'vi'));
+  }, [list]);
+
+  const nudge = async (people: UserProfile[], label: string) => {
+    if (!people.length || r.closed) return;
+    try {
+      await nudgeRollcall(r, actor, people.map((m) => m.uid));
+      ui.toast({ text: `Đã nhắc ${label}`, icon: 'bell', color: 'orange' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa nhắc được', message: saveErrorText(e) });
+    }
+  };
+
+  const copyList = async () => {
+    const text = notDoneText(r, notDone, targets.length, groupOf);
+    const res = await shareText(text);
+    if (res === 'copied') ui.toast({ text: 'Đã chép danh sách chưa xong', icon: 'copy', color: 'green' });
+  };
+
+  const person = async (m: UserProfile) => {
+    const at = doneAtOfUser(m.uid);
+    const items = itemsOfUser(m.uid);
+    const v = await ui.actions(
+      [
+        ...(!at && !r.closed && filter !== 'leave' ? [{ label: `Nhắc riêng ${m.fullName}`, value: 'nudge', icon: 'bell' as const }] : []),
+        { label: 'Xem việc đã xác nhận', value: 'items', icon: 'checklist' as const },
+      ],
+      `${m.fullName} · ${at ? `xong ${vnTime(at)}` : `${Object.keys(items).length}/${r.items.length} việc`}`,
+    );
+    if (v === 'nudge') await nudge([m], m.fullName);
+    if (v === 'items')
+      ui.sheet((c) => (
+        <>
+          <SheetHead title={m.fullName} onCancel={c} />
+          <div className="sheet-body">
+            <Section small title={at ? `Hoàn tất lúc ${vnTime(at)} · ${friendly(at)}` : `Đã xác nhận ${Object.keys(items).length}/${r.items.length} việc`}>
+              <Group>
+                {r.items.map((it, i) => (
+                  <Cell key={it.id} leading={<Check on={!!items[it.id]} color="green" />} sepInset={58} title={`${i + 1}. ${it.text}`} sub={items[it.id] ? `Xác nhận ${vnTime(items[it.id])}` : 'Chưa xác nhận'} />
+                ))}
+              </Group>
+            </Section>
+          </div>
+        </>
+      ));
+  };
+
+  return (
+    <>
+      <Section title="Tiến độ" small>
+        <div className="card rc-sum">
+          <div className="row gap12" style={{ alignItems: 'center' }}>
+            <Ring value={done.length} total={targets.length || 1} size={64} width={7} color="var(--green)">
+              <span className="t-sub semibold tnum">{pct}%</span>
+            </Ring>
+            <div className="grow">
+              <div className="t-title3 tnum">
+                Hoàn tất {done.length}/{targets.length}
+              </div>
+              <div className="t-foot c2" style={{ marginTop: 2 }}>
+                {notDone.length ? `${notDone.length} người chưa xong` : 'Mọi người đã xong'}
+                {off.length ? ` · ${off.length} người nghỉ phép không tính` : ''}
+              </div>
+            </div>
+          </div>
+          {notDone.length > 0 && !r.closed && (
+            <div className="row gap8 mt12">
+              <button className="btn sm grow" onClick={() => nudge(notDone, `${notDone.length} người`)}>
+                <Icon name="bell" size={16} stroke={2.2} />
+                Nhắc {notDone.length} người
+              </button>
+              <button className="btn sm gray grow" onClick={copyList}>
+                <Icon name="copy" size={16} stroke={2.2} />
+                Chép danh sách
+              </button>
+            </div>
+          )}
+        </div>
+      </Section>
+
+      {r.items.length > 1 && (
+        <Section title="Từng việc" small>
+          <div className="card rc-items">
+            {r.items.map((it, i) => {
+              const n = targets.filter((m) => itemsOfUser(m.uid)[it.id]).length;
+              return (
+                <div key={it.id} className="rc-istat">
+                  <div className="row gap8">
+                    <span className="grow t-sub ellipsis">
+                      <span className="c2 tnum">{i + 1}. </span>
+                      {it.text}
+                    </span>
+                    <span className="t-sub semibold tnum">
+                      {n}/{targets.length}
+                    </span>
+                  </div>
+                  <div className="bar" style={{ marginTop: 6 }}>
+                    <i style={{ width: `${targets.length ? (n / targets.length) * 100 : 0}%`, background: 'var(--green)' }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Section>
+      )}
+
+      <Section title="Từng người" small>
+        <div className="header-pills" style={{ paddingBottom: 8 }}>
+          <Segmented
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: 'todo', label: `Chưa xong ${notDone.length}`, dot: notDone.length ? 'orange' : undefined },
+              { value: 'done', label: `Đã xong ${done.length}` },
+              ...(off.length ? [{ value: 'leave' as const, label: `Nghỉ phép ${off.length}` }] : []),
+            ]}
+          />
+        </div>
+        {targets.length + off.length > 12 && (
+          <div style={{ padding: '0 16px 10px' }}>
+            <SearchBar value={q} onChange={setQ} placeholder="Tìm tên, mã nhân viên, bộ phận" />
+          </div>
+        )}
+        {progress.loading && !progress.data.length ? (
+          <SkeletonList rows={3} title={false} />
+        ) : !list.length ? (
+          <div className="t-sub c2 center" style={{ padding: '18px 20px' }}>
+            {q ? 'Không tìm thấy' : filter === 'todo' ? 'Mọi người đã hoàn tất' : filter === 'done' ? 'Chưa ai hoàn tất' : 'Không ai nghỉ phép'}
+          </div>
+        ) : (
+          groups.map(([g, people]) => (
+            <div key={g} className="rc-group">
+              <div className="section-head" style={{ paddingTop: 10 }}>
+                <div className="h small">
+                  {g} · {people.length}
+                </div>
+                {filter === 'todo' && !r.closed && (
+                  <button className="action" onClick={() => nudge(people, `${people.length} người ${g}`)}>
+                    Nhắc {people.length}
+                  </button>
+                )}
+              </div>
+              <Group>
+                {people.map((m) => {
+                  const at = doneAtOfUser(m.uid);
+                  const n = Object.keys(itemsOfUser(m.uid)).length;
+                  return (
+                    <Cell
+                      key={m.uid}
+                      leading={<Avatar name={m.fullName} src={m.photoURL} size={32} />}
+                      sepInset={60}
+                      title={m.fullName}
+                      sub={filter === 'leave' ? 'Nghỉ phép, không tính' : at ? `Xong ${vnTime(at)} · ${friendly(at)}` : n ? `Đã xác nhận ${n}/${r.items.length} việc` : 'Chưa xác nhận việc nào'}
+                      detail={filter === 'todo' ? `${n}/${r.items.length}` : undefined}
+                      chevron
+                      onClick={() => person(m)}
+                    />
+                  );
+                })}
+              </Group>
+            </div>
+          ))
+        )}
+      </Section>
+    </>
   );
 }
 
@@ -372,6 +563,7 @@ export function RollcallEditor({ close, rc }: { close: () => void; rc?: Rollcall
     const v = await ui.actions(
       [
         { label: 'Tất cả nhân viên, PG', value: 'all' },
+        { label: 'Tất cả, kể cả quản lý', value: 'everyone' },
         { label: 'Tất cả nhân viên', value: 'role:staff' },
         { label: 'Tất cả PG', value: 'role:pg' },
         ...store.departments.filter((x) => x !== 'PG').map((x) => ({ label: `Bộ phận ${x}`, value: `department:${x}` })),
@@ -381,7 +573,7 @@ export function RollcallEditor({ close, rc }: { close: () => void; rc?: Rollcall
       'Ai cần điểm danh?',
     );
     if (!v) return;
-    if (v === 'all') setAudience({ type: 'all' });
+    if (v === 'all' || v === 'everyone') setAudience({ type: v });
     else if (v === 'people')
       ui.sheet((c) => <PersonPicker title="Người cần điểm danh" people={d.active} selected={audience.uids || []} multi close={c} onDone={(u) => setAudience({ type: 'people', uids: u })} />);
     else {
@@ -460,7 +652,7 @@ export function RollcallEditor({ close, rc }: { close: () => void; rc?: Rollcall
     }
   };
 
-  const audienceCount = d.active.filter((m) => inAudience(audience, m)).length;
+  const audienceCount = d.active.filter((m) => inAudience(audience, m, rc?.createdBy || actor.uid)).length;
 
   return (
     <>
@@ -528,7 +720,11 @@ export function RollcallEditor({ close, rc }: { close: () => void; rc?: Rollcall
           </div>
         </Section>
 
-        <Section title="Người điểm danh và hạn chót" small footer={audienceCount === 0 ? 'Nhóm này chưa có ai trong kho. Vẫn tạo được, người được duyệt vào kho sau sẽ thấy ngay.' : undefined}>
+        <Section
+          title="Người điểm danh và hạn chót"
+          small
+          footer={audienceCount === 0 ? 'Nhóm này chưa có ai trong kho. Vẫn tạo được, người được duyệt vào kho sau sẽ thấy ngay.' : 'Người tạo không cần tự điểm danh. Người nghỉ phép được duyệt vào ngày hạn chót không bị tính, không bị nhắc.'}
+        >
           <div className="group">
             <Cell icon="people" iconColor="indigo" title="Ai cần điểm danh" detail={`${audienceLabel(audience, d.nameOf)} (${audienceCount})`} chevron onClick={pickAudience} />
             <Cell icon="calendar" iconColor="red" title="Có hạn chót" trailing={<Switch checked={hasDue} onChange={setHasDue} label="Có hạn chót" />} />

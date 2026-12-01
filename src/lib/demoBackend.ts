@@ -133,6 +133,23 @@ export async function createDemoBackend(): Promise<Backend> {
     c[id] = d;
   };
 
+  // Giả lập máy chủ: cộng tiến độ điểm danh của từng người vào doneBy của điểm danh
+  const aggregateProgress = (pid: string) => {
+    const p = colOf('rollcallProgress')[pid] as unknown as { rollcallId: string; uid: string; items: Record<string, number>; doneAt: number | null } | undefined;
+    if (!p) return;
+    const rc = colOf('rollcalls')[p.rollcallId] as unknown as { items: { id: string }[]; doneBy?: Record<string, number> } | undefined;
+    if (!rc) return;
+    const complete = rc.items.length > 0 && rc.items.every((i) => p.items?.[i.id]);
+    const doneAt = complete ? p.doneAt || Math.max(...rc.items.map((i) => p.items[i.id])) : null;
+    (p as { doneAt: number | null }).doneAt = doneAt;
+    const doneBy = { ...(rc.doneBy || {}) };
+    if (doneAt) doneBy[p.uid] = doneAt;
+    else delete doneBy[p.uid];
+    rc.doneBy = doneBy;
+    emit('rollcalls');
+    emit('rollcallProgress');
+  };
+
   const backend: Backend = {
     mode: 'demo',
     onAuth(cb) {
@@ -174,6 +191,7 @@ export async function createDemoBackend(): Promise<Backend> {
     async set(col, id, data, merge) {
       doSet(col, id, data, merge);
       emit(col);
+      if (col === 'rollcallProgress') aggregateProgress(id);
       // Giả lập app Cầu nối: nhận lệnh, in, xoá nội dung đã mã hoá
       if (col === 'printJobs' && data.status === 'queued') {
         const step = (patch: Record<string, unknown>, ms: number) =>
@@ -189,6 +207,7 @@ export async function createDemoBackend(): Promise<Backend> {
     async update(col, id, patch) {
       doUpdate(col, id, patch);
       emit(col);
+      if (col === 'rollcallProgress') aggregateProgress(id);
     },
     async remove(col, id) {
       delete colOf(col)[id];

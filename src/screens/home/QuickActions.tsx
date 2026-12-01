@@ -4,7 +4,8 @@ import { useUI } from '../../ui/Overlay';
 import { Section } from '../../ui/controls';
 import { CashCountScreen } from '../cash/CashCount';
 import { HandoverSheet } from '../handover/Handover';
-import { RollcallListScreen, QuickTile, myPendingRollcalls } from '../rollcall/Rollcall';
+import { RollcallListScreen, QuickTile } from '../rollcall/Rollcall';
+import { myPendingRollcalls } from '../../lib/rollcall';
 import { TaskEditor } from '../tasks/TaskEditor';
 import { SalesScreen } from '../sales/Sales';
 import { AccountSlipScreen } from '../print/AccountSlip';
@@ -15,7 +16,7 @@ export function QuickActions() {
   const d = useStoreData();
   const nav = useNav();
   const ui = useUI();
-  const pending = myPendingRollcalls(d.rollcalls, s.profile).length;
+  const pending = myPendingRollcalls(d.rollcalls, s.profile, d.rcMine).length;
   return (
     <Section>
       <div className="quick">

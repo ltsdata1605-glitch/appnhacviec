@@ -93,7 +93,11 @@ async function trigger(fn) {
   await put('tasks/high', { ...base, title: 'Cao chưa xem', priority: 'high', dueAt: null, createdAt: now - 20 * 60000 });
   await put('tasks/highNew', { ...base, title: 'Cao mới giao', priority: 'high', dueAt: null, createdAt: now - 2 * 60000 });
   await put('rollcalls/rcSoon', { storeCode: '930', title: 'Điểm danh sắp hạn', body: '', media: [], items: [{ id: 'i1', text: 'A' }], audience: { type: 'all' }, dueAt: now + 20 * 60000, remindBefore: 30, progress: {}, createdBy: 'm930', createdAt: now - 3600000, reminded: {} });
-  await put('rollcalls/rcLate', { storeCode: '930', title: 'Điểm danh quá hạn', body: '', media: [], items: [{ id: 'i1', text: 'A' }], audience: { type: 'all' }, dueAt: now - 10 * 60000, remindBefore: 30, progress: { m930: { items: { i1: now }, doneAt: now, name: 'QL' } }, createdBy: 'm930', createdAt: now - 3600000, reminded: { before: true } });
+  await put('rollcalls/rcLate', { storeCode: '930', title: 'Điểm danh quá hạn', body: '', media: [], items: [{ id: 'i1', text: 'A' }], audience: { type: 'all' }, dueAt: now - 10 * 60000, remindBefore: 30, progress: { m930: { items: { i1: now }, doneAt: now, name: 'QL' } }, doneBy: { s930c: now - 20 * 60000 }, createdBy: 'm930', createdAt: now - 3600000, reminded: { before: true } });
+  // Điểm danh: một người nghỉ phép đúng ngày hạn chót, một người đã xong (kiểu mới, máy chủ ghi doneBy)
+  await put('users/s930b', { uid: 's930b', email: 's930b@test.vn', fullName: 'Nghỉ Phép Ba', role: 'staff', status: 'active', storeCode: '930', department: 'Kho', createdAt: now - 864e5 * 10, approvedAt: now - 864e5 * 10 });
+  await put('users/s930c', { uid: 's930c', email: 's930c@test.vn', fullName: 'Đã Xong Ba', role: 'staff', status: 'active', storeCode: '930', department: 'Kho', createdAt: now - 864e5 * 10, approvedAt: now - 864e5 * 10 });
+  await put('leaves/lv930b', { storeCode: '930', uid: 's930b', date: vnDate(now - 10 * 60000), status: 'approved', reason: 'Nghỉ' });
   await put('taskTemplates/tplA', {
     storeCode: '930', title: 'Kiểm quỹ đầu ca', scope: 'department', department: 'Kho', priority: 'normal', checklist: ['Đếm tiền'],
     requirePhoto: false, requireApproval: false, completionMode: 'any', remindBefore: 15, recurrence: { type: 'daily', time: '08:30' }, active: true, lastGenerated: null, createdBy: 'm930', createdAt: now,
@@ -144,6 +148,10 @@ async function trigger(fn) {
   check('Báo nhân viên điểm danh đã quá hạn (Khẩn)', s.some((n) => n.title === 'Đã hết hạn điểm danh' && n.level === 'urgent'));
   check('Báo quản lý danh sách chưa điểm danh', m.some((n) => /chưa điểm danh/.test(n.title) && n.body.includes('Nhân Viên Ba')));
   check('Không nhắc người đã điểm danh xong', !m.some((n) => n.title === 'Đã hết hạn điểm danh'));
+  check('Điểm danh: không nhắc người nghỉ phép ngày hạn chót', !(await notesOf('s930b')).some((n) => /điểm danh/i.test(n.title)));
+  check('Điểm danh: không nhắc người đã xong (máy chủ ghi doneBy)', !(await notesOf('s930c')).some((n) => n.link === 'rollcall:rcLate'));
+  check('Điểm danh: vẫn nhắc người đó ở điểm danh khác chưa xong', (await notesOf('s930c')).some((n) => n.link === 'rollcall:rcSoon'));
+  check('Báo quản lý chỉ người chưa xong thật', m.some((n) => /chưa điểm danh/.test(n.title) && !n.body.includes('Nghỉ Phép Ba') && !n.body.includes('Đã Xong Ba')));
   const before = s.length;
   await trigger('every5Minutes');
   await sleep(300);

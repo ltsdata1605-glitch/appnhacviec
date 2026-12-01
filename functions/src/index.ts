@@ -417,15 +417,30 @@ interface RollcallDoc {
   audience: { type: string; value?: string | null; uids?: string[] };
   dueAt: number | null;
   remindBefore: number | null;
+  /** Kiểu cũ: tiến độ chung trong điểm danh */
   progress?: Record<string, { doneAt?: number | null }>;
+  /** Kiểu mới: máy chủ cộng từ rollcallProgress */
+  doneBy?: Record<string, number>;
   createdBy: string;
   closed?: boolean;
   reminded?: { before?: boolean; due?: boolean };
 }
 
-function inAudience(a: RollcallDoc['audience'], u: User): boolean {
+interface RollcallProgressDoc {
+  rollcallId: string;
+  storeCode: string;
+  uid: string;
+  items?: Record<string, number>;
+  doneAt?: number | null;
+}
+
+/** Giống app: "Tất cả nhân viên, PG" không gồm quản lý; người tạo không phải tự điểm danh */
+function inAudience(a: RollcallDoc['audience'], u: User, createdBy?: string): boolean {
+  if (createdBy && u.uid === createdBy && a.type !== 'people') return false;
   switch (a.type) {
     case 'all':
+      return u.role !== 'manager';
+    case 'everyone':
       return true;
     case 'department':
       return u.department === a.value;
@@ -440,6 +455,64 @@ function inAudience(a: RollcallDoc['audience'], u: User): boolean {
   }
 }
 
+const rcDone = (r: RollcallDoc, uid: string) => !!(r.doneBy?.[uid] || r.progress?.[uid]?.doneAt);
+
+/** Hoàn tất khi đã xác nhận đủ mọi việc hiện có của điểm danh */
+function completeAt(items: RollcallDoc['items'], got: Record<string, number> | undefined, claimed?: number | null): number | null {
+  if (!items.length || !got || !items.every((i) => got[i.id])) return null;
+  return claimed || Math.max(...items.map((i) => got[i.id]));
+}
+
+/**
+ * Mỗi người lưu tiến độ vào bản ghi riêng (rollcallProgress), không tranh nhau một bản ghi khi cả kho cùng bấm.
+ * Máy chủ kiểm lại đã đủ việc chưa rồi ghi ai đã xong vào doneBy của điểm danh (chỉ đổi khi một người xong hoặc bỏ xong).
+ */
+export const onRollcallProgressWritten = onDocumentWritten('rollcallProgress/{pid}', async (event) => {
+  const after = event.data?.after;
+  const before = event.data?.before;
+  const d = after?.exists ? (after.data() as RollcallProgressDoc) : null;
+  const b = before?.exists ? (before.data() as RollcallProgressDoc) : null;
+  const ref0 = d || b;
+  if (!ref0) return;
+  const rref = db.doc(`rollcalls/${ref0.rollcallId}`);
+  const rc = await rref.get();
+  if (!rc.exists) {
+    if (after?.exists) await after.ref.delete();
+    return;
+  }
+  const r = rc.data() as RollcallDoc;
+  const doneAt = d ? completeAt(r.items || [], d.items, d.doneAt) : null;
+  if (d && (d.doneAt ?? null) !== doneAt) await after!.ref.update({ doneAt });
+  const cur = r.doneBy?.[ref0.uid] ?? null;
+  if (cur !== doneAt) await rref.update({ [`doneBy.${ref0.uid}`]: doneAt ?? FieldValue.delete() });
+});
+
+/** Sửa danh sách việc thì tính lại ai đã xong; xoá điểm danh thì xoá tiến độ đi kèm */
+export const onRollcallWritten = onDocumentWritten('rollcalls/{id}', async (event) => {
+  const id = event.params.id;
+  const after = event.data?.after;
+  const before = event.data?.before;
+  const progress = () => db.collection('rollcallProgress').where('rollcallId', '==', id).get();
+  if (!after?.exists) {
+    const snap = await progress();
+    for (const doc of snap.docs) await doc.ref.delete();
+    return;
+  }
+  const a = after.data() as RollcallDoc;
+  const b = before?.exists ? (before.data() as RollcallDoc) : null;
+  const ids = (r: RollcallDoc | null) => (r?.items || []).map((i) => i.id).join('|');
+  if (!b || ids(a) === ids(b)) return;
+  const snap = await progress();
+  const doneBy: Record<string, number> = {};
+  for (const doc of snap.docs) {
+    const p = doc.data() as RollcallProgressDoc;
+    const doneAt = completeAt(a.items || [], p.items, null);
+    if ((p.doneAt ?? null) !== doneAt) await doc.ref.update({ doneAt });
+    if (doneAt) doneBy[p.uid] = doneAt;
+  }
+  await after.ref.update({ doneBy });
+});
+
 async function rollcallReminders(now: number) {
   const snap = await db.collection('rollcalls').where('dueAt', '>=', now - 2 * 3600000).where('dueAt', '<=', now + 26 * 3600000).get();
   for (const doc of snap.docs) {
@@ -447,7 +520,10 @@ async function rollcallReminders(now: number) {
     if (r.closed || !r.dueAt) continue;
     const rm = r.reminded || {};
     const list = await members(r.storeCode);
-    const pending = list.filter((u) => inAudience(r.audience, u) && !r.progress?.[u.uid]?.doneAt);
+    // Người nghỉ phép được duyệt vào ngày hạn chót: không tính, không nhắc
+    const leaveSnap = await db.collection('leaves').where('storeCode', '==', r.storeCode).where('date', '==', vnDate(r.dueAt)).get();
+    const off = new Set(leaveSnap.docs.map((l) => l.data() as Leave).filter((l) => l.status === 'approved').map((l) => l.uid));
+    const pending = list.filter((u) => inAudience(r.audience, u, r.createdBy) && !off.has(u.uid) && !rcDone(r, u.uid));
     const time = new Date(r.dueAt + VN).toISOString().slice(11, 16);
     const patch: Record<string, boolean> = {};
     if (r.remindBefore && !rm.before && now >= r.dueAt - r.remindBefore * 60000 && now < r.dueAt) {

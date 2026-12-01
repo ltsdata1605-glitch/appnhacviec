@@ -7,6 +7,7 @@ import { isActor } from './tasks';
 import { extractMentions } from './mentions';
 import { reportId } from './reports';
 import { contribOf, sumAggs } from './sales';
+import { isTarget, itemsOf } from './rollcall';
 import type {
   Activity,
   Area,
@@ -18,6 +19,7 @@ import type {
   Leave,
   NotifyLevel,
   Rollcall,
+  RollcallProgress,
   Photo,
   Post,
   Priority,
@@ -617,63 +619,84 @@ export async function submitHandover(storeCode: string, by: Actor, shift: string
 }
 
 // ---------------- Điểm danh ----------------
-export function inAudience(a: Rollcall['audience'], u: UserProfile): boolean {
-  if (u.status !== 'active') return false;
-  switch (a.type) {
-    case 'all':
-      return true;
-    case 'department':
-      return u.department === a.value;
-    case 'brand':
-      return u.role === 'pg' && u.brand === a.value;
-    case 'role':
-      return u.role === a.value;
-    case 'people':
-      return (a.uids || []).includes(u.uid);
-  }
-}
+export { inAudience, rollcallDone } from './rollcall';
 
-export function rollcallDone(rc: Rollcall, uid: string): boolean {
-  return !!rc.progress?.[uid]?.doneAt;
-}
+/** Phần quản lý được sửa; tiến độ (doneBy, progress) không bao giờ ghi đè từ máy người sửa */
+const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'remindBefore', 'reminded'] as const;
 
 export async function saveRollcall(rc: Partial<Rollcall> & { storeCode: string }, by: Actor, members: UserProfile[], newId?: string) {
   const t = now();
   const isNew = !rc.id;
   const id = rc.id || newId || api().newId();
+  const mentions = extractMentions(rc.body || '', members);
+  if (!isNew) {
+    const patch: Record<string, unknown> = { mentions, updatedAt: t };
+    for (const k of RC_EDITABLE) if (rc[k] !== undefined) patch[k] = rc[k];
+    await api().update('rollcalls', id, patch);
+    return id;
+  }
   const data = {
     media: [],
     items: [],
-    progress: {},
     remindBefore: 60,
     ...rc,
     id,
-    mentions: extractMentions(rc.body || '', members),
-    createdBy: rc.createdBy || by.uid,
-    createdByName: rc.createdByName || by.name,
-    createdAt: rc.createdAt || t,
+    doneBy: {},
+    mentions,
+    createdBy: by.uid,
+    createdByName: by.name,
+    createdAt: t,
     updatedAt: t,
-    reminded: isNew ? {} : rc.reminded || {},
+    reminded: {},
   };
   await api().set('rollcalls', id, data as Record<string, unknown>);
-  if (isNew) {
-    const audience = members.filter((m) => inAudience(data.audience as Rollcall['audience'], m)).map((m) => m.uid);
-    const due = data.dueAt ? ` · Hạn ${dueText(data.dueAt as number)}` : '';
-    await notify(audience, rc.storeCode, by, { title: `Điểm danh mới · ${data.title}`, body: `${(data.items as unknown[]).length} việc cần xác nhận${due}`, link: `rollcall:${id}`, level: 'high' });
-    const extra = (data.mentions as string[]).filter((u) => !audience.includes(u));
-    if (extra.length) await notifyMentions(extra, rc.storeCode, by, `điểm danh “${data.title}”`, (data.body as string) || '', `rollcall:${id}`);
-  }
+  const audience = members.filter((m) => inAudienceOf(data as unknown as Rollcall, m)).map((m) => m.uid);
+  const due = data.dueAt ? ` · Hạn ${dueText(data.dueAt as number)}` : '';
+  await notify(audience, rc.storeCode, by, { title: `Điểm danh mới · ${data.title}`, body: `${(data.items as unknown[]).length} việc cần xác nhận${due}`, link: `rollcall:${id}`, level: 'high' });
+  const extra = mentions.filter((u) => !audience.includes(u));
+  if (extra.length) await notifyMentions(extra, rc.storeCode, by, `điểm danh “${data.title}”`, (data.body as string) || '', `rollcall:${id}`);
   return id;
 }
 
-export async function toggleRollcallItem(rc: Rollcall, itemId: string, by: Actor) {
-  const mine = rc.progress?.[by.uid] || { items: {}, name: by.name };
-  const items = { ...mine.items };
-  if (items[itemId]) delete items[itemId];
-  else items[itemId] = now();
+const inAudienceOf = (rc: Rollcall, u: UserProfile) => isTarget(rc, u);
+export const progressId = (rcId: string, uid: string) => `${rcId}_${uid}`;
+
+/**
+ * Tích / bỏ tích một việc. Mỗi người ghi vào bản ghi tiến độ của riêng mình (rollcallProgress):
+ * trăm người cùng bấm lúc giao ca cũng không tranh nhau một bản ghi, máy người khác không phải tải lại.
+ */
+export async function toggleRollcallItem(rc: Rollcall, itemId: string, by: Actor, mine?: RollcallProgress | null) {
+  const items = { ...itemsOf(rc, by.uid, mine) };
+  const on = !items[itemId];
+  if (on) items[itemId] = now();
+  else delete items[itemId];
   const allDone = rc.items.every((i) => items[i.id]);
-  await api().update('rollcalls', rc.id, { [`progress.${by.uid}`]: { items, name: by.name, doneAt: allDone ? now() : null } });
+  const doneAt = allDone ? now() : null;
+  const id = progressId(rc.id, by.uid);
+  if (mine) await api().update('rollcallProgress', id, { [`items.${itemId}`]: on ? items[itemId] : F.del(), doneAt, updatedAt: now() });
+  else await writeProgress(rc, by, items, doneAt);
   return allDone;
+}
+
+/** Xác nhận một lần tất cả việc còn lại (một lần lưu) */
+export async function confirmAllRollcall(rc: Rollcall, by: Actor, mine?: RollcallProgress | null) {
+  const t = now();
+  const items = { ...itemsOf(rc, by.uid, mine) };
+  for (const i of rc.items) if (!items[i.id]) items[i.id] = t;
+  await writeProgress(rc, by, items, t);
+}
+
+function writeProgress(rc: Rollcall, by: Actor, items: Record<string, number>, doneAt: number | null) {
+  return api().set('rollcallProgress', progressId(rc.id, by.uid), {
+    rollcallId: rc.id,
+    storeCode: rc.storeCode,
+    uid: by.uid,
+    name: by.name.slice(0, 80),
+    items,
+    doneAt,
+    rcCreatedAt: rc.createdAt,
+    updatedAt: now(),
+  });
 }
 
 export async function nudgeRollcall(rc: Rollcall, by: Actor, uids: string[]) {
@@ -684,6 +707,7 @@ export async function closeRollcall(rc: Rollcall, closed: boolean) {
   await api().update('rollcalls', rc.id, { closed, updatedAt: now() });
 }
 
+/** Xoá điểm danh; máy chủ tự xoá các bản ghi tiến độ đi kèm */
 export async function deleteRollcall(rc: Rollcall) {
   for (const m of rc.media) if (m.path) await api().removeFile(m.path);
   await api().remove('rollcalls', rc.id);

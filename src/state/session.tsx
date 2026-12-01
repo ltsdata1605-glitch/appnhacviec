@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, type Where } from '../lib/backend';
 import { addDays, now, syncServerTime, vnDate } from '../lib/time';
-import type { AppNotification, Area, AuthUser, Leave, Permissions, Post, Report, Rollcall, Store, Task, UserProfile } from '../lib/types';
+import type { AppNotification, Area, AuthUser, Leave, Permissions, Post, Report, Rollcall, RollcallProgress, Store, Task, UserProfile } from '../lib/types';
 
 export interface Session {
   ready: boolean;
@@ -219,6 +219,8 @@ export interface StoreData {
   reports: Report[]; // ~35 ngày gần nhất
   posts: Post[];
   rollcalls: Rollcall[];
+  /** Tiến độ điểm danh của chính mình, theo id điểm danh */
+  rcMine: Record<string, RollcallProgress>;
   notifications: AppNotification[];
   loading: boolean;
   byUid: (uid?: string | null) => UserProfile | undefined;
@@ -255,6 +257,7 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
   const myReports = useWatch<Report>('reports', code && uid && !reviewer ? [['storeCode', '==', code], ['uid', '==', uid], ['date', '>=', sinceDate]] : null);
   const posts = useWatch<Post>('posts', code ? [['storeCode', '==', code]] : null);
   const rollcalls = useWatch<Rollcall>('rollcalls', code ? [['storeCode', '==', code], ['createdAt', '>=', since - 15 * 86400000]] : null);
+  const rcMine = useWatch<RollcallProgress>('rollcallProgress', code && uid ? [['storeCode', '==', code], ['uid', '==', uid], ['rcCreatedAt', '>=', since - 15 * 86400000]] : null, [uid]);
   const notifications = useWatch<AppNotification>('notifications', uid ? [['uid', '==', uid], ['createdAt', '>=', notifSince]] : null, [uid]);
 
   const value = useMemo<StoreData>(() => {
@@ -273,6 +276,7 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
       reports: reviewer ? allReports.data : myReports.data,
       posts: posts.data,
       rollcalls: rollcalls.data,
+      rcMine: Object.fromEntries(rcMine.data.map((p) => [p.rollcallId, p])),
       notifications: notifications.data.sort((a, b) => b.createdAt - a.createdAt),
       // Đang tải lần đầu: hiện khung chờ thay cho "không có dữ liệu"
       loading:
@@ -285,7 +289,7 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
       byUid: (id) => (id ? map.get(id) : undefined),
       nameOf: (id) => (id ? map.get(id)?.fullName || 'Không rõ' : ''),
     };
-  }, [members, transfers, areas, leaves, allTasks, sharedTasks, myTasks, createdTasks, allReports, myReports, posts, rollcalls, notifications, s.isManager, reviewer, code]);
+  }, [members, transfers, areas, leaves, allTasks, sharedTasks, myTasks, createdTasks, allReports, myReports, posts, rollcalls, rcMine, notifications, s.isManager, reviewer, code]);
 
   return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;
 }

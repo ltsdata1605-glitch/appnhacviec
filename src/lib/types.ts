@@ -325,7 +325,8 @@ export interface Media {
 }
 
 export interface RollcallAudience {
-  type: 'all' | 'department' | 'brand' | 'role' | 'people';
+  // all: nhân viên + PG (không gồm quản lý) · everyone: kể cả quản lý
+  type: 'all' | 'everyone' | 'department' | 'brand' | 'role' | 'people';
   value?: string | null;
   uids?: string[];
 }
@@ -340,7 +341,10 @@ export interface Rollcall {
   audience: RollcallAudience;
   dueAt: number | null;
   remindBefore: number | null; // phút
-  progress: Record<string, { items: Record<string, number>; doneAt?: number | null; name: string }>;
+  /** Kiểu cũ: tiến độ của mọi người nằm chung trong điểm danh. Bản mới lưu mỗi người một bản ghi rollcallProgress. */
+  progress?: Record<string, { items: Record<string, number>; doneAt?: number | null; name: string }>;
+  /** Ai đã hoàn tất, lúc nào: máy chủ cộng từ rollcallProgress (app không tự ghi) */
+  doneBy?: Record<string, number>;
   mentions?: string[];
   createdBy: string;
   createdByName: string;
@@ -348,6 +352,19 @@ export interface Rollcall {
   updatedAt: number;
   closed?: boolean;
   reminded?: { before?: boolean; due?: boolean };
+}
+
+/** Tiến độ điểm danh của một người: rollcallProgress/{rollcallId}_{uid} */
+export interface RollcallProgress {
+  id: string;
+  rollcallId: string;
+  storeCode: string;
+  uid: string;
+  name: string;
+  items: Record<string, number>; // id việc → lúc xác nhận
+  doneAt: number | null;
+  rcCreatedAt: number; // để lọc theo thời gian cùng điểm danh
+  updatedAt: number;
 }
 
 // ---------------- Báo cáo khai thác ----------------

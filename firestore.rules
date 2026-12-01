@@ -322,6 +322,28 @@ service cloud.firestore {
       allow delete: if isManagerOf(resource.data.storeCode) || (can(resource.data.storeCode, 'assign') && resource.data.createdBy == request.auth.uid);
     }
 
+    // Tiến độ điểm danh: mỗi người một bản ghi {rollcallId}_{uid}, chỉ chính người đó ghi.
+    // Máy chủ tự cộng ai đã xong vào doneBy của điểm danh.
+    match /rollcallProgress/{pid} {
+      function validProg(d) {
+        return d.keys().hasOnly(['id', 'rollcallId', 'storeCode', 'uid', 'name', 'items', 'doneAt', 'rcCreatedAt', 'updatedAt'])
+          && d.uid == request.auth.uid && pid == d.rollcallId + '_' + d.uid
+          && d.items is map && d.items.size() <= 100
+          && d.name is string && d.name.size() <= 80
+          && (d.doneAt == null || d.doneAt is int)
+          && d.rcCreatedAt is int && d.updatedAt is int;
+      }
+      function rcOf(d) { return get(/databases/$(database)/documents/rollcalls/$(d.rollcallId)).data; }
+      allow read: if (inStore(resource.data.storeCode) && resource.data.uid == request.auth.uid) || can(resource.data.storeCode, 'assign');
+      // Theo dõi bản ghi của mình trước khi tạo
+      allow get: if signedIn() && resource == null;
+      allow create, update: if validProg(request.resource.data) && inStore(request.resource.data.storeCode)
+        && rcOf(request.resource.data).storeCode == request.resource.data.storeCode
+        && rcOf(request.resource.data).get('closed', false) != true
+        && (resource == null || (resource.data.uid == request.auth.uid && resource.data.rollcallId == request.resource.data.rollcallId && resource.data.storeCode == request.resource.data.storeCode));
+      allow delete: if can(resource.data.storeCode, 'assign');
+    }
+
     // ---------- Thông báo ----------
     match /notifications/{id} {
       allow read, delete: if signedIn() && resource.data.uid == request.auth.uid;

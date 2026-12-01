@@ -2079,3 +2079,19 @@ html.ig-on body {
     animation: none;
   }
 }
+
+/* ---------- Điểm danh: tiến độ cho quản lý ---------- */
+.rc-sum .ring,
+.rc-sum svg {
+  flex: none;
+}
+.rc-items {
+  display: grid;
+  gap: 12px;
+}
+.rc-istat .bar {
+  height: 6px;
+}
+.rc-group + .rc-group {
+  margin-top: 2px;
+}

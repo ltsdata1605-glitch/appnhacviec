@@ -16,7 +16,7 @@ import { ReportDetailScreen } from '../reports/ReportDetail';
 import { AreasScreen } from '../people/Areas';
 import { QuickActions } from './QuickActions';
 import { RollcallDetailScreen } from '../rollcall/Rollcall';
-import { inAudience, rollcallDone } from '../../lib/actions';
+import { rollcallCount } from '../../lib/rollcall';
 import { MyDaySections, useMyPendingCount } from './Today';
 
 /** Quản lý chuyển giữa toàn kho và việc của riêng mình (báo cáo 8NTTT, việc được giao, điểm danh…) */
@@ -60,10 +60,7 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
   const overdueTasks = sortTasks(d.tasks.filter((t) => isOpen(t) && taskState(t) === 'overdue'));
   const reviewTasks = d.tasks.filter((t) => t.status === 'pending_review');
   const openHandovers = sortTasks(d.tasks.filter((t) => t.kind === 'handover' && isOpen(t)));
-  const openRollcalls = d.rollcalls.filter((r) => !r.closed).map((r) => {
-    const aud = d.active.filter((m) => inAudience(r.audience, m));
-    return { r, total: aud.length, done: aud.filter((m) => rollcallDone(r, m.uid)).length };
-  });
+  const openRollcalls = d.rollcalls.filter((r) => !r.closed).map((r) => ({ r, ...rollcallCount(r, d.active, d.leaves) }));
 
   const monthStats = useMemo(() => {
     if (!store) return [];

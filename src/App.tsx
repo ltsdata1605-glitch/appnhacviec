@@ -24,6 +24,7 @@ import { PeopleScreen } from './screens/people/People';
 import { isOpen, isActor } from './lib/tasks';
 import { todayBoard } from './lib/reports';
 import { vnDate } from './lib/time';
+import { myPendingRollcalls } from './lib/rollcall';
 import { LinkCtx } from './screens/shared';
 import { NotificationCenter } from './screens/notify/Notifications';
 
@@ -140,7 +141,7 @@ function Main() {
       b.reports = manager ? board.filter((x) => x.report && !x.report.review && x.report.uid !== me.uid).length + mine : mine;
     }
     b.library = d.posts.filter((p) => p.requireAck && (!p.acks?.[me.uid] || p.acks[me.uid].v < p.version)).length;
-    b.home = d.rollcalls.filter((r) => !r.closed && me && !r.progress?.[me.uid]?.doneAt && (r.audience.type === 'all' || (r.audience.type === 'department' && r.audience.value === me.department) || (r.audience.type === 'brand' && me.role === 'pg' && r.audience.value === me.brand) || (r.audience.type === 'role' && r.audience.value === me.role) || (r.audience.type === 'people' && (r.audience.uids || []).includes(me.uid)))).length || undefined;
+    b.home = myPendingRollcalls(d.rollcalls, me, d.rcMine).length || undefined;
     if (manager) b.people = d.pending.length + d.transfersIn.length + d.leaves.filter((l) => l.status === 'pending').length;
     return b;
   }, [d, me, manager, s.store]);

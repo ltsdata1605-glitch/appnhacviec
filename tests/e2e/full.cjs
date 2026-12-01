@@ -735,6 +735,9 @@ async function main() {
   await sheet(A).locator('input[placeholder^="Tiêu đề"]').fill('Thay POSM tháng 12');
   await sheet(A).locator('input[placeholder="Việc 1"]').fill('Gỡ POSM cũ');
   await sheet(A).locator('input[placeholder="Việc 2"]').fill('Dán POSM mới và chụp ảnh');
+  // Hạn hôm nay (Hoa được duyệt nghỉ ngày mai: hạn ngày mai thì Hoa không bị tính)
+  await sheet(A).locator('.field input[type="date"]').fill(new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10));
+  await sheet(A).locator('.field input[type="time"]').fill('23:59');
   await sheetDone(A, 'Tạo');
   check('Quản lý tạo điểm danh 2 việc', await has(A, 'Thay POSM tháng 12'));
   await C.waitForTimeout(1500);
@@ -749,10 +752,56 @@ async function main() {
   await C.waitForTimeout(1000);
   check('Tích đủ 2 việc thì hoàn tất điểm danh', await has(C, 'Bạn đã điểm danh hoàn tất'));
   await shot(C, 'rollcall');
-  await back(C);
+  // Tiến độ lưu riêng từng người, máy chủ cộng vào doneBy
+  const rcDoc = (await fsQuery('rollcalls', 'storeCode', '910')).find((x) => x.fields.title.stringValue === 'Thay POSM tháng 12');
+  const rcId = rcDoc.name.split('/').pop();
+  const doneByOf = async () => (await fsGet(`rollcalls/${rcId}`))?.fields?.doneBy?.mapValue?.fields || {};
+  let doneBy = {};
+  for (let i = 0; i < 20 && !doneBy[hoaUid]; i++) {
+    await C.waitForTimeout(500);
+    doneBy = await doneByOf();
+  }
+  check('Tiến độ lưu bản ghi riêng của từng người', !!(await fsGet(`rollcallProgress/${rcId}_${hoaUid}`)));
+  check('Máy chủ ghi người đã xong vào điểm danh', !!doneBy[hoaUid]);
+  check('Điểm danh không còn chứa tiến độ của mọi người', !(await fsGet(`rollcalls/${rcId}`))?.fields?.progress?.mapValue?.fields?.[hoaUid]);
+
   await vis(A, '.cell', 'Thay POSM tháng 12').first().click();
   await A.waitForTimeout(1200);
-  check('Quản lý thấy tiến độ điểm danh theo người', (await has(A, 'Hoàn tất 1/')) && (await has(A, 'Nguyễn Thị Hoa')));
+  check('Quản lý là người tạo: không phải tự điểm danh', await has(A, 'Bạn là người tạo, không cần tự điểm danh'));
+  check('Quản lý thấy tổng tiến độ (không tính quản lý)', await has(A, 'Hoàn tất 1/1'));
+  check('Quản lý thấy thống kê từng việc', (await has(A, 'Từng việc')) && (await A.locator('.rc-istat').filter({ visible: true }).count()) === 2);
+  await tap(A, '.segmented button', 'Đã xong');
+  check('Lọc Đã xong: thấy người đã xong theo bộ phận', await has(A, 'Nguyễn Thị Hoa'));
+
+  // Bỏ tích: hết hoàn tất, quản lý thấy ngay
+  await top(C).locator('.rc-item').nth(1).click();
+  check('Bỏ tích một việc: hết hoàn tất', await has(A, 'Hoàn tất 0/1', 8000));
+  for (let i = 0; i < 20 && (await doneByOf())[hoaUid]; i++) await C.waitForTimeout(500);
+  check('Máy chủ bỏ người đó khỏi danh sách đã xong', !(await doneByOf())[hoaUid]);
+  await tap(A, '.segmented button', 'Chưa xong');
+  await tap(A, '.btn', 'Chép danh sách');
+  const rcClip = await A.evaluate(() => navigator.clipboard.readText()).catch(() => '');
+  check('Chép danh sách chưa xong để gửi Zalo', rcClip.includes('Chưa hoàn tất 1/1') && rcClip.includes('Nguyễn Thị Hoa'), rcClip.split('\n')[1]);
+  await vis(A, '.cell', 'Nguyễn Thị Hoa').first().click();
+  await A.waitForTimeout(400);
+  await action(A, 'Nhắc riêng');
+  check('Nhắc riêng một người', await has(A, 'Đã nhắc Nguyễn Thị Hoa'));
+  check('Người được nhắc riêng nhận thông báo', await has(C, 'Nhắc điểm danh', 10000));
+
+  // Nghỉ phép được duyệt vào ngày hạn chót: không tính
+  const dueAt = Number((await fsGet(`rollcalls/${rcId}`)).fields.dueAt.integerValue);
+  const dueDate = new Date(dueAt + 7 * 3600000).toISOString().slice(0, 10);
+  await fsSet('leaves/e2e-leave-hoa', { storeCode: '910', uid: hoaUid, date: dueDate, status: 'approved', reason: 'Thử' });
+  check('Người nghỉ phép không bị tính', (await has(A, '1 người nghỉ phép không tính', 8000)) && (await has(A, 'Hoàn tất 0/0')));
+  await fetch(`${FS}/leaves/e2e-leave-hoa`, { method: 'DELETE', headers: { Authorization: 'Bearer owner' } });
+  check('Hết nghỉ phép thì tính lại', await has(A, 'Hoàn tất 0/1', 8000));
+
+  // Xác nhận một lần các việc còn lại
+  await tap(C, '.bottom-bar .btn', 'Xác nhận 1 việc còn lại');
+  await alertBtn(C, 'Xác nhận');
+  check('Xác nhận tất cả việc còn lại một lần', await has(C, 'Bạn đã điểm danh hoàn tất'));
+  check('Quản lý thấy hoàn tất ngay', await has(A, 'Hoàn tất 1/1', 8000));
+  await back(C);
   await back(A);
 
   // =====================================================================

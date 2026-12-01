@@ -154,6 +154,30 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('NV không chỉnh danh mục khai thác', assertFails(updateDoc(doc(kho, 'stores/1234'), { salesCatalog: [] })));
   await t('NV tự xoá báo cáo trong ngày', assertSucceeds(deleteDoc(doc(kho, 'salesReports/s1'))));
 
+  console.log('Điểm danh: tiến độ từng người');
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'rollcalls/rc1'), { storeCode: '1234', title: 'A', items: [{ id: 'i1', text: 'x' }, { id: 'i2', text: 'y' }], audience: { type: 'all' }, createdBy: 'mgr', createdAt: now, doneBy: {} });
+    await setDoc(doc(db, 'rollcalls/rcClosed'), { storeCode: '1234', title: 'B', items: [{ id: 'i1', text: 'x' }], audience: { type: 'all' }, createdBy: 'mgr', createdAt: now, closed: true });
+    await setDoc(doc(db, 'rollcalls/rcB'), { storeCode: '5678', title: 'C', items: [{ id: 'i1', text: 'x' }], audience: { type: 'all' }, createdBy: 'mgr2', createdAt: now });
+  });
+  const prog = (rc, uid, o = {}) => ({ id: `${rc}_${uid}`, rollcallId: rc, storeCode: '1234', uid, name: uid, items: { i1: now }, doneAt: null, rcCreatedAt: now, updatedAt: now, ...o });
+  await t('NV ghi tiến độ của mình', assertSucceeds(setDoc(doc(kho, 'rollcallProgress/rc1_kho'), prog('rc1', 'kho'))));
+  await t('NV tích thêm việc (chỉ sửa một việc)', assertSucceeds(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { 'items.i2': now, doneAt: now, updatedAt: now })));
+  await t('Không ghi tiến độ hộ người khác', assertFails(setDoc(doc(kho, 'rollcallProgress/rc1_thungan'), prog('rc1', 'thungan'))));
+  await t('Không ghi sai mã bản ghi', assertFails(setDoc(doc(kho, 'rollcallProgress/rc1_khac'), prog('rc1', 'kho'))));
+  await t('Không xác nhận điểm danh đã đóng', assertFails(setDoc(doc(kho, 'rollcallProgress/rcClosed_kho'), prog('rcClosed', 'kho'))));
+  await t('Không ghi vào điểm danh kho khác', assertFails(setDoc(doc(kho, 'rollcallProgress/rcB_kho'), prog('rcB', 'kho'))));
+  await t('Không thêm trường lạ', assertFails(setDoc(doc(thungan, 'rollcallProgress/rc1_thungan'), prog('rc1', 'thungan', { doneBy: { x: 1 } }))));
+  await t('NV xem tiến độ của mình', assertSucceeds(getDocs(query(collection(kho, 'rollcallProgress'), where('storeCode', '==', '1234'), where('uid', '==', 'kho'), where('rcCreatedAt', '>=', 0)))));
+  await t('NV không xem tiến độ người khác', assertFails(getDoc(doc(thungan, 'rollcallProgress/rc1_kho'))));
+  await t('NV không liệt kê tiến độ cả kho', assertFails(getDocs(query(collection(thungan, 'rollcallProgress'), where('storeCode', '==', '1234'), where('rollcallId', '==', 'rc1')))));
+  await t('QL xem tiến độ cả kho theo điểm danh', assertSucceeds(getDocs(query(collection(mgr, 'rollcallProgress'), where('storeCode', '==', '1234'), where('rollcallId', '==', 'rc1')))));
+  await t('QL kho khác không xem', assertFails(getDoc(doc(mgr2, 'rollcallProgress/rc1_kho'))));
+  await t('NV không tự ghi ai đã xong vào điểm danh', assertFails(updateDoc(doc(kho, 'rollcalls/rc1'), { 'doneBy.kho': now })));
+  await t('NV không xoá tiến độ', assertFails(deleteDoc(doc(kho, 'rollcallProgress/rc1_kho'))));
+  await t('QL xoá tiến độ', assertSucceeds(deleteDoc(doc(mgr, 'rollcallProgress/rc1_kho'))));
+
   console.log('In phiếu tài khoản (máy in nhiệt)');
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
