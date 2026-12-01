@@ -1,6 +1,7 @@
-# Đóng gói app "Nhắc việc – Cầu nối in" cho Windows và macOS rồi phát hành trên GitHub.
-# Phát hành bản mới: tăng "version" trong bridge/package.json rồi đẩy lên nhánh main. Lượt chạy thấy phiên bản chưa có
-# bản phát hành thì tạo bản phát hành bridge-v<phiên bản>; phiên bản đã phát hành thì chỉ đóng gói để kiểm tra.
+# Đóng gói app "Nhắc việc – Cầu nối in" cho Windows và macOS.
+# - Đẩy lên main: chỉ đóng gói và chạy thử (bộ cài thử tải ở mục Artifacts của lượt chạy). KHÔNG phát hành.
+# - Phát hành (các laptop tự cập nhật): chỉ khi chủ app yêu cầu, chạy tay workflow này với "phat_hanh" = true.
+#   Tạo bản phát hành bridge-v<phiên bản> theo bridge/package.json; phiên bản đã phát hành thì không phát hành lại.
 # App web dẫn link tải cố định .../releases/latest/download/Cau-noi-in-Windows.exe (và bản Mac), nên tên tệp không đổi.
 # Bản phát hành kèm latest.yml (Windows) và latest-mac.yml (Mac): app đã cài đọc hai tệp này để tự cập nhật.
 name: cau-noi-in
@@ -17,6 +18,11 @@ on:
       - '.env.production'
       - '.github/workflows/cau-noi-in.yml'
   workflow_dispatch:
+    inputs:
+      phat_hanh:
+        description: Phát hành cho mọi laptop tự cập nhật (chỉ khi chủ app đã kiểm thử và yêu cầu)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -87,7 +93,7 @@ jobs:
           if-no-files-found: error
 
   phat-hanh:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.phat_hanh
     needs: [windows, mac]
     runs-on: ubuntu-latest
     steps:
