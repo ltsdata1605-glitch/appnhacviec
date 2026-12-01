@@ -1,13 +1,14 @@
 // Nhắc việc – Cầu nối in: chạy nền trên laptop nối máy in nhiệt.
 // Giao diện (renderer) giữ kết nối Firebase, nhận lệnh in và giải mã; tiến trình chính chỉ lo cửa sổ, khay hệ thống,
 // tự mở cùng máy và in im lặng ra máy in đã chọn.
-import { BrowserWindow, Menu, Tray, app, ipcMain, nativeImage, net, powerMonitor, powerSaveBlocker, protocol, session, shell } from 'electron';
+import { BrowserWindow, Menu, Tray, app, ipcMain, nativeImage, net, powerMonitor, powerSaveBlocker, protocol, session } from 'electron';
 import type { IpcMainInvokeEvent } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { SlipPrinter, type PrintRequest } from './printer';
+import { Updater } from './updater';
 
 const SCHEME = 'app';
 const HOST = 'bridge';
@@ -15,7 +16,6 @@ const ORIGIN = `${SCHEME}://${HOST}`;
 const HIDDEN_ARG = '--chay-nen';
 /** Bài kiểm thử tự động: thư mục dữ liệu riêng, lệnh in ghi ra PDF thay vì máy in */
 const TEST_DIR = process.env.BRIDGE_TEST_DIR;
-const RELEASES = 'https://github.com/ltsdata1605-glitch/appnhacviec/releases';
 
 protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
 if (TEST_DIR) app.setPath('userData', path.join(TEST_DIR, 'userData'));
@@ -24,10 +24,15 @@ let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
 let awake: number | null = null;
+/** Giao diện báo đang xử lý lệnh in: chưa cài bản mới lúc này */
+let printing = false;
+let updater: Updater | null = null;
 const printer = new SlipPrinter(ORIGIN, TEST_DIR ? path.join(TEST_DIR, 'printed') : undefined);
 
 interface Settings {
   openAtLogin: boolean;
+  /** Cập nhật xong mở lại: cửa sổ đang ẩn trước khi cập nhật thì vẫn chạy nền */
+  startHiddenOnce?: boolean;
 }
 const settingsFile = () => path.join(app.getPath('userData'), 'cai-dat.json');
 function readSettings(): Settings {
@@ -114,13 +119,25 @@ function registerIpc() {
     assertSender(e);
     return printer.print(req);
   });
-  ipcMain.handle('shell:open', (e, url: string) => {
-    assertSender(e);
-    if (typeof url === 'string' && url.startsWith(RELEASES)) void shell.openExternal(url);
-  });
   ipcMain.handle('window:hide', (e) => {
     assertSender(e);
     hideWindow();
+  });
+  ipcMain.handle('app:set-busy', (e, busy: boolean) => {
+    assertSender(e);
+    printing = busy === true;
+  });
+  ipcMain.handle('update:get-state', (e) => {
+    assertSender(e);
+    return updater?.getState() ?? null;
+  });
+  ipcMain.handle('update:check', (e) => {
+    assertSender(e);
+    return updater?.check() ?? null;
+  });
+  ipcMain.handle('update:open-download-page', (e) => {
+    assertSender(e);
+    return updater?.openDownloadPage();
   });
 }
 
@@ -250,10 +267,22 @@ function start() {
   registerIpc();
   const s = readSettings();
   applyLoginItem(s.openAtLogin);
+  const hiddenAfterUpdate = s.startHiddenOnce === true;
+  if (hiddenAfterUpdate) writeSettings({ ...s, startHiddenOnce: false });
+  updater = new Updater({
+    notify: (state) => win?.webContents.send('update:state', state),
+    isBusy: () => printing,
+    beforeInstall: () => {
+      writeSettings({ ...readSettings(), startHiddenOnce: !win?.isVisible() });
+      quitting = true;
+    },
+  });
+  (globalThis as { __updater?: Updater }).__updater = updater;
   // Không cho hệ điều hành cho app "ngủ" khi cửa sổ ẩn: lệnh in phải tới ngay
   if (!TEST_DIR) awake = powerSaveBlocker.start('prevent-app-suspension');
   createTray();
-  createWindow(openedAtLogin() || process.argv.includes('--an'));
+  createWindow(openedAtLogin() || hiddenAfterUpdate || process.argv.includes('--an'));
+  void updater.start();
   powerMonitor.on('resume', () => win?.webContents.send('system:resume'));
   app.on('activate', showWindow);
 }

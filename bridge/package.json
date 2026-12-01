@@ -1,7 +1,7 @@
 {
   "name": "nhac-viec-cau-noi-in",
   "productName": "Nhac viec - Cau noi in",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Nhắc việc – Cầu nối in: nhận lệnh in phiếu tài khoản từ app Nhắc việc và in ra máy in nhiệt (Epson TM-T82) nối với laptop",
   "author": "Nhắc việc",
   "private": true,
@@ -12,7 +12,9 @@
     "typecheck": "tsc --noEmit -p .",
     "start": "npm run build && electron .",
     "pack:win": "npm run build && electron-builder --win nsis --x64 --publish never",
-    "pack:mac": "npm run build && electron-builder --mac zip --arm64 --x64 --publish never"
+    "pack:mac": "npm run build && electron-builder --mac zip --arm64 --x64 --publish never",
+    "test": "node tests/feed.test.mjs",
+    "test:cap-nhat": "node scripts/thu-cap-nhat.mjs"
   },
   "dependencies": {},
   "devDependencies": {
@@ -63,6 +65,12 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "artifactName": "Cau-noi-in-Windows.${ext}"
-    }
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://github.com/ltsdata1605-glitch/appnhacviec/releases/latest/download"
+      }
+    ]
   }
 }

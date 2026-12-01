@@ -10,6 +10,7 @@ import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/
 import { keyFingerprint, newPrinterKeys, sealContext, unseal } from '../../../src/lib/printCrypto';
 import { decodeSlip, slipFontCss, slipHtml, SLIP_PAPER_MM, type AccountSlip, type SlipFontFile } from '../../../src/lib/slip';
 import type { Printer, PrintJob } from '../../../src/lib/types';
+import type { UpdateState } from '../main/updateTypes';
 
 declare const __FIREBASE__: { apiKey: string; authDomain: string; projectId: string; appId: string };
 declare const __EMULATOR__: boolean;
@@ -20,15 +21,20 @@ interface BridgeApi {
   setOpenAtLogin(on: boolean): Promise<boolean>;
   listPrinters(): Promise<{ name: string; displayName: string }[]>;
   print(req: { html: string; deviceName: string; widthMm: number }): Promise<{ ok: boolean; error?: string }>;
-  openReleases(url: string): Promise<void>;
   hide(): Promise<void>;
   onResume(cb: () => void): () => void;
   onTestPrint(cb: () => void): () => void;
   onSettingsChanged(cb: () => void): () => void;
+  setBusy(busy: boolean): Promise<void>;
+  update: {
+    getState(): Promise<UpdateState | null>;
+    check(): Promise<UpdateState | null>;
+    openDownloadPage(): Promise<void>;
+    onState(cb: (s: UpdateState) => void): () => void;
+  };
 }
 const bridge = (window as unknown as { bridge: BridgeApi }).bridge;
 
-const RELEASES = 'https://github.com/ltsdata1605-glitch/appnhacviec/releases';
 const HEARTBEAT_MS = 60_000;
 /** Laptop nhận lệnh trễ quá mức này (khách đã đi) thì không in nữa */
 const MAX_AGE_MS = 5 * 60_000;
@@ -125,7 +131,7 @@ const st = {
   error: '',
   notice: '',
   log: ls.get<LogEntry[]>('log') || [],
-  update: null as { version: string; url: string } | null,
+  update: null as UpdateState | null,
   code: '',
 };
 
@@ -297,10 +303,12 @@ function startListening(user: User) {
 async function drain() {
   if (working) return;
   working = true;
+  void bridge.setBusy(true);
   try {
     while (queue.length) await handleJob(queue.shift()!);
   } finally {
     working = false;
+    void bridge.setBusy(false);
   }
 }
 
@@ -369,27 +377,28 @@ async function testPrint() {
   render();
 }
 
-async function checkUpdate() {
-  try {
-    const res = await fetch('https://api.github.com/repos/ltsdata1605-glitch/appnhacviec/releases?per_page=20');
-    if (!res.ok) return;
-    const list = (await res.json()) as { tag_name: string; html_url: string; draft: boolean; prerelease: boolean }[];
-    const r = list.find((x) => x.tag_name.startsWith('bridge-v') && !x.draft && !x.prerelease);
-    if (!r || !st.info) return;
-    const v = r.tag_name.replace('bridge-v', '');
-    const newer = (a: string, b: string) => {
-      const pa = a.split('.').map(Number);
-      const pb = b.split('.').map(Number);
-      for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
-      return false;
-    };
-    if (newer(v, st.info.version) && r.html_url.startsWith(RELEASES)) {
-      st.update = { version: v, url: r.html_url };
-      render();
-    }
-  } catch {
-    /* không kiểm tra được thì thôi */
+/** Dòng trạng thái tự cập nhật (ở cuối cửa sổ) */
+function updateLine(): string {
+  const u = st.update;
+  const v = esc(st.info?.version || '');
+  if (!u || !u.enabled) return `Phiên bản ${v}`;
+  if (u.phase === 'downloading') return `Phiên bản ${v} · Đang tải bản ${esc(u.version || '')} (${u.percent ?? 0}%)`;
+  if (u.phase === 'ready' || u.phase === 'installing') return `Đang cài bản ${esc(u.version || '')}, app sẽ tự mở lại…`;
+  if (u.phase === 'checking') return `Phiên bản ${v} · Đang kiểm tra bản mới…`;
+  if (u.phase === 'up-to-date') return `Phiên bản ${v} · Đã là bản mới nhất`;
+  return `Phiên bản ${v}`;
+}
+
+/** Cập nhật gặp sự cố hoặc phải cài tay: báo rõ trên cửa sổ */
+function updateBanner(): string {
+  const u = st.update;
+  if (!u || !u.enabled) return '';
+  if (u.justUpdatedFrom && st.notice === '') st.notice = `Đã tự cập nhật từ bản ${u.justUpdatedFrom} lên ${u.currentVersion}.`;
+  if (u.phase === 'failed' || u.phase === 'manual') {
+    return `<div class="msg warn">Có bản mới ${esc(u.version || '')} nhưng chưa tự cài được. ${esc(u.message || '')}
+      <div class="row end"><button class="btn plain" id="upd-page">Tải về cài tay</button><button class="btn" id="upd-retry">Thử lại</button></div></div>`;
   }
+  return '';
 }
 
 // ---------------- Giao diện ----------------
@@ -399,9 +408,8 @@ function render() {
     root.innerHTML = `<div class="center"><div class="spinner"></div></div>`;
     return;
   }
-  const banner = `${st.error ? `<div class="msg error">${esc(st.error)}</div>` : ''}${st.notice ? `<div class="msg ok">${esc(st.notice)}</div>` : ''}${
-    st.update ? `<button class="msg update" id="update">Có bản mới ${esc(st.update.version)}: bấm để tải về</button>` : ''
-  }`;
+  const upd = updateBanner();
+  const banner = `${upd}${st.error ? `<div class="msg error">${esc(st.error)}</div>` : ''}${st.notice ? `<div class="msg ok">${esc(st.notice)}</div>` : ''}`;
 
   if (st.view === 'pair') {
     root.innerHTML = `
@@ -422,7 +430,7 @@ function render() {
           <button class="btn primary" id="pair-btn" ${st.busy ? 'disabled' : ''}>${st.busy ? '<span class="spinner sm"></span> Đang kết nối…' : 'Kết nối'}</button>
         </form>
       </section>
-      <footer class="foot">Phiên bản ${esc(st.info?.version || '')}</footer>`;
+      <footer class="foot" id="upd-line">${updateLine()}</footer>`;
     const input = $<HTMLInputElement>('#code');
     input.addEventListener('input', () => {
       input.value = fmtCode(input.value);
@@ -483,7 +491,7 @@ function render() {
         <button class="btn" id="hide">Ẩn xuống khay</button>
       </div>
     </section>
-    <footer class="foot">Phiên bản ${esc(st.info?.version || '')} · Đóng cửa sổ app vẫn chạy nền ở khay hệ thống</footer>`;
+    <footer class="foot"><span id="upd-line">${updateLine()}</span><br />Đóng cửa sổ app vẫn chạy nền ở khay hệ thống. App tự cập nhật khi có bản mới.</footer>`;
 
   $<HTMLSelectElement>('#os-printer').addEventListener('change', (e) => {
     st.osPrinter = (e.target as HTMLSelectElement).value;
@@ -515,7 +523,11 @@ function render() {
 }
 
 function bindCommon() {
-  document.getElementById('update')?.addEventListener('click', () => st.update && void bridge.openReleases(st.update.url));
+  document.getElementById('upd-page')?.addEventListener('click', () => void bridge.update.openDownloadPage());
+  document.getElementById('upd-retry')?.addEventListener('click', async () => {
+    st.update = (await bridge.update.check()) || st.update;
+    render();
+  });
 }
 
 // ---------------- Khởi động ----------------
@@ -559,8 +571,18 @@ async function boot() {
     st.view = 'pair';
     render();
   });
-  void checkUpdate();
-  window.setInterval(checkUpdate, 6 * 3600_000);
+  // Tự cập nhật do tiến trình chính lo; giao diện chỉ hiện trạng thái
+  const onUpdate = (u: UpdateState) => {
+    const phaseChanged = u.phase !== st.update?.phase || !!u.justUpdatedFrom !== !!st.update?.justUpdatedFrom;
+    st.update = u;
+    // Đang tải chỉ đổi dòng phần trăm, không vẽ lại cả cửa sổ (đang gõ mã ghép nối)
+    const line = document.getElementById('upd-line');
+    if (!phaseChanged && line) line.innerHTML = updateLine();
+    else render();
+  };
+  bridge.update.onState(onUpdate);
+  const first = await bridge.update.getState();
+  if (first) onUpdate(first);
 }
 
 void boot();

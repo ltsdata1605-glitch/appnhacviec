@@ -227,10 +227,12 @@ select {
   background: color-mix(in srgb, var(--green) 14%, var(--card));
   color: color-mix(in srgb, var(--green) 70%, var(--label));
 }
-.msg.update {
-  background: color-mix(in srgb, var(--tint) 14%, var(--card));
-  color: var(--tint);
-  cursor: pointer;
+.msg.warn {
+  background: color-mix(in srgb, var(--orange) 14%, var(--card));
+  color: color-mix(in srgb, var(--orange) 55%, var(--label));
+}
+.msg .row {
+  margin-top: 6px;
 }
 .log {
   list-style: none;

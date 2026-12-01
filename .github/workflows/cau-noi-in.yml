@@ -2,6 +2,7 @@
 # Phát hành bản mới: tăng "version" trong bridge/package.json rồi đẩy lên nhánh main. Lượt chạy thấy phiên bản chưa có
 # bản phát hành thì tạo bản phát hành bridge-v<phiên bản>; phiên bản đã phát hành thì chỉ đóng gói để kiểm tra.
 # App web dẫn link tải cố định .../releases/latest/download/Cau-noi-in-Windows.exe (và bản Mac), nên tên tệp không đổi.
+# Bản phát hành kèm latest.yml (Windows) và latest-mac.yml (Mac): app đã cài đọc hai tệp này để tự cập nhật.
 name: cau-noi-in
 
 on:
@@ -38,7 +39,11 @@ jobs:
           cache-dependency-path: bridge/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+      - run: npm test
       - run: npm run build
+      # Cài bản cũ rồi để app tự tải, tự cài bản mới từ máy chủ giả trên máy, tự mở lại
+      - name: Thử tự cập nhật thật
+        run: npm run test:cap-nhat
       # Dùng bash vì PowerShell tách tham số -c.x=y thành hai
       - shell: bash
         run: npx electron-builder --win nsis --x64 --publish never
@@ -46,7 +51,9 @@ jobs:
         with:
           name: cau-noi-in-windows
           retention-days: 7
-          path: bridge/release/Cau-noi-in-Windows.exe
+          path: |
+            bridge/release/Cau-noi-in-Windows.exe
+            bridge/release/latest.yml
           if-no-files-found: error
 
   mac:
@@ -64,7 +71,10 @@ jobs:
           cache-dependency-path: bridge/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+      - run: npm test
       - run: npm run build
+      - name: Thử tự cập nhật thật
+        run: npm run test:cap-nhat
       - run: npx electron-builder --mac zip --arm64 --x64 --publish never
       - uses: actions/upload-artifact@v4
         with:
@@ -73,6 +83,7 @@ jobs:
           path: |
             bridge/release/Cau-noi-in-Mac-arm64.zip
             bridge/release/Cau-noi-in-Mac-x64.zip
+            bridge/release/latest-mac.yml
           if-no-files-found: error
 
   phat-hanh:
@@ -115,5 +126,7 @@ jobs:
           - Mac chip Apple (M1 trở lên): tải **Cau-noi-in-Mac-arm64.zip**. Mac chip Intel: tải **Cau-noi-in-Mac-x64.zip**. Giải nén, kéo app vào Applications, lần đầu chuột phải vào app → **Open**.
 
           Sau khi cài: quản lý vào app Nhắc việc → Nhân sự → Máy in phiếu → Thêm máy in, nhập mã 8 ký tự vào app trên laptop.
+
+          Từ bản 1.1.0 app tự cập nhật: tự tải bản mới, chờ in xong phiếu đang in rồi tự cài và mở lại.
           NOTES
           gh release create "bridge-v${V}" ban-cai/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Cầu nối in ${V}" --notes-file ghi-chu.md --latest

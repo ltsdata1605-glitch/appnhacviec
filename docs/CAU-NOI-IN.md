@@ -67,11 +67,20 @@ Một kho có thể ghép nhiều máy in (nhiều quầy). Nhân viên chọn m
 | Đổi laptop | Cài app trên laptop mới. Quản lý chạm vào máy in → **Ghép nối laptop khác**, nhập mã mới. Laptop cũ mất quyền ngay. |
 | Mất laptop | Quản lý chạm vào máy in → **Ngắt kết nối laptop** hoặc **Xoá máy in**. |
 
-Bản mới của app Cầu nối: app tự báo trên cửa sổ, bấm vào thông báo để tải về và cài đè.
+## Tự cập nhật
+
+Từ bản 1.1.0, app Cầu nối tự cập nhật giống app Tools:
+
+- Mỗi giờ app kiểm tra bản mới trên GitHub. Có bản mới thì tự tải về và kiểm tra tệp (dung lượng, mã SHA-512) trước khi cài.
+- Đang in phiếu thì chờ in xong mới cài. Windows chạy bộ cài im lặng; Mac thay app tại chỗ. Xong app tự mở lại và vẫn chạy nền nếu trước đó đang chạy nền. Lệnh in gửi trong lúc cập nhật (khoảng nửa phút) vẫn được in sau khi app mở lại.
+- Mở lại sau khi cập nhật, cửa sổ báo "Đã tự cập nhật từ bản … lên …". Dòng cuối cửa sổ cho biết phiên bản và tình trạng cập nhật.
+- Nếu không tự cài được, app báo lý do và có nút **Tải về cài tay**. Trên Mac, app phải nằm trong thư mục **Applications** mới tự cập nhật được.
+- Máy đang dùng bản 1.0.0 (chưa có tự cập nhật): cài bản mới một lần bằng link tải ở trên, các lần sau app tự cập nhật.
 
 ## Dành cho người phát triển
 
 - Mã nguồn app Cầu nối: [`bridge/`](../bridge). Electron, giao diện nạp Firebase JS SDK, tiến trình chính in im lặng qua `webContents.print`.
 - Mẫu phiếu dùng chung cho xem trước trên iPhone và bản in: [`src/lib/slip.ts`](../src/lib/slip.ts). Mã hoá: [`src/lib/printCrypto.ts`](../src/lib/printCrypto.ts) (ECDH P-256, HKDF-SHA256, AES-GCM 256).
 - Ghép nối: Cloud Function `pairPrinter` cấp vé đăng nhập riêng cho máy in (claim `printer`, `pg`). Ghép lại hoặc ngắt kết nối thì đổi `pg`, vé cũ mất quyền ngay.
-- Phát hành bản mới: tăng `version` trong `bridge/package.json` rồi đẩy lên nhánh `main`. GitHub Actions đóng gói bản Windows và Mac, rồi tạo bản phát hành `bridge-v<phiên bản>`. Phiên bản đã phát hành thì chỉ đóng gói để kiểm tra, không phát hành lại.
+- Phát hành bản mới: tăng `version` trong `bridge/package.json` rồi đẩy lên nhánh `main`. GitHub Actions đóng gói bản Windows và Mac, chạy thử tự cập nhật thật trên cả hai (cài bản cũ, để app tự lên bản mới), rồi tạo bản phát hành `bridge-v<phiên bản>` kèm `latest.yml`, `latest-mac.yml`. Phiên bản đã phát hành thì chỉ đóng gói để kiểm tra, không phát hành lại.
+- Kiểm thử trên máy: `npm test` (đọc tệp mô tả), `xvfb-run -a node tests/cap-nhat-thu.cjs` sau `npm run build` (chạy app thật với máy chủ cập nhật giả).
