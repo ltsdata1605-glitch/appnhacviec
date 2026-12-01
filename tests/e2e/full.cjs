@@ -60,6 +60,9 @@ async function main() {
     });
     await ctx.addInitScript(() => {
       localStorage.setItem('nv-install-dismissed', '1');
+      localStorage.setItem('nv-push-asked', '1');
+      // Mở từ Màn hình chính (iPhone bắt buộc cài app trước khi dùng)
+      Object.defineProperty(navigator, 'standalone', { get: () => true });
       window.__nvSoundLog = [];
       // Giả lập lỗi iOS 26 (WebKit 315804): giao dịch ghi IndexedDB treo mãi không xong.
       // App không được phụ thuộc vào việc ghi IndexedDB, nếu không mọi thao tác lưu sẽ treo.
@@ -195,6 +198,29 @@ async function main() {
     await btn.click();
     await page.waitForTimeout(2500);
     return btn;
+  }
+
+  // =====================================================================
+  sec('0. iPhone mở bằng trình duyệt: bắt buộc thêm vào Màn hình chính');
+  for (const [label, ua] of [
+    ['Safari', UA],
+    ['Zalo', UA.replace('Safari/604.1', 'Zalo iOS/631')],
+  ]) {
+    const ctx = await browser.newContext({ viewport: { width: 430, height: 932 }, isMobile: true, hasTouch: true, userAgent: ua, locale: 'vi-VN' });
+    const page = await ctx.newPage();
+    await page.goto(BASE);
+    const gate = await page.locator('.install-gate').waitFor({ timeout: 10000 }).then(() => true, () => false);
+    check(`${label}: chặn bằng màn hướng dẫn thêm vào Màn hình chính, chưa cho đăng nhập`, gate && (await page.getByText('Tiếp tục với Google').count()) === 0);
+    if (label === 'Zalo') check('Zalo: hướng dẫn mở bằng Safari, có nút chép link', (await page.getByText('Mở bằng Safari để cài app').count()) === 1 && (await page.getByText('Chép link').count()) > 0);
+    await ctx.close();
+  }
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'vi-VN' });
+    const page = await ctx.newPage();
+    await page.goto(BASE);
+    await page.waitForTimeout(2500);
+    check('Máy tính: không chặn', (await page.locator('.install-gate').count()) === 0);
+    await ctx.close();
   }
 
   // =====================================================================

@@ -1,5 +1,5 @@
 // Thành phần dùng chung giữa các màn hình.
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSession, useStoreData } from '../state/session';
 import { useUI, SheetHead } from '../ui/Overlay';
 import { Avatar, Check, Empty, Group, Pill, SearchBar, Section, Switch, Cell } from '../ui/controls';
@@ -308,6 +308,64 @@ export function InstallBanner() {
         </div>
       </div>
     </Section>
+  );
+}
+
+/** Lần đầu mở app (đã cài trên Màn hình chính): mời bật thông báo ngay, không đợi người dùng tự tìm */
+export function PushFirstRun() {
+  const s = useSession();
+  const ui = useUI();
+  useEffect(() => {
+    if (!s.auth || (isIOS() && !isStandalone()) || api().pushStatus() !== 'default') return;
+    try {
+      if (localStorage.getItem('nv-push-asked') === '1') return;
+      localStorage.setItem('nv-push-asked', '1');
+    } catch {
+      return;
+    }
+    const uid = s.auth.uid;
+    const t = window.setTimeout(() => ui.sheet((close) => <PushAsk uid={uid} close={close} />, { auto: true }), 1300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.auth?.uid]);
+  return null;
+}
+
+function PushAsk({ uid, close }: { uid: string; close: () => void }) {
+  const ui = useUI();
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="push-ask">
+      <div className="push-ask-icon">
+        <Icon name="bell" size={34} stroke={2} />
+      </div>
+      <div className="t-title2" style={{ marginTop: 14 }}>
+        Bật thông báo nhắc việc
+      </div>
+      <div className="t-sub c2" style={{ marginTop: 6, maxWidth: 320 }}>
+        Nhận ngay khi có việc mới, điểm danh, sắp đến hạn, giờ báo cáo 8NTTT. Ở hộp hỏi tiếp theo, chọn <b>Cho phép</b>.
+      </div>
+      <button
+        className="btn block"
+        style={{ marginTop: 22 }}
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          const r = await api().enablePush(uid);
+          setBusy(false);
+          close();
+          if (r === 'granted') ui.toast({ text: 'Đã bật thông báo', icon: 'bell', color: 'green' });
+          else if (r === 'denied') ui.alert({ title: 'Thông báo đang bị tắt', message: 'Vào Cài đặt › Thông báo › Nhắc việc để bật lại. Không bật thì bạn sẽ không nhận được nhắc việc.' });
+          else if (r === 'error') ui.toast({ text: 'Chưa bật được, thử lại ở Tài khoản › Thông báo', icon: 'warning', color: 'orange' });
+        }}
+      >
+        {busy ? <span className="spinner" style={{ borderTopColor: '#fff' }} /> : <Icon name="bell" size={19} stroke={2} />}
+        Bật thông báo
+      </button>
+      <button className="btn plain block" style={{ marginTop: 6 }} onClick={close}>
+        Để sau
+      </button>
+    </div>
   );
 }
 

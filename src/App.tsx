@@ -5,6 +5,8 @@ import { UIProvider } from './ui/Overlay';
 import { Stack, type StackHandle } from './ui/Nav';
 import { Icon, type IconName } from './ui/Icon';
 import { Launch } from './ui/Launch';
+import { InstallGate, needsInstall } from './ui/InstallGate';
+import { PushFirstRun } from './screens/shared';
 import { LoginScreen } from './screens/auth/Login';
 import { OnboardingScreen, StatusScreen } from './screens/auth/Onboarding';
 import { TodayScreen } from './screens/home/Today';
@@ -28,6 +30,12 @@ import { NotificationCenter } from './screens/notify/Notifications';
 type TabKey = 'home' | 'tasks' | 'reports' | 'library' | 'people';
 
 export function App() {
+  // iPhone, iPad mở bằng trình duyệt: bắt buộc thêm vào Màn hình chính trước, kể cả trước khi đăng nhập
+  if (needsInstall()) return <InstallGate />;
+  return <AppMain />;
+}
+
+function AppMain() {
   const [backend, setBackend] = useState<Backend | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -197,6 +205,7 @@ function Main() {
   return (
     <LinkCtx.Provider value={openLink}>
       <NotificationCenter />
+      <PushFirstRun />
       <div className={`app${entering ? ' entering' : ''}`}>
         <div className="app-frame">
           {tabs.map((t) => (
