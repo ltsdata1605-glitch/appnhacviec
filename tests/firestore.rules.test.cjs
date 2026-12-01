@@ -220,6 +220,9 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('Cầu nối không sửa người in', assertFails(updateDoc(doc(br, 'printJobs/j1'), { createdBy: 'mgr' })));
   await t('Cầu nối in xong, xoá nội dung', assertSucceeds(updateDoc(doc(br, 'printJobs/j1'), { status: 'done', printedAt: now, updatedAt: now, enc: deleteField() })));
   await t('Cầu nối báo nhịp tim, máy in đang chọn', assertSucceeds(updateDoc(doc(br, 'printers/p1'), { lastSeen: now, osPrinter: 'EPSON TM-T82', printerReady: true, appVersion: '1.0.0', deviceName: 'LAPTOP', platform: 'win32' })));
+  await t('Cầu nối báo danh sách máy in trên laptop', assertSucceeds(updateDoc(doc(br, 'printers/p1'), { osPrinters: ['May In Nhiet 1', 'May In Nhiet 2'], lastSeen: now })));
+  await t('NV gửi lệnh in chọn máy in của laptop', assertSucceeds(setDoc(doc(kho, 'printJobs/jOs'), job('kho', { osPrinter: 'May In Nhiet 2' }))));
+  await t('Tên máy in quá dài bị từ chối', assertFails(setDoc(doc(kho, 'printJobs/jOs2'), job('kho', { osPrinter: 'x'.repeat(200) }))));
   await t('Cầu nối không tự đổi khoá, tên máy in', assertFails(updateDoc(doc(br, 'printers/p1'), { name: 'Đổi', publicKey: { x: 'z', y: 'z' } })));
   await t('Cầu nối vé cũ không báo nhịp tim', assertFails(updateDoc(doc(brOld, 'printers/p1'), { lastSeen: now })));
   await t('Cầu nối không đọc dữ liệu khác của kho', assertFails(getDoc(doc(br, 'cashCounts/c1'))));

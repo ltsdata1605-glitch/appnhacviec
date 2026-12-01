@@ -22,7 +22,13 @@ export interface SlipPayload {
   slip: AccountSlip;
   by: string; // người in, hiện trong nhật ký của app Cầu nối
   at: number;
+  /** Trang phiếu dựng sẵn trên điện thoại (chưa kèm phông): laptop in đúng như bản xem trước */
+  html?: string;
 }
+
+export const SLIP_HTML_MAX = 40_000;
+/** Chỗ app Cầu nối chèn phông chữ (phông đi kèm app, không gửi qua mạng) */
+export const SLIP_FONT_MARK = '/*slip-fonts*/';
 
 export function slipEmail(raw: string): string {
   const v = raw.trim().replace(/\s+/g, '');
@@ -34,7 +40,7 @@ export const slipIsBlank = (s: AccountSlip) => SLIP_FIELDS.every((k) => !s[k].tr
 
 export function encodeSlip(slip: AccountSlip, by: string, at: number): string {
   const clean = Object.fromEntries(SLIP_FIELDS.map((k) => [k, String(slip[k] ?? '').slice(0, SLIP_MAX)])) as unknown as AccountSlip;
-  const p: SlipPayload = { t: 'accountSlip', v: 1, slip: clean, by, at };
+  const p: SlipPayload = { t: 'accountSlip', v: 1, slip: clean, by, at, html: slipHtml(clean, '') };
   return JSON.stringify(p);
 }
 
@@ -42,7 +48,13 @@ export function decodeSlip(text: string): SlipPayload {
   const p = JSON.parse(text) as SlipPayload;
   if (!p || p.t !== 'accountSlip' || p.v !== 1 || typeof p.slip !== 'object') throw new Error('Nội dung lệnh in không đúng mẫu phiếu');
   const slip = Object.fromEntries(SLIP_FIELDS.map((k) => [k, typeof p.slip[k] === 'string' ? p.slip[k].slice(0, SLIP_MAX) : ''])) as unknown as AccountSlip;
-  return { t: 'accountSlip', v: 1, slip, by: String(p.by || '').slice(0, 80), at: Number(p.at) || 0 };
+  const html = typeof p.html === 'string' && p.html.length <= SLIP_HTML_MAX && p.html.includes('<div class="slip">') ? p.html : undefined;
+  return { t: 'accountSlip', v: 1, slip, by: String(p.by || '').slice(0, 80), at: Number(p.at) || 0, html };
+}
+
+/** App Cầu nối: chèn phông chữ đi kèm app vào trang phiếu nhận từ điện thoại */
+export function withSlipFonts(html: string, fontCss: string): string {
+  return html.includes(SLIP_FONT_MARK) ? html.replace(SLIP_FONT_MARK, fontCss) : html.replace('<style>', `<style>${fontCss}`);
 }
 
 // ---------------- Phông chữ ----------------
@@ -71,87 +83,87 @@ export function slipFontCss(url: (file: SlipFontFile) => string): string {
 // ---------------- Dựng phiếu ----------------
 export const SLIP_PAPER_MM = 80;
 export const SLIP_TITLE = 'PHIẾU THÔNG TIN TÀI KHOẢN';
-const CONTENT_MM = 70; // chừa 5mm mỗi bên: máy in nhiệt 80mm chỉ in được 72mm ở giữa
+/** Vùng in: máy in nhiệt 80mm chỉ in được ~72mm ở giữa; chừa 7mm mỗi bên cho chắc, lề hai bên đều nhau */
+const CONTENT_MM = 66;
+const SIDE_MM = (SLIP_PAPER_MM - CONTENT_MM) / 2;
 const MONO_ADVANCE = 0.6; // JetBrains Mono: mỗi ký tự rộng 0,6 cỡ chữ
+const LABEL_MM = 19; // "Tài khoản:", "Mật khẩu:"
+const ICON_MM = 8.4;
+const SLABEL_MM = 15; // nhãn nhỏ cạnh logo Facebook, Zalo
+const MAIN_VALUE_MM = CONTENT_MM - LABEL_MM - 1.2;
+const SOCIAL_VALUE_MM = CONTENT_MM - ICON_MM - 2.2 - SLABEL_MM - 1;
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-/** Cỡ chữ (mm) để cả chuỗi nằm vừa một dòng; quá dài thì xuống dòng ở cỡ nhỏ nhất */
-function fitMm(text: string, widthMm: number, max: number, min: number): number {
+/**
+ * Luôn nằm trên một dòng: chọn cỡ chữ (mm) vừa chỗ trống; chuỗi quá dài so với cỡ nhỏ nhất thì ép hẹp chữ lại
+ * (scaleX) thay vì xuống dòng.
+ */
+function fitLine(text: string, widthMm: number, max: number, min: number): { size: number; sx: number } {
   const n = Math.max(1, [...text].length);
-  return Math.round(Math.max(min, Math.min(max, widthMm / (n * MONO_ADVANCE))) * 100) / 100;
+  const ideal = widthMm / (n * MONO_ADVANCE);
+  const size = Math.round(Math.max(min, Math.min(max, ideal)) * 100) / 100;
+  const sx = ideal < min ? Math.max(0.55, ideal / min) : 1;
+  return { size, sx: Math.round(sx * 1000) / 1000 };
+}
+
+function value(text: string, widthMm: number, max: number, min: number): string {
+  const { size, sx } = fitLine(text, widthMm, max, min);
+  return `<span class="vbox"><span class="val" style="font-size:${size}mm${sx < 1 ? `;transform:scaleX(${sx})` : ''}">${esc(text)}</span></span>`;
 }
 
 const FB_ICON = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="3.2" fill="#000"/><path fill="#fff" d="M16.6 24v-9.3h3.1l.5-3.6h-3.6V8.8c0-1 .3-1.8 1.8-1.8h1.9V3.8c-.3 0-1.5-.1-2.8-.1-2.8 0-4.7 1.7-4.7 4.8v2.6H9.7v3.6h3.1V24z"/></svg>`;
 const ZALO_ICON = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#000"/><path fill="#fff" d="M12 4.6c-4.6 0-8 2.9-8 6.6 0 2.1 1.1 3.9 2.9 5.1l-.7 3 3.3-1.6c.8.2 1.6.3 2.5.3 4.6 0 8-2.9 8-6.8s-3.4-6.6-8-6.6z"/><text x="12" y="13.1" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="700" font-size="5.6" fill="#000">Zalo</text></svg>`;
 
-function bigValue(v: string): string {
-  return `<div class="val big" style="font-size:${fitMm(v, CONTENT_MM, 6.4, 3.4)}mm">${esc(v)}</div>`;
+function socialRow(label: string, v: string): string {
+  const t = v.trim();
+  return `<div class="srow"><span class="slbl">${label}</span>${t ? value(t, SOCIAL_VALUE_MM, 4.6, 2.6) : '<span class="dots"></span>'}</div>`;
 }
 
-/** Địa chỉ dài không vừa một dòng: xuống dòng ngay trước @, phần tên giữ nguyên một khối */
-function emailValue(v: string): string {
-  const at = v.lastIndexOf('@');
-  if (at <= 0 || fitMm(v, CONTENT_MM, 6.4, 3.4) >= 3.8) return bigValue(v);
-  const local = v.slice(0, at);
-  const domain = v.slice(at);
-  const size = fitMm(local.length >= domain.length ? local : domain, CONTENT_MM, 6.4, 3.4);
-  return `<div class="val big email" style="font-size:${size}mm">${esc(local)}<wbr>${esc(domain)}</div>`;
-}
-
-function socialRow(label: string, v: string, widthMm: number): string {
-  const value = v.trim();
-  return `<div class="srow"><span class="slbl">${label}</span>${
-    value ? `<span class="val" style="font-size:${fitMm(value, widthMm, 4.6, 3)}mm">${esc(value)}</span>` : '<span class="dots"></span>'
-  }</div>`;
-}
-
-/** Trang HTML hoàn chỉnh của phiếu, khổ 80mm, chiều cao tự co theo nội dung */
+/** Trang HTML hoàn chỉnh của phiếu, khổ 80mm. Điện thoại dùng để xem trước, app Cầu nối dùng đúng trang này để in. */
 export function slipHtml(slip: AccountSlip, fontCss: string): string {
   const email = slipEmail(slip.email);
   const pass = slip.password.trim() ? slip.password : '';
   const social = [slip.fbUser, slip.fbPass, slip.zaloUser, slip.zaloPass].some((x) => x.trim());
 
-  const account = email
-    ? `<div class="row lbl-only">Tài khoản:</div>${emailValue(email)}`
-    : `<div class="row">Tài khoản:<span class="dots"></span>@gmail.com</div>`;
-  const password = pass ? `<div class="row lbl-only">Mật khẩu:</div>${bigValue(pass)}` : `<div class="row">Mật khẩu:<span class="dots"></span></div>`;
+  // Mỗi thông tin một dòng: nhãn bên trái, nội dung bên phải (để trống thì in dòng chấm cho khách tự ghi)
+  const account = `<div class="row"><span class="lbl">Tài khoản:</span>${email ? value(email, MAIN_VALUE_MM, 5, 2.6) : '<span class="dots"></span><span class="tail">@gmail.com</span>'}</div>`;
+  const password = `<div class="row"><span class="lbl">Mật khẩu:</span>${pass ? value(pass, MAIN_VALUE_MM, 5.8, 2.6) : '<span class="dots"></span>'}</div>`;
 
-  // Chưa nhập Facebook, Zalo: để dòng chấm hai cột như phiếu giấy, khách tự ghi
+  // Chưa nhập Facebook, Zalo: hai cột dòng chấm như phiếu giấy. Đã nhập: logo căn giữa hai dòng thông tin.
   const socials = social
-    ? `<div class="sblock">${FB_ICON}<div class="sgrid">${socialRow('Tài khoản:', slip.fbUser, 41)}${socialRow('Mật khẩu:', slip.fbPass, 41)}</div></div>
-       <div class="sblock">${ZALO_ICON}<div class="sgrid">${socialRow('Số ĐT:', slip.zaloUser, 41)}${socialRow('Mật khẩu:', slip.zaloPass, 41)}</div></div>`
+    ? `<div class="sblock">${FB_ICON}<div class="sgrid">${socialRow('Tài khoản:', slip.fbUser)}${socialRow('Mật khẩu:', slip.fbPass)}</div></div>
+       <div class="sblock">${ZALO_ICON}<div class="sgrid">${socialRow('Số ĐT:', slip.zaloUser)}${socialRow('Mật khẩu:', slip.zaloPass)}</div></div>`
     : `<div class="pair"><div class="half">${FB_ICON}<div class="lines"><span class="dots"></span><span class="dots"></span></div></div>
        <div class="half">${ZALO_ICON}<div class="lines"><span class="dots"></span><span class="dots"></span></div></div></div>`;
 
   return `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><title>Phiếu thông tin tài khoản</title><style>
 ${fontCss}
+${SLIP_FONT_MARK}
 @page { size: ${SLIP_PAPER_MM}mm auto; margin: 0; }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: #fff; color: #000; }
 body { width: ${SLIP_PAPER_MM}mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.slip { width: ${SLIP_PAPER_MM}mm; padding: 2mm ${(SLIP_PAPER_MM - CONTENT_MM) / 2}mm 5mm; font-family: 'Slip Label', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif; font-weight: 700; font-size: 4.6mm; line-height: 1.1; }
-.title { text-align: center; font-size: 5.6mm; line-height: 1.15; letter-spacing: .15mm; padding: 1mm 0 2.4mm; margin-bottom: 1.2mm; border-bottom: .5mm solid #000; white-space: nowrap; }
-.row { display: flex; align-items: flex-end; gap: 1mm; min-height: 8mm; padding-bottom: .4mm; white-space: nowrap; }
-.row.lbl-only { min-height: 6.4mm; }
-.dots { flex: 1; min-width: 6mm; height: 1px; border-bottom: .55mm dotted #000; margin-bottom: .9mm; }
-.val { font-family: 'Slip Mono', Consolas, 'Courier New', monospace; font-weight: 700; line-height: 1.12; word-break: break-all; overflow-wrap: anywhere; }
-.val.big { padding: .4mm 0 .8mm; letter-spacing: 0; }
-.val.email { word-break: normal; overflow-wrap: anywhere; }
-.ico { width: 8.4mm; height: 8.4mm; flex: none; }
+.slip { width: ${SLIP_PAPER_MM}mm; padding: 1mm ${SIDE_MM}mm 4mm; font-family: 'Slip Label', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif; font-weight: 700; font-size: 4.6mm; line-height: 1.1; }
+.title { text-align: center; font-size: 5.3mm; line-height: 1.15; letter-spacing: .1mm; padding: 0 0 2.2mm; margin-bottom: 1.4mm; border-bottom: .5mm solid #000; white-space: nowrap; }
+.row { display: flex; align-items: baseline; gap: 1.2mm; min-height: 8.6mm; padding-top: 1.6mm; white-space: nowrap; }
+.lbl { flex: none; width: ${LABEL_MM}mm; }
+.tail { flex: none; }
+.dots { flex: 1; min-width: 6mm; height: 1px; border-bottom: .55mm dotted #000; align-self: flex-end; margin-bottom: 1.2mm; }
+.vbox { flex: 1; min-width: 0; white-space: nowrap; overflow: visible; }
+.val { display: inline-block; font-family: 'Slip Mono', Consolas, 'Courier New', monospace; font-weight: 700; line-height: 1.1; white-space: nowrap; letter-spacing: 0; transform-origin: left center; }
+.ico { width: ${ICON_MM}mm; height: ${ICON_MM}mm; flex: none; }
 .pair { display: flex; gap: 3mm; margin-top: 3mm; }
 .half { flex: 1; min-width: 0; display: flex; gap: 1.6mm; align-items: center; }
 .lines { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4.4mm; padding-top: 1mm; }
 .lines .dots { flex: none; width: 100%; margin: 0; }
-.sblock { display: flex; gap: 2mm; align-items: flex-start; margin-top: 2.6mm; }
+.sblock { display: flex; gap: 2.2mm; align-items: center; margin-top: 2.6mm; }
 .sgrid { flex: 1; min-width: 0; }
-.srow { display: flex; align-items: baseline; gap: 1mm; min-height: 6.6mm; font-size: 3.9mm; }
-.slbl { flex: none; width: 15mm; white-space: nowrap; }
-.srow .val { flex: 1; min-width: 0; }
-.srow .dots { align-self: flex-end; }
+.srow { display: flex; align-items: baseline; gap: 1mm; min-height: 6.6mm; padding-top: 1mm; font-size: 3.9mm; white-space: nowrap; }
+.slbl { flex: none; width: ${SLABEL_MM}mm; }
 .rule { height: 1.3mm; background: #000; margin: 4mm 0 2.4mm; }
-.note { font-size: 3.7mm; line-height: 1.25; }
+.note { font-size: 3.6mm; line-height: 1.25; }
 </style></head>
 <body><div class="slip">
 <div class="title">${SLIP_TITLE}</div>

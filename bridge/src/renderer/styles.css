@@ -304,3 +304,12 @@ select {
     transform: rotate(360deg);
   }
 }
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.calib .shift {
+  min-width: 64px;
+  text-align: center;
+}

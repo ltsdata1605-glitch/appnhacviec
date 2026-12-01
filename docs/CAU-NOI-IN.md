@@ -51,10 +51,18 @@ Một kho có thể ghép nhiều máy in (nhiều quầy). Nhân viên chọn m
 ## Bước 4. In phiếu
 
 1. Trên app Nhắc việc, bấm ô **In phiếu TK** ở trang chủ.
-2. Nhập Gmail (chỉ cần gõ tên, app tự thêm `@gmail.com`), mật khẩu. Facebook, Zalo không bắt buộc. Ô nào để trống thì phiếu in dòng chấm để khách tự ghi.
-3. Soát bản xem trước, bấm **In phiếu**. App báo **Đã in phiếu** khi laptop in xong.
+2. Chạm dòng máy in ở đầu màn hình để chọn máy in của laptop (ví dụ *May In Nhiet 1*, *May In Nhiet 2*). App nhớ lựa chọn cho lần sau.
+3. Nhập Gmail (chỉ cần gõ tên, app tự thêm `@gmail.com`), mật khẩu. Facebook, Zalo không bắt buộc; nhập số điện thoại Facebook thì ô Zalo tự điền cùng số. Ô nào để trống thì phiếu in dòng chấm để khách tự ghi.
+4. Soát bản xem trước, bấm **In phiếu**. Laptop in đúng như bản xem trước. App báo **Đã in phiếu** khi laptop in xong.
 
 Để trống hết rồi bấm **In phiếu trống** để in phiếu cho khách tự ghi tay.
+
+## Căn chỉnh bản in (làm một lần trên laptop)
+
+Trong app Cầu nối in, mục **Căn chỉnh bản in**:
+
+- **Trang dài 297 mm** (nên bật): driver Epson dùng khổ cuộn 80 × 297 mm. Bật mục này thì phiếu nằm sát mép trên, máy tự cắt phần trắng phía dưới. Nếu máy in ra cả đoạn giấy trắng dài: mở cài đặt driver máy in (Printing Preferences), bật **Paper Reduction: Bottom margin**, hoặc tắt mục này.
+- **Dịch nội dung ngang**: lề phải sát mép giấy thì bấm ◀, lề trái sát thì bấm ▶ (mỗi lần 0,5 mm), rồi bấm **In thử** đến khi hai lề đều nhau. Mặc định dịch sang trái 2 mm theo phiếu in thử trên TM-T82.
 
 ## Khi có sự cố
 
@@ -82,5 +90,7 @@ Từ bản 1.1.0, app Cầu nối tự cập nhật giống app Tools:
 - Mã nguồn app Cầu nối: [`bridge/`](../bridge). Electron, giao diện nạp Firebase JS SDK, tiến trình chính in im lặng qua `webContents.print`.
 - Mẫu phiếu dùng chung cho xem trước trên iPhone và bản in: [`src/lib/slip.ts`](../src/lib/slip.ts). Mã hoá: [`src/lib/printCrypto.ts`](../src/lib/printCrypto.ts) (ECDH P-256, HKDF-SHA256, AES-GCM 256).
 - Ghép nối: Cloud Function `pairPrinter` cấp vé đăng nhập riêng cho máy in (claim `printer`, `pg`). Ghép lại hoặc ngắt kết nối thì đổi `pg`, vé cũ mất quyền ngay.
-- Phát hành bản mới: tăng `version` trong `bridge/package.json` rồi đẩy lên nhánh `main`. GitHub Actions đóng gói bản Windows và Mac, chạy thử tự cập nhật thật trên cả hai (cài bản cũ, để app tự lên bản mới), rồi tạo bản phát hành `bridge-v<phiên bản>` kèm `latest.yml`, `latest-mac.yml`. Phiên bản đã phát hành thì chỉ đóng gói để kiểm tra, không phát hành lại.
+- Đẩy lên nhánh `main`: GitHub Actions đóng gói bản Windows và Mac và chạy thử tự cập nhật thật trên cả hai, **không phát hành**. Bộ cài thử tải ở mục **Artifacts** của lượt chạy, cài tay lên laptop để kiểm thử.
+- Phát hành (mọi laptop tự cập nhật): **chỉ khi chủ app đã kiểm thử và yêu cầu**. Vào Actions → workflow `cau-noi-in` → **Run workflow**, đánh dấu `phat_hanh`. Tạo bản phát hành `bridge-v<phiên bản>` theo `bridge/package.json`, kèm `latest.yml`, `latest-mac.yml`.
+- Mẫu phiếu ([`src/lib/slip.ts`](../src/lib/slip.ts)) dựng trên điện thoại và gửi kèm lệnh in (đã mã hoá), nên laptop in đúng bản xem trước; sửa mẫu phiếu chỉ cần cập nhật app web.
 - Kiểm thử trên máy: `npm test` (đọc tệp mô tả), `xvfb-run -a node tests/cap-nhat-thu.cjs` sau `npm run build` (chạy app thật với máy chủ cập nhật giả).

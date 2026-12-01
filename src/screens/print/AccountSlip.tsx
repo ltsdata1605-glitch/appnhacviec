@@ -7,7 +7,7 @@ import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
 import { Cell, Empty, Group, Pill, Section } from '../../ui/controls';
-import { Icon } from '../../ui/Icon';
+import { Icon, type IconName } from '../../ui/Icon';
 import { useActor } from '../shared';
 import { EMPTY_SLIP, slipHtml, slipIsBlank, type AccountSlip } from '../../lib/slip';
 import { ensureSlipFonts } from '../../lib/slipFonts';
@@ -44,46 +44,78 @@ export function AccountSlipScreen() {
   const actor = useActor();
   const now = useTick(15_000);
   const printers = usePrinters();
-  const [pid, setPid] = useState<string | null>(() => {
+  // Máy in đã chọn: app Cầu nối nào (pid) và máy in nào trên laptop đó (os), nhớ trên điện thoại
+  const [choice, setChoice] = useState<{ pid: string; os?: string } | null>(() => {
     try {
-      return localStorage.getItem(PREF(s.storeCode || ''));
+      const v = localStorage.getItem(PREF(s.storeCode || ''));
+      if (!v) return null;
+      return v.startsWith('{') ? JSON.parse(v) : { pid: v };
     } catch {
       return null;
     }
   });
   const [slip, setSlip] = useState<AccountSlip>(EMPTY_SLIP);
   const [shown, setShown] = useState(true);
+  // Số Zalo tự lấy theo số Facebook cho tới khi người nhập sửa riêng ô Zalo
+  const [zaloLinked, setZaloLinked] = useState(true);
 
   const paired = printers.list.filter((p) => p.paired);
-  const printer = paired.find((p) => p.id === pid) || paired.find((p) => isOnline(p, now)) || paired[0] || null;
+  const printer = paired.find((p) => p.id === choice?.pid) || paired.find((p) => isOnline(p, now)) || paired[0] || null;
+  const osChoice = printer && choice?.pid === printer.id && choice.os && printer.osPrinters?.includes(choice.os) ? choice.os : printer?.osPrinter || '';
   const state = printer ? printerState(printer, now) : null;
   const blank = slipIsBlank(slip);
   const set = (k: keyof AccountSlip) => (v: string) => setSlip((x) => ({ ...x, [k]: v }));
+  const clearSlip = () => {
+    setSlip(EMPTY_SLIP);
+    setZaloLinked(true);
+  };
+  const setFb = (v: string) =>
+    setSlip((x) => {
+      if (!zaloLinked) return { ...x, fbUser: v };
+      const phone = /^\+?[\d\s.]*$/.test(v.trim());
+      return { ...x, fbUser: v, zaloUser: phone ? v.replace(/[\s.]/g, '') : x.zaloUser };
+    });
+  const setZalo = (v: string) => {
+    setZaloLinked(!v || v === slip.fbUser.replace(/[\s.]/g, ''));
+    set('zaloUser')(v);
+  };
 
   // App nằm nền lâu (khách đã đi): xoá thông tin đang nhập
   useEffect(() => {
     let hiddenAt = 0;
     const onVis = () => {
       if (document.hidden) hiddenAt = Date.now();
-      else if (hiddenAt && Date.now() - hiddenAt > CLEAR_AFTER_HIDDEN_MS) setSlip(EMPTY_SLIP);
+      else if (hiddenAt && Date.now() - hiddenAt > CLEAR_AFTER_HIDDEN_MS) {
+        setSlip(EMPTY_SLIP);
+        setZaloLinked(true);
+      }
     };
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
 
+  /** Chọn máy in: mọi máy in trên các laptop đã ghép nối của kho */
   const choosePrinter = async () => {
-    if (paired.length < 2) {
+    const options = paired.flatMap((p) => {
+      const names = p.osPrinters?.length ? p.osPrinters : [p.osPrinter || ''];
+      return names.map((os) => ({
+        label: `${paired.length > 1 ? `${p.name} · ` : ''}${os || 'Máy in mặc định của laptop'}${os && os === p.osPrinter ? ' (mặc định)' : ''}`,
+        value: JSON.stringify({ pid: p.id, os }),
+        icon: (p.id === printer?.id && os === osChoice ? 'check' : 'printer') as IconName,
+      }));
+    });
+    const items = [...options, ...(s.isManager ? [{ label: 'Cài đặt máy in phiếu…', value: '__settings', icon: 'sliders' as IconName }] : [])];
+    if (!options.length) {
       if (s.isManager) nav.push(<PrintersScreen />);
       return;
     }
-    const v = await ui.actions(
-      paired.map((p) => ({ label: `${p.name} · ${printerState(p, now).label}`, value: p.id, icon: p.id === printer?.id ? 'check' : 'printer' })),
-      'Chọn máy in',
-    );
+    const v = await ui.actions(items, printer && !printer.osPrinters?.length ? 'Cập nhật app Cầu nối trên laptop để chọn từng máy in' : 'Chọn máy in');
     if (!v) return;
-    setPid(v);
+    if (v === '__settings') return nav.push(<PrintersScreen />);
+    const next = JSON.parse(v) as { pid: string; os: string };
+    setChoice(next);
     try {
-      localStorage.setItem(PREF(s.storeCode || ''), v);
+      localStorage.setItem(PREF(s.storeCode || ''), JSON.stringify(next));
     } catch {
       /* không lưu được lựa chọn cũng không sao */
     }
@@ -100,7 +132,8 @@ export function AccountSlipScreen() {
       if (!go) return;
     }
     const data = slip;
-    ui.sheet((close) => <PrintProgress printer={printer} send={(id) => sendSlip(printer, data, actor, id)} close={close} onPrinted={() => setSlip(EMPTY_SLIP)} />, { auto: true });
+    const os = osChoice && osChoice !== printer.osPrinter ? osChoice : undefined;
+    ui.sheet((close) => <PrintProgress printer={printer} osName={osChoice} send={(id) => sendSlip(printer, data, actor, id, os)} close={close} onPrinted={clearSlip} />, { auto: true });
   };
 
   return (
@@ -117,7 +150,7 @@ export function AccountSlipScreen() {
       footer={
         printer ? (
           <>
-            <button className="btn gray" style={{ flex: 1 }} disabled={blank} onClick={() => setSlip(EMPTY_SLIP)}>
+            <button className="btn gray" style={{ flex: 1 }} disabled={blank} onClick={clearSlip}>
               Xoá
             </button>
             <button className="btn" style={{ flex: 2 }} onClick={print}>
@@ -153,7 +186,7 @@ export function AccountSlipScreen() {
                 icon="printer"
                 iconColor={state?.color === 'green' ? 'green' : state?.color === 'orange' ? 'orange' : 'gray'}
                 title={printer?.name || 'Máy in'}
-                sub={state ? (state.ready ? printer?.osPrinter || 'Sẵn sàng' : state.label) : '…'}
+                sub={state ? (state.ready ? osChoice || 'Sẵn sàng' : state.label) : '…'}
                 trailing={state ? <Pill sm color={state.color}>{state.ready ? 'Sẵn sàng' : 'Chưa sẵn sàng'}</Pill> : undefined}
                 chevron={paired.length > 1 || s.isManager}
                 onClick={choosePrinter}
@@ -189,12 +222,12 @@ export function AccountSlipScreen() {
             <Group>
               <div className="field">
                 <label htmlFor="slip-fb">Facebook</label>
-                <input id="slip-fb" className="slip-input" value={slip.fbUser} onChange={(e) => set('fbUser')(e.target.value)} placeholder="SĐT hoặc email" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} maxLength={120} />
+                <input id="slip-fb" className="slip-input" value={slip.fbUser} onChange={(e) => setFb(e.target.value)} placeholder="SĐT hoặc email" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} maxLength={120} />
               </div>
               <SecretField id="slip-fbpass" label="Mật khẩu" value={slip.fbPass} onChange={set('fbPass')} shown={shown} onToggle={() => setShown((x) => !x)} />
               <div className="field">
                 <label htmlFor="slip-zalo">Zalo</label>
-                <input id="slip-zalo" className="slip-input" value={slip.zaloUser} onChange={(e) => set('zaloUser')(e.target.value)} placeholder="Số điện thoại" inputMode="tel" autoComplete="off" maxLength={120} />
+                <input id="slip-zalo" className="slip-input" value={slip.zaloUser} onChange={(e) => setZalo(e.target.value)} placeholder={zaloLinked ? 'Tự lấy theo SĐT Facebook' : 'Số điện thoại'} inputMode="tel" autoComplete="off" maxLength={120} />
               </div>
               <SecretField id="slip-zalopass" label="Mật khẩu" value={slip.zaloPass} onChange={set('zaloPass')} shown={shown} onToggle={() => setShown((x) => !x)} />
             </Group>
@@ -263,7 +296,7 @@ export function SlipPreview({ slip }: { slip: AccountSlip }) {
 type Phase = { k: 'sending' } | { k: 'track'; id: string } | { k: 'error'; text: string };
 
 /** Gửi lệnh và theo dõi tới khi in xong */
-function PrintProgress({ printer, send, close, onPrinted }: { printer: Printer; send: (id: string) => Promise<string>; close: () => void; onPrinted: () => void }) {
+function PrintProgress({ printer, osName, send, close, onPrinted }: { printer: Printer; osName?: string; send: (id: string) => Promise<string>; close: () => void; onPrinted: () => void }) {
   const ui = useUI();
   const [phase, setPhase] = useState<Phase>({ k: 'sending' });
   const [job, setJob] = useState<PrintJob | null>(null);
@@ -352,7 +385,7 @@ function PrintProgress({ printer, send, close, onPrinted }: { printer: Printer; 
           ? phase.text
           : late && waiting
             ? `Laptop chưa nhận lệnh. Kiểm tra laptop ở quầy đã bật, có mạng và đang mở app Cầu nối in. Lệnh tự huỷ sau 10 phút.`
-            : `${printer.name}${printer.osPrinter ? ` · ${printer.osPrinter}` : ''}${job?.printedAt ? ` · ${vnTime(job.printedAt)}` : ''}`}
+            : `${printer.name}${osName ? ` · ${osName}` : ''}${job?.printedAt ? ` · ${vnTime(job.printedAt)}` : ''}`}
       </div>
       <div className="row gap8" style={{ marginTop: 22, width: '100%' }}>
         {phase.k === 'error' ? (

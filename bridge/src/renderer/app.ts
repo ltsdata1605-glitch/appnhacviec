@@ -8,7 +8,7 @@ import { connectAuthEmulator, indexedDBLocalPersistence, initializeAuth, onAuthS
 import { collection, connectFirestoreEmulator, deleteField, doc, initializeFirestore, onSnapshot, query, runTransaction, updateDoc, where, type Unsubscribe } from 'firebase/firestore';
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
 import { keyFingerprint, newPrinterKeys, sealContext, unseal } from '../../../src/lib/printCrypto';
-import { decodeSlip, slipFontCss, slipHtml, SLIP_PAPER_MM, type AccountSlip, type SlipFontFile } from '../../../src/lib/slip';
+import { decodeSlip, slipFontCss, slipHtml, withSlipFonts, SLIP_PAPER_MM, type AccountSlip, type SlipFontFile } from '../../../src/lib/slip';
 import type { Printer, PrintJob } from '../../../src/lib/types';
 import type { UpdateState } from '../main/updateTypes';
 
@@ -20,7 +20,7 @@ interface BridgeApi {
   info(): Promise<{ version: string; platform: string; deviceName: string; openAtLogin: boolean; loginItemAvailable: boolean; test: boolean }>;
   setOpenAtLogin(on: boolean): Promise<boolean>;
   listPrinters(): Promise<{ name: string; displayName: string }[]>;
-  print(req: { html: string; deviceName: string; widthMm: number }): Promise<{ ok: boolean; error?: string }>;
+  print(req: { html: string; deviceName: string; widthMm: number; pageHeightMm?: number; shiftMm?: number }): Promise<{ ok: boolean; error?: string }>;
   hide(): Promise<void>;
   onResume(cb: () => void): () => void;
   onTestPrint(cb: () => void): () => void;
@@ -124,6 +124,8 @@ const st = {
   keys: null as CryptoKeyPair | null,
   printers: [] as { name: string; displayName: string }[],
   osPrinter: ls.get<string>('osPrinter') || '',
+  /** Căn chỉnh bản in cho máy in thật (lưu trên laptop) */
+  calib: { shiftMm: -2, longPage: true, ...(ls.get<{ shiftMm: number; longPage: boolean }>('calib') || {}) },
   printerDoc: null as Printer | null,
   online: navigator.onLine,
   listening: false,
@@ -150,6 +152,9 @@ const fmtCode = (raw: string) => {
   return c.length > 4 ? `${c.slice(0, 4)}-${c.slice(4)}` : c;
 };
 const printerReady = () => !!st.osPrinter && st.printers.some((p) => p.name === st.osPrinter);
+const hasPrinter = (name?: string) => !!name && st.printers.some((p) => p.name === name);
+/** Khổ 80mm; trang dài 297mm (khớp khổ cuộn của driver Epson) để phiếu nằm sát mép trên */
+const printOpts = () => ({ widthMm: SLIP_PAPER_MM, pageHeightMm: st.calib.longPage ? 297 : 0, shiftMm: st.calib.shiftMm });
 
 function addLog(e: LogEntry) {
   st.log = [e, ...st.log].slice(0, 30);
@@ -237,6 +242,8 @@ async function heartbeat() {
     await updateDoc(doc(db, 'printers', p.printerId), {
       lastSeen: Date.now(),
       osPrinter: st.osPrinter || '',
+      // Điện thoại chọn được máy in nào của laptop sẽ in
+      osPrinters: st.printers.map((x) => x.name.slice(0, 120)).slice(0, 20),
       printerReady: printerReady(),
       appVersion: st.info.version,
       deviceName: st.info.deviceName,
@@ -337,11 +344,15 @@ async function handleJob(id: string) {
   if (!job) return;
 
   let result: { ok: boolean; error?: string };
-  if (!printerReady()) result = { ok: false, error: 'Laptop chưa chọn máy in hoặc máy in chưa cắm. Kiểm tra app Cầu nối in trên laptop.' };
+  // Người in chọn máy in trên điện thoại; không có trên laptop thì in máy in mặc định của laptop
+  const device = hasPrinter(job.osPrinter) ? job.osPrinter! : st.osPrinter;
+  if (!hasPrinter(device)) result = { ok: false, error: 'Laptop chưa chọn máy in hoặc máy in chưa cắm. Kiểm tra app Cầu nối in trên laptop.' };
   else {
     try {
       const payload = decodeSlip(await unseal(keys.privateKey, job.enc!, sealContext(p.printerId, job.id)));
-      result = await bridge.print({ html: slipHtml(payload.slip, FONT_CSS), deviceName: st.osPrinter, widthMm: SLIP_PAPER_MM });
+      // In đúng trang phiếu điện thoại đã xem trước; điện thoại bản cũ thì dựng bằng mẫu đi kèm app
+      const html = payload.html ? withSlipFonts(payload.html, FONT_CSS) : slipHtml(payload.slip, FONT_CSS);
+      result = await bridge.print({ html, deviceName: device, ...printOpts() });
     } catch {
       result = { ok: false, error: 'Không mở được lệnh in (khoá không khớp). Quản lý cần ghép nối lại máy in.' };
     }
@@ -369,9 +380,9 @@ async function testPrint() {
   const sample: AccountSlip = { email: 'in.thu.may.in', password: 'Il1O0o@2024', fbUser: '', fbPass: '', zaloUser: '0900000000', zaloPass: '' };
   st.busy = true;
   render();
-  const r = await bridge.print({ html: slipHtml(sample, FONT_CSS), deviceName: st.osPrinter, widthMm: SLIP_PAPER_MM });
+  const r = await bridge.print({ html: slipHtml(sample, FONT_CSS), deviceName: st.osPrinter, ...printOpts() });
   st.busy = false;
-  if (r.ok) st.notice = 'Đã gửi bản in thử. Kiểm tra phiếu: chữ rõ, không lệch lề, máy tự cắt giấy.';
+  if (r.ok) st.notice = 'Đã gửi bản in thử. Kiểm tra phiếu: chữ rõ, lề hai bên đều nhau, không có khoảng trắng lớn phía trên.';
   else st.error = r.error || 'Không in được';
   void heartbeat();
   render();
@@ -473,6 +484,18 @@ function render() {
       <button class="btn primary block" id="test" ${st.busy ? 'disabled' : ''}>${st.busy ? '<span class="spinner sm"></span> Đang in…' : 'In thử'}</button>
     </section>
     <section class="card">
+      <h2>Căn chỉnh bản in</h2>
+      <div class="row calib">
+        <span class="grow">Dịch nội dung ngang</span>
+        <button class="btn" id="shift-l" aria-label="Sang trái">◀</button>
+        <b class="mono shift">${st.calib.shiftMm > 0 ? '+' : ''}${st.calib.shiftMm.toFixed(1)} mm</b>
+        <button class="btn" id="shift-r" aria-label="Sang phải">▶</button>
+      </div>
+      <p class="hint">Lề phải sát mép giấy thì bấm ◀, lề trái sát thì bấm ▶, rồi bấm In thử.</p>
+      <label class="toggle" style="margin-top:10px"><input type="checkbox" id="long-page" ${st.calib.longPage ? 'checked' : ''} /> Trang dài 297 mm (khổ cuộn của driver Epson)</label>
+      <p class="hint">Nên bật: phiếu nằm sát mép trên, máy tự cắt phần trắng phía dưới. Nếu máy in ra cả đoạn giấy trắng dài, tắt mục này hoặc bật "Paper Reduction: Bottom margin" trong cài đặt driver máy in.</p>
+    </section>
+    <section class="card">
       <h2>Đã in gần đây</h2>
       ${
         st.log.length
@@ -485,7 +508,7 @@ function render() {
     </section>
     <section class="card">
       <label class="toggle"><input type="checkbox" id="login" ${st.info?.openAtLogin ? 'checked' : ''} ${st.info?.loginItemAvailable ? '' : 'disabled'} /> Tự mở khi bật máy (chạy nền)</label>
-      <p class="hint">Mã khoá <b class="mono">${esc(p.fingerprint)}</b>: phải trùng với mã hiện trên điện thoại khi ghép nối.</p>
+      <p class="hint">Mã khoá <b class="mono" id="fp">${esc(p.fingerprint)}</b>: phải trùng với mã hiện trên điện thoại khi ghép nối.</p>
       <div class="row end">
         <button class="btn plain danger" id="unpair">Ngắt kết nối máy này</button>
         <button class="btn" id="hide">Ẩn xuống khay</button>
@@ -493,6 +516,15 @@ function render() {
     </section>
     <footer class="foot"><span id="upd-line">${updateLine()}</span><br />Đóng cửa sổ app vẫn chạy nền ở khay hệ thống. App tự cập nhật khi có bản mới.</footer>`;
 
+  const saveCalib = (patch: Partial<typeof st.calib>) => {
+    st.calib = { ...st.calib, ...patch };
+    st.calib.shiftMm = Math.round(Math.max(-8, Math.min(8, st.calib.shiftMm)) * 2) / 2;
+    ls.set('calib', st.calib);
+    render();
+  };
+  $('#shift-l').addEventListener('click', () => saveCalib({ shiftMm: st.calib.shiftMm - 0.5 }));
+  $('#shift-r').addEventListener('click', () => saveCalib({ shiftMm: st.calib.shiftMm + 0.5 }));
+  $<HTMLInputElement>('#long-page').addEventListener('change', (e) => saveCalib({ longPage: (e.target as HTMLInputElement).checked }));
   $<HTMLSelectElement>('#os-printer').addEventListener('change', (e) => {
     st.osPrinter = (e.target as HTMLSelectElement).value;
     ls.set('osPrinter', st.osPrinter);

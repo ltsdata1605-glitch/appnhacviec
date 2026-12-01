@@ -10,6 +10,14 @@ export interface PrintRequest {
   html: string;
   deviceName: string;
   widthMm: number;
+  /**
+   * Chiều dài trang. Driver Epson TM-T82 dùng khổ cuộn 80 × 297 mm: nếu trang ngắn hơn, Chromium đặt phiếu vào giữa
+   * trang 297 mm và máy chỉ cắt phần trắng phía dưới, để lại khoảng trắng lớn phía trên. Đặt đúng 297 mm thì phiếu nằm
+   * sát mép trên, phần trắng phía dưới máy tự cắt. 0: trang dài vừa phiếu.
+   */
+  pageHeightMm?: number;
+  /** Dịch nội dung sang trái (âm) hoặc phải (dương) cho lề hai bên đều nhau trên giấy */
+  shiftMm?: number;
 }
 export interface PrintResult {
   ok: boolean;
@@ -65,6 +73,11 @@ export class SlipPrinter {
     try {
       this.docs.set(id, String(req.html));
       await win.loadURL(`${this.origin}/__print/${id}.html`);
+      const shift = Math.max(-10, Math.min(10, Number(req.shiftMm) || 0));
+      if (shift) {
+        const rule = `.slip { margin-left: ${shift}mm !important; }`;
+        await win.webContents.executeJavaScript(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(rule)}; document.head.appendChild(s); })()`);
+      }
       const heightPx = (await win.webContents.executeJavaScript(
         `(async () => {
           await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, ${READY_MS}))]);
@@ -72,7 +85,8 @@ export class SlipPrinter {
           return el.getBoundingClientRect().height;
         })()`,
       )) as number;
-      const heightMm = Math.ceil(heightPx / PX_PER_MM) + SLACK_MM;
+      const fitMm = Math.ceil(heightPx / PX_PER_MM) + SLACK_MM;
+      const heightMm = req.pageHeightMm && req.pageHeightMm > 0 ? Math.max(req.pageHeightMm, fitMm) : fitMm;
       const width = req.widthMm || 80;
       // Phải chèn vào chính tài liệu: quy tắc @page chèn bằng insertCSS không có tác dụng khi in
       const pageRule = `@page { size: ${width}mm ${heightMm}mm; margin: 0; }`;

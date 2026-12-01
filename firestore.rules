@@ -264,7 +264,8 @@ service cloud.firestore {
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40;
       // Quản lý: đổi tên, ngắt kết nối (chỉ được xoá khoá, không được gắn khoá khác)
       // App Cầu nối: báo đang bật và máy in đang chọn
-      allow update: if bridgeOf(pid) && changedOnly(['lastSeen', 'osPrinter', 'appVersion', 'deviceName', 'platform', 'printerReady'])
+      allow update: if bridgeOf(pid) && changedOnly(['lastSeen', 'osPrinter', 'osPrinters', 'appVersion', 'deviceName', 'platform', 'printerReady'])
+          && (!('osPrinters' in request.resource.data) || (request.resource.data.osPrinters is list && request.resource.data.osPrinters.size() <= 20))
         || (isManagerOf(resource.data.storeCode)
           && changedOnly(['name', 'paired', 'pairGen', 'publicKey', 'updatedAt'])
           && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 40
@@ -291,12 +292,13 @@ service cloud.firestore {
     // In xong app Cầu nối xoá nội dung; máy chủ xoá hẳn lệnh sau 10 phút.
     match /printJobs/{id} {
       function validJob(d) {
-        return d.keys().hasOnly(['id', 'storeCode', 'printerId', 'kind', 'createdBy', 'createdByName', 'createdAt', 'status', 'enc'])
+        return d.keys().hasOnly(['id', 'storeCode', 'printerId', 'kind', 'createdBy', 'createdByName', 'createdAt', 'status', 'enc', 'osPrinter'])
+          && (!('osPrinter' in d) || (d.osPrinter is string && d.osPrinter.size() <= 120))
           && d.kind == 'accountSlip' && d.status == 'queued'
           && d.createdBy == request.auth.uid && recent(d.createdAt)
           && d.createdByName is string && d.createdByName.size() <= 80
           && d.enc is map && d.enc.keys().hasOnly(['v', 'epk', 'salt', 'iv', 'ct'])
-          && d.enc.ct is string && d.enc.ct.size() <= 8000;
+          && d.enc.ct is string && d.enc.ct.size() <= 60000;
       }
       allow read: if bridgeOf(resource.data.printerId) || (signedIn() && resource.data.createdBy == request.auth.uid);
       // Người in theo dõi lệnh của mình ngay cả khi lệnh chưa tới máy chủ hoặc đã bị xoá

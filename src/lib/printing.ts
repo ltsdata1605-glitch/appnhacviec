@@ -62,7 +62,7 @@ export const unpairPrinter = (p: Printer) => api().update('printers', p.id, { pa
 export const removePrinter = (p: Printer) => api().remove('printers', p.id);
 
 /** Gửi phiếu tới máy in. Trả về mã lệnh in để theo dõi. */
-export async function sendSlip(p: Printer, slip: AccountSlip, by: { uid: string; name: string }, id = api().newId()): Promise<string> {
+export async function sendSlip(p: Printer, slip: AccountSlip, by: { uid: string; name: string }, id = api().newId(), osPrinter?: string): Promise<string> {
   if (!p.paired || !p.publicKey) throw new Error('Máy in chưa kết nối với laptop');
   const at = Date.now();
   const enc = await seal(p.publicKey, encodeSlip(slip, by.name, at), sealContext(p.id, id));
@@ -75,6 +75,7 @@ export async function sendSlip(p: Printer, slip: AccountSlip, by: { uid: string;
     createdAt: at,
     status: 'queued',
     enc,
+    ...(osPrinter ? { osPrinter: osPrinter.slice(0, 120) } : {}),
   });
   return id;
 }
@@ -107,5 +108,6 @@ export const DEMO_PRINTER: Printer = {
   platform: 'win32',
   appVersion: '1.0.0',
   osPrinter: 'EPSON TM-T82 Receipt',
+  osPrinters: ['EPSON TM-T82 Receipt', 'May In Nhiet 2', 'May In Thu Ngan A4'],
   printerReady: true,
 };

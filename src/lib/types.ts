@@ -468,6 +468,7 @@ export interface Printer {
   platform?: string;
   appVersion?: string;
   osPrinter?: string; // máy in đang chọn trên laptop, ví dụ "EPSON TM-T82 Receipt"
+  osPrinters?: string[]; // các máy in trên laptop, điện thoại chọn được khi in
   printerReady?: boolean;
 }
 
@@ -499,6 +500,8 @@ export interface PrintJob {
   createdBy: string;
   createdByName: string;
   createdAt: number;
+  /** Máy in trên laptop người in chọn (trống: máy in mặc định của laptop) */
+  osPrinter?: string;
   status: PrintJobStatus;
   error?: string;
   updatedAt?: number;
