@@ -15,7 +15,7 @@ import { dm, now, vnMinutesOfDay, vnTime } from '../../lib/time';
 import { shortName } from '../../lib/text';
 import { useActor } from '../shared';
 import { cashDocHtml } from '../../lib/printDocs';
-import { PrintDocSheet } from '../print/target';
+import { openPrintDoc } from '../print/target';
 import { CashHistoryScreen } from './CashHistory';
 
 const MAX_COUNT = 9999;
@@ -194,7 +194,7 @@ export function CashCountScreen() {
   /** In phiếu kiểm quỹ ra máy in nhiệt ở quầy */
   const print = () => {
     const html = cashDocHtml(record(), { storeName: s.store?.name || '', storeCode: s.storeCode || '', staffName: actor.name, staffCode: s.profile?.userCode, at: now() });
-    ui.sheet((c) => <PrintDocSheet kind="cashCount" title="Phiếu kiểm quỹ" html={html} close={c} />);
+    openPrintDoc(ui, nav, 'cashCount', 'Phiếu kiểm quỹ', html);
   };
 
   const save = async () => {

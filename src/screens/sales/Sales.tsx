@@ -17,7 +17,7 @@ import { salesCard } from './salesCard';
 import type { SalesReport } from '../../lib/types';
 import { catalogOf } from '../../lib/sales';
 import { salesDocHtml } from '../../lib/printDocs';
-import { PrintDocSheet } from '../print/target';
+import { openPrintDoc } from '../print/target';
 
 type Tab = 'new' | 'log' | 'stats';
 
@@ -219,7 +219,7 @@ export function SalesDetailScreen({ id }: { id: string }) {
                 staffCode: r.userCode,
                 at: r.createdAt,
               });
-              ui.sheet((c) => <PrintDocSheet kind="salesReport" title="Báo cáo khai thác" html={html} close={c} />);
+              openPrintDoc(ui, nav, 'salesReport', 'Báo cáo khai thác', html);
             }}
           >
             <Icon name="printer" size={18} />

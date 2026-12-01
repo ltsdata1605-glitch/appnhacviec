@@ -13,7 +13,8 @@ import { shareImage, shareText } from '../../lib/cashExport';
 import { salesCard } from './salesCard';
 import { useActor } from '../shared';
 import { salesDocHtml } from '../../lib/printDocs';
-import { PrintDocSheet } from '../print/target';
+import { openPrintDoc } from '../print/target';
+import { useOptionalNav } from '../../ui/Nav';
 import type { SalesGroupKey, SalesReport } from '../../lib/types';
 
 const MAX_QTY = 999;
@@ -57,6 +58,7 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
   const s = useSession();
   const d = useStoreData();
   const ui = useUI();
+  const nav = useOptionalNav();
   const actor = useActor();
   const editing = !!report;
   const key = `nv-sales-draft-${s.storeCode}-${actor.uid}`;
@@ -128,7 +130,7 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
       staffCode: report ? report.userCode : s.profile?.userCode,
       at,
     });
-    ui.sheet((c) => <PrintDocSheet kind="salesReport" title="Báo cáo khai thác" html={html} close={c} />);
+    openPrintDoc(ui, nav, 'salesReport', 'Báo cáo khai thác', html);
   };
 
   const image = async () => {

@@ -12,7 +12,7 @@ import { deleteCashCount } from '../../lib/actions';
 import { addDays, longDate, stamp, vnAt, vnDate, vnTime } from '../../lib/time';
 import type { CashCount } from '../../lib/types';
 import { cashDocHtml } from '../../lib/printDocs';
-import { PrintDocSheet } from '../print/target';
+import { openPrintDoc } from '../print/target';
 
 type Range = 'today' | 'yesterday' | '7' | '30';
 
@@ -185,7 +185,7 @@ export function CashDetailScreen({ id }: { id: string }) {
             style={{ flex: 1 }}
             onClick={() => {
               const html = cashDocHtml(c, { storeName: s.store?.name || '', storeCode: c.storeCode, staffName: c.createdByName, staffCode: by?.userCode, at: c.createdAt });
-              ui.sheet((close) => <PrintDocSheet kind="cashCount" title="Phiếu kiểm quỹ" html={html} close={close} />);
+              openPrintDoc(ui, nav, 'cashCount', 'Phiếu kiểm quỹ', html);
             }}
           >
             <Icon name="printer" size={19} />

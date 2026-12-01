@@ -1,7 +1,7 @@
 // Dùng chung cho mọi lệnh in qua máy in nhiệt: chọn máy in, xem trước, gửi lệnh và theo dõi tới khi in xong.
 import { useEffect, useRef, useState } from 'react';
 import { useSession, useWatch } from '../../state/session';
-import { useNav } from '../../ui/Nav';
+import { useOptionalNav, type NavApi } from '../../ui/Nav';
 import { useUI, SheetHead } from '../../ui/Overlay';
 import { Cell, Group, Pill, Section } from '../../ui/controls';
 import { Icon, type IconName } from '../../ui/Icon';
@@ -34,10 +34,12 @@ export function usePrinters() {
 }
 
 /** Máy in đang chọn (laptop nào, máy in nào trên laptop đó), nhớ trên điện thoại, dùng chung cho mọi loại phiếu */
-export function usePrintTarget() {
+export function usePrintTarget(openSettings?: () => void) {
   const s = useSession();
   const ui = useUI();
-  const nav = useNav();
+  // Trong bảng trượt (sheet) không có ngăn điều hướng: nơi mở bảng truyền cách mở cài đặt vào
+  const nav = useOptionalNav();
+  const settings = openSettings || (nav ? () => nav.push(<PrintersScreen />) : null);
   const now = useTick(15_000);
   const printers = usePrinters();
   const [choice, setChoice] = useState<{ pid: string; os?: string } | null>(() => {
@@ -64,14 +66,14 @@ export function usePrintTarget() {
         icon: (p.id === printer?.id && os === osChoice ? 'check' : 'printer') as IconName,
       }));
     });
-    const items = [...options, ...(s.isManager ? [{ label: 'Cài đặt máy in phiếu…', value: '__settings', icon: 'sliders' as IconName }] : [])];
+    const items = [...options, ...(s.isManager && settings ? [{ label: 'Cài đặt máy in phiếu…', value: '__settings', icon: 'sliders' as IconName }] : [])];
     if (!options.length) {
-      if (s.isManager) nav.push(<PrintersScreen />);
+      if (s.isManager) settings?.();
       return;
     }
     const v = await ui.actions(items, printer && !printer.osPrinters?.length ? 'Cập nhật app Cầu nối trên laptop để chọn từng máy in' : 'Chọn máy in');
     if (!v) return;
-    if (v === '__settings') return nav.push(<PrintersScreen />);
+    if (v === '__settings') return settings?.();
     const next = JSON.parse(v) as { pid: string; os: string };
     setChoice(next);
     try {
@@ -136,11 +138,21 @@ export function HtmlPreview({ html }: { html: string }) {
 }
 
 /** Bảng in phiếu (kiểm quỹ, khai thác): chọn máy in, xem trước, bấm In */
-export function PrintDocSheet({ kind, title, html, close }: { kind: PrintKind; title: string; html: string; close: () => void }) {
+/** Mở bảng in phiếu dựng sẵn (kiểm quỹ, khai thác) từ một màn hình */
+export function openPrintDoc(ui: ReturnType<typeof useUI>, nav: NavApi | null, kind: PrintKind, title: string, html: string) {
+  ui.sheet((c) => <PrintDocSheet kind={kind} title={title} html={html} close={c} onSetup={nav ? () => nav.push(<PrintersScreen />) : undefined} />);
+}
+
+export function PrintDocSheet({ kind, title, html, close, onSetup }: { kind: PrintKind; title: string; html: string; close: () => void; onSetup?: () => void }) {
   const s = useSession();
-  const nav = useNav();
   const actor = useActor();
-  const t = usePrintTarget();
+  const setup = onSetup
+    ? () => {
+        close();
+        onSetup();
+      }
+    : undefined;
+  const t = usePrintTarget(setup);
   const [sending, setSending] = useState(false);
   const print = async () => {
     if (!t.printer || !(await t.confirmReady())) return;
@@ -158,14 +170,8 @@ export function PrintDocSheet({ kind, title, html, close }: { kind: PrintKind; t
         {!t.loading && !t.printer ? (
           <div className="t-sub c2 center" style={{ padding: '24px 24px 8px' }}>
             Kho chưa kết nối máy in nhiệt.{' '}
-            {s.isManager ? (
-              <button
-                className="btn plain sm"
-                onClick={() => {
-                  close();
-                  nav.push(<PrintersScreen />);
-                }}
-              >
+            {s.isManager && setup ? (
+              <button className="btn plain sm" onClick={setup}>
                 Thiết lập máy in
               </button>
             ) : (
