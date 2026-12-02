@@ -61,6 +61,7 @@ async function main() {
       locale: 'vi-VN',
     });
     await ctx.addInitScript(() => {
+      if (location.protocol === 'about:') return; // trang trống (giả lập tắt app): không có localStorage
       localStorage.setItem('nv-install-dismissed', '1');
       localStorage.setItem('nv-push-asked', '1');
       // Mở từ Màn hình chính (iPhone bắt buộc cài app trước khi dùng)
@@ -1335,8 +1336,13 @@ async function main() {
   await C.locator('.cash-actions .btn', { hasText: 'Lưu kiểm quỹ' }).click();
   check('Có mạng lại, bấm Lưu lần nữa: lưu được', await has(C, 'Đã lưu kiểm quỹ', 20000));
   await C.waitForTimeout(1500);
-  const same = (await fsQuery('cashCounts', 'storeCode', '910')).filter((x) => Number(x.fields.total.integerValue) === 3500000);
-  check('Bấm Lưu 2 lần khi mạng chập chờn: chỉ 1 phiếu trên máy chủ', same.length === 1, `${same.length} phiếu`);
+  // Đếm phiếu Hoa lưu từ lúc bấm Lưu lần đầu (bản nháp có thể còn số của lần in thử trước đó)
+  const same = (await fsQuery('cashCounts', 'createdBy', hoaUid)).filter((x) => Number(x.fields.createdAt.integerValue) >= tSave - 30000);
+  check(
+    'Bấm Lưu 2 lần khi mạng chập chờn: chỉ 1 phiếu trên máy chủ',
+    same.length === 1 && same[0].fields.counts.mapValue.fields['500000'].integerValue === '7',
+    same.map((x) => x.fields.total.integerValue).join(', ') || '0 phiếu',
+  );
 
   await browser.close();
 
