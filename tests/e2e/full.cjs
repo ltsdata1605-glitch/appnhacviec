@@ -244,7 +244,11 @@ async function main() {
   check('Quản lý kho mới 911 chờ Admin duyệt', await has(B, 'Đang chờ duyệt'));
 
   const C = await login('Nhân viên 910', 'hoa@test.vn', 'Hoa');
-  await register(C, 'Thu ngân, kho, tư vấn', 'hoant', 'nguyễn thị hoa', '910');
+  // Họ tên một chữ: nút Gửi khoá nhưng ghi rõ còn thiếu gì (không "đơ im lặng")
+  await register(C, 'Thu ngân, kho, tư vấn', 'hoant', 'hoa', '910');
+  check('Họ tên một chữ: báo rõ cần nhập đủ họ tên', (await has(C, 'Nhập đủ họ và tên')) && (await has(C, 'Còn thiếu: họ và tên đầy đủ')) && (await C.locator('.btn', { hasText: 'Gửi yêu cầu duyệt' }).isDisabled()));
+  await C.locator('.field input').nth(1).fill('nguyễn thị hoa');
+  await C.waitForTimeout(300);
   await tap(C, '.btn', 'Gửi yêu cầu duyệt');
   check('Nhân viên đăng ký kho 910, chờ Quản lý duyệt', await has(C, 'Đang chờ duyệt'));
 

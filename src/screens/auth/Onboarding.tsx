@@ -98,12 +98,22 @@ export function OnboardingScreen({ initial }: { initial?: { role: Role; code: st
 
   const isPG = role === 'pg';
   const needStore = role === 'manager' && store === null;
-  const valid = code.trim().length >= 2 && fullName.trim().split(' ').length >= 2 && sc.length >= 3 && (role === 'manager' ? store !== undefined : !!store);
+  // Từng điều kiện để biết còn thiếu gì (nút Gửi không bị khoá "im lặng")
+  const nameWords = fullName.trim().split(/\s+/).filter(Boolean);
+  const codeOk = code.trim().length >= 2;
+  const nameOk = nameWords.length >= 2;
+  const storeOk = sc.length >= 3 && (role === 'manager' ? store !== undefined : !!store);
+  const valid = codeOk && nameOk && storeOk;
+  const missing = [
+    !codeOk && (isPG ? 'tên hãng' : 'user nội bộ'),
+    !nameOk && 'họ và tên đầy đủ (ít nhất 2 chữ)',
+    sc.length < 3 ? 'mã kho' : store === undefined ? null : !storeOk ? 'mã kho đúng' : null,
+  ].filter(Boolean) as string[];
 
   const submit = async () => {
     setBusy(true);
     try {
-      await register(s.auth!, { role, code, fullName, storeCode: sc, chain }, s.isAdmin);
+      await register(s.auth!, { role, code, fullName, storeCode: sc, chain }, s.isAdmin, store);
     } catch (e) {
       ui.alert({ title: 'Chưa gửi được', message: (e as Error).message });
     } finally {
@@ -127,7 +137,7 @@ export function OnboardingScreen({ initial }: { initial?: { role: Role; code: st
           </div>
           <div className="field">
             <label>Họ và tên</label>
-            <input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Họ tên đầy đủ" autoCapitalize="words" autoComplete="name" />
+            <input value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Ví dụ: Phùng Minh Lâm" autoCapitalize="words" autoComplete="name" aria-invalid={!!fullName.trim() && !nameOk} />
           </div>
           <div className="field">
             <label>Mã kho</label>
@@ -145,6 +155,7 @@ export function OnboardingScreen({ initial }: { initial?: { role: Role; code: st
             </>
           )}
         </div>
+        {!!fullName.trim() && !nameOk && <div className="field-hint c-red">Nhập đủ họ và tên (ít nhất 2 chữ), ví dụ: Phùng Minh Lâm.</div>}
         {store === null && role !== 'manager' && sc.length >= 3 && <div className="field-hint c-red">Mã kho chưa được kích hoạt. Kiểm tra lại với quản lý siêu thị.</div>}
       </Section>
 
@@ -162,6 +173,11 @@ export function OnboardingScreen({ initial }: { initial?: { role: Role; code: st
         <button className="btn block" disabled={!valid || busy} onClick={submit}>
           {busy ? <span className="spinner" style={{ borderTopColor: '#fff' }} /> : s.isAdmin ? 'Hoàn tất' : 'Gửi yêu cầu duyệt'}
         </button>
+        {!valid && !busy && (
+          <div className="field-hint center" style={{ marginTop: 10 }}>
+            {missing.length ? `Còn thiếu: ${missing.join(', ')}.` : sc.length >= 3 && store === undefined ? 'Đang kiểm tra mã kho…' : ''}
+          </div>
+        )}
       </div>
     </Shell>
   );

@@ -118,9 +118,12 @@ export interface RegisterInput {
   chain?: Chain;
 }
 
-export async function register(auth: AuthUser, input: RegisterInput, isAdmin: boolean) {
+/**
+ * Gửi đăng ký. known: thông tin kho màn hình đăng ký đã kiểm tra (đỡ phải hỏi lại máy chủ, gửi nhanh hơn trên 4G yếu).
+ */
+export async function register(auth: AuthUser, input: RegisterInput, isAdmin: boolean, known?: Store | null) {
   const store = storeCodeOf(input.storeCode);
-  const existing = await api().get<Store>('stores', store).catch(() => null);
+  const existing = known !== undefined && (known === null || known.code === store) ? known : await api().get<Store>('stores', store).catch(() => null);
   if (input.role !== 'manager' && !existing) throw new Error('Mã kho chưa được kích hoạt. Hãy kiểm tra lại hoặc liên hệ quản lý siêu thị.');
   const t = now();
   const profile: Partial<UserProfile> = {
