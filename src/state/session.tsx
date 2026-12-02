@@ -270,7 +270,7 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
       active: list.filter((m) => m.status === 'active').sort((a, b) => a.fullName.localeCompare(b.fullName, 'vi')),
       pending: list.filter((m) => m.status === 'pending'),
       transfersIn: transfers.data.filter((m) => m.transferTo === code),
-      areas: areas.data.sort((a, b) => a.order - b.order),
+      areas: areas.data.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt),
       leaves: leaves.data,
       tasks,
       reports: reviewer ? allReports.data : myReports.data,

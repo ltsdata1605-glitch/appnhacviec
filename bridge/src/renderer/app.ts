@@ -118,6 +118,24 @@ const keyStore = {
 
 // ---------------- Trạng thái ----------------
 type View = 'loading' | 'pair' | 'main';
+
+/**
+ * Căn lề mặc định theo hai lần in thử trên Epson TM-T82: máy in lệch phải khoảng 2,5 mm.
+ * Bản 1.2.0 trở về trước mặc định 2 mm (phiếu còn lệch phải 0,5 mm). cv: phiên bản cách căn lề.
+ */
+interface Calib {
+  shiftMm: number;
+  longPage: boolean;
+  cv?: number;
+}
+const CALIB_DEFAULT: Calib = { shiftMm: -2.5, longPage: true, cv: 2 };
+function loadCalib(): Calib {
+  const saved = ls.get<Calib>('calib');
+  if (!saved) return { ...CALIB_DEFAULT };
+  // Máy đã lưu đúng mặc định cũ (-2 mm): chuyển sang mặc định mới; đã tự chỉnh số khác thì giữ nguyên
+  if (!saved.cv && saved.shiftMm === -2) return { ...saved, shiftMm: CALIB_DEFAULT.shiftMm, cv: CALIB_DEFAULT.cv };
+  return { ...CALIB_DEFAULT, ...saved, cv: CALIB_DEFAULT.cv };
+}
 const st = {
   view: 'loading' as View,
   info: null as Awaited<ReturnType<BridgeApi['info']>> | null,
@@ -126,7 +144,7 @@ const st = {
   printers: [] as { name: string; displayName: string }[],
   osPrinter: ls.get<string>('osPrinter') || '',
   /** Căn chỉnh bản in cho máy in thật (lưu trên laptop) */
-  calib: { shiftMm: -2, longPage: true, ...(ls.get<{ shiftMm: number; longPage: boolean }>('calib') || {}) },
+  calib: loadCalib(),
   printerDoc: null as Printer | null,
   online: navigator.onLine,
   listening: false,

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
@@ -8,7 +8,7 @@ import { Icon } from '../../ui/Icon';
 import { CHAIN_LABEL, CRITERIA } from '../../lib/criteria';
 import { api } from '../../lib/backend';
 import { compressImageFile } from '../../lib/image';
-import { deleteArea, saveArea } from '../../lib/actions';
+import { deleteArea, saveArea, saveErrorText } from '../../lib/actions';
 import { vnDate } from '../../lib/time';
 import { PersonPicker } from '../shared';
 import type { Area } from '../../lib/types';
@@ -143,14 +143,31 @@ function TemplatePicker({ close }: { close: () => void }) {
   );
 }
 
-export function AreaEditScreen({ id }: { id: string }) {
+/** Tên gợi ý cho bản sao, không trùng tên đã có: "Tivi" → "Tivi 2", "Tivi 2" → "Tivi 3" */
+export function copyName(name: string, taken: string[]): string {
+  const m = name.match(/^(.*?)\s+(\d+)$/);
+  const base = m ? m[1] : name;
+  let n = m ? Number(m[2]) + 1 : 2;
+  while (taken.includes(`${base} ${n}`)) n++;
+  return `${base} ${n}`;
+}
+
+export function AreaEditScreen({ id, pickOwner }: { id: string; pickOwner?: boolean }) {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
   const ui = useUI();
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const askedOwner = useRef(false);
+  const pickRef = useRef<((f: 'ownerUid' | 'backupUid') => void) | null>(null);
   const a = d.areas.find((x) => x.id === id);
+  // Vừa nhân bản: mở ngay danh sách chọn người phụ trách
+  useEffect(() => {
+    if (!pickOwner || !a || askedOwner.current) return;
+    askedOwner.current = true;
+    pickRef.current?.('ownerUid');
+  });
   if (!a) return <Page title="Khu vực" large={false}><Empty icon="grid" title="Không tìm thấy" /></Page>;
   const store = s.store!;
   const patch = (p: Partial<Area>) => saveArea({ id: a.id, storeCode: a.storeCode, ...p });
@@ -166,6 +183,41 @@ export function AreaEditScreen({ id }: { id: string }) {
         onDone={(u) => patch(field === 'ownerUid' ? { ownerUid: u[0] || null, ownerSince: u[0] ? vnDate() : null } : { backupUid: u[0] || null })}
       />
     ));
+  pickRef.current = pick;
+
+  /** Nhân bản: line mới cùng tiêu chí, số ảnh, ảnh chuẩn; chỉ cần đặt tên và chọn người phụ trách */
+  const duplicate = async () => {
+    const name = (
+      await ui.prompt(
+        'Nhân bản khu vực',
+        `Tạo khu vực mới giống “${a.name}”: cùng ${a.criteria.length} tiêu chí, số ảnh tối thiểu và ảnh chuẩn. Đặt tên rồi chọn người phụ trách.`,
+        'Tên khu vực mới',
+        'Tạo',
+        copyName(a.name, d.areas.map((x) => x.name)),
+      )
+    )?.trim();
+    if (!name) return;
+    // Xếp ngay sau khu vực gốc
+    const idx = d.areas.findIndex((x) => x.id === a.id);
+    const next = d.areas[idx + 1];
+    const order = next ? (a.order + next.order) / 2 : a.order + 1;
+    try {
+      const newId = await saveArea({
+        storeCode: a.storeCode,
+        name,
+        criteria: [...a.criteria],
+        order,
+        active: true,
+        minPhotos: a.minPhotos ?? null,
+        refPhotoUrl: a.refPhotoUrl ?? null,
+        ...(a.templateKey ? { templateKey: a.templateKey } : {}),
+      });
+      ui.toast({ text: `Đã tạo “${name}”`, icon: 'copy', color: 'green' });
+      nav.push(<AreaEditScreen id={newId} pickOwner />);
+    } catch (e) {
+      ui.alert({ title: 'Chưa nhân bản được', message: saveErrorText(e) });
+    }
+  };
 
   const onRef = async (files: FileList | null) => {
     const f = files?.[0];
@@ -182,7 +234,16 @@ export function AreaEditScreen({ id }: { id: string }) {
   };
 
   return (
-    <Page title={a.name} large={false}>
+    <Page
+      title={a.name}
+      large={false}
+      right={
+        <button className="glass-btn" aria-label="Nhân bản khu vực" onClick={duplicate}>
+          <Icon name="copy" size={18} />
+          <span className="glass-label">Nhân bản</span>
+        </button>
+      }
+    >
       <Section>
         <Group>
           <Cell
@@ -256,6 +317,12 @@ export function AreaEditScreen({ id }: { id: string }) {
             />
           ))}
           {!a.criteria.length && <Cell title={<span className="c2">Chưa có tiêu chí</span>} />}
+        </Group>
+      </Section>
+
+      <Section footer="Nhân bản: tạo line mới cùng tiêu chí, số ảnh và ảnh chuẩn; chỉ cần đổi tên và chọn người phụ trách.">
+        <Group>
+          <Cell icon="copy" iconColor="blue" title="Nhân bản khu vực" chevron onClick={duplicate} />
         </Group>
       </Section>
 

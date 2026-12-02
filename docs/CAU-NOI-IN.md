@@ -71,7 +71,7 @@ Trước khi in, app hiện bản xem trước và cho chọn máy in. Bản in 
 Trong app Cầu nối in, mục **Căn chỉnh bản in**:
 
 - **Trang dài 297 mm** (nên bật): driver Epson dùng khổ cuộn 80 × 297 mm. Bật mục này thì phiếu nằm sát mép trên, máy tự cắt phần trắng phía dưới. Nếu máy in ra cả đoạn giấy trắng dài: mở cài đặt driver máy in (Printing Preferences), bật **Paper Reduction: Bottom margin**, hoặc tắt mục này.
-- **Dịch nội dung ngang**: lề phải sát mép giấy thì bấm ◀, lề trái sát thì bấm ▶ (mỗi lần 0,5 mm), rồi bấm **In thử** đến khi hai lề đều nhau. Mặc định dịch sang trái 2 mm theo phiếu in thử trên TM-T82.
+- **Dịch nội dung ngang**: lề phải sát mép giấy thì bấm ◀, lề trái sát thì bấm ▶ (mỗi lần 0,5 mm), rồi bấm **In thử** đến khi hai lề đều nhau. Mặc định dịch sang trái 2,5 mm theo phiếu in thử trên TM-T82 (từ bản 1.2.1; laptop đang để mặc định cũ 2 mm tự chuyển sang 2,5 mm khi cập nhật).
 
 ## Khi có sự cố
 

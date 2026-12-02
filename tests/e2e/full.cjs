@@ -314,7 +314,28 @@ async function main() {
   await A.waitForTimeout(800);
   check('Giao khu vực Tivi cho Hoa', await has(A, 'Nguyễn Thị Hoa'));
   check('Tivi có 9 tiêu chí', await has(A, 'Tiêu chí (9)'));
+  // Nhân bản khu vực: line mới cùng tiêu chí, chỉ đổi tên và chọn người phụ trách
+  await tap(A, '.glass-btn[aria-label="Nhân bản khu vực"]');
+  await A.waitForTimeout(400);
+  check('Nhân bản: gợi ý tên mới "Tivi 2"', (await A.locator('.alert input').inputValue().catch(() => '')) === 'Tivi 2');
+  await A.locator('.alert input').fill('Tivi Samsung');
+  await alertBtn(A, 'Tạo');
+  await A.waitForTimeout(1200);
+  check('Nhân bản: mở ngay danh sách chọn người phụ trách', await has(A, 'Người phụ trách', 4000) && (await sheet(A).locator('.cell', { hasText: 'Phạm Thu Hà' }).count()) > 0);
+  await sheet(A).locator('.cell', { hasText: 'Phạm Thu Hà' }).click();
+  await A.waitForTimeout(900);
+  check('Khu vực nhân bản: tên mới, cùng 9 tiêu chí, người phụ trách mới', (await has(A, 'Tivi Samsung')) && (await has(A, 'Tiêu chí (9)')) && (await has(A, 'Phạm Thu Hà')));
   await back(A);
+  await A.waitForTimeout(600);
+  const areaNames = await A.locator('.screen:not([aria-hidden="true"]) .cell .cell-title').allInnerTexts();
+  const iTivi = areaNames.findIndex((t) => t.trim() === 'Tivi');
+  check('Khu vực nhân bản nằm ngay sau khu vực gốc', areaNames[iTivi + 1]?.trim() === 'Tivi Samsung', areaNames.slice(Math.max(0, iTivi - 1), iTivi + 3).join(' | '));
+  // Dọn khu vực nhân bản để các phần sau giữ nguyên số khu vực
+  await cell(A, 'Tivi Samsung');
+  await cell(A, 'Xoá khu vực');
+  await alertBtn(A, 'Xoá');
+  await A.waitForTimeout(900);
+  await cell(A, 'Tivi');
   await cell(A, 'Tủ phone');
   await cell(A, 'Người phụ trách');
   await sheet(A).locator('.cell', { hasText: 'Phạm Thu Hà' }).click();
@@ -1068,6 +1089,7 @@ async function main() {
       await w.click('#pair-btn');
       check('Cầu nối: nhập mã (chữ thường vẫn được) → kết nối, đang nhận lệnh in', await bridgeHas(w, 'Đang nhận lệnh in', 25000));
       check('Cầu nối: hiện đúng tên máy in và kho', (await bridgeHas(w, 'Quầy thu ngân')) && (await bridgeHas(w, 'Kho 910')));
+      check('Cầu nối: căn lề mặc định dịch trái 2,5 mm (hai lề đều trên TM-T82)', ((await w.locator('.calib .shift').first().textContent().catch(() => '')) || '').trim() === '-2.5 mm');
       const fpBridge = ((await w.locator('#fp').first().textContent().catch(() => '')) || '').trim();
       check('iPhone quản lý báo đã kết nối', await has(A, 'Đã kết nối Quầy thu ngân', 15000));
       const fpPhone = ((await A.locator('.pair-fp b').first().textContent().catch(() => '')) || '').trim();
