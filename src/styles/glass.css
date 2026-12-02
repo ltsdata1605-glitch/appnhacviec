@@ -2533,3 +2533,118 @@ body,
   position: relative;
   z-index: 1;
 }
+
+/* ---------- Lịch sử kiểm quỹ: lọc thừa / thiếu, số liệu, bảng theo nhân viên ---------- */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.chip.cash-f span {
+  font-size: 12px;
+  font-weight: 700;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  line-height: 18px;
+  text-align: center;
+  background: var(--fill-3);
+  color: var(--label-2);
+}
+.chip.cash-f.short span {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  color: var(--red);
+}
+.chip.cash-f.over span {
+  background: color-mix(in srgb, var(--orange) 16%, transparent);
+  color: var(--orange);
+}
+.chip.cash-f.match span {
+  background: color-mix(in srgb, var(--green) 16%, transparent);
+  color: var(--green);
+}
+.chip.cash-f.on span {
+  background: rgba(255, 255, 255, 0.25);
+  color: inherit;
+}
+.cash-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 14px calc(16px + var(--safe-right)) 0 calc(16px + var(--safe-left));
+}
+.cash-kpis > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 9px 8px 8px;
+  border-radius: 16px;
+  background: var(--bg-2);
+  box-shadow: var(--shadow-card);
+}
+.cash-kpis b {
+  font-family: var(--font-round);
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cash-kpis span {
+  font-size: 11.5px;
+  color: var(--label-2);
+  white-space: nowrap;
+}
+.cash-kpis .red b {
+  color: var(--red);
+}
+.cash-kpis .orange b {
+  color: var(--orange);
+}
+.cash-kpis .green b {
+  color: var(--green);
+}
+.cash-staff {
+  padding: 12px 14px 6px;
+}
+.cash-staff-sum {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 15px;
+  font-weight: 700;
+}
+.cash-staff-tbl {
+  margin-top: 10px;
+}
+.cst-tr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 96px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 0;
+  font-size: 14.5px;
+  text-align: left;
+  color: var(--label);
+  border-top: 0.5px solid var(--separator);
+}
+.cst-tr > span:nth-child(2),
+.cst-tr > span:nth-child(3) {
+  text-align: right;
+}
+.cst-th {
+  border-top: 0;
+  padding-top: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.2px;
+  color: var(--label-2);
+}
+.cst-tr b {
+  font-weight: 700;
+  margin-right: 4px;
+}

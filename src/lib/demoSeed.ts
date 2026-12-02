@@ -346,6 +346,25 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
     note: '@Lê Hoàng Nam mượn 200.000 mua văn phòng phẩm', mentions: ['u-nam'], createdBy: 'u-lan', createdByName: 'Nguyễn Thị Lan',
     createdAt: vnAt(today, '13:58'), date: today,
   });
+  // Thêm vài lần kiểm của 3 người trong 4 ngày (thừa, thiếu, khớp) để xem lịch sử và thống kê
+  const cashSamples: [string, string, number, string, string, number, number][] = [
+    // [uid, tên, ngày lùi, ca, giờ, tổng, chênh lệch]
+    ['u-lan', 'Nguyễn Thị Lan', 1, 'Ca tối', '21:40', 8_650_000, 0],
+    ['u-nam', 'Lê Hoàng Nam', 1, 'Ca sáng', '13:55', 5_120_000, -50_000],
+    ['u-nam', 'Lê Hoàng Nam', 2, 'Ca tối', '21:35', 7_480_000, -200_000],
+    ['u-mai', 'Võ Thị Mai', 2, 'Ca sáng', '13:50', 4_300_000, 20_000],
+    ['u-lan', 'Nguyễn Thị Lan', 3, 'Ca sáng', '13:58', 6_015_000, 0],
+    ['u-mai', 'Võ Thị Mai', 3, 'Ca tối', '21:45', 9_200_000, -10_000],
+  ];
+  cashSamples.forEach(([uid, name, back, shift, hm, total, diff], k) => {
+    const date = addDays(today, -back);
+    put('cashCounts', {
+      id: `cc-s${k}`, storeCode: STORE, name: `${shift} ${date.slice(8)}/${date.slice(5, 7)} · ${name.split(' ').pop()}`,
+      counts: { '500000': Math.floor(total / 500000), '10000': Math.round((total % 500000) / 10000) }, other: 0, personal: 0, lent: 0,
+      total, sheets: Math.floor(total / 500000) + Math.round((total % 500000) / 10000), expected: total - diff, diff,
+      note: '', mentions: [], createdBy: uid, createdByName: name, createdAt: vnAt(date, hm), date,
+    });
+  });
 
   // Báo cáo khai thác mẫu: 21 ngày gần nhất, mỗi người bán 0–5 đơn/ngày
   const sellers = ['u-nam', 'u-mai', 'u-khoa', 'u-tram', 'u-tu', 'u-vy', 'u-quan'];

@@ -800,6 +800,38 @@ async function main() {
   await vis(A, '.glass-btn', 'Lịch sử').first().click();
   await A.waitForTimeout(1200);
   check('Quản lý xem kiểm quỹ toàn kho', await has(A, 'Nguyễn Thị Hoa'));
+  // Lọc thừa / thiếu, tìm theo user, chọn ngày, thống kê theo nhân viên
+  const cashTop = () => A.locator('.screen:not([aria-hidden="true"])').filter({ visible: true }).last();
+  const chipCount = async (label) => Number((await cashTop().locator('.chip.cash-f', { hasText: label }).locator('span').innerText()).trim());
+  check('Lọc thừa / thiếu có số lượng (Hoa đã sửa thành khớp)', (await chipCount('Khớp')) >= 1 && (await chipCount('Thiếu')) === 0);
+  await cashTop().locator('.chip.cash-f', { hasText: 'Khớp' }).click();
+  await A.waitForTimeout(500);
+  check('Lọc "Khớp": thấy lần kiểm của Hoa', (await cashTop().locator('.cell', { hasText: 'Nguyễn Thị Hoa' }).count()) >= 1);
+  await cashTop().locator('.chip.cash-f', { hasText: 'Thiếu' }).click();
+  await A.waitForTimeout(500);
+  check('Lọc "Thiếu": không có lần kiểm nào', await has(A, 'Không có lần kiểm phù hợp'));
+  await cashTop().locator('.chip.cash-f', { hasText: 'Tất cả' }).click();
+  await cashTop().locator('input[type="search"]').fill('hoant');
+  await A.waitForTimeout(500);
+  check('Tìm theo mã nhân viên (user)', (await cashTop().locator('.cell', { hasText: 'Nguyễn Thị Hoa' }).count()) >= 1);
+  await cashTop().locator('input[type="search"]').fill('khong-co-ai');
+  await A.waitForTimeout(400);
+  check('Tìm không thấy thì báo không có lần kiểm phù hợp', await has(A, 'Không có lần kiểm phù hợp'));
+  await cashTop().locator('input[type="search"]').fill('');
+  await cashTop().locator('.chip', { hasText: 'Chọn ngày' }).click();
+  await A.waitForTimeout(600);
+  const todayVN = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+  await sheet(A).getByLabel('Từ ngày').fill(todayVN);
+  await sheet(A).getByLabel('Đến ngày').fill(todayVN);
+  await sheetDone(A, 'Xem');
+  check('Chọn ngày: chip ghi ngày đã chọn và vẫn thấy lần kiểm hôm nay', (await cashTop().locator('.chip.on', { hasText: `${todayVN.slice(8)}/${todayVN.slice(5, 7)}` }).count()) === 1 && (await has(A, 'Nguyễn Thị Hoa')));
+  await cashTop().locator('.segmented button', { hasText: 'Theo nhân viên' }).click();
+  await A.waitForTimeout(500);
+  check('Thống kê theo nhân viên: thẻ của Hoa có từng ngày, số tiền, thừa / thiếu', (await cashTop().locator('.cash-staff', { hasText: 'Nguyễn Thị Hoa' }).count()) === 1 && (await cashTop().locator('.cash-staff .cst-tr:not(.cst-th)').count()) >= 1);
+  await cashTop().locator('.glass-btn[aria-label="Gửi thống kê"]').click();
+  await A.waitForTimeout(600);
+  const statsClip = await A.evaluate(() => navigator.clipboard.readText()).catch(() => '');
+  check('Gửi bảng thống kê kiểm quỹ (chép để dán Zalo)', statsClip.includes('THỐNG KÊ KIỂM QUỸ') && statsClip.includes('Nguyễn Thị Hoa'), statsClip.split('\n')[2]);
   await back(A);
   await back(A);
 

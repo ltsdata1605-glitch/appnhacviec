@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react';
 import { useDoc, useSession, useStoreData, useWatch } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
-import { useUI } from '../../ui/Overlay';
-import { Avatar, Cell, Empty, Group, Loading, Pill, Section, Segmented } from '../../ui/controls';
+import { useUI, SheetHead } from '../../ui/Overlay';
+import { Avatar, Cell, Empty, Group, Loading, Pill, SearchBar, Section, Segmented } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { MentionText } from '../../ui/Mention';
 import { DENOMS, DENOM_STYLE, cashBalance, diffColor, diffText, fmt, toWords } from '../../lib/money';
@@ -14,8 +14,10 @@ import type { CashCount } from '../../lib/types';
 import { cashDocHtml } from '../../lib/printDocs';
 import { openPrintDoc } from '../print/target';
 import { CashCountScreen } from './CashCount';
+import { DIFF_FILTERS, cashTotals, passDiff, searchCash, statsByStaff, statsText, type DiffFilter } from '../../lib/cashStats';
 
-type Range = 'today' | 'yesterday' | '7' | '30';
+type Range = 'today' | 'yesterday' | '7' | '30' | 'custom';
+type View = 'list' | 'staff';
 
 function DiffPill({ c }: { c: Pick<CashCount, 'diff'> }) {
   if (c.diff === null || c.diff === undefined) return null;
@@ -26,40 +28,120 @@ function DiffPill({ c }: { c: Pick<CashCount, 'diff'> }) {
   );
 }
 
+const ddmm = (d: string) => `${d.slice(8)}/${d.slice(5, 7)}`;
+
+/** Chọn khoảng ngày tuỳ ý (tối đa 92 ngày) */
+function RangeSheet({ from, to, close, onDone }: { from: string; to: string; close: () => void; onDone: (r: { from: string; to: string }) => void }) {
+  const [a, setA] = useState(from);
+  const [b, setB] = useState(to);
+  const today = vnDate();
+  const valid = !!a && !!b && a <= b && b <= today && a >= addDays(b, -92);
+  return (
+    <>
+      <SheetHead
+        title="Chọn ngày"
+        onCancel={close}
+        onDone={() => {
+          onDone({ from: a, to: b });
+          close();
+        }}
+        doneLabel="Xem"
+        doneDisabled={!valid}
+      />
+      <div className="sheet-body">
+        <Section footer={a > b ? 'Ngày bắt đầu phải trước ngày kết thúc.' : a < addDays(b, -92) ? 'Xem tối đa 3 tháng mỗi lần.' : 'Chọn cùng một ngày để xem một ngày.'}>
+          <div className="group">
+            <div className="field">
+              <label>Từ ngày</label>
+              <input type="date" aria-label="Từ ngày" value={a} max={today} onChange={(e) => setA(e.target.value)} />
+            </div>
+            <div className="field">
+              <label>Đến ngày</label>
+              <input type="date" aria-label="Đến ngày" value={b} max={today} onChange={(e) => setB(e.target.value)} />
+            </div>
+          </div>
+        </Section>
+      </div>
+    </>
+  );
+}
+
 export function CashHistoryScreen() {
   const s = useSession();
+  const d = useStoreData();
   const nav = useNav();
+  const ui = useUI();
   const uid = s.auth?.uid || '';
   const viewAll = s.can('cash');
   const [scope, setScope] = useState<'mine' | 'all'>(viewAll ? 'all' : 'mine');
   const [range, setRange] = useState<Range>('7');
+  const [custom, setCustom] = useState(() => ({ from: addDays(vnDate(), -6), to: vnDate() }));
+  const [q, setQ] = useState('');
+  const [diffF, setDiffF] = useState<DiffFilter>('all');
+  const [view, setView] = useState<View>('list');
+
   const since = useMemo(() => {
+    if (range === 'custom') return vnAt(custom.from);
     const days = range === 'today' ? 0 : range === 'yesterday' ? 1 : range === '7' ? 6 : 29;
     return vnAt(addDays(vnDate(), -days));
-  }, [range]);
-  const until = range === 'yesterday' ? vnAt(vnDate()) : Infinity;
+  }, [range, custom.from]);
+  const until = range === 'yesterday' ? vnAt(vnDate()) : range === 'custom' ? vnAt(addDays(custom.to, 1)) : Infinity;
+  const rangeLabel =
+    range === 'custom'
+      ? custom.from === custom.to
+        ? ddmm(custom.from)
+        : `${ddmm(custom.from)} – ${ddmm(custom.to)}`
+      : { today: 'Hôm nay', yesterday: 'Hôm qua', '7': '7 ngày', '30': '30 ngày' }[range];
 
   const all = useWatch<CashCount>('cashCounts', s.storeCode && viewAll && scope === 'all' ? [['storeCode', '==', s.storeCode], ['createdAt', '>=', since]] : null, [since]);
   const mine = useWatch<CashCount>('cashCounts', s.storeCode && (!viewAll || scope === 'mine') ? [['storeCode', '==', s.storeCode], ['createdBy', '==', uid], ['createdAt', '>=', since]] : null, [since]);
   const tagged = useWatch<CashCount>('cashCounts', s.storeCode && (!viewAll || scope === 'mine') ? [['storeCode', '==', s.storeCode], ['mentions', 'array-contains', uid]] : null);
 
-  const list = useMemo(() => {
+  const inRange = useMemo(() => {
     const src = viewAll && scope === 'all' ? all.data : [...mine.data, ...tagged.data.filter((x) => x.createdAt >= since)];
     const map = new Map(src.map((c) => [c.id, c]));
     return [...map.values()].filter((c) => c.createdAt < until).sort((a, b) => b.createdAt - a.createdAt);
   }, [all.data, mine.data, tagged.data, scope, viewAll, since, until]);
+  const searched = useMemo(() => searchCash(inRange, q, (u) => d.byUid(u)?.userCode), [inRange, q, d]);
+  const list = useMemo(() => searched.filter((c) => passDiff(c, diffF)), [searched, diffF]);
+  const totals = cashTotals(list);
+  const countOf = (f: DiffFilter) => searched.filter((c) => passDiff(c, f)).length;
 
   const groups = useMemo(() => {
     const m = new Map<string, CashCount[]>();
     list.forEach((c) => m.set(c.date, [...(m.get(c.date) || []), c]));
     return [...m.entries()];
   }, [list]);
-  const loading = (viewAll && scope === 'all' ? all.loading : mine.loading) && !list.length;
+  const staff = useMemo(() => statsByStaff(list), [list]);
+  const loading = (viewAll && scope === 'all' ? all.loading : mine.loading) && !inRange.length;
+
+  const pickRange = (r: Range) => {
+    if (r !== 'custom') return setRange(r);
+    ui.sheet((c) => <RangeSheet from={custom.from} to={custom.to} close={c} onDone={(v) => {
+      setCustom(v);
+      setRange('custom');
+    }} />);
+  };
+
+  const share = async () => {
+    const text = statsText(rangeLabel, staff, totals, s.store?.name || `Kho ${s.storeCode}`);
+    const r = await shareText(text);
+    if (r === 'copied') ui.toast({ text: 'Đã chép thống kê, dán vào Zalo để gửi', icon: 'copy', color: 'green' });
+  };
+
+  const open = (c: CashCount) => nav.push(<CashDetailScreen id={c.id} />);
 
   return (
     <Page
       title="Lịch sử kiểm quỹ"
       large={false}
+      right={
+        list.length ? (
+          <button className="glass-btn icon" aria-label="Gửi thống kê" onClick={share}>
+            <Icon name="share" size={19} />
+          </button>
+        ) : undefined
+      }
       headerExtra={
         <div className="header-pills">
           {viewAll && (
@@ -75,6 +157,9 @@ export function CashHistoryScreen() {
         </div>
       }
     >
+      <div style={{ padding: '10px calc(16px + var(--safe-right)) 0 calc(16px + var(--safe-left))' }}>
+        <SearchBar value={q} onChange={setQ} placeholder="Tìm tên hoặc mã nhân viên (user)" />
+      </div>
       <div className="chip-row" style={{ marginTop: 10 }}>
         {(
           [
@@ -82,54 +167,143 @@ export function CashHistoryScreen() {
             ['yesterday', 'Hôm qua'],
             ['7', '7 ngày'],
             ['30', '30 ngày'],
+            ['custom', range === 'custom' ? rangeLabel : 'Chọn ngày…'],
           ] as [Range, string][]
         ).map(([k, l]) => (
-          <button key={k} className={`chip${range === k ? ' on' : ''}`} onClick={() => setRange(k)}>
+          <button key={k} className={`chip${range === k ? ' on' : ''}`} onClick={() => pickRange(k)}>
+            {k === 'custom' && <Icon name="calendar" size={14} stroke={2.2} />}
             {l}
           </button>
         ))}
       </div>
+      <div className="chip-row" style={{ marginTop: 8 }}>
+        {DIFF_FILTERS.map((f) => (
+          <button key={f.key} className={`chip cash-f ${f.key}${diffF === f.key ? ' on' : ''}`} onClick={() => setDiffF(f.key)}>
+            {f.label}
+            <span className="tnum">{countOf(f.key)}</span>
+          </button>
+        ))}
+      </div>
+
       {loading ? (
         <Loading />
-      ) : groups.length === 0 ? (
-        <Empty icon="clock" title="Chưa có lần kiểm nào" text="Mỗi lần bấm Lưu kiểm quỹ sẽ được ghi lại kèm ngày giờ tại đây." />
+      ) : !list.length ? (
+        <Empty icon="clock" title={inRange.length ? 'Không có lần kiểm phù hợp' : 'Chưa có lần kiểm nào'} text={inRange.length ? 'Thử đổi bộ lọc thừa / thiếu, ngày hoặc từ khoá tìm kiếm.' : 'Mỗi lần bấm Lưu kiểm quỹ sẽ được ghi lại kèm ngày giờ tại đây.'} />
       ) : (
-        groups.map(([date, items]) => (
-          <Section key={date} title={longDate(vnAt(date, '12:00'))} small action={`${fmt(items.reduce((a, c) => a + c.total, 0))} đ`}>
-            <Group>
-              {items.map((c) => (
-                <Cell
-                  key={c.id}
-                  leading={
-                    <span className="cash-time tnum">
-                      {vnTime(c.createdAt)}
-                    </span>
-                  }
-                  sepInset={74}
-                  title={
-                    <span className="row gap8">
-                      <span className="grow ellipsis">{c.name}</span>
-                      <span className="semibold tnum">{fmt(c.total)}</span>
-                    </span>
-                  }
-                  sub={
-                    <span className="row gap6">
-                      <span className="grow ellipsis">
-                        {c.createdByName}
-                        {c.editedAt ? ' · đã sửa' : ''}
-                        {c.note ? ` · ${c.note}` : ''}
-                      </span>
-                      <DiffPill c={c} />
-                    </span>
-                  }
-                  chevron
-                  onClick={() => nav.push(<CashDetailScreen id={c.id} />)}
-                />
-              ))}
-            </Group>
-          </Section>
-        ))
+        <>
+          <div className="cash-kpis">
+            <div>
+              <b className="tnum">{totals.count}</b>
+              <span>Lần kiểm</span>
+            </div>
+            <div className="red">
+              <b className="tnum">{totals.short ? `−${fmt(totals.short)}` : '0'}</b>
+              <span>Thiếu · {totals.shortCount} lần</span>
+            </div>
+            <div className="orange">
+              <b className="tnum">{totals.over ? `+${fmt(totals.over)}` : '0'}</b>
+              <span>Thừa · {totals.overCount} lần</span>
+            </div>
+            <div className="green">
+              <b className="tnum">{totals.match}</b>
+              <span>Khớp</span>
+            </div>
+          </div>
+
+          {(viewAll && scope === 'all') || staff.length > 1 ? (
+            <div style={{ padding: '12px calc(16px + var(--safe-right)) 0 calc(16px + var(--safe-left))' }}>
+              <Segmented
+                value={view}
+                onChange={setView}
+                fill
+                options={[
+                  { value: 'list', label: 'Theo lần kiểm' },
+                  { value: 'staff', label: `Theo nhân viên (${staff.length})` },
+                ]}
+              />
+            </div>
+          ) : null}
+
+          {view === 'list' || !((viewAll && scope === 'all') || staff.length > 1)
+            ? groups.map(([date, items]) => (
+                <Section key={date} title={longDate(vnAt(date, '12:00'))} small action={`${fmt(items.reduce((a, c) => a + c.total, 0))} đ`}>
+                  <Group>
+                    {items.map((c) => (
+                      <Cell
+                        key={c.id}
+                        leading={<span className="cash-time tnum">{vnTime(c.createdAt)}</span>}
+                        sepInset={74}
+                        title={
+                          <span className="row gap8">
+                            <span className="grow ellipsis">{c.name}</span>
+                            <span className="semibold tnum">{fmt(c.total)}</span>
+                          </span>
+                        }
+                        sub={
+                          <span className="row gap6">
+                            <span className="grow ellipsis">
+                              {c.createdByName}
+                              {d.byUid(c.createdBy)?.userCode ? ` · ${d.byUid(c.createdBy)?.userCode}` : ''}
+                              {c.editedAt ? ' · đã sửa' : ''}
+                              {c.note ? ` · ${c.note}` : ''}
+                            </span>
+                            <DiffPill c={c} />
+                          </span>
+                        }
+                        chevron
+                        onClick={() => open(c)}
+                      />
+                    ))}
+                  </Group>
+                </Section>
+              ))
+            : staff.map((p) => {
+                const u = d.byUid(p.uid);
+                return (
+                  <Section key={p.uid} small>
+                    <div className="card cash-staff">
+                      <div className="row gap12" style={{ alignItems: "center" }}>
+                        <Avatar name={p.name} src={u?.photoURL} size={36} />
+                        <div className="grow" style={{ minWidth: 0 }}>
+                          <div className="t-headline ellipsis">{p.name}</div>
+                          <div className="t-foot c2">
+                            {u?.userCode ? `${u.userCode} · ` : ''}
+                            {p.totals.count} lần kiểm · {p.days.length} ngày
+                          </div>
+                        </div>
+                        <div className="cash-staff-sum tnum">
+                          {p.totals.short > 0 && <span className="c-red">−{fmt(p.totals.short)}</span>}
+                          {p.totals.over > 0 && <span className="c-orange">+{fmt(p.totals.over)}</span>}
+                          {!p.totals.short && !p.totals.over && <span className="c-green">{p.totals.match ? 'Khớp' : '—'}</span>}
+                        </div>
+                      </div>
+                      <div className="cash-staff-tbl">
+                        <div className="cst-tr cst-th">
+                          <span>Ngày · lần kiểm</span>
+                          <span>Số tiền</span>
+                          <span>Thừa / thiếu</span>
+                        </div>
+                        {p.days.map((day) =>
+                          day.items.map((c, k) => (
+                            <button key={c.id} type="button" className="cst-tr" onClick={() => open(c)}>
+                              <span className="ellipsis">
+                                {k === 0 ? <b className="tnum">{ddmm(day.date)}</b> : <b className="tnum" style={{ visibility: 'hidden' }}>{ddmm(day.date)}</b>} {c.name.split(' · ')[0].replace(/\s+\d{1,2}\/\d{1,2}$/, '')}
+                              </span>
+                              <span className="tnum">{fmt(c.total)}</span>
+                              <span className={`tnum ${c.diff === null || c.diff === undefined ? 'c3' : c.diff < 0 ? 'c-red' : c.diff > 0 ? 'c-orange' : 'c-green'}`}>
+                                {c.diff === null || c.diff === undefined ? '—' : c.diff === 0 ? 'Khớp' : c.diff > 0 ? `+${fmt(c.diff)}` : `−${fmt(-c.diff)}`}
+                              </span>
+                            </button>
+                          )),
+                        )}
+                      </div>
+                    </div>
+                  </Section>
+                );
+              })}
+        </>
       )}
+      <div style={{ height: 24 }} />
     </Page>
   );
 }

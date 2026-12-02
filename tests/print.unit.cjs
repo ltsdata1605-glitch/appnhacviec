@@ -4,7 +4,7 @@ const path = require('path');
 const out = buildSync({ entryPoints: [path.join(__dirname, 'print.unit.entry.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent' });
 const m = { exports: {} };
 new Function('module', 'exports', 'require', out.outputFiles[0].text)(m, m.exports, require);
-const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText } = m.exports;
+const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText } = m.exports;
 
 let pass = 0, fail = 0;
 const t = async (name, fn) => {
@@ -74,6 +74,16 @@ const throws = async (p) => {
   const doc = cashDocHtml(cash, { storeName: 'ĐMX', storeCode: '910', staffName: 'Sơn', at: 1 }, '');
   await t('Phiếu in kiểm quỹ: trừ tiền cá nhân, cộng cho mượn, tiền quỹ, đang giữ, thiếu', () => ['Trừ tiền cá nhân', '−100.000', 'Cộng cho mượn', '+50.000', 'Tiền quỹ', '450.000', 'Đang giữ', 'Thiếu', 'Đã sửa lúc'].every((x) => doc.includes(x)));
   await t('Tin nhắn gửi Zalo có đủ dòng đối chiếu', () => { const tx = cashText(cash); return tx.includes('Tiền cá nhân: −100.000') && tx.includes('Cho mượn: +50.000') && tx.includes('Tiền quỹ: 450.000') && tx.includes('Đang giữ: 500.000') && tx.includes('Chênh lệch: Thiếu 50.000'); });
+  console.log('Lịch sử kiểm quỹ: lọc, tìm, thống kê theo nhân viên');
+  const cc = (id, by, name, date, at, total, diff) => ({ id, createdBy: by, createdByName: name, name: `Ca sáng ${date.slice(8)}/${date.slice(5, 7)} · ${name}`, date, createdAt: at, total, diff, note: '' });
+  const hist = [cc('a', 'u1', 'Nguyễn Thị Hoa', '2026-12-02', 5, 1000000, -50000), cc('b', 'u1', 'Nguyễn Thị Hoa', '2026-12-01', 3, 900000, 0), cc('c', 'u2', 'Lê Văn Nam', '2026-12-02', 4, 800000, 20000), cc('d', 'u2', 'Lê Văn Nam', '2026-12-01', 2, 700000, null), cc('e', 'u3', 'Trần Thu', '2026-12-01', 1, 600000, -200000)];
+  await t('Lọc Thiếu / Thừa / Khớp đúng lần kiểm', () => hist.filter((c) => passDiff(c, 'short')).map((c) => c.id).join() === 'a,e' && hist.filter((c) => passDiff(c, 'over')).length === 1 && hist.filter((c) => passDiff(c, 'match')).length === 1 && hist.filter((c) => passDiff(c, 'all')).length === 5);
+  await t('Tìm theo tên không dấu hoặc mã nhân viên', () => searchCash(hist, 'hoa', () => '').length === 2 && searchCash(hist, 'NAMLV', (u) => (u === 'u2' ? 'namlv' : '')).length === 2);
+  const tt = cashTotals(hist);
+  await t('Tổng thiếu, thừa, khớp, chưa đối chiếu', () => tt.short === 250000 && tt.shortCount === 2 && tt.over === 20000 && tt.match === 1 && tt.unchecked === 1);
+  const st = statsByStaff(hist);
+  await t('Thống kê theo nhân viên: người thiếu nhiều lên đầu, chia theo ngày', () => st.map((x) => x.name).join('|') === 'Trần Thu|Nguyễn Thị Hoa|Lê Văn Nam' && st[1].days.length === 2 && st[1].days[0].date === '2026-12-02' && st[1].totals.short === 50000);
+  await t('Bảng thống kê gửi Zalo có từng người, từng ca, thừa thiếu', () => { const x = statsText('7 ngày', st, tt, 'Kho 910'); return x.includes('THỐNG KÊ KIỂM QUỸ · Kho 910') && x.includes('Trần Thu: 1 lần · Thiếu 200.000') && x.includes('Ca sáng 02/12: 800.000 (+20.000)') && x.includes('Ca sáng 01/12: 900.000 (khớp)'); });
   console.log(`\n${pass} đạt, ${fail} lỗi`);
   process.exit(fail ? 1 : 0);
 })();
