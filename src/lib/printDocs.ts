@@ -39,30 +39,30 @@ const BASE_CSS = `
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: #fff; color: #000; }
 body { width: ${SLIP_PAPER_MM}mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.slip { width: ${SLIP_PAPER_MM}mm; padding: 1mm ${SIDE_MM}mm 4mm; font-family: 'Slip Label', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif; font-weight: 700; font-size: 3.7mm; line-height: 1.2; }
+.slip { width: ${SLIP_PAPER_MM}mm; padding: 0 ${SIDE_MM}mm 1.5mm; font-family: 'Slip Label', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif; font-weight: 700; font-size: 3.6mm; line-height: 1.15; }
 .num { font-family: 'Slip Mono', Consolas, 'Courier New', monospace; font-weight: 700; white-space: nowrap; letter-spacing: -0.1mm; }
 .hd { text-align: center; }
 .store { font-size: 4.4mm; line-height: 1.15; text-transform: uppercase; }
-.sub { font-size: 3.3mm; margin-top: .6mm; }
-.title { text-align: center; font-size: 5.6mm; letter-spacing: .15mm; margin: 2.4mm 0 2mm; padding: 1.6mm 0; border-top: .5mm solid #000; border-bottom: .5mm solid #000; }
-.meta { display: grid; gap: .8mm; margin-bottom: 2.4mm; }
+.sub { font-size: 3.2mm; margin-top: .3mm; }
+.title { text-align: center; font-size: 5.4mm; letter-spacing: .15mm; margin: 1.4mm 0 1.2mm; padding: .9mm 0; border-top: .5mm solid #000; border-bottom: .5mm solid #000; }
+.meta { display: grid; gap: .3mm; margin-bottom: 1.4mm; }
 .meta div { display: flex; gap: 1.5mm; align-items: baseline; }
 .meta span { flex: none; width: 20mm; }
 .meta b { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
-.line { border-top: .35mm dashed #000; margin: 2mm 0; }
-.rule { border-top: .5mm solid #000; margin: 2mm 0; }
-.row { display: flex; align-items: baseline; gap: 1.5mm; padding: .5mm 0; }
+.line { border-top: .35mm dashed #000; margin: 1.2mm 0; }
+.rule { border-top: .5mm solid #000; margin: 1.2mm 0; }
+.row { display: flex; align-items: baseline; gap: 1.5mm; padding: .25mm 0; }
 .row .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .row .lead { flex: 1; min-width: 4mm; border-bottom: .35mm dotted #000; transform: translateY(-.9mm); }
 .row.b { font-weight: 700; }
 .right { text-align: right; }
 .big { font-size: 6mm; }
-.note { margin-top: 2mm; font-size: 3.5mm; overflow-wrap: anywhere; }
-.sign { display: flex; gap: 4mm; margin-top: 4mm; text-align: center; }
+.note { margin-top: 1.2mm; font-size: 3.4mm; overflow-wrap: anywhere; }
+.sign { display: flex; gap: 4mm; margin-top: 2.4mm; text-align: center; }
 .sign > div { flex: 1; }
 .sign i { display: block; font-style: normal; font-size: 2.9mm; margin-top: .4mm; }
-.sign .space { height: 15mm; }
-.foot { text-align: center; font-size: 2.9mm; margin-top: 3.5mm; }
+.sign .space { height: 10mm; }
+.foot { text-align: center; font-size: 2.8mm; margin-top: 1.6mm; }
 `;
 
 function shell(title: string, body: string, css: string, fontCss: string): string {
@@ -89,24 +89,27 @@ const footer = (m: DocMeta) => `<div class="foot">In lúc ${when(m.printedAt || 
 export type CashLike = Pick<CashCount, 'name' | 'counts' | 'other' | 'personal' | 'lent' | 'total' | 'sheets' | 'expected' | 'diff' | 'note' | 'editedAt'>;
 
 const CASH_CSS = `
-.tbl { margin-top: 1mm; }
-.th { display: flex; font-size: 3.2mm; padding-bottom: .8mm; border-bottom: .35mm solid #000; margin-bottom: .6mm; }
-.tr { display: flex; align-items: baseline; padding: .55mm 0; font-size: 3.6mm; }
+.tbl { margin-top: .4mm; }
+.th { display: flex; font-size: 3.1mm; padding-bottom: .5mm; border-bottom: .35mm solid #000; margin-bottom: .3mm; }
+.tr { display: flex; align-items: baseline; padding: .2mm 0; font-size: 3.5mm; }
 .c1 { width: 22mm; }
 .c2 { width: 12mm; text-align: right; }
 .c3 { flex: 1; text-align: right; }
 .tr.zero { opacity: 1; }
-.grand { display: flex; align-items: baseline; gap: 2mm; margin-top: 1.2mm; }
+.grand { display: flex; align-items: baseline; gap: 2mm; margin-top: .6mm; }
 .grand span { flex: 1; font-size: 4.6mm; }
-.words { font-size: 3.3mm; margin-top: 1mm; font-style: normal; }
+.words { font-size: 3.2mm; margin-top: .4mm; font-style: normal; }
 `;
 
 export function cashDocHtml(c: CashLike, m: DocMeta, fontCss = ''): string {
   const shift = c.name.split(' · ')[0] || c.name;
-  const rows = DENOMS.map((d) => {
-    const n = c.counts[String(d)] || 0;
-    return `<div class="tr"><span class="c1 num">${fmt(d)}</span><span class="c2 num">${n || '–'}</span><span class="c3 num">${n ? fmt(d * n) : '–'}</span></div>`;
-  }).join('');
+  // Chỉ in mệnh giá có tiền (đỡ tốn giấy)
+  const rows = DENOMS.filter((d) => c.counts[String(d)])
+    .map((d) => {
+      const n = c.counts[String(d)];
+      return `<div class="tr"><span class="c1 num">${fmt(d)}</span><span class="c2 num">${n}</span><span class="c3 num">${fmt(d * n)}</span></div>`;
+    })
+    .join('');
   const other = c.other ? `<div class="tr"><span class="c1">Tiền khác</span><span class="c2"></span><span class="c3 num">${fmt(c.other)}</span></div>` : '';
   // Đối chiếu: trừ tiền cá nhân, cộng tiền cho mượn, so với số đang giữ
   const b = cashBalance(c);

@@ -22,8 +22,17 @@ export function taskState(t: Task, at = now()): TaskState {
   return 'open';
 }
 
-/** Người dùng có thuộc nhóm thực hiện việc này không. */
+/**
+ * Ai xem và hoàn tất được việc này.
+ * - Giao đích danh một người: bắt buộc người đó hoàn tất.
+ * - Giao bộ phận (Kho, Thu ngân…), hãng hoặc toàn siêu thị: bộ phận chỉ để phân nhóm, ai trong kho cũng xem và hoàn tất được.
+ */
 export function isActor(t: Task, me: UserProfile): boolean {
+  return t.scope === 'personal' ? t.assigneeUid === me.uid : true;
+}
+
+/** Người thuộc nhóm được giao (bộ phận, hãng, toàn siêu thị): được báo khi giao, được nhắc, phải xác nhận ở chế độ "từng người" */
+export function inGroup(t: Task, me: UserProfile): boolean {
   switch (t.scope) {
     case 'personal':
       return t.assigneeUid === me.uid;
@@ -36,15 +45,29 @@ export function isActor(t: Task, me: UserProfile): boolean {
   }
 }
 
+/** Nhóm được giao trong kho; bộ phận chưa có ai thì cả kho nhận (để việc không bị bỏ sót) */
+export function groupOf(t: Task, members: UserProfile[]): UserProfile[] {
+  const active = members.filter((m) => m.status === 'active');
+  const g = active.filter((m) => inGroup(t, m));
+  return g.length || t.scope === 'personal' ? g : active;
+}
+
 /** Với chế độ "từng người xác nhận": người này đã xác nhận chưa */
 export function myDone(t: Task, uid: string): boolean {
   if (t.completionMode === 'each' && t.scope !== 'personal') return !!t.completions?.[uid];
   return t.status === 'done' || t.status === 'pending_review';
 }
 
+/** Việc hiện ở mục "Của tôi", "Hôm nay": việc giao cho tôi hoặc nhóm của tôi (nhóm chưa có ai thì cả kho) */
+export function forMe(t: Task, me: UserProfile, members: UserProfile[]): boolean {
+  if (t.scope === 'personal') return t.assigneeUid === me.uid;
+  if (inGroup(t, me)) return true;
+  return !members.some((m) => m.status === 'active' && inGroup(t, m));
+}
+
 /** Số người trong nhóm thực hiện (cho chế độ từng người) */
 export function actorsOf(t: Task, members: UserProfile[]): UserProfile[] {
-  return members.filter((m) => m.status === 'active' && isActor(t, m));
+  return groupOf(t, members);
 }
 
 export function targetLabel(t: Task): string {

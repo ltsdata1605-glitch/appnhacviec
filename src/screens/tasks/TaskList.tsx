@@ -6,7 +6,7 @@ import { useUI } from '../../ui/Overlay';
 import { Cell, Empty, Group, SearchBar, Section, Segmented, SwipeRow, type SwipeAction, SkeletonList } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { addDays, vnDate } from '../../lib/time';
-import { isActor, isOpen, sortTasks, taskState, targetLabel } from '../../lib/tasks';
+import { forMe, groupOf, isActor, isOpen, sortTasks, taskState, targetLabel } from '../../lib/tasks';
 import { matches } from '../../lib/text';
 import { completeTask, deleteTask, nudgeTask } from '../../lib/actions';
 import { generateForToday } from '../../lib/recurring';
@@ -45,16 +45,16 @@ export function TaskListScreen() {
     const uid = me?.uid || '';
     if (manager) {
       return {
-        mine: sortTasks(filtered.filter((t) => me && isActor(t, me) && isOpen(t, uid))),
+        mine: sortTasks(filtered.filter((t) => me && forMe(t, me, d.active) && isOpen(t, uid))),
         open: sortTasks(filtered.filter((t) => t.status === 'open' || t.status === 'returned')),
         review: sortTasks(filtered.filter((t) => t.status === 'pending_review')),
         done: sortTasks(filtered.filter((t) => t.status === 'done')).slice(0, 80),
       };
     }
     return {
-      mine: sortTasks(filtered.filter((t) => me && isActor(t, me) && isOpen(t, uid))),
-      shared: sortTasks(filtered.filter((t) => t.shared && (t.status === 'open' || t.status === 'returned') && !(me && isActor(t, me) && isOpen(t, uid)))),
-      done: sortTasks(filtered.filter((t) => me && isActor(t, me) && !isOpen(t, uid))).slice(0, 80),
+      mine: sortTasks(filtered.filter((t) => me && forMe(t, me, d.active) && isOpen(t, uid))),
+      shared: sortTasks(filtered.filter((t) => t.shared && (t.status === 'open' || t.status === 'returned') && !(me && forMe(t, me, d.active) && isOpen(t, uid)))),
+      done: sortTasks(filtered.filter((t) => me && (forMe(t, me, d.active) || t.completedBy === uid) && !isOpen(t, uid))).slice(0, 80),
     };
   }, [filtered, me, manager]);
 
@@ -72,7 +72,7 @@ export function TaskListScreen() {
         icon: 'bell',
         color: 'orange',
         onClick: async () => {
-          const uids = t.scope === 'personal' ? [t.assigneeUid!] : d.active.filter((m) => isActor(t, m) && !(t.completions || {})[m.uid]).map((m) => m.uid);
+          const uids = t.scope === 'personal' ? [t.assigneeUid!] : groupOf(t, d.active).filter((m) => !(t.completions || {})[m.uid]).map((m) => m.uid);
           await nudgeTask(t, actor, uids);
           ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
         },

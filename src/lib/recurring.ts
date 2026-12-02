@@ -1,7 +1,7 @@
 // Sinh việc lặp lại từ mẫu. Máy chủ (Cloud Functions) chạy lúc 0h; app của quản lý cũng chạy bù khi mở app.
 import { api } from './backend';
 import { vnAt, vnDate, weekdayOf } from './time';
-import { isActor } from './tasks';
+import { groupOf } from './tasks';
 import { notify, type Actor } from './actions';
 import type { Task, TaskTemplate, UserProfile } from './types';
 
@@ -66,7 +66,7 @@ export async function generateForToday(templates: TaskTemplate[], members: UserP
       };
       await api().set('tasks', id, task as unknown as Record<string, unknown>);
       created++;
-      const recipients = uid ? [uid] : members.filter((x) => x.status === 'active' && isActor({ ...task, id } as Task, x)).map((x) => x.uid);
+      const recipients = uid ? [uid] : groupOf({ ...task, id } as Task, members).map((x) => x.uid);
       await notify(recipients, tpl.storeCode, { uid: by.uid, name: 'Việc lặp lại' }, { title: 'Việc hôm nay', body: `${tpl.title} · hạn ${tpl.recurrence.time}`, link: `task:${id}`, level: tpl.priority });
     }
     await api().update('taskTemplates', tpl.id, { lastGenerated: today });

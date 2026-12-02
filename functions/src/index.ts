@@ -135,11 +135,18 @@ async function members(storeCode: string): Promise<User[]> {
   return snap.docs.map((d) => d.data() as User).filter((u) => u.status === 'active');
 }
 
-function isActor(t: Task, u: User): boolean {
+/** Thuộc nhóm được giao (giống app). Ai trong kho cũng hoàn tất được việc nhóm; nhóm dùng để báo và nhắc. */
+function inGroup(t: Task, u: User): boolean {
   if (t.scope === 'personal') return t.assigneeUid === u.uid;
   if (t.scope === 'department') return !!t.department && u.department === t.department;
   if (t.scope === 'brand') return !!t.brand && u.brand === t.brand;
   return true;
+}
+
+/** Người được báo / nhắc: nhóm được giao; bộ phận chưa có ai thì cả kho (để việc không bị bỏ sót) */
+function groupOf(t: Task, list: User[]): User[] {
+  const g = list.filter((u) => inGroup(t, u));
+  return g.length || t.scope === 'personal' ? g : list;
 }
 
 type Level = 'normal' | 'high' | 'urgent';
@@ -350,7 +357,7 @@ async function taskReminders(now: number) {
     const r = t.reminded || {};
     const store = await getStore(t.storeCode);
     const list = await getMembers(t.storeCode);
-    const actors = list.filter((u) => isActor(t, u) && !(t.completionMode === 'each' && t.scope !== 'personal' && t.completions?.[u.uid])).map((u) => u.uid);
+    const actors = groupOf(t, list).filter((u) => !(t.completionMode === 'each' && t.scope !== 'personal' && t.completions?.[u.uid])).map((u) => u.uid);
     const time = new Date(t.dueAt + VN).toISOString().slice(11, 16);
     const patch: Record<string, boolean> = {};
     if (t.remindBefore && !r.before && now >= t.dueAt - t.remindBefore * 60000 && now < t.dueAt) {
@@ -394,9 +401,8 @@ async function unseenRealerts(now: number) {
     const gap = (t.priority === 'urgent' ? 5 : 15) * 60000 - 30000;
     if (count >= max || now - (r.lastRepeat || t.createdAt) < gap) continue;
     if (!memberCache.has(t.storeCode)) memberCache.set(t.storeCode, await members(t.storeCode));
-    const unseen = memberCache
-      .get(t.storeCode)!
-      .filter((u) => isActor(t, u) && !t.seenBy?.[u.uid] && !t.completions?.[u.uid] && u.uid !== (t as unknown as { createdBy?: string }).createdBy)
+    const unseen = groupOf(t, memberCache.get(t.storeCode)!)
+      .filter((u) => !t.seenBy?.[u.uid] && !t.completions?.[u.uid] && u.uid !== (t as unknown as { createdBy?: string }).createdBy)
       .map((u) => u.uid);
     if (!unseen.length) continue;
     await createNotes(unseen, t.storeCode, {
@@ -667,7 +673,7 @@ async function storeRoutines(now: number) {
       const tasksSnap = await db.collection('tasks').where('storeCode', '==', store.code).where('createdAt', '>=', now - 45 * 86400000).get();
       const tasks = tasksSnap.docs.map((d) => ({ ...(d.data() as Task), id: d.id })).filter((t) => t.status === 'open' || t.status === 'returned');
       for (const u of list) {
-        const mine = tasks.filter((t) => isActor(t, u) && !(t.completionMode === 'each' && t.completions?.[u.uid]) && (!t.dueAt || vnDate(t.dueAt) <= today));
+        const mine = tasks.filter((t) => groupOf(t, list).some((x) => x.uid === u.uid) && !(t.completionMode === 'each' && t.completions?.[u.uid]) && (!t.dueAt || vnDate(t.dueAt) <= today));
         const overdue = mine.filter((t) => t.dueAt && t.dueAt < now).length;
         const myAreas = missing.filter((m) => m.uid === u.uid).map((m) => m.area.name);
         if (!mine.length && !myAreas.length) continue;
@@ -965,7 +971,7 @@ async function generateRecurring(today: string) {
         reminded: {},
       };
       await ref.set(task);
-      const recipients = uid ? [uid] : list.filter((u) => isActor(task as unknown as Task, u)).map((u) => u.uid);
+      const recipients = uid ? [uid] : groupOf(task as unknown as Task, list).map((u) => u.uid);
       await createNotes(recipients, tpl.storeCode, { title: 'Việc hôm nay', body: `${tpl.title} · hạn ${tpl.recurrence.time}`, link: `task:${id}`, level: levelOfPriority(tpl.priority) });
     }
     await doc.ref.update({ lastGenerated: today });

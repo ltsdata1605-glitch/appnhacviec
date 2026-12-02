@@ -50,7 +50,7 @@ async function notesOf(uid) {
     headers: H,
     body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'notifications' }], where: { fieldFilter: { field: { fieldPath: 'uid' }, op: 'EQUAL', value: { stringValue: uid } } } } }),
   });
-  return (await r.json()).filter((x) => x.document).map((x) => Object.fromEntries(Object.entries(x.document.fields).map(([k, v]) => [k, unval(v)])));
+  return (await r.json()).filter((x) => x.document).map((x) => ({ id: x.document.name.split('/').pop(), ...Object.fromEntries(Object.entries(x.document.fields).map(([k, v]) => [k, unval(v)])) }));
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -88,6 +88,9 @@ async function trigger(fn) {
   await put('tasks/due', { ...base, title: 'Việc vừa đến hạn', dueAt: now - 10 * 60000, remindBefore: null });
   await put('tasks/late', { ...base, title: 'Việc quá hạn lâu', dueAt: now - 45 * 60000, remindBefore: null });
   await put('tasks/later', { ...base, title: 'Việc còn xa', dueAt: now + 5 * 3600000, remindBefore: 30 });
+  // Việc bộ phận: bộ phận có người thì nhắc người của bộ phận; bộ phận chưa có ai thì nhắc cả kho
+  await put('tasks/deptKho', { ...base, shared: true, scope: 'department', department: 'Kho', assigneeUid: null, title: 'Việc bộ phận Kho', dueAt: now + 20 * 60000, remindBefore: 30 });
+  await put('tasks/deptEmpty', { ...base, shared: true, scope: 'department', department: 'Thu ngân', assigneeUid: null, title: 'Việc bộ phận chưa có người', dueAt: now + 20 * 60000, remindBefore: 30 });
   await put('tasks/urg', { ...base, title: 'Khẩn chưa xem', priority: 'urgent', dueAt: null, createdAt: now - 6 * 60000 });
   await put('tasks/urgSeen', { ...base, title: 'Khẩn đã xem', priority: 'urgent', dueAt: null, createdAt: now - 6 * 60000, seenBy: { s930: now - 60000 } });
   await put('tasks/high', { ...base, title: 'Cao chưa xem', priority: 'high', dueAt: null, createdAt: now - 20 * 60000 });
@@ -137,6 +140,9 @@ async function trigger(fn) {
   check('Nhắc "Đã đến hạn"', s.some((n) => n.title === 'Đã đến hạn' && n.body.includes('Việc vừa đến hạn')));
   check('Báo Quản lý khi quá hạn 30 phút', m.some((n) => n.title === 'Việc quá hạn' && n.body.includes('Việc quá hạn lâu')));
   check('Chưa nhắc việc còn xa hạn', !s.some((n) => n.body.includes('Việc còn xa')));
+  check('Việc bộ phận Kho: nhắc người bộ phận Kho', s.some((n) => n.title === 'Sắp đến hạn' && n.body.includes('Việc bộ phận Kho')));
+  check('Việc bộ phận Kho: không nhắc người ngoài bộ phận', !m.some((n) => n.body.includes('Việc bộ phận Kho')));
+  check('Bộ phận chưa có ai: nhắc cả kho (việc không bị bỏ sót)', s.some((n) => n.body.includes('Việc bộ phận chưa có người')) && m.some((n) => n.body.includes('Việc bộ phận chưa có người')));
   check('Nhắc nhân viên chưa báo cáo 8NTTT', s.some((n) => n.title === 'Nhắc báo cáo 8NTTT'));
   check('Báo Quản lý danh sách quá giờ chưa báo cáo', m.some((n) => /quá giờ chưa báo cáo/.test(n.title) && n.body.includes('Nhân Viên Ba')));
   check('Tóm tắt đầu ngày cho nhân viên', s.some((n) => n.title === 'Hôm nay của bạn'));
@@ -174,8 +180,15 @@ async function trigger(fn) {
   await trigger('every5Minutes');
   await sleep(300);
   const s2 = await notesOf('s930');
-  const dupTask = s2.filter((n) => n.title === 'Sắp đến hạn').length;
-  check('Chạy lần 2 không nhắc trùng việc', dupTask === 1, `số thông báo ${before} → ${s2.length}`);
+  // Mỗi việc chỉ nhắc "Sắp đến hạn" một lần dù hàm chạy nhiều lần
+  const soonCount = (list) => {
+    const by = {};
+    for (const n of list.filter((x) => x.title === 'Sắp đến hạn')) by[n.link] = (by[n.link] || 0) + 1;
+    return by;
+  };
+  const dup = Object.entries(soonCount(s2)).filter(([, k]) => k > 1);
+  const added = s2.filter((n) => !s.some((x) => x.id === n.id)).map((n) => n.title);
+  check('Chạy lần 2 không nhắc trùng việc', !dup.length && Object.keys(soonCount(s2)).length === 3, `số thông báo ${before} → ${s2.length}; thêm: ${added.join(', ') || 'không'}`);
   check('Không nhắc lại việc Khẩn dồn dập (cách 5 phút)', s2.filter((n) => n.title === 'Việc khẩn chưa xem').length === 1);
   check('Không nhắc lại điểm danh trước chu kỳ 30 phút', s2.filter((n) => n.link === 'rollcall:rcRepeat').length === 1);
 

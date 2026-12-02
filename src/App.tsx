@@ -21,7 +21,7 @@ import { CashDetailScreen } from './screens/cash/CashHistory';
 import { RollcallDetailScreen } from './screens/rollcall/Rollcall';
 import { SalesDetailScreen } from './screens/sales/Sales';
 import { PeopleScreen } from './screens/people/People';
-import { isOpen, isActor } from './lib/tasks';
+import { isOpen, forMe } from './lib/tasks';
 import { todayBoard } from './lib/reports';
 import { vnDate } from './lib/time';
 import { myPendingRollcalls } from './lib/rollcall';
@@ -132,7 +132,7 @@ function Main() {
   const badges = useMemo(() => {
     const b: Partial<Record<TabKey, number>> = {};
     if (!me) return b;
-    const mine = d.tasks.filter((t) => isActor(t, me) && isOpen(t, me.uid) && (!t.dueAt || vnDate(t.dueAt) <= vnDate()));
+    const mine = d.tasks.filter((t) => forMe(t, me, d.active) && isOpen(t, me.uid) && (!t.dueAt || vnDate(t.dueAt) <= vnDate()));
     b.tasks = mine.length + (manager ? d.tasks.filter((t) => t.status === 'pending_review').length : 0);
     if (s.store) {
       const board = todayBoard(d.areas, d.reports, s.store, d.leaves);

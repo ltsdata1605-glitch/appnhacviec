@@ -2512,3 +2512,24 @@ body,
   line-height: 16px;
   text-align: center;
 }
+
+/* Bảng chọn dài (danh sách khu vực, người…): tự cuộn bên trong, nút Huỷ luôn hiện đủ, không bị che */
+.action-wrap {
+  padding-top: calc(var(--safe-top) + 12px);
+}
+.action-card {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.action-card::-webkit-scrollbar {
+  display: none;
+}
+.action-cancel {
+  flex: none;
+  position: relative;
+  z-index: 1;
+}

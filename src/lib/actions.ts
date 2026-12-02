@@ -3,7 +3,7 @@ import { api, F, type BatchOp } from './backend';
 import { now, vnDate, vnTime } from './time';
 import { capitalizeCode, collapse, storeCodeOf, titleCase } from './text';
 import { defaultStore, ROLE_LABEL } from './constants';
-import { isActor } from './tasks';
+import { groupOf } from './tasks';
 import { extractMentions } from './mentions';
 import { reportId } from './reports';
 import { contribOf, sumAggs } from './sales';
@@ -294,7 +294,7 @@ export async function createTasks(input: TaskInput, storeCode: string, by: Actor
   } else {
     const data = { ...base, shared: true, scope: input.scope, assigneeUid: null, assigneeName: null, department: input.scope === 'department' ? input.department : null, brand: input.scope === 'brand' ? input.brand : null };
     ops.push({ type: 'set', col: 'tasks', id: input.idSeed || api().newId(), data });
-    recipients = members.filter((m) => m.status === 'active' && isActor(data as unknown as Task, m)).map((m) => m.uid);
+    recipients = groupOf(data as unknown as Task, members).map((m) => m.uid);
   }
   await api().batch(ops);
   const due = input.dueAt ? dueText(input.dueAt) : '';
@@ -630,7 +630,7 @@ export async function submitHandover(storeCode: string, by: Actor, shift: string
     ops.push({ type: 'set', col: 'tasks', id, data });
     const recipients = personal
       ? [it.target.value]
-      : members.filter((x) => x.status === 'active' && isActor(data as unknown as Task, x)).map((x) => x.uid);
+      : groupOf(data as unknown as Task, members).map((x) => x.uid);
     const mentioned = (data.mentions as string[]).filter((u) => !recipients.includes(u));
     notes.push({ uids: [...recipients, ...mentioned], title: `Bàn giao từ ${by.name}`, body: `${text.split('\n')[0]} · ${shift}`, link: `task:${id}`, level: it.urgent ? 'urgent' : 'high' });
   }

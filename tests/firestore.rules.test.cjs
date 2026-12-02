@@ -68,7 +68,9 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('Trưởng ca có quyền giao việc', assertSucceeds(setDoc(doc(lead, 'tasks/y'), { storeCode: '1234', shared: false, scope: 'personal', assigneeUid: 'kho', title: 'y', status: 'open', createdBy: 'lead', createdAt: now })));
   await t('NV hoàn tất việc của mình', assertSucceeds(updateDoc(doc(kho, 'tasks/p1'), { status: 'done', completedBy: 'kho', completedByName: 'kho', completedAt: now, updatedAt: now })));
   await t('NV không sửa tiêu đề', assertFails(updateDoc(doc(kho, 'tasks/p1'), { title: 'đổi' })));
-  await t('NV Thu ngân không hoàn tất việc bộ phận Kho', assertFails(updateDoc(doc(thungan, 'tasks/d1'), { status: 'done' })));
+  await t('Việc đích danh: người khác không hoàn tất được', assertFails(updateDoc(doc(thungan, 'tasks/p1'), { status: 'open', updatedAt: now })));
+  await t('Việc bộ phận Kho: NV Thu ngân cũng hoàn tất được (bộ phận chỉ để phân nhóm)', assertSucceeds(updateDoc(doc(thungan, 'tasks/d1'), { status: 'done', completedBy: 'thungan', completedByName: 'thungan', completedAt: now, updatedAt: now })));
+  await t('Việc bộ phận: NV kho khác không hoàn tất được', assertFails(updateDoc(doc(mgr2, 'tasks/d1'), { status: 'open', updatedAt: now })));
   await t('NV Thu ngân đánh dấu đã xem việc chung', assertSucceeds(updateDoc(doc(thungan, 'tasks/d1'), { 'seenBy.thungan': now })));
 
   console.log('Báo cáo 8NTTT');

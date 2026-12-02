@@ -62,7 +62,7 @@ export function TaskDetailScreen({ id }: { id: string }) {
   const group = t.scope !== 'personal' ? actorsOf(t, d.active) : [];
   const confirmed = group.filter((m) => t.completions?.[m.uid]);
   const notYet = group.filter((m) => !t.completions?.[m.uid]);
-  const seenCount = Object.keys(t.seenBy || {}).length;
+  const seenCount = group.length ? group.filter((m) => t.seenBy?.[m.uid]).length : Object.keys(t.seenBy || {}).length;
 
   const finish = async (photos: Photo[] = []) => {
     setBusy(true);

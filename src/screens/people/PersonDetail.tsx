@@ -6,7 +6,7 @@ import { useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Empty, Group, Section, Switch } from '../../ui/controls';
 import { PERMISSION_LABEL, ROLE_LABEL } from '../../lib/constants';
 import { dmy, monthRange, vnDate } from '../../lib/time';
-import { isActor } from '../../lib/tasks';
+import { inGroup } from '../../lib/tasks';
 import { personStats } from '../../lib/reports';
 import { addLeave, deleteUserForever, disableUser, enableUser, saveArea, updateUser } from '../../lib/actions';
 import { roleLine, useActor } from '../shared';
@@ -34,7 +34,8 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
 
   const manager = s.isManager;
   const editable = manager && (u.role !== 'manager' || s.isAdmin) && u.uid !== s.auth?.uid;
-  const tasks = d.tasks.filter((t) => isActor(t, u) && t.createdAt >= Date.now() - 30 * 86400000);
+  // Việc của nhóm người này, cộng việc người này đã hoàn tất thay nhóm khác
+  const tasks = d.tasks.filter((t) => (inGroup(t, u) || t.completedBy === u.uid || !!t.completions?.[u.uid]) && t.createdAt >= Date.now() - 30 * 86400000);
   const tasksDone = tasks.filter((t) => t.status === 'done' || t.completions?.[u.uid]).length;
   const areas = d.areas.filter((a) => a.ownerUid === u.uid || a.backupUid === u.uid);
   const edit = async (field: 'fullName' | 'userCode' | 'brand' | 'position', label: string) => {

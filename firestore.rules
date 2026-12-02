@@ -115,12 +115,12 @@ service cloud.firestore {
 
     // ---------- Công việc ----------
     match /tasks/{id} {
+      // Việc giao đích danh: chỉ người đó hoàn tất. Việc bộ phận / hãng / toàn siêu thị: bộ phận chỉ để phân nhóm,
+      // ai trong kho cũng hoàn tất được.
       function isActorOf(d) {
         return inStore(d.storeCode) && (
           (d.scope == 'personal' && d.assigneeUid == request.auth.uid)
-          || (d.scope == 'department' && me().get('department', '') == d.department)
-          || (d.scope == 'brand' && me().get('brand', '') == d.brand)
-          || d.scope == 'store');
+          || d.scope != 'personal');
       }
       allow read: if isManagerOf(resource.data.storeCode)
         || (inStore(resource.data.storeCode) && (resource.data.shared == true

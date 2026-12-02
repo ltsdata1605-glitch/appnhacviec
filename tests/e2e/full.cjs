@@ -380,6 +380,10 @@ async function main() {
   await tab(D, 'Công việc');
   await tap(D, '.segmented button', 'Toàn kho');
   check('PG xem được việc bộ phận Kho (mọi nhân viên kho đều thấy)', await has(D, 'Nhận hàng chuyến 2'));
+  await vis(D, '.cell-title', 'Nhận hàng chuyến 2').first().click();
+  await D.waitForTimeout(1000);
+  check('Việc bộ phận Kho: PG (khác bộ phận) cũng hoàn tất được', await has(D, 'Đánh dấu hoàn tất'));
+  await back(D);
 
   await tab(E, 'Công việc');
   await tap(E, '.segmented button', 'Toàn kho');
