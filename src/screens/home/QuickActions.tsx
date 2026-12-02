@@ -7,7 +7,8 @@ import { HandoverSheet } from '../handover/Handover';
 import { RollcallListScreen, QuickTile } from '../rollcall/Rollcall';
 import { myPendingRollcalls } from '../../lib/rollcall';
 import { TaskEditor } from '../tasks/TaskEditor';
-import { SalesScreen } from '../sales/Sales';
+import { ReportsScreen } from '../reports/ReportsHome';
+import { useReportsBadge } from '../shared';
 import { AccountSlipScreen } from '../print/AccountSlip';
 
 /** Thao tác nhanh dùng hằng ngày */
@@ -17,11 +18,12 @@ export function QuickActions() {
   const nav = useNav();
   const ui = useUI();
   const pending = myPendingRollcalls(d.rollcalls, s.profile, d.rcMine).length;
+  const reports = useReportsBadge();
   return (
     <Section>
       <div className="quick">
         <QuickTile icon="banknote" color="green" label="Kiểm quỹ" onClick={() => nav.push(<CashCountScreen />)} />
-        <QuickTile icon="chart" color="teal" label="Khai thác" onClick={() => nav.push(<SalesScreen />)} />
+        <QuickTile icon="camera" color="red" label="Báo cáo 8NTTT" badge={reports} onClick={() => nav.push(<ReportsScreen />)} />
         <QuickTile icon="handover" color="orange" label="Bàn giao ca" onClick={() => ui.sheet((c) => <HandoverSheet close={c} />)} />
         <QuickTile icon="hand" color="indigo" label="Điểm danh" badge={pending} onClick={() => nav.push(<RollcallListScreen />)} />
         <QuickTile icon="compose" color="blue" label="Giao việc" onClick={() => ui.sheet((c) => <TaskEditor close={c} />)} />

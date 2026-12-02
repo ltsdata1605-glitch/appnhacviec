@@ -1,4 +1,4 @@
-import { useContext, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon';
 import { ScreenIndexCtx, useOptionalNav } from './Nav';
 
@@ -18,6 +18,12 @@ interface PageProps {
   fixed?: boolean;
 }
 
+/**
+ * Chỗ đặt thanh nổi sát đáy màn hình (nằm trên nội dung, trên thanh tab nếu là màn gốc của tab).
+ * Nội dung bên trong trang gắn thanh vào đây bằng createPortal.
+ */
+export const FloatSlotCtx = createContext<HTMLElement | null>(null);
+
 /** Trang có thanh điều hướng tiêu đề lớn tự thu gọn khi cuộn. */
 export function Page({ title, kicker, large = true, left, right, back, children, footer, noTab, headerExtra, fixed }: PageProps) {
   const nav = useOptionalNav();
@@ -25,6 +31,7 @@ export function Page({ title, kicker, large = true, left, right, back, children,
   const scroller = useRef<HTMLDivElement>(null);
   const index = useContext(ScreenIndexCtx);
   const showBack = back !== false && !!nav && index > 0;
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
 
   const onScroll = () => {
     const y = scroller.current?.scrollTop || 0;
@@ -59,8 +66,9 @@ export function Page({ title, kicker, large = true, left, right, back, children,
           <div className="page-top-inline" />
         )}
         {headerExtra}
-        {children}
+        <FloatSlotCtx.Provider value={slot}>{children}</FloatSlotCtx.Provider>
       </div>
+      <div ref={setSlot} className={`float-slot${!noTab && index === 0 ? ' above-tab' : ''}`} />
       {footer && <div className="bottom-bar">{footer}</div>}
     </>
   );

@@ -8,7 +8,7 @@ import { Icon } from '../../ui/Icon';
 import { dm, longDate, monthRange, vnAt, vnDate, vnTime } from '../../lib/time';
 import { STATUS_META, todayBoard, personStats, ontimeRate, type AreaToday, type PersonStats } from '../../lib/reports';
 import { notify } from '../../lib/actions';
-import { NavActions, useActor } from '../shared';
+import { useActor } from '../shared';
 import { AreaCard } from './AreaCard';
 import { ReportDetailScreen } from './ReportDetail';
 import { PersonReportsScreen, MonthCalendar } from './PersonReports';
@@ -25,7 +25,7 @@ function StaffReports() {
   const s = useSession();
   const store = s.store;
   return (
-    <Page title="Báo cáo 8NTTT" kicker={store ? `${longDate()} · Hạn ${store.deadline}` : undefined} right={<NavActions />}>
+    <Page title="Báo cáo 8NTTT" kicker={store ? `${longDate()} · Hạn ${store.deadline}` : undefined}>
       <MyReports />
     </Page>
   );
@@ -189,7 +189,6 @@ function ManagerReports() {
               <Icon name="sliders" size={21} />
             </button>
           )}
-          <NavActions />
         </>
       }
       headerExtra={

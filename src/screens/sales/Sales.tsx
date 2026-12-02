@@ -11,6 +11,7 @@ import { fmtTr, summaryOfReport } from '../../lib/sales';
 import { addDays, dm, longDate, stamp, vnAt, vnDate, vnTime } from '../../lib/time';
 import { shareImage, shareText } from '../../lib/cashExport';
 import { SalesForm } from './SalesForm';
+import { NavActions } from '../shared';
 import { SalesStats } from './SalesStats';
 import { SalesCatalogScreen } from './SalesCatalog';
 import { salesCard } from './salesCard';
@@ -33,14 +34,18 @@ export function SalesScreen({ initial = 'new' }: { initial?: Tab }) {
   const [tab, setTab] = useState<Tab>(initial);
   return (
     <Page
-      title="Báo cáo khai thác"
+      title="Khai thác"
       large={false}
       right={
-        s.isManager ? (
-          <button className="glass-btn icon" aria-label="Danh mục mặt hàng" onClick={() => nav.push(<SalesCatalogScreen />)}>
-            <Icon name="sliders" size={19} />
-          </button>
-        ) : undefined
+        <>
+          {s.isManager && (
+            <button className="glass-btn icon" aria-label="Danh mục mặt hàng" onClick={() => nav.push(<SalesCatalogScreen />)}>
+              <Icon name="sliders" size={19} />
+            </button>
+          )}
+          {/* Màn gốc của tab Khai thác: chuông thông báo, tài khoản */}
+          <NavActions />
+        </>
       }
       headerExtra={
         <div className="header-pills">

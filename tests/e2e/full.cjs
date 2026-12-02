@@ -476,7 +476,11 @@ async function main() {
   const rid2 = (await fsQuery('reports', 'areaName', 'Tivi'))[0];
   check('Máy chủ kiểm tra nghi vấn báo cáo (Cloud Function onReportWritten)', !!rid2 && 'suspect' in rid2.fields);
 
-  await tab(A, 'Báo cáo');
+  // Báo cáo 8NTTT: nút nhanh ở trang chủ (thanh tab dưới cùng là Khai thác)
+  await tab(A, 'Tổng quan');
+  check('Thanh tab: Tổng quan · Công việc · Khai thác · Thư viện · Nhân sự', (await A.locator('nav.tabbar button').allInnerTexts()).map((x) => x.split('\n')[0].trim()).join('|') === 'Tổng quan|Công việc|Khai thác|Thư viện|Nhân sự');
+  await vis(A, '.quick button', 'Báo cáo 8NTTT').first().click();
+  await A.waitForTimeout(900);
   check('Quản lý thấy 2 báo cáo chờ chấm', await has(A, 'Chờ chấm 2'));
   await shot(A, 'admin-reports');
   await cell(A, 'Tivi');
@@ -977,9 +981,10 @@ async function main() {
 
   // =====================================================================
   sec('9b. Báo cáo khai thác');
+  // Khai thác: tab dưới cùng
   const openSales = async (page) => {
     await noBanner(page);
-    await vis(page, '.quick button', 'Khai thác').first().click();
+    await tab(page, 'Khai thác');
     await page.waitForTimeout(900);
   };
   const pill = (page, label) => tap(page, '.header-pills button', label);
@@ -1045,7 +1050,8 @@ async function main() {
   await shot(A, 'sales-stats');
   await pill(A, 'Nhật ký');
   check('Quản lý xem nhật ký toàn kho trong ngày', (await has(A, '20 Tr')) && (await has(A, '12,5 Tr')));
-  await back(A);
+  await pill(A, 'Nhập báo cáo');
+  await tab(A, 'Tổng quan');
 
   // Sửa báo cáo trong ngày
   await pill(C, 'Nhật ký');
@@ -1059,7 +1065,17 @@ async function main() {
   await C.waitForTimeout(3500);
   const agg2 = (await fsQuery('salesDaily', 'uid', hUid))[0];
   check('Sửa báo cáo trong ngày, số liệu tính lại', !!agg2 && Number(agg2.fields.rev100.integerValue) === 1500 && Number(agg2.fields.orders.integerValue) === 1);
-  for (let i = 0; i < 2; i++) await back(C);
+  await toRoot(C);
+  await pill(C, 'Nhập báo cáo');
+  check('Thanh tổng Khai thác nằm sát trên thanh tab, nổi trên nội dung', await C.evaluate(() => {
+    const bar = [...document.querySelectorAll('.float-slot .sales-bar')].find((x) => x.offsetParent);
+    const tabbar = document.querySelector('nav.tabbar');
+    if (!bar || !tabbar) return false;
+    const b = bar.getBoundingClientRect();
+    const t = tabbar.getBoundingClientRect();
+    return t.top - b.bottom >= 0 && t.top - b.bottom <= 16 && getComputedStyle(bar.parentElement).position === 'absolute';
+  }));
+  await tab(C, 'Hôm nay');
 
   sec('9c. In phiếu tài khoản qua máy in nhiệt (app Cầu nối)');
   {
@@ -1215,9 +1231,9 @@ async function main() {
       await C.waitForTimeout(1500);
       await back(C);
       await noBanner(C);
-      await vis(C, '.quick button', 'Khai thác').first().click();
+      await tab(C, 'Khai thác');
       await C.waitForTimeout(900);
-      await C.getByLabel('Tổng doanh thu thực (triệu đồng)').fill('7');
+      await C.getByLabel('Tổng doanh thu thực (triệu đồng)').filter({ visible: true }).fill('7');
       await C.waitForTimeout(300);
       await tap(C, '.glass-btn[aria-label="In báo cáo"]');
       await C.waitForTimeout(900);
@@ -1229,7 +1245,7 @@ async function main() {
       check('Báo cáo khai thác in ra: tiêu đề, nhân viên, thời gian, doanh thu', ['BÁO CÁO KHAI THÁC', 'Nguyễn Thị Hoa', 'Thời gian', 'DOANH THU'].every((x) => salesTxt.includes(x)), salesTxt.split('\n').slice(0, 4).join(' | '));
       check('Cầu nối ghi nhật ký loại phiếu đã in', (await bridgeHas(w, 'Kiểm quỹ', 5000)) && (await bridgeHas(w, 'Khai thác', 5000)));
       await C.waitForTimeout(1500);
-      await C.getByLabel('Tổng doanh thu thực (triệu đồng)').fill('');
+      await C.getByLabel('Tổng doanh thu thực (triệu đồng)').filter({ visible: true }).fill('');
       await toRoot(C);
 
       // Quản lý ngắt kết nối → laptop mất quyền ngay

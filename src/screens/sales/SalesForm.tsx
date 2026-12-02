@@ -1,5 +1,6 @@
 // Nhập báo cáo khai thác (một đơn hàng): doanh thu gõ được phép tính, bấm −/+ số lượng, xem trước tin gửi Zalo.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useSession, useStoreData } from '../../state/session';
 import { useUI, SheetHead } from '../../ui/Overlay';
 import { Icon, type IconName } from '../../ui/Icon';
@@ -15,6 +16,7 @@ import { useActor } from '../shared';
 import { salesDocHtml } from '../../lib/printDocs';
 import { openPrintDoc } from '../print/target';
 import { useOptionalNav } from '../../ui/Nav';
+import { FloatSlotCtx } from '../../ui/Page';
 import type { SalesGroupKey, SalesReport } from '../../lib/types';
 
 const MAX_QTY = 999;
@@ -59,6 +61,9 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
   const d = useStoreData();
   const ui = useUI();
   const nav = useOptionalNav();
+  // Thanh tổng nổi sát đáy màn hình, nằm trên nội dung (đặt vào chỗ thanh nổi của trang)
+  const slot = useContext(FloatSlotCtx);
+  const portal = (node: ReactNode) => (slot ? createPortal(node, slot) : node);
   const actor = useActor();
   const editing = !!report;
   const key = `nv-sales-draft-${s.storeCode}-${actor.uid}`;
@@ -351,6 +356,9 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
         <pre className="sales-preview">{text}</pre>
       </section>
 
+      {/* Chừa chỗ để ô cuối không bị thanh tổng che */}
+      <div className="sales-bar-space" aria-hidden="true" />
+      {portal(
       <div className="sales-bar">
         <div className="sales-bar-sum">
           <span className="tnum">{fmtTr(sum.revenue)} Tr</span>
@@ -375,7 +383,8 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
             </>
           )}
         </button>
-      </div>
+      </div>,
+      )}
     </div>
   );
 }

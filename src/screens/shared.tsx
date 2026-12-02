@@ -10,6 +10,7 @@ import { ROLE_LABEL, APP_NAME } from '../lib/constants';
 import { TASK_STATE_META, taskState, targetLabel, myDone, isActor } from '../lib/tasks';
 import { dueLabel } from '../lib/time';
 import { api } from '../lib/backend';
+import { todayBoard } from '../lib/reports';
 import { actorOf, completeTask, reopenTask } from '../lib/actions';
 import type { Task, UserProfile } from '../lib/types';
 
@@ -19,6 +20,19 @@ export const useOpenLink = () => useContext(LinkCtx);
 export function useActor() {
   const s = useSession();
   return actorOf(s.profile, s.auth);
+}
+
+/** Số trên nút Báo cáo 8NTTT: khu vực của tôi chưa chụp; quản lý cộng thêm báo cáo chờ chấm */
+export function useReportsBadge(): number {
+  const s = useSession();
+  const d = useStoreData();
+  const me = s.profile;
+  return useMemo(() => {
+    if (!me || !s.store) return 0;
+    const board = todayBoard(d.areas, d.reports, s.store, d.leaves);
+    const mine = board.filter((x) => x.responsible === me.uid && (x.status === 'pending' || x.status === 'overdue')).length;
+    return s.isManager ? board.filter((x) => x.report && !x.report.review && x.report.uid !== me.uid).length + mine : mine;
+  }, [d.areas, d.reports, d.leaves, s.store, s.isManager, me]);
 }
 
 export function isStandalone(): boolean {

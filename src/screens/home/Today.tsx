@@ -11,6 +11,7 @@ import { shortName } from '../../lib/text';
 import { InstallBanner, NavActions, PushBanner, TaskRow } from '../shared';
 import { TaskDetailScreen } from '../tasks/TaskDetail';
 import { ReportDetailScreen } from '../reports/ReportDetail';
+import { ReportsScreen } from '../reports/ReportsHome';
 import { PostDetailScreen } from '../library/PostDetail';
 import { AreaCard } from '../reports/AreaCard';
 import { QuickActions } from './QuickActions';
@@ -39,7 +40,7 @@ export function useMyPendingCount() {
   return useMyDay().pending;
 }
 
-export function MyDaySections({ goTab }: { goTab: (k: string) => void }) {
+export function MyDaySections(_props: { goTab?: (k: string) => void }) {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
@@ -82,7 +83,7 @@ export function MyDaySections({ goTab }: { goTab: (k: string) => void }) {
         </Section>
       )}
 
-      <Section title="Báo cáo 8NTTT" action={myAreas.length ? undefined : 'Xem'} onAction={() => goTab('reports')}>
+      <Section title="Báo cáo 8NTTT" action={myAreas.length ? undefined : 'Xem'} onAction={() => nav.push(<ReportsScreen />)}>
         {myAreas.length ? (
           <div style={{ display: 'grid', gap: 12 }}>
             {myAreas.map((x) => (

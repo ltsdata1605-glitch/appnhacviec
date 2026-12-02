@@ -13,6 +13,7 @@ import { InstallBanner, NavActions, PushBanner, TaskRow, useActor } from '../sha
 import { TaskDetailScreen } from '../tasks/TaskDetail';
 import { PersonReportsScreen } from '../reports/PersonReports';
 import { ReportDetailScreen } from '../reports/ReportDetail';
+import { ReportsScreen } from '../reports/ReportsHome';
 import { AreasScreen } from '../people/Areas';
 import { QuickActions } from './QuickActions';
 import { RollcallDetailScreen } from '../rollcall/Rollcall';
@@ -115,7 +116,7 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
         <>
           <Section>
             <div className="stat-grid">
-              <button className="stat" onClick={() => goTab('reports')}>
+              <button className="stat" onClick={() => nav.push(<ReportsScreen />)}>
                 <div className="stat-label">
                   <Icon name="camera" size={17} className="c-green" />
                   8NTTT hôm nay

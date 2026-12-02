@@ -19,16 +19,15 @@ import { LibraryScreen } from './screens/library/Library';
 import { PostDetailScreen } from './screens/library/PostDetail';
 import { CashDetailScreen } from './screens/cash/CashHistory';
 import { RollcallDetailScreen } from './screens/rollcall/Rollcall';
-import { SalesDetailScreen } from './screens/sales/Sales';
+import { SalesDetailScreen, SalesScreen } from './screens/sales/Sales';
 import { PeopleScreen } from './screens/people/People';
 import { isOpen, forMe } from './lib/tasks';
-import { todayBoard } from './lib/reports';
 import { vnDate } from './lib/time';
 import { myPendingRollcalls } from './lib/rollcall';
-import { LinkCtx } from './screens/shared';
+import { LinkCtx, useReportsBadge } from './screens/shared';
 import { NotificationCenter } from './screens/notify/Notifications';
 
-type TabKey = 'home' | 'tasks' | 'reports' | 'library' | 'people';
+type TabKey = 'home' | 'tasks' | 'sales' | 'library' | 'people';
 
 export function App() {
   // iPhone, iPad mở bằng trình duyệt: bắt buộc thêm vào Màn hình chính trước, kể cả trước khi đăng nhập
@@ -116,42 +115,39 @@ function Main() {
     ? [
         { key: 'home', label: 'Tổng quan', icon: 'gauge' },
         { key: 'tasks', label: 'Công việc', icon: 'checklist' },
-        { key: 'reports', label: 'Báo cáo', icon: 'camera' },
+        { key: 'sales', label: 'Khai thác', icon: 'chart' },
         { key: 'library', label: 'Thư viện', icon: 'books' },
         { key: 'people', label: 'Nhân sự', icon: 'people' },
       ]
     : [
         { key: 'home', label: 'Hôm nay', icon: 'today' },
         { key: 'tasks', label: 'Công việc', icon: 'checklist' },
-        { key: 'reports', label: 'Báo cáo', icon: 'camera' },
+        { key: 'sales', label: 'Khai thác', icon: 'chart' },
         { key: 'library', label: 'Thư viện', icon: 'books' },
       ];
 
   // Số đếm trên tab
   const me = s.profile;
+  // Báo cáo 8NTTT (nút nhanh ở trang chủ): báo cáo chờ chấm + khu vực của tôi chưa chụp
+  const reportsBadge = useReportsBadge();
   const badges = useMemo(() => {
     const b: Partial<Record<TabKey, number>> = {};
     if (!me) return b;
     const mine = d.tasks.filter((t) => forMe(t, me, d.active) && isOpen(t, me.uid) && (!t.dueAt || vnDate(t.dueAt) <= vnDate()));
     b.tasks = mine.length + (manager ? d.tasks.filter((t) => t.status === 'pending_review').length : 0);
-    if (s.store) {
-      const board = todayBoard(d.areas, d.reports, s.store, d.leaves);
-      const mine = board.filter((x) => x.responsible === me.uid && (x.status === 'pending' || x.status === 'overdue')).length;
-      // Quản lý: báo cáo chờ chấm + khu vực của chính mình chưa chụp
-      b.reports = manager ? board.filter((x) => x.report && !x.report.review && x.report.uid !== me.uid).length + mine : mine;
-    }
     b.library = d.posts.filter((p) => p.requireAck && (!p.acks?.[me.uid] || p.acks[me.uid].v < p.version)).length;
-    b.home = myPendingRollcalls(d.rollcalls, me, d.rcMine).length || undefined;
+    // Trang chủ: điểm danh chưa làm + báo cáo 8NTTT cần làm (nút nhanh Báo cáo nằm ở trang chủ)
+    b.home = myPendingRollcalls(d.rollcalls, me, d.rcMine).length + reportsBadge || undefined;
     if (manager) b.people = d.pending.length + d.transfersIn.length + d.leaves.filter((l) => l.status === 'pending').length;
     return b;
-  }, [d, me, manager, s.store]);
+  }, [d, me, manager, reportsBadge]);
 
   // Số trên icon app (iOS 16.4+ khi đã thêm vào MH chính)
   useEffect(() => {
-    const n = (badges.tasks || 0) + (manager ? 0 : badges.reports || 0);
+    const n = (badges.tasks || 0) + (manager ? 0 : reportsBadge);
     const nav = navigator as Navigator & { setAppBadge?: (n: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
     if (nav.setAppBadge) (n ? nav.setAppBadge(n) : nav.clearAppBadge?.())?.catch(() => {});
-  }, [badges, manager]);
+  }, [badges, manager, reportsBadge]);
 
   const openLink = useCallback(
     (link: string) => {
@@ -165,14 +161,15 @@ function Main() {
         }
       };
       if (kind === 'task' && id) go('tasks', <TaskDetailScreen id={id} />);
-      else if (kind === 'report' && id) go('reports', <ReportDetailScreen id={id} />);
+      else if (kind === 'report' && id) go('home', <ReportDetailScreen id={id} />);
       else if (kind === 'post' && id) go('library', <PostDetailScreen id={id} />);
       else if (kind === 'cash' && id) go('home', <CashDetailScreen id={id} />);
       else if (kind === 'rollcall' && id) go('home', <RollcallDetailScreen id={id} />);
-      else if (kind === 'sales' && id) go('home', <SalesDetailScreen id={id} />);
+      else if (kind === 'sales' && id) go('sales', <SalesDetailScreen id={id} />);
       else if (kind === 'people' && manager) go('people');
       else if (kind === 'tasks') go('tasks');
-      else if (kind === 'reports') go('reports');
+      else if (kind === 'reports') go('home', <ReportsScreen />);
+      else if (kind === 'sales') go('sales');
       else go('home');
     },
     [manager],
@@ -196,7 +193,7 @@ function Main() {
   const roots: Record<TabKey, ReactNode> = {
     home: manager ? <OverviewScreen goTab={(k) => setTab(k as TabKey)} /> : <TodayScreen goTab={(k) => setTab(k as TabKey)} />,
     tasks: <TaskListScreen />,
-    reports: <ReportsScreen />,
+    sales: <SalesScreen />,
     library: <LibraryScreen />,
     people: <PeopleScreen />,
   };

@@ -2648,3 +2648,33 @@ body,
   font-weight: 700;
   margin-right: 4px;
 }
+
+/* ---------- Thanh nổi sát đáy (ví dụ thanh tổng Khai thác): nằm trên nội dung; màn gốc của tab thì ngay trên thanh tab ---------- */
+.float-slot {
+  position: absolute;
+  left: calc(12px + var(--safe-left));
+  right: calc(12px + var(--safe-right));
+  bottom: calc(max(var(--safe-bottom), 10px) + 4px);
+  z-index: 25;
+  pointer-events: none;
+}
+.float-slot.above-tab {
+  bottom: calc(var(--tabbar-bottom) + var(--tabbar-h) + 8px);
+}
+.float-slot > * {
+  pointer-events: auto;
+}
+.float-slot .sales-bar {
+  position: static;
+  margin: 0;
+}
+.sales-bar-space {
+  height: 0;
+}
+.screen:has(.float-slot .sales-bar) .sales-bar-space {
+  height: 64px;
+}
+.stack.tab-hidden .float-slot,
+.screen[aria-hidden='true'] .float-slot {
+  visibility: hidden;
+}
