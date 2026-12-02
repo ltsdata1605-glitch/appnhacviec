@@ -840,6 +840,9 @@ async function main() {
   check('Gửi bảng thống kê kiểm quỹ (chép để dán Zalo)', statsClip.includes('THỐNG KÊ KIỂM QUỸ') && statsClip.includes('Nguyễn Thị Hoa'), statsClip.split('\n')[2]);
   await back(A);
   await back(A);
+  const kpi = async (label) => ((await vis(A, '.stat', label).first().innerText().catch(() => '')) || '').replace(/\s+/g, ' ');
+  check('Tổng quan: thẻ Kiểm quỹ hôm nay (số người đã kiểm)', /1 người/.test(await kpi('Kiểm quỹ')) && /1 lần/.test(await kpi('Kiểm quỹ')), await kpi('Kiểm quỹ'));
+  check('Tổng quan: thẻ Điểm danh (chưa có điểm danh mở)', /Không có điểm danh mở/.test(await kpi('Điểm danh')), await kpi('Điểm danh'));
 
   // Bàn giao ca
   await C.locator('.quick button', { hasText: 'Bàn giao ca' }).click();
@@ -962,6 +965,15 @@ async function main() {
   await alertBtn(C, 'Xác nhận');
   check('Xác nhận tất cả việc còn lại một lần', await has(C, 'Bạn đã điểm danh hoàn tất'));
   check('Quản lý thấy hoàn tất ngay', await has(A, 'Hoàn tất 1/2', 8000));
+  // Thẻ Điểm danh ở Tổng quan: 1/2 người xong
+  await back(A);
+  await back(A);
+  const rcKpi = ((await vis(A, '.stat', 'Điểm danh').first().innerText().catch(() => '')) || '').replace(/\s+/g, ' ');
+  check('Tổng quan: thẻ Điểm danh ghi số người xong / chưa xong', /1\s*\/\s*2/.test(rcKpi) && /1 người chưa xong/.test(rcKpi), rcKpi);
+  await vis(A, '.stat', 'Điểm danh').first().click();
+  await A.waitForTimeout(900);
+  await vis(A, '.cell', 'Thay POSM tháng 12').first().click();
+  await A.waitForTimeout(1200);
   await tap(A, '.bottom-bar .btn', 'Xác nhận tất cả 2 việc');
   await alertBtn(A, 'Xác nhận');
   check('Quản lý tự điểm danh xong', (await has(A, 'Bạn đã điểm danh hoàn tất')) && (await has(A, 'Hoàn tất 2/2', 8000)));

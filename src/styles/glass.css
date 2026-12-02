@@ -2678,3 +2678,7 @@ body,
 .screen[aria-hidden='true'] .float-slot {
   visibility: hidden;
 }
+
+.c-indigo {
+  color: var(--indigo);
+}

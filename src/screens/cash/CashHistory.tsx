@@ -66,7 +66,7 @@ function RangeSheet({ from, to, close, onDone }: { from: string; to: string; clo
   );
 }
 
-export function CashHistoryScreen() {
+export function CashHistoryScreen({ initialRange = '7' }: { initialRange?: Range } = {}) {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
@@ -74,7 +74,7 @@ export function CashHistoryScreen() {
   const uid = s.auth?.uid || '';
   const viewAll = s.can('cash');
   const [scope, setScope] = useState<'mine' | 'all'>(viewAll ? 'all' : 'mine');
-  const [range, setRange] = useState<Range>('7');
+  const [range, setRange] = useState<Range>(initialRange);
   const [custom, setCustom] = useState(() => ({ from: addDays(vnDate(), -6), to: vnDate() }));
   const [q, setQ] = useState('');
   const [diffF, setDiffF] = useState<DiffFilter>('all');

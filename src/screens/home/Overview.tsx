@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useSession, useStoreData } from '../../state/session';
+import { useSession, useStoreData, useWatch } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
@@ -16,8 +16,12 @@ import { ReportDetailScreen } from '../reports/ReportDetail';
 import { ReportsScreen } from '../reports/ReportsHome';
 import { AreasScreen } from '../people/Areas';
 import { QuickActions } from './QuickActions';
-import { RollcallDetailScreen } from '../rollcall/Rollcall';
-import { rollcallCount } from '../../lib/rollcall';
+import { RollcallDetailScreen, RollcallListScreen } from '../rollcall/Rollcall';
+import { CashHistoryScreen } from '../cash/CashHistory';
+import { cashTotals } from '../../lib/cashStats';
+import { fmt } from '../../lib/money';
+import type { CashCount } from '../../lib/types';
+import { rollcallCount, rollcallDone, rollcallPeople } from '../../lib/rollcall';
 import { MyDaySections, useMyPendingCount } from './Today';
 
 /** Quản lý chuyển giữa toàn kho và việc của riêng mình (báo cáo 8NTTT, việc được giao, điểm danh…) */
@@ -62,6 +66,22 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
   const reviewTasks = d.tasks.filter((t) => t.status === 'pending_review');
   const openHandovers = sortTasks(d.tasks.filter((t) => t.kind === 'handover' && isOpen(t)));
   const openRollcalls = d.rollcalls.filter((r) => !r.closed).map((r) => ({ r, ...rollcallCount(r, d.active, d.leaves) }));
+
+  // Điểm danh: mỗi người phải xong mọi điểm danh đang mở của mình mới tính là xong
+  const rcPeople = useMemo(() => {
+    const need = new Map<string, boolean>(); // uid → đã xong hết
+    for (const r of d.rollcalls.filter((x) => !x.closed)) {
+      for (const m of rollcallPeople(r, d.active, d.leaves).targets) need.set(m.uid, (need.get(m.uid) ?? true) && rollcallDone(r, m.uid));
+    }
+    const total = need.size;
+    const done = [...need.values()].filter(Boolean).length;
+    return { total, done, open: d.rollcalls.filter((x) => !x.closed).length };
+  }, [d.rollcalls, d.active, d.leaves]);
+
+  // Kiểm quỹ hôm nay: bao nhiêu người đã kiểm, có thiếu tiền không
+  const cashToday = useWatch<CashCount>('cashCounts', s.storeCode && s.can('cash') ? [['storeCode', '==', s.storeCode], ['createdAt', '>=', vnAt(today)]] : null, [today]);
+  const cashPeople = new Set(cashToday.data.map((c) => c.createdBy)).size;
+  const cashT = cashTotals(cashToday.data);
 
   const monthStats = useMemo(() => {
     if (!store) return [];
@@ -151,6 +171,49 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
                       <span className="t-sub c2">/{todayTasks.length}</span>
                     </div>
                     <div className={`t-foot ${overdueTasks.length ? 'c-red semibold' : 'c2'}`}>{overdueTasks.length ? `${overdueTasks.length} quá hạn` : 'Không quá hạn'}</div>
+                  </div>
+                </div>
+              </button>
+              {s.can('cash') && (
+                <button className="stat" onClick={() => nav.push(<CashHistoryScreen initialRange="today" />)} aria-label="Kiểm quỹ hôm nay">
+                  <div className="stat-label">
+                    <Icon name="banknote" size={17} className="c-green" />
+                    Kiểm quỹ
+                  </div>
+                  <div className="row gap12" style={{ marginTop: 10 }}>
+                    {/* Vòng: tỉ lệ lần kiểm không thiếu tiền */}
+                    <Ring value={cashT.count - cashT.shortCount} total={cashT.count || 1} size={54} width={7} color={cashT.shortCount ? 'var(--orange)' : 'var(--green)'}>
+                      <span className="t-cap semibold tnum">{cashT.count} lần</span>
+                    </Ring>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="t-title2 tnum">
+                        {cashPeople}
+                        <span className="t-sub c2"> người</span>
+                      </div>
+                      <div className={`t-foot ${cashT.shortCount ? 'c-red semibold' : 'c2'} ellipsis`}>
+                        {!cashT.count ? 'Chưa ai kiểm' : cashT.shortCount ? `Thiếu ${fmt(cashT.short)}` : cashT.overCount ? `Thừa ${fmt(cashT.over)}` : 'Không lệch'}
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              )}
+              <button className="stat" onClick={() => nav.push(<RollcallListScreen />)} aria-label="Điểm danh">
+                <div className="stat-label">
+                  <Icon name="hand" size={17} className="c-indigo" />
+                  Điểm danh
+                </div>
+                <div className="row gap12" style={{ marginTop: 10 }}>
+                  <Ring value={rcPeople.done} total={rcPeople.total || 1} size={54} width={7} color="var(--indigo)">
+                    <span className="t-cap semibold tnum">{rcPeople.total ? Math.round((rcPeople.done / rcPeople.total) * 100) : 0}%</span>
+                  </Ring>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="t-title2 tnum">
+                      {rcPeople.done}
+                      <span className="t-sub c2">/{rcPeople.total}</span>
+                    </div>
+                    <div className={`t-foot ${rcPeople.total > rcPeople.done ? 'c-orange semibold' : 'c2'} ellipsis`}>
+                      {!rcPeople.open ? 'Không có điểm danh mở' : rcPeople.total > rcPeople.done ? `${rcPeople.total - rcPeople.done} người chưa xong` : 'Mọi người đã xong'}
+                    </div>
                   </div>
                 </div>
               </button>
