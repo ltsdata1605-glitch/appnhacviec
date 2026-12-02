@@ -528,7 +528,9 @@ async function main() {
   const mRep = (await fsQuery('reports', 'areaName', 'Bãi xe'))[0];
   check('Báo cáo của Quản lý được lưu đúng người gửi', !!mRep && mRep.fields.uid.stringValue === aUid);
   await tap(A, '.segmented button', 'Hôm nay');
-  await tab(A, 'Tổng quan');
+  // Báo cáo 8NTTT mở từ trang chủ: quay lại là về Tổng quan
+  await back(A);
+  check('Quay lại từ Báo cáo 8NTTT về Tổng quan, thanh tab hiện lại', (await has(A, 'Chờ bạn xử lý')) && (await A.locator('nav.tabbar:not(.hidden)').count()) === 1);
   await tap(A, '.segmented button', 'Của tôi');
   check('Tổng quan của Quản lý có mục "Của tôi" (việc riêng, báo cáo của mình)', (await has(A, 'Việc của tôi')) && (await has(A, 'Bãi xe')));
   await tap(A, '.segmented button', 'Toàn kho');
