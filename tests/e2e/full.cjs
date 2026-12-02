@@ -325,6 +325,9 @@ async function main() {
   await sheet(A).locator('.cell', { hasText: 'Phạm Thu Hà' }).click();
   await A.waitForTimeout(900);
   check('Khu vực nhân bản: tên mới, cùng 9 tiêu chí, người phụ trách mới', (await has(A, 'Tivi Samsung')) && (await has(A, 'Tiêu chí (9)')) && (await has(A, 'Phạm Thu Hà')));
+  // Quay lại: về khu vực gốc rồi về danh sách
+  await back(A);
+  check('Quay lại từ khu vực nhân bản: về khu vực gốc', await has(A, 'Nguyễn Thị Hoa'));
   await back(A);
   await A.waitForTimeout(600);
   const areaNames = await A.locator('.screen:not([aria-hidden="true"]) .cell .cell-title').allInnerTexts();
