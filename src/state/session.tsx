@@ -8,6 +8,8 @@ export interface Session {
   auth: AuthUser | null;
   profile: UserProfile | null;
   profileLoaded: boolean;
+  /** Hồ sơ đã được máy chủ xác nhận trong lần mở app này (không chỉ là bản lưu tạm trên máy) */
+  profileFresh: boolean;
   isAdmin: boolean;
   storeCode: string | null; // kho đang xem
   setViewStore: (code: string | null) => void;
@@ -56,6 +58,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [profileLoaded, setProfileLoaded] = useState(false);
+  const [profileFresh, setProfileFresh] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [viewStore, setViewStore] = useState<string | null>(null);
   const [store, setStore] = useState<Store | null>(null);
@@ -74,6 +77,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       had = !!u;
       setAuth(u);
       setAuthReady(true);
+      setProfileFresh(false);
       setViewStore(null);
       if (cached?.profile) {
         setProfile(cached.profile);
@@ -104,6 +108,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       (p) => {
         setProfile(p);
         setProfileLoaded(true);
+        setProfileFresh(true);
       },
       // Lỗi tạm thời (mất mạng, máy chủ bận): giữ nguyên hồ sơ đang có và thử lại sau 3 giây,
       // tránh đưa người dùng đã duyệt quay về màn hình đăng ký.
@@ -145,6 +150,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       auth,
       profile,
       profileLoaded,
+      profileFresh,
       isAdmin,
       storeCode,
       setViewStore,
@@ -152,7 +158,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       isManager: isManager || viewingOther,
       can: (p) => isManager || viewingOther || (!!profile && active && !!profile.permissions?.[p]),
     };
-  }, [auth, authReady, profile, profileLoaded, isAdmin, storeCode, viewStore, store, active]);
+  }, [auth, authReady, profile, profileLoaded, profileFresh, isAdmin, storeCode, viewStore, store, active]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

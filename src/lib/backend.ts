@@ -35,6 +35,8 @@ export interface Backend {
   signIn(opts?: { demoUid?: string }): Promise<void>;
   signOut(): Promise<void>;
   isAdmin(user: AuthUser): Promise<boolean>;
+  /** Kết nối lại với máy chủ (mạng treo sau khi app ở nền) */
+  reconnect?(): void;
 
   watch<T>(col: string, where: Where[], cb: (docs: T[]) => void, onError?: (e: Error) => void): () => void;
   watchDoc<T>(col: string, id: string, cb: (doc: T | null) => void, onError?: (e: Error) => void): () => void;
@@ -43,7 +45,12 @@ export interface Backend {
   set(col: string, id: string, data: Record<string, unknown>, merge?: boolean): Promise<void>;
   update(col: string, id: string, patch: Record<string, unknown>): Promise<void>;
   remove(col: string, id: string): Promise<void>;
-  batch(ops: BatchOp[]): Promise<void>;
+  /**
+   * Ghi nhiều lệnh cùng lúc (cả lượt thành công hoặc không lệnh nào).
+   * `key`: mã cố định cho một lần lưu. Bấm lưu lại khi lượt trước còn đang chờ máy chủ thì chỉ chờ tiếp lượt đó,
+   * lượt trước đã xong thì coi như đã lưu — không ghi trùng việc / thông báo.
+   */
+  batch(ops: BatchOp[], key?: string): Promise<void>;
   newId(): string;
 
   upload(path: string, blob: Blob, contentType: string): Promise<string>;

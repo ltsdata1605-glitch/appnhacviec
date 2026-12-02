@@ -9,7 +9,7 @@ import { captureFrame, type Shot } from '../../lib/image';
 import { distanceMeters, formatDistance, geoErrorText, getPosition, type Position } from '../../lib/geo';
 import { now, stamp, vnDate } from '../../lib/time';
 import { uploadShots } from '../../lib/photos';
-import { notifyMentions, submitReport } from '../../lib/actions';
+import { submitReport } from '../../lib/actions';
 import { extractMentions } from '../../lib/mentions';
 import { MentionInput } from '../../ui/Mention';
 import { MAX_PHOTOS } from '../../lib/constants';
@@ -352,9 +352,8 @@ function Compose({
         note,
         geo: geo.status === 'ok' ? { lat: geo.pos.lat, lng: geo.pos.lng, accuracy: geo.pos.accuracy, distance: geo.distance } : null,
         existing,
+        mentions: extractMentions(note, d.active).filter((u) => u !== actor.uid),
       });
-      const tagged = extractMentions(note, d.active).filter((u) => u !== actor.uid);
-      if (tagged.length) await notifyMentions(tagged, store.code, actor, `báo cáo 8NTTT ${area.name}`, note.trim(), 'reports');
       ui.toast({ text: 'Đã gửi báo cáo', icon: 'check', color: 'green' });
       onDone();
     } catch (e) {

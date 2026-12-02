@@ -2682,3 +2682,14 @@ body,
 .c-indigo {
   color: var(--indigo);
 }
+
+/* Màn hình chờ duyệt: đang hỏi máy chủ trạng thái mới nhất */
+.status-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 14px 20px 0;
+  font-size: 14px;
+  color: var(--label-2);
+}

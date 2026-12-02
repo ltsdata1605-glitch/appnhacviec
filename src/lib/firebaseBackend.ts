@@ -139,24 +139,55 @@ export async function createFirebaseBackend(): Promise<Backend> {
       .finally(() => {
         kicking = null;
       }));
+  // Lần cuối nhận dữ liệu thật từ máy chủ (không phải bản tạm trên máy)
+  let lastServerAt = 0;
+  const heard = (fromCache: boolean) => {
+    if (!fromCache) lastServerAt = Date.now();
+  };
+  // Mở app: 4 giây chưa nghe máy chủ trả lời (kết nối đầu tiên bị treo) thì kết nối lại
+  window.setTimeout(() => {
+    if (!lastServerAt && navigator.onLine !== false) void kick();
+  }, 4000);
+
+  // iPhone đóng băng kết nối khi app nằm nền, đổi wifi / 4G: mở lại hơn 5 giây là kết nối lại ngay,
+  // không để lần lưu đầu tiên phải chờ kết nối cũ hết hạn (trước đây chờ tới 9–20 giây).
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') hiddenAt = Date.now();
-    else if (hiddenAt && Date.now() - hiddenAt > 60_000) {
+    else if (hiddenAt && Date.now() - hiddenAt > 5_000) {
       hiddenAt = 0;
       void kick();
     }
   });
+  window.addEventListener('online', () => void kick());
+  window.addEventListener('pageshow', (e) => {
+    if ((e as PageTransitionEvent).persisted) void kick();
+  });
+  (navigator as Navigator & { connection?: EventTarget }).connection?.addEventListener?.('change', () => void kick());
 
-  /** Chờ máy chủ xác nhận ghi; quá lâu thì kết nối lại một lần, vẫn không được thì báo lỗi để nút Lưu không quay mãi. */
+  /** Báo giao diện mạng đang chậm (hiện "Mạng chậm, đang gửi lại…" để người dùng biết app không bị đơ) */
+  const slow = () => window.dispatchEvent(new CustomEvent('nv-net-slow'));
+
+  /**
+   * Chờ máy chủ xác nhận ghi. 3,5 giây chưa xong: kết nối lại và báo mạng chậm; thử thêm một lần;
+   * vẫn không được thì báo lỗi (dữ liệu vẫn được gửi tiếp khi có mạng) để nút Lưu không quay mãi.
+   */
   const confirmed = async (p: Promise<void>) => {
     p.catch(() => {}); // tránh lỗi "unhandled" khi đã báo hết giờ
-    if ((await withTimeout(p, 9000)) !== 'timeout') return;
+    if ((await withTimeout(p, 3500)) !== 'timeout') return;
+    slow();
     void kick();
-    if ((await withTimeout(p, 11000)) !== 'timeout') return;
+    if ((await withTimeout(p, 6000)) !== 'timeout') return;
+    void kick();
+    if ((await withTimeout(p, 8000)) !== 'timeout') return;
     throw Object.assign(new Error('Máy chủ chưa xác nhận'), { code: 'timeout' });
   };
+  // Các lượt ghi có mã (key): đang chờ hoặc đã xong — để bấm lưu lại không ghi trùng
+  const sent = new Map<string, { p: Promise<void>; ok: boolean }>();
   const storage = getStorage(app);
+  // Tải ảnh: mạng yếu thì thử lại tối đa 60 giây rồi báo lỗi (mặc định của Firebase là 10 phút, nút cứ quay mãi)
+  storage.maxUploadRetryTime = 60_000;
+  storage.maxOperationRetryTime = 30_000;
   if (useEmulators) {
     // Chỉ dùng cho kiểm thử tự động trên Firebase Emulator — không có trong bản chạy thật.
     connectFirestoreEmulator(db, '127.0.0.1', 8080);
@@ -231,6 +262,9 @@ export async function createFirebaseBackend(): Promise<Backend> {
     async signOut() {
       await fbSignOut(auth);
     },
+    reconnect() {
+      void kick();
+    },
     async isAdmin(user) {
       if (!user.email) return false;
       try {
@@ -243,7 +277,10 @@ export async function createFirebaseBackend(): Promise<Backend> {
     watch(col, where, cb, onError) {
       return onSnapshot(
         buildQuery(col, where),
-        (snap) => cb(snap.docs.map((d) => mapDoc(d.id, d.data()))),
+        (snap) => {
+          heard(snap.metadata.fromCache);
+          cb(snap.docs.map((d) => mapDoc(d.id, d.data())));
+        },
         (e) => {
           console.warn('watch', col, where, e);
           onError?.(e);
@@ -254,6 +291,7 @@ export async function createFirebaseBackend(): Promise<Backend> {
       return onSnapshot(
         doc(db, col, id),
         (snap) => {
+          heard(snap.metadata.fromCache);
           // Chưa có mạng: "không tồn tại" lúc này chỉ là chưa biết — chờ máy chủ trả lời
           if (!snap.exists() && snap.metadata.fromCache) return;
           cb(snap.exists() ? mapDoc(snap.id, snap.data()) : null);
@@ -287,7 +325,12 @@ export async function createFirebaseBackend(): Promise<Backend> {
     async remove(col, id) {
       await confirmed(deleteDoc(doc(db, col, id)));
     },
-    async batch(ops) {
+    async batch(ops, key) {
+      const prev = key ? sent.get(key) : undefined;
+      if (prev) {
+        if (prev.ok) return;
+        return confirmed(prev.p);
+      }
       const b = writeBatch(db);
       for (const op of ops) {
         const r = doc(db, op.col, op.id);
@@ -298,14 +341,26 @@ export async function createFirebaseBackend(): Promise<Backend> {
           b.update(r, p as DocumentData);
         } else b.delete(r);
       }
-      await confirmed(b.commit());
+      const p = b.commit();
+      if (key) {
+        const e = { p, ok: false };
+        sent.set(key, e);
+        p.then(
+          () => (e.ok = true),
+          () => sent.delete(key),
+        );
+      }
+      await confirmed(p);
     },
     newId() {
       return randomId(20);
     },
     async upload(path, blob, contentType) {
       const r = ref(storage, path);
-      await uploadBytes(r, blob, { contentType, cacheControl: 'private, max-age=31536000' });
+      // Một ảnh quá 75 giây chưa lên được (mạng treo): báo lỗi để người dùng thử lại, không quay mãi
+      const up = uploadBytes(r, blob, { contentType, cacheControl: 'private, max-age=31536000' });
+      up.catch(() => {});
+      if ((await withTimeout(up, 75_000)) === 'timeout') throw Object.assign(new Error('Mạng yếu, ảnh chưa tải lên được'), { code: 'timeout' });
       return getDownloadURL(r);
     },
     async removeFile(path) {

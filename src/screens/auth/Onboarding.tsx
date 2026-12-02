@@ -187,6 +187,12 @@ export function StatusScreen() {
   const s = useSession();
   const p = s.profile;
   const [editing, setEditing] = useState(false);
+  const [checking, setChecking] = useState(false);
+  useEffect(() => {
+    if (!checking) return;
+    const t = window.setTimeout(() => setChecking(false), 6000);
+    return () => clearTimeout(t);
+  }, [checking]);
   if (!p) return <OnboardingScreen />;
   if (editing || p.status === 'rejected')
     return editing ? (
@@ -224,7 +230,23 @@ export function StatusScreen() {
           {p.storeName && <Cell title="Siêu thị" detail={p.storeName} />}
         </Group>
       </Section>
-      <div style={{ padding: '20px 20px 0' }}>
+      {(!s.profileFresh || checking) && (
+        <p className="status-check" role="status">
+          <span className="spinner" style={{ width: 16, height: 16 }} />
+          Đang kiểm tra trạng thái duyệt…
+        </p>
+      )}
+      <div style={{ padding: '20px 20px 0', display: 'grid', gap: 10 }}>
+        <button
+          className="btn block"
+          disabled={checking}
+          onClick={() => {
+            setChecking(true);
+            api().reconnect?.();
+          }}
+        >
+          Kiểm tra lại
+        </button>
         <button className="btn block gray" onClick={() => setEditing(true)}>
           Sửa thông tin
         </button>

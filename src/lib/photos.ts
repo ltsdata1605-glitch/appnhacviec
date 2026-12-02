@@ -4,6 +4,20 @@ import { api } from './backend';
 import type { Shot } from './image';
 import type { Photo } from './types';
 
+// Ảnh đã tải lên xong (theo nội dung ảnh): gửi lại sau khi mạng chập chờn thì không tải lại từ đầu
+const uploaded = new WeakMap<Blob, Promise<{ path: string; url: string }>>();
+function uploadOnce(path: string, blob: Blob): Promise<{ path: string; url: string }> {
+  let p = uploaded.get(blob);
+  if (!p) {
+    p = api()
+      .upload(path, blob, 'image/jpeg')
+      .then((url) => ({ path, url }));
+    uploaded.set(blob, p);
+    p.catch(() => uploaded.delete(blob));
+  }
+  return p;
+}
+
 export async function uploadShots(shots: Shot[], baseOf: (shot: Shot, index: number) => string, onProgress?: (pct: number) => void): Promise<Photo[]> {
   const total = shots.length * 2;
   let done = 0;
@@ -14,9 +28,9 @@ export async function uploadShots(shots: Shot[], baseOf: (shot: Shot, index: num
   };
   const one = async (sh: Shot, i: number): Promise<Photo> => {
     const base = baseOf(sh, i);
-    const url = tick(await api().upload(`${base}.jpg`, sh.blob, 'image/jpeg'));
-    const thumbUrl = tick(await api().upload(`${base}_t.jpg`, sh.thumb, 'image/jpeg'));
-    return { url, thumbUrl, path: `${base}.jpg`, thumbPath: `${base}_t.jpg`, capturedAt: sh.capturedAt, hash: sh.hash, w: sh.w, h: sh.h };
+    const full = tick(await uploadOnce(`${base}.jpg`, sh.blob));
+    const thumb = tick(await uploadOnce(`${base}_t.jpg`, sh.thumb));
+    return { url: full.url, thumbUrl: thumb.url, path: full.path, thumbPath: thumb.path, capturedAt: sh.capturedAt, hash: sh.hash, w: sh.w, h: sh.h };
   };
   const out: Photo[] = new Array(shots.length);
   let next = 0;

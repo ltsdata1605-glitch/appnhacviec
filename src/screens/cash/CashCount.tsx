@@ -11,6 +11,7 @@ import { MentionInput } from '../../ui/Mention';
 import { DENOMS, DENOM_STYLE, cashBalance, diffColor, diffText, fmt, toWords } from '../../lib/money';
 import { cashImage, cashText, shareImage, shareText } from '../../lib/cashExport';
 import { saveCashCount, saveErrorText, updateCashCount } from '../../lib/actions';
+import { api } from '../../lib/backend';
 import { extractMentions } from '../../lib/mentions';
 import { dm, now, vnMinutesOfDay, vnTime } from '../../lib/time';
 import { shortName } from '../../lib/text';
@@ -157,6 +158,7 @@ export function CashCountScreen({ edit }: { edit?: CashCount } = {}) {
     return empty();
   });
   const [busy, setBusy] = useState(false);
+  const lastTry = useRef<{ sig: string; id: string } | null>(null);
   const [active, setActive] = useState<FieldKey | null>(null);
   // Vừa chọn ô: số gõ đầu tiên thay hẳn số cũ (như chọn hết), sau đó gõ tiếp vào cuối
   const fresh = useRef(true);
@@ -304,7 +306,11 @@ export function CashCountScreen({ edit }: { edit?: CashCount } = {}) {
         nav.pop();
         return;
       }
-      await saveCashCount({ ...r, createdByName, mentions, createdBy: actor.uid });
+      // Bấm lưu lại đúng số liệu vừa gửi (mạng chậm): dùng lại mã phiếu cũ để không tạo phiếu trùng
+      const sig = JSON.stringify(r);
+      if (lastTry.current?.sig !== sig) lastTry.current = { sig, id: api().newId() };
+      await saveCashCount({ ...r, createdByName, mentions, createdBy: actor.uid }, lastTry.current.id);
+      lastTry.current = null;
       setDraft(empty());
       listRef.current?.scrollTo(0, 0);
       ui.toast({ text: `Đã lưu kiểm quỹ lúc ${vnTime(now())}`, icon: 'check', color: 'green' });

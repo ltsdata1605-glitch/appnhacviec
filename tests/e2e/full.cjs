@@ -293,11 +293,20 @@ async function main() {
   await E.waitForTimeout(1500);
   await tap(E, '.btn', 'Gửi yêu cầu duyệt');
   check('Nhân viên kho 911 gửi được sau khi kho kích hoạt', await has(E, 'Đang chờ duyệt'));
+  check('Màn chờ duyệt có nút "Kiểm tra lại"', await E.locator('.btn', { hasText: 'Kiểm tra lại' }).isVisible());
+  // Nhân viên tắt app trong lúc chờ; quản lý duyệt; mở lại app phải vào thẳng, không kẹt ở bản "chờ duyệt" lưu trên máy
+  const appUrl = E.url();
+  await E.goto('about:blank');
   await tab(B, 'Nhân sự');
   await cell(B, 'Lê Minh Tuấn');
   await action(B, 'Duyệt');
   await action(B, 'Thu ngân');
-  check('Quản lý 911 duyệt nhân viên kho mình', await has(E, 'Hôm nay', 10000));
+  await B.waitForTimeout(1200);
+  const tOpen = Date.now();
+  await E.goto(appUrl);
+  const inApp = await has(E, 'Hôm nay', 10000);
+  const openMs = Date.now() - tOpen;
+  check(`Quản lý 911 duyệt; nhân viên mở lại app vào thẳng (${openMs} ms)`, inApp && openMs < 5000);
   check('Quản lý 911 không thấy nhân viên kho 910', await hasNot(B, 'Nguyễn Thị Hoa'));
 
   // =====================================================================
@@ -1303,6 +1312,31 @@ async function main() {
     check(`${k}: màn khởi động tự biến mất`, (await page.locator('.launch').count()) === 0);
   }
   check('Dữ liệu tải xong sau khi mở lại', (await has(C, 'Báo cáo 8NTTT', 10000)) && (await has(A, 'Chờ bạn xử lý', 10000)));
+
+  sec('12. Mạng chập chờn khi lưu');
+  // Mất mạng lúc bấm Lưu: app báo "Mạng chậm" sau vài giây, không quay mãi; có mạng lại bấm Lưu lần nữa thì không tạo phiếu trùng
+  await C.waitForTimeout(1500);
+  await tab(C, 'Hôm nay');
+  await C.locator('.quick button', { hasText: 'Kiểm quỹ' }).click();
+  await C.waitForTimeout(900);
+  await cf('Số tờ 500.000', '7');
+  await padKey(C, 'done');
+  await C.context().setOffline(true);
+  const tSave = Date.now();
+  await C.locator('.cash-actions .btn', { hasText: 'Lưu kiểm quỹ' }).click();
+  check('Mất mạng khi lưu: báo "Mạng chậm, đang kết nối lại" sau vài giây', await has(C, 'Mạng chậm, đang kết nối lại', 8000));
+  const gaveUp = await has(C, 'Chưa lưu được', 25000);
+  const waitMs = Date.now() - tSave;
+  check(`Không quay mãi: sau ${Math.round(waitMs / 1000)} giây báo chưa lưu được, số liệu vẫn giữ`, gaveUp && waitMs < 25000 && (await has(C, 'không tạo trùng')));
+  await alertBtn(C, 'OK');
+  await C.context().setOffline(false);
+  await C.waitForTimeout(500);
+  check('Số liệu vẫn còn sau khi chưa lưu được', (await fieldText('Số tờ 500.000')) === '7');
+  await C.locator('.cash-actions .btn', { hasText: 'Lưu kiểm quỹ' }).click();
+  check('Có mạng lại, bấm Lưu lần nữa: lưu được', await has(C, 'Đã lưu kiểm quỹ', 20000));
+  await C.waitForTimeout(1500);
+  const same = (await fsQuery('cashCounts', 'storeCode', '910')).filter((x) => Number(x.fields.total.integerValue) === 3500000);
+  check('Bấm Lưu 2 lần khi mạng chập chờn: chỉ 1 phiếu trên máy chủ', same.length === 1, `${same.length} phiếu`);
 
   await browser.close();
 

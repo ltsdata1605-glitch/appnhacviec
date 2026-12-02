@@ -124,6 +124,20 @@ export function UIProvider({ children }: { children: ReactNode }) {
     if (alertState?.input) setTimeout(() => inputRef.current?.focus(), 50);
   }, [alertState]);
 
+  // Lưu chờ máy chủ quá lâu: báo cho người dùng biết app đang tự kết nối lại (tối đa một lần mỗi 8 giây)
+  const slowAt = useRef(0);
+  const uiRef = useRef(ui);
+  uiRef.current = ui;
+  useEffect(() => {
+    const onSlow = () => {
+      if (Date.now() - slowAt.current < 8000) return;
+      slowAt.current = Date.now();
+      uiRef.current.toast({ text: 'Mạng chậm, đang kết nối lại…', icon: 'clock', color: 'orange' });
+    };
+    window.addEventListener('nv-net-slow', onSlow);
+    return () => window.removeEventListener('nv-net-slow', onSlow);
+  }, []);
+
   return (
     <Ctx.Provider value={ui}>
       {children}

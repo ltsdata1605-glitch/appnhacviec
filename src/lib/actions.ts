@@ -45,27 +45,43 @@ export function actorOf(p: UserProfile | null, auth: AuthUser | null): Actor {
 }
 
 // ---------------- Thông báo ----------------
-export async function notify(
-  to: string[],
-  storeCode: string,
-  from: Actor,
-  msg: { title: string; body: string; link?: string; level?: NotifyLevel },
-) {
+type NotifyMsg = { title: string; body: string; link?: string; level?: NotifyLevel };
+
+/** Các lệnh ghi thông báo, để gộp chung một lượt lưu với dữ liệu chính (chỉ chờ máy chủ một lần) */
+export function notifyOps(to: string[], storeCode: string, from: Actor, msg: NotifyMsg): BatchOp[] {
   const level: NotifyLevel = msg.level || 'normal';
   const uniq = [...new Set(to.filter((u) => u && u !== from.uid))];
-  if (!uniq.length) return;
   const t = now();
-  const ops: BatchOp[] = uniq.map((uid) => {
-    const id = api().newId();
-    return {
-      type: 'set',
-      col: 'notifications',
-      id,
-      data: { uid, storeCode, fromUid: from.uid, fromName: from.name, title: msg.title, body: msg.body, link: msg.link || null, level, urgent: level === 'urgent', read: false, createdAt: t },
-    };
-  });
-  for (let i = 0; i < ops.length; i += 400) await api().batch(ops.slice(i, i + 400));
+  return uniq.map((uid) => ({
+    type: 'set',
+    col: 'notifications',
+    id: api().newId(),
+    data: { uid, storeCode, fromUid: from.uid, fromName: from.name, title: msg.title.slice(0, 190), body: msg.body.slice(0, 990), link: msg.link || null, level, urgent: level === 'urgent', read: false, createdAt: t },
+  }));
 }
+
+/** Ghi nhiều lệnh, mỗi lượt tối đa 450 (giới hạn của Firestore là 500). `key`: mã cố định để bấm lưu lại không ghi trùng */
+async function batchAll(ops: BatchOp[], key?: string) {
+  for (let i = 0; i < ops.length; i += 450) await api().batch(ops.slice(i, i + 450), key && `${key}#${i}`);
+}
+
+/** Dấu vân tay ngắn của nội dung: bấm lưu lại với đúng nội dung cũ thì không ghi lại lần nữa */
+function sig(v: unknown): string {
+  const s = JSON.stringify(v) || '';
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+export async function notify(to: string[], storeCode: string, from: Actor, msg: NotifyMsg) {
+  const ops = notifyOps(to, storeCode, from, msg);
+  if (ops.length) await batchAll(ops);
+}
+
+const mentionMsg = (by: Actor, where: string, text: string, link?: string): NotifyMsg => {
+  const snippet = text.length > 140 ? `${text.slice(0, 137)}…` : text;
+  return { title: `${by.name} đã nhắc đến bạn`, body: `Trong ${where}: “${snippet}”`, link, level: 'high' };
+};
 
 /** "hôm nay 22:30", "mai 08:00", "08:00 · 28/11" */
 function dueText(ms: number): string {
@@ -299,17 +315,20 @@ export async function createTasks(input: TaskInput, storeCode: string, by: Actor
     ops.push({ type: 'set', col: 'tasks', id: input.idSeed || api().newId(), data });
     recipients = groupOf(data as unknown as Task, members).map((m) => m.uid);
   }
-  await api().batch(ops);
   const due = input.dueAt ? dueText(input.dueAt) : '';
   const link = ops.length === 1 ? `task:${ops[0].id}` : 'tasks';
-  await notify(recipients, storeCode, by, {
-    title: `Việc mới · ${base.title}`,
-    body: `${by.name} giao${due ? ` · Hạn ${due}` : ''}${input.checklist.filter((x) => x.trim()).length ? ` · ${input.checklist.filter((x) => x.trim()).length} bước` : ''}`,
-    link,
-    level: input.priority,
-  });
   const extra = base.mentions.filter((u) => !recipients.includes(u));
-  if (extra.length) await notifyMentions(extra, storeCode, by, `việc “${base.title}”`, base.note, link);
+  // Việc và thông báo lưu cùng một lượt: chỉ chờ máy chủ một lần
+  await batchAll([
+    ...ops,
+    ...notifyOps(recipients, storeCode, by, {
+      title: `Việc mới · ${base.title}`,
+      body: `${by.name} giao${due ? ` · Hạn ${due}` : ''}${input.checklist.filter((x) => x.trim()).length ? ` · ${input.checklist.filter((x) => x.trim()).length} bước` : ''}`,
+      link,
+      level: input.priority,
+    }),
+    ...(extra.length ? notifyOps(extra, storeCode, by, mentionMsg(by, `việc “${base.title}”`, base.note, link)) : []),
+  ], input.idSeed && `tasks:${input.idSeed}:${sig(input)}`);
   return ops.map((o) => o.id);
 }
 
@@ -414,6 +433,8 @@ export async function submitReport(params: {
   note: string;
   geo: Report['geo'];
   existing?: Report | null;
+  /** người được gắn tên trong ghi chú: báo cùng một lượt lưu */
+  mentions?: string[];
 }) {
   const date = vnDate();
   const id = reportId(params.storeCode, date, params.area.id);
@@ -435,7 +456,15 @@ export async function submitReport(params: {
     suspect: null,
   };
   if (params.existing) data.previousPhotos = params.existing.photos;
-  await api().set('reports', id, data as Record<string, unknown>);
+  const note = params.note.trim();
+  await batchAll(
+    [
+      { type: 'set', col: 'reports', id, data: data as Record<string, unknown> },
+      ...(params.mentions?.length && note ? notifyOps(params.mentions, params.storeCode, params.by, mentionMsg(params.by, `báo cáo 8NTTT ${params.area.name}`, note, 'reports')) : []),
+    ],
+    // bấm gửi lại khi mạng chậm: chờ tiếp lượt trước, không gửi trùng
+    `report:${id}:${data.attempt}:${sig([params.photos, params.checks, note])}`,
+  );
   return id;
 }
 
@@ -541,18 +570,20 @@ export async function notifyMentions(
   text: string,
   link?: string,
 ) {
-  const snippet = text.length > 140 ? `${text.slice(0, 137)}…` : text;
-  await notify(uids, storeCode, by, { title: `${by.name} đã nhắc đến bạn`, body: `Trong ${where}: “${snippet}”`, link, level: 'high' });
+  await notify(uids, storeCode, by, mentionMsg(by, where, text, link));
 }
 
 // ---------------- Kiểm quỹ ----------------
-export async function saveCashCount(c: Omit<CashCount, 'id' | 'createdAt' | 'date'>) {
-  const id = api().newId();
+/** `id` cố định cho mỗi lần mở màn hình kiểm quỹ: bấm lưu lại khi mạng chậm không tạo phiếu trùng */
+export async function saveCashCount(c: Omit<CashCount, 'id' | 'createdAt' | 'date'>, fixedId?: string) {
+  const id = fixedId || api().newId();
   const t = now();
-  await api().set('cashCounts', id, { ...c, createdAt: t, date: vnDate(t) });
-  if (c.mentions.length && c.note.trim()) {
-    await notifyMentions(c.mentions, c.storeCode, { uid: c.createdBy, name: c.createdByName }, `kiểm quỹ “${c.name}”`, c.note.trim(), `cash:${id}`);
-  }
+  const by = { uid: c.createdBy, name: c.createdByName };
+  // Phiếu kiểm quỹ và thông báo gắn tên lưu cùng một lượt
+  await batchAll([
+    { type: 'set', col: 'cashCounts', id, data: { ...c, createdAt: t, date: vnDate(t) } },
+    ...(c.mentions.length && c.note.trim() ? notifyOps(c.mentions, c.storeCode, by, mentionMsg(by, `kiểm quỹ “${c.name}”`, c.note.trim(), `cash:${id}`)) : []),
+  ], fixedId && `cash:${fixedId}`);
   return id;
 }
 
@@ -566,15 +597,14 @@ export async function updateCashCount(prev: CashCount, next: CashFields, by: Act
   const t = now();
   const before = { at: t, by: by.uid, byName: by.name.slice(0, 80), total: prev.total, personal: prev.personal || 0, lent: prev.lent || 0, expected: prev.expected ?? null, diff: prev.diff ?? null };
   const edits = [...(prev.edits || []), before].slice(-20);
-  await api().update('cashCounts', prev.id, { ...next, editedAt: t, editedBy: by.uid, editedByName: by.name.slice(0, 80), edits });
-  if (by.uid !== prev.createdBy)
-    await notify([prev.createdBy], prev.storeCode, by, {
-      title: 'Kiểm quỹ của bạn vừa được sửa',
-      body: `${by.name} sửa “${prev.name}”: ${fmt(prev.total)} → ${fmt(next.total)} đ`,
-      link: `cash:${prev.id}`,
-    });
   const added = next.mentions.filter((u) => !prev.mentions?.includes(u));
-  if (added.length && next.note.trim()) await notifyMentions(added, prev.storeCode, by, `kiểm quỹ “${next.name}”`, next.note.trim(), `cash:${prev.id}`);
+  await batchAll([
+    { type: 'update', col: 'cashCounts', id: prev.id, data: { ...next, editedAt: t, editedBy: by.uid, editedByName: by.name.slice(0, 80), edits } },
+    ...(by.uid !== prev.createdBy
+      ? notifyOps([prev.createdBy], prev.storeCode, by, { title: 'Kiểm quỹ của bạn vừa được sửa', body: `${by.name} sửa “${prev.name}”: ${fmt(prev.total)} → ${fmt(next.total)} đ`, link: `cash:${prev.id}` })
+      : []),
+    ...(added.length && next.note.trim() ? notifyOps(added, prev.storeCode, by, mentionMsg(by, `kiểm quỹ “${next.name}”`, next.note.trim(), `cash:${prev.id}`)) : []),
+  ], `cash-edit:${prev.id}:${prev.editedAt || prev.createdAt}:${sig(next)}`);
 }
 
 export async function deleteCashCount(id: string) {
@@ -638,8 +668,8 @@ export async function submitHandover(storeCode: string, by: Actor, shift: string
     notes.push({ uids: [...recipients, ...mentioned], title: `Bàn giao từ ${by.name}`, body: `${text.split('\n')[0]} · ${shift}`, link: `task:${id}`, level: it.urgent ? 'urgent' : 'high' });
   }
   if (!ops.length) return 0;
-  await api().batch(ops);
-  for (const n of notes) await notify(n.uids, storeCode, by, { title: n.title, body: n.body, link: n.link, level: n.level });
+  // Việc bàn giao và thông báo lưu cùng một lượt
+  await batchAll([...ops, ...notes.flatMap((n) => notifyOps(n.uids, storeCode, by, { title: n.title, body: n.body, link: n.link, level: n.level }))], seed && `handover:${seed}:${sig([shift, items, dueAt])}`);
   return ops.length;
 }
 
