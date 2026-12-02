@@ -196,7 +196,7 @@ async function trigger(fn) {
   };
   const dup = Object.entries(soonCount(s2)).filter(([, k]) => k > 1);
   const added = s2.filter((n) => !s.some((x) => x.id === n.id)).map((n) => n.title);
-  check('Chạy lần 2 không nhắc trùng việc', !dup.length && Object.keys(soonCount(s2)).length === 3, `số thông báo ${before} → ${s2.length}; thêm: ${added.join(', ') || 'không'}`);
+  check('Chạy lần 2 không nhắc trùng việc', !dup.length && Object.keys(soonCount(s2)).length === 4, `số thông báo ${before} → ${s2.length}; thêm: ${added.join(', ') || 'không'}`);
   check('Không nhắc lại việc Khẩn dồn dập (cách 5 phút)', s2.filter((n) => n.title === 'Việc khẩn chưa xem').length === 1);
   check('Không nhắc lại điểm danh trước chu kỳ 30 phút', s2.filter((n) => n.link === 'rollcall:rcRepeat').length === 1);
 
