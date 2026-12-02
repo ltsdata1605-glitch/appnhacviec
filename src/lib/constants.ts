@@ -2,13 +2,20 @@ import type { PostCategory, Priority, Role, Store, TaskScope } from './types';
 
 export const APP_NAME = 'Nhắc việc';
 
+/** Nhóm người dùng: mỗi người thuộc đúng một nhóm theo chức vụ */
 export const ROLE_LABEL: Record<Role, string> = {
   manager: 'Quản lý',
-  staff: 'Nhân viên',
+  staff: 'Nhân viên AIO',
   pg: 'PG',
 };
 
-export const DEFAULT_DEPARTMENTS = ['Quản lý', 'Thu ngân', 'Kho', 'Tư vấn bán hàng', 'Kỹ thuật – Giao lắp', 'PG'];
+/** Nhãn phân loại công việc mặc định (lưu trong store.departments để giữ tương thích dữ liệu cũ) */
+export const DEFAULT_DEPARTMENTS = ['Kho', 'Thu ngân', 'Trưng bày', 'Bán hàng', 'Giao lắp'];
+
+/** Nhãn công việc của kho (bỏ các tên nhóm người dùng còn sót trong danh sách cũ) */
+export function taskLabels(store: Pick<Store, 'departments'> | null | undefined): string[] {
+  return (store?.departments || []).filter((x) => x && x !== 'Quản lý' && x !== 'PG');
+}
 
 export const DEFAULT_BRANDS = [
   'Samsung', 'LG', 'Sony', 'TCL', 'Panasonic', 'Toshiba', 'Aqua', 'Casper', 'Daikin',
@@ -45,7 +52,8 @@ export const PRIORITY_LABEL: Record<Priority, string> = {
 
 export const SCOPE_LABEL: Record<TaskScope, string> = {
   personal: 'Cá nhân',
-  department: 'Bộ phận',
+  role: 'Nhóm',
+  department: 'Toàn siêu thị',
   brand: 'Theo hãng',
   store: 'Toàn siêu thị',
 };
@@ -69,7 +77,7 @@ export const POST_CATEGORIES: { key: PostCategory; label: string; icon: string; 
 ];
 
 export const PERMISSION_LABEL: { key: 'assign' | 'library' | 'review' | 'approve' | 'cash' | 'sales'; label: string; desc: string }[] = [
-  { key: 'assign', label: 'Giao việc bộ phận, toàn siêu thị', desc: 'Giao việc cho bộ phận, PG, toàn siêu thị, việc lặp lại và tạo điểm danh. Ai cũng giao được việc cá nhân.' },
+  { key: 'assign', label: 'Giao việc nhóm, toàn siêu thị', desc: 'Giao việc cho nhóm, PG, toàn siêu thị, việc lặp lại và tạo điểm danh. Ai cũng giao được việc cá nhân.' },
   { key: 'cash', label: 'Xem kiểm quỹ toàn kho', desc: 'Xem lịch sử kiểm quỹ của mọi người trong kho' },
   { key: 'sales', label: 'Xem khai thác toàn kho', desc: 'Xem báo cáo khai thác, thống kê và xếp hạng của mọi người trong kho' },
   { key: 'review', label: 'Chấm báo cáo ảnh', desc: 'Xem toàn bộ ảnh 8NTTT và chấm Đạt/Không đạt' },

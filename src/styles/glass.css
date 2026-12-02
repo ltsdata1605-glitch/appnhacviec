@@ -2693,3 +2693,49 @@ body,
   font-size: 14px;
   color: var(--label-2);
 }
+
+/* 8NTTT hôm nay: 6 chỉ số (thêm Đạt / Không đạt) và dòng nhắc khu vực phải chụp lại */
+.dot.teal {
+  background: var(--teal);
+}
+.rep-minis {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+}
+.rep-redo-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+}
+
+/* Nhãn công việc (Kho, Thu ngân…): chip nhỏ trên dòng việc, hàng chọn nhãn khi giao việc, hàng lọc theo nhãn */
+.task-label {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--indigo, #5856d6);
+  background: color-mix(in srgb, var(--indigo, #5856d6) 12%, transparent);
+}
+.task-labels {
+  padding: 0;
+  margin: 0;
+}
+.task-label-filter {
+  padding: 0;
+  margin: 0;
+}
+.task-label-filter .chip {
+  gap: 4px;
+}

@@ -1,5 +1,5 @@
 // Bàn giao ca: nhân viên/PG bàn giao nhanh việc còn tồn cho Kho, Thu ngân, Quản lý hoặc một người cụ thể rồi về.
-// Mỗi mục bàn giao trở thành một công việc có hạn, người/bộ phận nhận phải hoàn tất và được nhắc như việc bình thường.
+// Mỗi mục bàn giao trở thành một công việc có hạn, người nhận / cả ca sau phải hoàn tất và được nhắc như việc bình thường.
 import { useState } from 'react';
 import { useSession, useStoreData } from '../../state/session';
 import { useUI, SheetHead } from '../../ui/Overlay';
@@ -8,6 +8,7 @@ import { Icon } from '../../ui/Icon';
 import { MentionInput } from '../../ui/Mention';
 import { saveErrorText, submitHandover, type HandoverItem } from '../../lib/actions';
 import { api } from '../../lib/backend';
+import { taskLabels } from '../../lib/constants';
 import { addDays, dm, now, vnAt, vnDate, vnMinutesOfDay } from '../../lib/time';
 import { PersonPicker, useActor } from '../shared';
 
@@ -34,10 +35,12 @@ export function HandoverSheet({ close }: { close: () => void }) {
   const ui = useUI();
   const actor = useActor();
   const store = s.store!;
-  const depts = store.departments.filter((x) => x !== 'PG');
-  const defaultDept = depts.includes('Kho') ? 'Kho' : depts[0] || 'Quản lý';
+  // Nhãn (Kho, Thu ngân…): việc bàn giao cả ca sau đều thấy, nhãn để phân loại
+  const depts = taskLabels(store);
+  const defaultDept = depts.includes('Kho') ? 'Kho' : depts[0] || '';
   const [shift, setShift] = useState(currentShift());
-  const [items, setItems] = useState<HandoverItem[]>([{ text: '', target: { type: 'department', value: defaultDept }, urgent: false }]);
+  const blank = (): HandoverItem => ({ text: '', target: defaultDept ? { type: 'department', value: defaultDept } : { type: 'store', value: '' }, urgent: false });
+  const [items, setItems] = useState<HandoverItem[]>([blank()]);
   const [due, setDue] = useState<Due>('shift');
   const [busy, setBusy] = useState(false);
   const [seed] = useState(() => api().newId());
@@ -45,13 +48,13 @@ export function HandoverSheet({ close }: { close: () => void }) {
 
   const update = (k: number, p: Partial<HandoverItem>) => setItems((list) => list.map((x, i) => (i === k ? { ...x, ...p } : x)));
   const targetLabel = (t: HandoverItem['target']) =>
-    t.type === 'store' ? 'Toàn siêu thị' : t.type === 'person' ? d.nameOf(t.value) : t.value;
+    t.type === 'store' ? 'Cả ca sau' : t.type === 'person' ? d.nameOf(t.value) : t.value;
 
   const pickTarget = async (k: number) => {
     const v = await ui.actions(
       [
-        ...depts.map((x) => ({ label: `Bộ phận ${x}`, value: `d:${x}` })),
-        { label: 'Toàn siêu thị (ca sau)', value: 'store' },
+        ...depts.map((x) => ({ label: `${x} · cả ca sau thấy`, value: `d:${x}`, icon: 'tag' as const })),
+        { label: 'Cả ca sau (không nhãn)', value: 'store' },
         { label: 'Một người cụ thể…', value: 'person', icon: 'person' as const },
       ],
       'Bàn giao cho',
@@ -97,7 +100,7 @@ export function HandoverSheet({ close }: { close: () => void }) {
           ))}
         </div>
 
-        <Section title="Việc chưa xử lý xong" small footer="Mỗi mục sẽ thành một việc giao cho bộ phận hoặc người nhận, có nhắc hạn. Gõ @ để gắn tên người liên quan.">
+        <Section title="Việc chưa xử lý xong" small footer="Mỗi mục sẽ thành một việc giao cho cả ca sau (có nhãn) hoặc người nhận, có nhắc hạn. Gõ @ để gắn tên người liên quan.">
           <div style={{ display: 'grid', gap: 10 }}>
             {items.map((it, k) => (
               <div key={k} className="card" style={{ padding: 12 }}>
@@ -132,7 +135,7 @@ export function HandoverSheet({ close }: { close: () => void }) {
               </div>
             ))}
           </div>
-          <button className="btn tinted block mt12" onClick={() => setItems((l) => [...l, { text: '', target: { type: 'department', value: defaultDept }, urgent: false }])}>
+          <button className="btn tinted block mt12" onClick={() => setItems((l) => [...l, blank()])}>
             <Icon name="plus" size={18} stroke={2.4} />
             Thêm mục
           </button>
@@ -146,7 +149,7 @@ export function HandoverSheet({ close }: { close: () => void }) {
                 className="chip"
                 onClick={() => {
                   const target: HandoverItem['target'] =
-                    x.target === '__store' ? { type: 'store', value: '' } : { type: 'department', value: depts.includes(x.target) ? x.target : defaultDept };
+                    x.target === '__store' || !defaultDept ? { type: 'store', value: '' } : { type: 'department', value: depts.includes(x.target) ? x.target : defaultDept };
                   setItems((l) => {
                     const emptyIdx = l.findIndex((i) => !i.text.trim());
                     const item = { text: x.text, target, urgent: false };

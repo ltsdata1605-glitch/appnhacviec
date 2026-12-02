@@ -7,7 +7,7 @@ import { Avatar, Cell, Group, Pill, Ring, Section, Segmented, SkeletonList, Skel
 import { Icon } from '../../ui/Icon';
 import { dueLabel, longDate, monthRange, vnDate, now, duration, vnAt } from '../../lib/time';
 import { isOpen, sortTasks, taskState } from '../../lib/tasks';
-import { personStats, todayBoard } from '../../lib/reports';
+import { failReason, isDoneToday, isRedo, personStats, todayBoard } from '../../lib/reports';
 import { notify } from '../../lib/actions';
 import { InstallBanner, NavActions, PushBanner, TaskRow, useActor } from '../shared';
 import { TaskDetailScreen } from '../tasks/TaskDetail';
@@ -54,7 +54,8 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
 
   const board = useMemo(() => (store ? todayBoard(d.areas, d.reports, store, d.leaves) : []), [d, store]);
   const required = board.filter((x) => x.status !== 'none' && x.status !== 'leave');
-  const submitted = board.filter((x) => x.report);
+  const submitted = board.filter(isDoneToday); // Không đạt phải chụp lại mới tính là xong
+  const redo = board.filter(isRedo);
   const waiting = board.filter((x) => x.status === 'pending' || x.status === 'overdue');
   const overdueReports = board.filter((x) => x.status === 'overdue');
   const toReview = board.filter((x) => x.report && !x.report.review);
@@ -150,8 +151,8 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
                       {submitted.length}
                       <span className="t-sub c2">/{required.length}</span>
                     </div>
-                    <div className={`t-foot ${overdueReports.length ? 'c-red semibold' : 'c2'}`}>
-                      {overdueReports.length ? `${overdueReports.length} quá giờ` : deadlineLeft > 3600000 ? `Hạn ${store?.deadline}` : deadlineLeft > 0 ? `Còn ${duration(deadlineLeft)}` : 'Đã qua hạn'}
+                    <div className={`t-foot ${overdueReports.length || redo.length ? 'c-red semibold' : 'c2'}`}>
+                      {overdueReports.length ? `${overdueReports.length} quá giờ` : redo.length ? `${redo.length} không đạt` : deadlineLeft > 3600000 ? `Hạn ${store?.deadline}` : deadlineLeft > 0 ? `Còn ${duration(deadlineLeft)}` : 'Đã qua hạn'}
                     </div>
                   </div>
                 </div>
@@ -248,6 +249,40 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
                         const v = await ui.actions([{ label: `Nhắc ${p?.fullName}`, value: 'n', icon: 'bell' }], x.area.name);
                         if (v && store) {
                           await notify([x.responsible!], store.code, actor, { title: 'Nhắc báo cáo 8NTTT', body: `Khu vực ${x.area.name} chưa có báo cáo hôm nay.`, link: 'reports', level: 'high' });
+                          ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
+                        }
+                      }}
+                    />
+                  );
+                })}
+              </Group>
+            </Section>
+          )}
+
+          {redo.length > 0 && (
+            <Section title="Không đạt · cần chụp lại">
+              <Group cards>
+                {redo.map((x) => {
+                  const p = d.byUid(x.report!.uid);
+                  return (
+                    <Cell
+                      key={x.area.id}
+                      leading={<Avatar name={p?.fullName || x.report!.userName} src={p?.photoURL} size={38} />}
+                      sepInset={66}
+                      title={p?.fullName || x.report!.userName}
+                      sub={`${x.area.name} · ${failReason(x.report!)}`}
+                      trailing={<Pill sm color="red">Chụp lại</Pill>}
+                      onClick={async () => {
+                        const v = await ui.actions(
+                          [
+                            { label: 'Xem báo cáo', value: 'open', icon: 'photo' },
+                            { label: `Nhắc ${p?.fullName || x.report!.userName} chụp lại`, value: 'n', icon: 'bell' },
+                          ],
+                          x.area.name,
+                        );
+                        if (v === 'open') nav.push(<ReportDetailScreen id={x.report!.id} />);
+                        if (v === 'n' && store) {
+                          await notify([x.report!.uid], store.code, actor, { title: 'Báo cáo 8NTTT chưa đạt', body: `Khu vực ${x.area.name} cần chụp lại: ${failReason(x.report!)}`, link: 'reports', level: 'high' });
                           ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
                         }
                       }}

@@ -28,19 +28,19 @@ export function PeopleScreen() {
   const canApprove = s.can('approve');
 
   const groups = useMemo(() => {
-    const list = d.active.filter((m) => matches(`${m.fullName} ${m.userCode || ''} ${m.brand || ''} ${m.department || ''} ${m.email}`, q));
+    const list = d.active.filter((m) => matches(`${m.fullName} ${m.userCode || ''} ${m.brand || ''} ${ROLE_LABEL[m.role]} ${m.email}`, q));
     const g = new Map<string, UserProfile[]>();
     list.forEach((m) => {
-      const k = m.role === 'manager' ? 'Quản lý' : m.role === 'pg' ? 'PG' : m.department || 'Chưa xếp bộ phận';
+      const k = ROLE_LABEL[m.role];
       g.set(k, [...(g.get(k) || []), m]);
     });
-    const order = ['Quản lý', ...(s.store?.departments || [])];
+    const order = [ROLE_LABEL.manager, ROLE_LABEL.staff, ROLE_LABEL.pg];
     return [...g.entries()].sort((a, b) => {
       const ia = order.indexOf(a[0]);
       const ib = order.indexOf(b[0]);
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a[0].localeCompare(b[0], 'vi');
     });
-  }, [d.active, q, s.store]);
+  }, [d.active, q]);
 
   const disabled = d.members.filter((m) => m.status === 'disabled');
   const pendingLeaves = d.leaves.filter((l) => l.status === 'pending');
@@ -58,13 +58,7 @@ export function PeopleScreen() {
       `${u.fullName} · ${u.role === 'pg' ? `PG ${u.brand}` : `${ROLE_LABEL[u.role]} · ${u.userCode || ''}`}`,
     );
     if (v === 'ok') {
-      let department = u.role === 'pg' ? 'PG' : u.role === 'manager' ? 'Quản lý' : undefined;
-      if (u.role === 'staff') {
-        const dep = await ui.actions((s.store?.departments || []).filter((x) => x !== 'PG').map((x) => ({ label: x, value: x })), 'Xếp vào bộ phận');
-        if (!dep) return;
-        department = dep;
-      }
-      await approveUser(u, actor, department ? { department } : {});
+      await approveUser(u, actor);
       ui.toast({ text: `Đã duyệt ${u.fullName}`, icon: 'check', color: 'green' });
     } else if (v === 'no') {
       const reason = await ui.prompt('Lý do từ chối', 'Người đăng ký sẽ thấy lý do này.', 'Ví dụ: Sai mã kho', 'Từ chối');

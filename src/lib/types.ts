@@ -127,7 +127,8 @@ export interface Report {
   photosPurged?: boolean;
 }
 
-export type TaskScope = 'personal' | 'department' | 'brand' | 'store';
+// 'role': giao cho cả nhóm (Quản lý / Nhân viên AIO / PG). 'department': dữ liệu cũ, nay chỉ là nhãn, cả kho nhận.
+export type TaskScope = 'personal' | 'role' | 'brand' | 'store' | 'department';
 export type TaskStatus = 'open' | 'pending_review' | 'done' | 'returned';
 export type Priority = 'normal' | 'high' | 'urgent';
 export type CompletionMode = 'any' | 'each';
@@ -160,7 +161,9 @@ export interface Task {
   scope: TaskScope;
   assigneeUid?: string | null;
   assigneeName?: string | null;
-  department?: string | null;
+  role?: Role | null; // nhóm được giao khi scope = 'role'
+  label?: string | null; // nhãn phân loại công việc: Kho, Thu ngân, Trưng bày…
+  department?: string | null; // dữ liệu cũ (nay coi như nhãn)
   brand?: string | null;
   groupId?: string | null;
   title: string;
@@ -202,7 +205,9 @@ export interface TaskTemplate {
   note?: string;
   scope: TaskScope;
   assigneeUids?: string[];
-  department?: string | null;
+  role?: Role | null;
+  label?: string | null;
+  department?: string | null; // dữ liệu cũ (nay coi như nhãn)
   brand?: string | null;
   priority: Priority;
   checklist: string[];

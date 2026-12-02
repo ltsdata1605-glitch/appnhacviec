@@ -192,7 +192,7 @@ export function TaskDetailScreen({ id }: { id: string }) {
             </span>
             <div className="t-sub">
               Bàn giao từ <b>{t.handover.fromName}</b> · {t.handover.shift}
-              <div className="t-foot c2">Người hoặc bộ phận nhận phải xử lý xong và bấm hoàn tất.</div>
+              <div className="t-foot c2">Người nhận hoặc cả ca sau phải xử lý xong và bấm hoàn tất.</div>
             </div>
           </div>
         )}

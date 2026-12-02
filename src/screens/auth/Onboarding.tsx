@@ -12,7 +12,7 @@ import type { Chain, Role, Store } from '../../lib/types';
 
 const ROLES: { role: Role; title: string; desc: string; icon: IconName; color: string }[] = [
   { role: 'manager', title: 'Quản lý', desc: 'Quản lý siêu thị. Admin sẽ duyệt.', icon: 'shieldCheck', color: 'indigo' },
-  { role: 'staff', title: 'Nhân viên', desc: 'Thu ngân, kho, tư vấn, kỹ thuật…', icon: 'person', color: 'blue' },
+  { role: 'staff', title: 'Nhân viên AIO', desc: 'Thu ngân, kho, tư vấn bán hàng, kỹ thuật…', icon: 'person', color: 'blue' },
   { role: 'pg', title: 'PG', desc: 'Nhân viên hãng tại siêu thị.', icon: 'tag', color: 'pink' },
 ];
 

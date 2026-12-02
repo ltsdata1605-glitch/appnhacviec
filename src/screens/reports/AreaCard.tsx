@@ -1,7 +1,7 @@
 import { Icon } from '../../ui/Icon';
 import { Img, Pill } from '../../ui/controls';
 import { duration, now, vnAt, vnDate } from '../../lib/time';
-import { STATUS_META, type AreaToday } from '../../lib/reports';
+import { STATUS_META, failReason, type AreaToday } from '../../lib/reports';
 import { useCapture } from './Capture';
 import type { Store } from '../../lib/types';
 
@@ -24,7 +24,7 @@ export function AreaCard({ item, store, onOpenReport }: { item: AreaToday; store
           <div className="t-sub c2">
             {report
               ? failed
-                ? 'Quản lý yêu cầu chụp lại'
+                ? `${report.review?.byName || 'Quản lý'} chấm Không đạt · cần chụp lại`
                 : `${report.photos.length} ảnh · ${report.review?.result === 'pass' ? 'Đã chấm Đạt' : 'Chờ quản lý chấm'}`
               : status === 'pending'
                 ? `Hạn ${store.deadline} · còn ${duration(left)}`
@@ -52,7 +52,11 @@ export function AreaCard({ item, store, onOpenReport }: { item: AreaToday; store
           {failed ? 'Chụp lại báo cáo' : 'Chụp báo cáo'}
         </button>
       )}
-      {failed && report?.review?.note && <div className="t-sub c-red mt12">Quản lý: “{report.review.note}”</div>}
+      {failed && report && (
+        <button className="t-sub c-red mt12" style={{ textAlign: 'left' }} onClick={() => onOpenReport(report.id)}>
+          Lý do: {failReason(report)} · <u>Xem báo cáo</u>
+        </button>
+      )}
       {element}
     </div>
   );

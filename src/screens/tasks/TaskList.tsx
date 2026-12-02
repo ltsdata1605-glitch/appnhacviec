@@ -6,7 +6,7 @@ import { useUI } from '../../ui/Overlay';
 import { Cell, Empty, Group, SearchBar, Section, Segmented, SwipeRow, type SwipeAction, SkeletonList } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { addDays, vnDate } from '../../lib/time';
-import { forMe, groupOf, isActor, isOpen, sortTasks, taskState, targetLabel } from '../../lib/tasks';
+import { forMe, groupOf, isActor, isOpen, labelOf, sortTasks, taskState, targetLabel } from '../../lib/tasks';
 import { matches } from '../../lib/text';
 import { completeTask, deleteTask, nudgeTask } from '../../lib/actions';
 import { generateForToday } from '../../lib/recurring';
@@ -30,6 +30,7 @@ export function TaskListScreen() {
   const canAssign = s.can('assign');
   const [seg, setSeg] = useState<StaffSeg | MgrSeg>(manager ? 'open' : 'mine');
   const [q, setQ] = useState('');
+  const [lb, setLb] = useState<string | null>(null); // lọc theo nhãn
 
   // Quản lý: chạy bù việc lặp lại khi mở app
   const tpls = useWatch<TaskTemplate>('taskTemplates', s.storeCode && canAssign ? [['storeCode', '==', s.storeCode]] : null);
@@ -39,7 +40,10 @@ export function TaskListScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tpls.loading, tpls.data.length, d.active.length, canAssign]);
 
-  const filtered = d.tasks.filter((t) => matches(`${t.title} ${t.note || ''} ${targetLabel(t)}`, q));
+  const searched = d.tasks.filter((t) => matches(`${t.title} ${t.note || ''} ${targetLabel(t)} ${labelOf(t) || ''}`, q));
+  const filtered = lb ? searched.filter((t) => labelOf(t) === lb) : searched;
+  // Nhãn đang có trong danh sách (chỉ hiện hàng lọc khi có việc gắn nhãn)
+  const usedLabels = useMemo(() => [...new Set(searched.map(labelOf).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, 'vi')), [searched]);
 
   const lists = useMemo(() => {
     const uid = me?.uid || '';
@@ -146,6 +150,19 @@ export function TaskListScreen() {
         <div className="header-pills" style={{ display: 'grid', gap: 10 }}>
           <SearchBar value={q} onChange={setQ} placeholder="Tìm công việc" />
           <Segmented value={seg as string} onChange={(v) => setSeg(v as StaffSeg | MgrSeg)} options={options as { value: string; label: string; count?: number; dot?: 'red' | 'orange' | false }[]} />
+          {(usedLabels.length > 0 || lb) && (
+            <div className="chip-row task-label-filter" role="group" aria-label="Lọc theo nhãn">
+              <button className={`chip${!lb ? ' on' : ''}`} onClick={() => setLb(null)}>
+                Mọi nhãn
+              </button>
+              {[...usedLabels, ...(lb && !usedLabels.includes(lb) ? [lb] : [])].map((x) => (
+                <button key={x} className={`chip${lb === x ? ' on' : ''}`} onClick={() => setLb(lb === x ? null : x)}>
+                  <Icon name="tag" size={13} stroke={2.2} />
+                  {x}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       }
     >
@@ -163,7 +180,7 @@ export function TaskListScreen() {
         <Empty
           icon={seg === 'done' ? 'checklist' : 'check'}
           title={seg === 'done' ? 'Chưa có việc hoàn tất' : seg === 'review' ? 'Không có việc chờ duyệt' : q ? 'Không tìm thấy' : 'Không có việc cần làm'}
-          text={seg !== 'done' && !q ? (canAssign ? 'Chạm nút + để giao việc cho cá nhân, bộ phận hoặc toàn siêu thị.' : 'Chạm nút + để giao việc cho đồng nghiệp.') : undefined}
+          text={seg !== 'done' && !q ? (canAssign ? 'Chạm nút + để giao việc cho cá nhân, nhóm hoặc toàn siêu thị.' : 'Chạm nút + để giao việc cho đồng nghiệp.') : undefined}
         />
       ) : (
         groups.map((g) => (

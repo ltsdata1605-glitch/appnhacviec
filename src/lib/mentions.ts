@@ -57,7 +57,7 @@ export function candidatesOf(people: UserProfile[], meUid?: string): MentionCand
     .map((p) => ({
       uid: p.uid,
       name: p.fullName,
-      sub: p.role === 'pg' ? `PG ${p.brand || ''}`.trim() : p.department || (p.role === 'manager' ? 'Quản lý' : 'Nhân viên'),
+      sub: p.role === 'pg' ? `PG ${p.brand || ''}`.trim() : p.role === 'manager' ? 'Quản lý' : 'Nhân viên AIO',
       photoURL: p.photoURL,
     }));
 }

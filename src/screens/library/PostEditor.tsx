@@ -3,12 +3,12 @@ import { useSession, useStoreData } from '../../state/session';
 import { useUI, SheetHead } from '../../ui/Overlay';
 import { Cell, Group, Section, Switch } from '../../ui/controls';
 import { Icon, type IconName } from '../../ui/Icon';
-import { POST_CATEGORIES, ROLE_LABEL } from '../../lib/constants';
+import { POST_CATEGORIES } from '../../lib/constants';
 import { api } from '../../lib/backend';
 import { saveErrorText, savePost } from '../../lib/actions';
 import { compressImageFile } from '../../lib/image';
 import { useActor } from '../shared';
-import { visibleTo } from './Library';
+import { audienceText, visibleTo } from './Library';
 import type { Attachment, Post, PostCategory } from '../../lib/types';
 
 export function PostEditor({ close, post }: { close: () => void; post?: Post }) {
@@ -32,13 +32,15 @@ export function PostEditor({ close, post }: { close: () => void; post?: Post }) 
   const fileRef = useRef<HTMLInputElement>(null);
 
   const cat = POST_CATEGORIES.find((c) => c.key === category)!;
-  const audienceText = audience.type === 'all' ? 'Toàn siêu thị' : audience.type === 'department' ? `Bộ phận ${audience.value}` : audience.type === 'brand' ? `PG ${audience.value}` : ROLE_LABEL[audience.value as 'staff'] || '';
+  const audienceLabel = audienceText(audience);
 
   const pickAudience = async () => {
     const v = await ui.actions(
       [
         { label: 'Toàn siêu thị', value: 'all' },
-        ...store.departments.map((x) => ({ label: `Bộ phận ${x}`, value: `department:${x}` })),
+        { label: 'Nhân viên AIO', value: 'role:staff' },
+        { label: 'Tất cả PG', value: 'role:pg' },
+        { label: 'Quản lý', value: 'role:manager' },
         ...[...new Set(d.active.filter((m) => m.role === 'pg' && m.brand).map((m) => m.brand!))].map((b) => ({ label: `PG ${b}`, value: `brand:${b}` })),
       ],
       'Ai cần đọc bài này?',
@@ -47,7 +49,7 @@ export function PostEditor({ close, post }: { close: () => void; post?: Post }) 
     if (v === 'all') setAudience({ type: 'all' });
     else {
       const [type, value] = v.split(':');
-      setAudience({ type: type as 'department' | 'brand', value });
+      setAudience({ type: type as 'role' | 'brand', value });
     }
   };
 
@@ -119,7 +121,7 @@ export function PostEditor({ close, post }: { close: () => void; post?: Post }) 
                 if (v) setCategory(v as PostCategory);
               }}
             />
-            <Cell icon="people" iconColor="blue" title="Đối tượng" detail={audienceText} chevron onClick={pickAudience} />
+            <Cell icon="people" iconColor="blue" title="Đối tượng" detail={audienceLabel} chevron onClick={pickAudience} />
           </Group>
         </Section>
         <Section>

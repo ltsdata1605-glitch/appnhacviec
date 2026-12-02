@@ -6,7 +6,8 @@ import { Cell, Empty, Group, Section, SkeletonList } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { dueLabel, greeting, longDate, vnDate, now } from '../../lib/time';
 import { forMe, isOpen, sortTasks } from '../../lib/tasks';
-import { todayBoard } from '../../lib/reports';
+import { visibleTo } from '../library/Library';
+import { isDoneToday, leftFor, todayBoard } from '../../lib/reports';
 import { shortName } from '../../lib/text';
 import { InstallBanner, NavActions, PushBanner, TaskRow } from '../shared';
 import { TaskDetailScreen } from '../tasks/TaskDetail';
@@ -24,14 +25,14 @@ function useMyDay() {
   const d = useStoreData();
   const me = s.profile!;
   const today = vnDate();
-  const myAreas = useMemo(() => (s.store ? todayBoard(d.areas, d.reports, s.store, d.leaves).filter((x) => x.responsible === me.uid) : []), [d, s.store, me.uid]);
+  const myAreas = useMemo(() => (s.store ? todayBoard(d.areas, d.reports, s.store, d.leaves).filter((x) => x.responsible === me.uid || x.report?.uid === me.uid) : []), [d, s.store, me.uid]);
   const handovers = sortTasks(d.tasks.filter((t) => t.kind === 'handover' && forMe(t, me, d.active) && isOpen(t, me.uid)));
   const rollcalls = myPendingRollcalls(d.rollcalls, me, d.rcMine).sort((a, b) => (a.dueAt || Infinity) - (b.dueAt || Infinity));
   const mine = sortTasks(d.tasks.filter((t) => t.kind !== 'handover' && t.scope === 'personal' && t.assigneeUid === me.uid && isOpen(t, me.uid)));
   const group = sortTasks(d.tasks.filter((t) => t.kind !== 'handover' && t.scope !== 'personal' && forMe(t, me, d.active) && isOpen(t, me.uid) && (!t.dueAt || vnDate(t.dueAt) <= vnDate(now() + 2 * 86400000))));
   const doneToday = d.tasks.filter((t) => forMe(t, me, d.active) && !isOpen(t, me.uid) && ((t.completedAt && vnDate(t.completedAt) === today) || (t.completions?.[me.uid] && vnDate(t.completions[me.uid]) === today))).length;
-  const acks = d.posts.filter((p) => p.requireAck && (!p.acks?.[me.uid] || p.acks[me.uid].v < p.version) && (p.audience.type === 'all' || (p.audience.type === 'department' && p.audience.value === me.department) || (p.audience.type === 'brand' && p.audience.value === me.brand) || (p.audience.type === 'role' && p.audience.value === me.role)));
-  const areasLeft = myAreas.filter((a) => a.status === 'pending' || a.status === 'overdue').length;
+  const acks = d.posts.filter((p) => p.requireAck && (!p.acks?.[me.uid] || p.acks[me.uid].v < p.version) && visibleTo(p, me, false));
+  const areasLeft = myAreas.filter((a) => leftFor(a, me.uid)).length;
   return { me, myAreas, handovers, rollcalls, mine, group, doneToday, acks, areasLeft, pending: areasLeft + handovers.length + rollcalls.length + mine.length + acks.length };
 }
 
@@ -130,7 +131,7 @@ export function MyDaySections(_props: { goTab?: (k: string) => void }) {
         </Section>
       )}
 
-      {!mine.length && !group.length && !acks.length && !handovers.length && !rollcalls.length && myAreas.every((a) => a.status === 'ontime' || a.status === 'late') && (
+      {!mine.length && !group.length && !acks.length && !handovers.length && !rollcalls.length && myAreas.every(isDoneToday) && (
         <Empty icon="sun" title="Bạn đã xong mọi việc" text="Việc mới được giao sẽ hiện ở đây và có thông báo nhắc." />
       )}
     </>

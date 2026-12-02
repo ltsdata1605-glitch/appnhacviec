@@ -5,7 +5,7 @@ import type { Leave, Rollcall, RollcallAudience, RollcallProgress, UserProfile }
 
 /**
  * Người thuộc nhóm cần điểm danh. Quản lý, admin điểm danh như mọi người (kể cả người tạo):
- * "Tất cả" là mọi người đang làm trong kho; muốn riêng nhóm nào thì chọn bộ phận, chức vụ hoặc từng người.
+ * "Tất cả" là mọi người đang làm trong kho; muốn riêng nhóm nào thì chọn nhóm (Quản lý / Nhân viên AIO / PG), hãng hoặc từng người.
  */
 export function inAudience(a: RollcallAudience, u: UserProfile): boolean {
   if (u.status !== 'active') return false;
@@ -133,7 +133,7 @@ export function rollcallCount(rc: Rollcall, members: UserProfile[], leaves: Leav
   return { done: targets.filter((m) => rollcallDone(rc, m.uid)).length, total: targets.length, onLeave: off.length };
 }
 
-/** Tin nhắn danh sách chưa điểm danh, chia theo bộ phận, để dán vào nhóm Zalo */
+/** Tin nhắn danh sách chưa điểm danh, chia theo nhóm, để dán vào nhóm Zalo */
 export function notDoneText(rc: Rollcall, notDone: UserProfile[], total: number, groupOf: (u: UserProfile) => string): string {
   const groups = new Map<string, string[]>();
   notDone.forEach((u) => groups.set(groupOf(u), [...(groups.get(groupOf(u)) || []), u.fullName]));

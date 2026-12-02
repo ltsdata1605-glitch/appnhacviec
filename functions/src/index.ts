@@ -91,8 +91,10 @@ interface User {
 interface Task {
   id: string;
   storeCode: string;
-  scope: 'personal' | 'department' | 'brand' | 'store';
+  scope: 'personal' | 'role' | 'department' | 'brand' | 'store';
   assigneeUid?: string | null;
+  role?: string | null;
+  label?: string | null;
   department?: string | null;
   brand?: string | null;
   title: string;
@@ -138,7 +140,8 @@ async function members(storeCode: string): Promise<User[]> {
 /** Thuộc nhóm được giao (giống app). Ai trong kho cũng hoàn tất được việc nhóm; nhóm dùng để báo và nhắc. */
 function inGroup(t: Task, u: User): boolean {
   if (t.scope === 'personal') return t.assigneeUid === u.uid;
-  if (t.scope === 'department') return !!t.department && u.department === t.department;
+  if (t.scope === 'role') return !!t.role && u.role === t.role; // nhóm: Quản lý / Nhân viên AIO / PG
+  if (t.scope === 'department') return true; // dữ liệu cũ: bộ phận nay chỉ là nhãn, cả kho nhận
   if (t.scope === 'brand') return !!t.brand && u.brand === t.brand;
   return true;
 }
@@ -654,6 +657,22 @@ async function storeRoutines(now: number) {
       .map((a) => ({ area: a, uid: responsibleFor(a, today, leaves) }))
       .filter((x) => x.uid);
 
+    // Báo cáo bị chấm Không đạt mà chưa chụp lại: vẫn phải nhắc người chụp
+    const redo = repSnap.docs.filter((d) => d.get('review.result') === 'fail').map((d) => ({ uid: d.get('uid') as string, areaName: (d.get('areaName') as string) || '' }));
+    if (reminderHit && redo.length) {
+      for (const r of redo) {
+        await createNotes([r.uid], store.code, { title: 'Báo cáo 8NTTT chưa đạt', body: `Khu vực ${r.areaName} cần chụp lại. Hạn ${store.deadline}.`, link: 'reports', level: 'high' });
+      }
+    }
+    if (deadlineHit && redo.length) {
+      const managers = list.filter((u) => u.role === 'manager' || u.permissions?.review).map((u) => u.uid);
+      await createNotes(managers, store.code, {
+        title: `${redo.length} khu vực không đạt chưa chụp lại`,
+        body: redo.map((r) => `${list.find((u) => u.uid === r.uid)?.fullName || '?'} (${r.areaName})`).slice(0, 8).join(', '),
+        link: 'reports',
+        level: 'high',
+      });
+    }
     if (reminderHit && missing.length) {
       for (const m of missing) {
         await createNotes([m.uid!], store.code, { title: 'Nhắc báo cáo 8NTTT', body: `Khu vực ${m.area.name} chưa có báo cáo hôm nay. Hạn ${store.deadline}.`, link: 'reports', level: 'high' });
@@ -908,6 +927,8 @@ interface Template {
   note?: string;
   scope: Task['scope'];
   assigneeUids?: string[];
+  role?: string | null;
+  label?: string | null;
   department?: string | null;
   brand?: string | null;
   priority: string;
@@ -947,7 +968,9 @@ async function generateRecurring(today: string) {
         scope: tpl.scope,
         assigneeUid: uid,
         assigneeName: uid ? list.find((u) => u.uid === uid)?.fullName || null : null,
-        department: tpl.scope === 'department' ? tpl.department || null : null,
+        role: tpl.scope === 'role' ? tpl.role || null : null,
+        label: tpl.label || (tpl.scope === 'department' ? tpl.department || null : null),
+        department: null,
         brand: tpl.scope === 'brand' ? tpl.brand || null : null,
         groupId: null,
         title: tpl.title,

@@ -7,10 +7,10 @@ import { Icon } from '../ui/Icon';
 import { AppIcon } from '../ui/AppIcon';
 import { matches } from '../lib/text';
 import { ROLE_LABEL, APP_NAME } from '../lib/constants';
-import { TASK_STATE_META, taskState, targetLabel, myDone, isActor } from '../lib/tasks';
+import { TASK_STATE_META, taskState, targetLabel, myDone, isActor, labelOf } from '../lib/tasks';
 import { dueLabel } from '../lib/time';
 import { api } from '../lib/backend';
-import { todayBoard } from '../lib/reports';
+import { leftFor, todayBoard } from '../lib/reports';
 import { actorOf, completeTask, reopenTask } from '../lib/actions';
 import type { Task, UserProfile } from '../lib/types';
 
@@ -22,7 +22,7 @@ export function useActor() {
   return actorOf(s.profile, s.auth);
 }
 
-/** Số trên nút Báo cáo 8NTTT: khu vực của tôi chưa chụp; quản lý cộng thêm báo cáo chờ chấm */
+/** Số trên nút Báo cáo 8NTTT: khu vực của tôi chưa chụp hoặc phải chụp lại; quản lý cộng thêm báo cáo chờ chấm */
 export function useReportsBadge(): number {
   const s = useSession();
   const d = useStoreData();
@@ -30,7 +30,7 @@ export function useReportsBadge(): number {
   return useMemo(() => {
     if (!me || !s.store) return 0;
     const board = todayBoard(d.areas, d.reports, s.store, d.leaves);
-    const mine = board.filter((x) => x.responsible === me.uid && (x.status === 'pending' || x.status === 'overdue')).length;
+    const mine = board.filter((x) => leftFor(x, me.uid)).length;
     return s.isManager ? board.filter((x) => x.report && !x.report.review && x.report.uid !== me.uid).length + mine : mine;
   }, [d.areas, d.reports, d.leaves, s.store, s.isManager, me]);
 }
@@ -44,7 +44,6 @@ export function isIOS(): boolean {
 
 export function roleLine(u: UserProfile): string {
   const parts = [u.role === 'pg' ? `PG ${u.brand || ''}`.trim() : u.position || ROLE_LABEL[u.role]];
-  if (u.role !== 'pg' && u.department && u.department !== u.position) parts.push(u.department);
   return parts.join(' · ');
 }
 
@@ -101,11 +100,11 @@ export function PersonPicker({
 }) {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<string[]>(selected);
-  const list = people.filter((p) => matches(`${p.fullName} ${p.department || ''} ${p.brand || ''} ${p.userCode || ''}`, q));
+  const list = people.filter((p) => matches(`${p.fullName} ${ROLE_LABEL[p.role]} ${p.brand || ''} ${p.userCode || ''}`, q));
   const groups = useMemo(() => {
     const m = new Map<string, UserProfile[]>();
     list.forEach((p) => {
-      const k = p.role === 'pg' ? 'PG' : p.department || ROLE_LABEL[p.role];
+      const k = ROLE_LABEL[p.role];
       m.set(k, [...(m.get(k) || []), p]);
     });
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'vi'));
@@ -135,7 +134,7 @@ export function PersonPicker({
       />
       <div className="sheet-body">
         <div style={{ padding: '4px 16px 0' }}>
-          <SearchBar value={q} onChange={setQ} placeholder="Tìm theo tên, bộ phận, hãng" />
+          <SearchBar value={q} onChange={setQ} placeholder="Tìm theo tên, nhóm, hãng" />
         </div>
         {allowNone && !multi && (
           <Section>
@@ -227,6 +226,7 @@ export function TaskRow({ task, onOpen, showTarget = true }: { task: Task; onOpe
           </div>
         </div>
         <div className="row gap6 wrap" style={{ marginTop: 4 }}>
+          {labelOf(task) && <span className="task-label">{labelOf(task)}</span>}
           {task.dueAt && (
             <span className={`t-foot ${st === 'overdue' ? 'c-red semibold' : st === 'soon' ? 'c-orange semibold' : 'c2'}`}>
               {st === 'overdue' ? `Quá hạn · ${dueLabel(task.dueAt)}` : dueLabel(task.dueAt)}

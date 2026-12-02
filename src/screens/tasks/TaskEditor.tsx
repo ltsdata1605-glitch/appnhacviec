@@ -3,14 +3,15 @@ import { useSession, useStoreData } from '../../state/session';
 import { useUI, SheetHead } from '../../ui/Overlay';
 import { Cell, Group, Section, Segmented, Switch } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
-import { PRIORITY_LABEL, REMIND_OPTIONS, SCOPE_LABEL } from '../../lib/constants';
+import { PRIORITY_LABEL, REMIND_OPTIONS, ROLE_LABEL, SCOPE_LABEL, taskLabels } from '../../lib/constants';
+import { labelOf } from '../../lib/tasks';
 import { addDays, fromInputs, vnDate, vnTime, now, WEEKDAY_SHORT } from '../../lib/time';
 import { createTasks, saveErrorText, saveTemplate, updateTaskFields } from '../../lib/actions';
 import { generateForToday } from '../../lib/recurring';
 import { api } from '../../lib/backend';
 import { PersonPicker, useActor } from '../shared';
 import { MentionInput } from '../../ui/Mention';
-import type { Priority, Recurrence, Task, TaskScope, TaskTemplate } from '../../lib/types';
+import type { Priority, Recurrence, Role, Task, TaskScope, TaskTemplate } from '../../lib/types';
 
 interface Props {
   close: () => void;
@@ -31,9 +32,12 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee 
 
   const [title, setTitle] = useState(src?.title || '');
   const [note, setNote] = useState(src?.note || '');
-  const [scope, setScope] = useState<TaskScope>(src?.scope || (presetAssignee ? 'personal' : 'personal'));
+  // Việc cũ giao theo bộ phận: nay là việc toàn siêu thị có nhãn
+  const [scope, setScope] = useState<TaskScope>(src?.scope === 'department' ? 'store' : src?.scope || 'personal');
   const [assignees, setAssignees] = useState<string[]>(template?.assigneeUids || (task?.assigneeUid ? [task.assigneeUid] : presetAssignee ? [presetAssignee] : []));
-  const [department, setDepartment] = useState<string>(src?.department || store.departments[1] || store.departments[0] || '');
+  const [group, setGroup] = useState<Role>(src?.role || 'staff');
+  const labels = taskLabels(store);
+  const [label, setLabel] = useState<string | null>(src ? labelOf(src) : null);
   const brands = useMemo(() => [...new Set([...d.active.filter((m) => m.role === 'pg' && m.brand).map((m) => m.brand!), ...store.brands])], [d.active, store.brands]);
   const [brand, setBrand] = useState<string>(src?.brand || brands[0] || '');
   const [priority, setPriority] = useState<Priority>(src?.priority || 'normal');
@@ -51,12 +55,11 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee 
   const [busy, setBusy] = useState(false);
   const [idSeed] = useState(() => api().newId());
 
-  const canBroad = s.can('assign'); // giao cho bộ phận / hãng / toàn siêu thị, việc lặp lại
+  const canBroad = s.can('assign'); // giao cho nhóm / hãng / toàn siêu thị, việc lặp lại
   const canRepeat = !editing && canBroad;
   const valid =
     title.trim().length >= 2 &&
     (scope !== 'personal' || assignees.length > 0) &&
-    (scope !== 'department' || !!department) &&
     (scope !== 'brand' || !!brand) &&
     (repeat === 'none' || repeat === 'daily' || repeatDays.length > 0);
 
@@ -80,7 +83,7 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee 
           const old = task.checklist.find((c) => c.text === text);
           return old || { id: `c${i}${Date.now() % 1000}`, text: text.trim(), done: false };
         });
-        await updateTaskFields(task, actor, { title: title.trim(), note: note.trim(), priority, dueAt, remindBefore: remind, checklist: list, requirePhoto, requireApproval, reminded: {} });
+        await updateTaskFields(task, actor, { title: title.trim(), note: note.trim(), label, priority, dueAt, remindBefore: remind, checklist: list, requirePhoto, requireApproval, reminded: {} });
         ui.toast({ text: 'Đã lưu', icon: 'check' });
       } else if (repeat !== 'none') {
         const tplId = await saveTemplate(
@@ -91,7 +94,9 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee 
             note: note.trim(),
             scope,
             assigneeUids: scope === 'personal' ? assignees : [],
-            department: scope === 'department' ? department : null,
+            role: scope === 'role' ? group : null,
+            label,
+            department: null,
             brand: scope === 'brand' ? brand : null,
             priority,
             checklist: checklist.filter((x) => x.trim()),
@@ -119,7 +124,8 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee 
             note,
             scope,
             assigneeUids: assignees,
-            department,
+            role: group,
+            label,
             brand,
             priority,
             dueAt,
@@ -160,25 +166,63 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee 
         </Section>
 
         {!editing && (
-          <Section title="Giao cho" small footer={scope === 'personal' ? 'Mỗi người nhận một việc riêng. Chỉ quản lý và người được giao thấy việc cá nhân.' : 'Mọi nhân viên trong kho đều xem được. Thành viên được giao mới đánh dấu hoàn tất.'}>
+          <Section
+            title="Giao cho"
+            small
+            footer={
+              scope === 'personal'
+                ? 'Mỗi người nhận một việc riêng, bắt buộc người đó hoàn tất. Chỉ quản lý và người được giao thấy việc cá nhân.'
+                : 'Cả nhóm được báo và nhắc. Ai trong kho cũng xem và hoàn tất được.'
+            }
+          >
             {canBroad && (
               <Segmented
                 value={scope}
                 onChange={setScope}
-                options={(['personal', 'department', 'brand', 'store'] as TaskScope[]).map((k) => ({ value: k, label: k === 'store' ? 'Toàn ST' : k === 'brand' ? 'Hãng' : SCOPE_LABEL[k] }))}
+                options={(['personal', 'role', 'brand', 'store'] as TaskScope[]).map((k) => ({ value: k, label: k === 'store' ? 'Toàn ST' : k === 'brand' ? 'Hãng' : SCOPE_LABEL[k] }))}
                 style={{ marginBottom: 10 }}
                 fill
               />
             )}
             <Group>
               {scope === 'personal' && <Cell icon="person" iconColor="blue" title="Nhân viên" detail={assigneeText} chevron onClick={pickPeople} />}
-              {scope === 'department' && <Cell icon="people" iconColor="blue" title="Bộ phận" detail={department} chevron onClick={() => pickFrom(store.departments, department, setDepartment, 'Chọn bộ phận')} />}
+              {scope === 'role' && (
+                <Cell
+                  icon="people"
+                  iconColor="blue"
+                  title="Nhóm"
+                  detail={`${ROLE_LABEL[group]} · ${d.active.filter((m) => m.role === group).length} người`}
+                  chevron
+                  onClick={async () => {
+                    const v = await ui.actions(
+                      (['staff', 'pg', 'manager'] as Role[]).map((r) => ({ label: `${ROLE_LABEL[r]} (${d.active.filter((m) => m.role === r).length} người)`, value: r, icon: r === group ? ('check' as const) : undefined })),
+                      'Giao cho nhóm',
+                    );
+                    if (v) setGroup(v as Role);
+                  }}
+                />
+              )}
               {scope === 'brand' && <Cell icon="tag" iconColor="pink" title="PG hãng" detail={brand || 'Chọn hãng'} chevron onClick={() => pickFrom(brands, brand, setBrand, 'Chọn hãng')} />}
               {scope === 'store' && <Cell icon="store" iconColor="blue" title="Toàn siêu thị" detail={`${d.active.length} người`} />}
               {scope !== 'personal' && (
                 <Cell title="Từng người phải xác nhận" sub="Dùng cho phổ biến chính sách, quy định" trailing={<Switch checked={each} onChange={setEach} label="Từng người xác nhận" />} />
               )}
             </Group>
+          </Section>
+        )}
+
+        {labels.length > 0 && (
+          <Section title="Nhãn" small footer="Phân loại công việc để dễ lọc, tìm. Không ảnh hưởng ai nhận việc.">
+            <div className="chip-row task-labels">
+              <button className={`chip${!label ? ' on' : ''}`} onClick={() => setLabel(null)}>
+                Không
+              </button>
+              {[...labels, ...(label && !labels.includes(label) ? [label] : [])].map((x) => (
+                <button key={x} className={`chip${label === x ? ' on' : ''}`} onClick={() => setLabel(label === x ? null : x)}>
+                  {x}
+                </button>
+              ))}
+            </div>
           </Section>
         )}
 

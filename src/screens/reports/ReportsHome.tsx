@@ -6,7 +6,7 @@ import { useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Empty, Group, Img, Pill, Ring, Section, Segmented, SkeletonList } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { dm, longDate, monthRange, vnAt, vnDate, vnTime } from '../../lib/time';
-import { STATUS_META, todayBoard, personStats, ontimeRate, type AreaToday, type PersonStats } from '../../lib/reports';
+import { STATUS_META, todayBoard, personStats, ontimeRate, isDoneToday, isRedo, leftFor, failReason, type AreaToday, type PersonStats } from '../../lib/reports';
 import { notify } from '../../lib/actions';
 import { useActor } from '../shared';
 import { AreaCard } from './AreaCard';
@@ -175,7 +175,7 @@ function ManagerReports() {
   const nav = useNav();
   const canMine = !!s.profile && s.profile.status === 'active' && s.profile.storeCode === s.storeCode;
   const myLeft = useMemo(
-    () => (canMine && s.store ? todayBoard(d.areas, d.reports, s.store, d.leaves).filter((x) => x.responsible === s.profile!.uid && (x.status === 'pending' || x.status === 'overdue')).length : 0),
+    () => (canMine && s.store ? todayBoard(d.areas, d.reports, s.store, d.leaves).filter((x) => leftFor(x, s.profile!.uid)).length : 0),
     [canMine, d, s.store, s.profile],
   );
   return (
@@ -229,13 +229,16 @@ function TodayBoard() {
     );
 
   const required = board.filter((x) => x.status !== 'none' && x.status !== 'leave');
-  const submitted = board.filter((x) => x.report);
+  // Xong = đã nộp và không bị chấm Không đạt (Không đạt phải chụp lại mới tính)
+  const done = board.filter(isDoneToday);
   const ontime = board.filter((x) => x.status === 'ontime').length;
   const late = board.filter((x) => x.status === 'late').length;
   const waiting = board.filter((x) => x.status === 'pending' || x.status === 'overdue');
   const overdue = board.filter((x) => x.status === 'overdue');
   const toReview = board.filter((x) => x.report && !x.report.review);
-  const failed = board.filter((x) => x.report?.review?.result === 'fail');
+  const passed = board.filter((x) => x.report?.review?.result === 'pass');
+  const failed = board.filter(isRedo);
+  const toNudge = waiting.length + failed.length;
 
   const list = board.filter((x) =>
     filter === 'all' ? true : filter === 'todo' ? x.status === 'pending' || x.status === 'overdue' : filter === 'review' ? x.report && !x.report.review : x.report?.review?.result === 'fail',
@@ -243,14 +246,37 @@ function TodayBoard() {
 
   const nudgeAll = async () => {
     const uids = waiting.map((x) => x.responsible!).filter(Boolean);
-    if (!uids.length) return;
-    const ok = await ui.confirm(`Nhắc ${uids.length} người chưa báo cáo?`, 'Mỗi người sẽ nhận thông báo nhắc chụp báo cáo 8NTTT.', 'Gửi nhắc');
+    const redo = failed.map((x) => x.report!.uid);
+    if (!uids.length && !redo.length) return;
+    const n = new Set([...uids, ...redo]).size;
+    const ok = await ui.confirm(
+      `Nhắc ${n} người?`,
+      [uids.length ? `${uids.length} khu vực chưa báo cáo` : '', redo.length ? `${redo.length} khu vực không đạt cần chụp lại` : ''].filter(Boolean).join(' · '),
+      'Gửi nhắc',
+    );
     if (!ok) return;
-    await notify(uids, store.code, actor, { title: 'Nhắc báo cáo 8NTTT', body: `${actor.name} nhắc bạn chụp báo cáo khu vực trước ${store.deadline}.`, link: 'reports', level: 'high' });
-    ui.toast({ text: `Đã nhắc ${uids.length} người`, icon: 'bell', color: 'orange' });
+    if (uids.length) await notify(uids, store.code, actor, { title: 'Nhắc báo cáo 8NTTT', body: `${actor.name} nhắc bạn chụp báo cáo khu vực trước ${store.deadline}.`, link: 'reports', level: 'high' });
+    for (const x of failed)
+      await notify([x.report!.uid], store.code, actor, { title: 'Báo cáo 8NTTT chưa đạt', body: `Khu vực ${x.area.name} cần chụp lại: ${failReason(x.report!)}`, link: 'reports', level: 'high' });
+    ui.toast({ text: `Đã nhắc ${n} người`, icon: 'bell', color: 'orange' });
   };
 
   const onRow = async (x: AreaToday) => {
+    if (x.report && isRedo(x)) {
+      const v = await ui.actions(
+        [
+          { label: 'Xem báo cáo', value: 'open', icon: 'photo' },
+          { label: `Nhắc ${d.nameOf(x.report.uid)} chụp lại`, value: 'nudge', icon: 'bell' },
+        ],
+        `${x.area.name} · Không đạt`,
+      );
+      if (v === 'open') nav.push(<ReportDetailScreen id={x.report.id} />);
+      if (v === 'nudge') {
+        await notify([x.report.uid], store.code, actor, { title: 'Báo cáo 8NTTT chưa đạt', body: `Khu vực ${x.area.name} cần chụp lại: ${failReason(x.report)}`, link: 'reports', level: 'high' });
+        ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
+      }
+      return;
+    }
     if (x.report) {
       nav.push(<ReportDetailScreen id={x.report.id} />);
       return;
@@ -271,23 +297,31 @@ function TodayBoard() {
       <Section>
         <div className="card">
           <div className="row gap12">
-            <Ring value={submitted.length} total={required.length || 1} size={84} width={10} color="var(--green)">
+            <Ring value={done.length} total={required.length || 1} size={84} width={10} color="var(--green)">
               <div>
-                <div className="t-title3 tnum">{submitted.length}</div>
+                <div className="t-title3 tnum">{done.length}</div>
                 <div className="t-cap2 c2">/{required.length}</div>
               </div>
             </Ring>
-            <div className="grow" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 12px' }}>
+            <div className="grow rep-minis">
               <Mini label="Đúng giờ" value={ontime} color="green" />
               <Mini label="Nộp trễ" value={late} color="orange" />
               <Mini label={overdue.length ? 'Quá giờ' : 'Chưa nộp'} value={overdue.length || waiting.length} color={overdue.length ? 'red' : 'blue'} />
               <Mini label="Chờ chấm" value={toReview.length} color="purple" />
+              <Mini label="Đạt" value={passed.length} color="teal" />
+              <Mini label="Không đạt" value={failed.length} color="red" />
             </div>
           </div>
-          {waiting.length > 0 && (
+          {failed.length > 0 && (
+            <p className="rep-redo-note">
+              <Icon name="retake" size={15} />
+              {failed.length} khu vực không đạt chưa chụp lại — chưa tính là hoàn thành
+            </p>
+          )}
+          {toNudge > 0 && (
             <button className="btn block tinted mt16" onClick={nudgeAll}>
               <Icon name="bell" size={19} />
-              Nhắc {waiting.length} người chưa báo cáo
+              {waiting.length && failed.length ? `Nhắc chưa báo cáo và chụp lại (${toNudge})` : failed.length ? `Nhắc ${failed.length} khu vực chụp lại` : `Nhắc ${waiting.length} người chưa báo cáo`}
             </button>
           )}
         </div>
@@ -331,15 +365,17 @@ function TodayBoard() {
                   sepInset={80}
                   title={x.area.name}
                   sub={
-                    x.responsible
-                      ? `${d.nameOf(x.report?.uid || x.responsible)}${x.report ? ` · ${vnTime(x.report.submittedAt)}` : ''}${x.report?.suspect ? ' · Cần kiểm tra' : ''}`
+                    x.report && rv === 'fail'
+                      ? `${d.nameOf(x.report.uid)} · Chụp lại: ${failReason(x.report)}`
+                      : x.responsible || x.report
+                      ? `${d.nameOf(x.report?.uid || x.responsible)}${x.report ? ` · ${vnTime(x.report.submittedAt)}` : ''}${(x.report?.attempt || 1) > 1 ? ` · Lần ${x.report!.attempt}` : ''}${x.report?.suspect ? ' · Cần kiểm tra' : ''}`
                       : x.status === 'leave'
                         ? `${d.nameOf(x.area.ownerUid)} nghỉ`
                         : 'Chưa phân công'
                   }
                   trailing={
                     rv ? (
-                      <Pill sm color={rv === 'pass' ? 'green' : 'red'}>{rv === 'pass' ? 'Đạt' : 'Không đạt'}</Pill>
+                      <Pill sm color={rv === 'pass' ? 'green' : 'red'}>{rv === 'pass' ? 'Đạt' : 'Chụp lại'}</Pill>
                     ) : (
                       <Pill sm color={x.report ? (x.status === 'late' ? 'orange' : 'purple') : meta.color}>
                         {x.report ? (x.status === 'late' ? 'Trễ · chờ chấm' : 'Chờ chấm') : meta.label}

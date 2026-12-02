@@ -74,6 +74,26 @@ export interface AreaToday {
   responsible: string | null;
 }
 
+/** Báo cáo bị chấm Không đạt: người chụp phải chụp lại, chưa tính là xong */
+export const isRedo = (x: Pick<AreaToday, 'report'>) => x.report?.review?.result === 'fail';
+
+/** Khu vực đã xong trong ngày: đã nộp và không bị chấm Không đạt */
+export const isDoneToday = (x: Pick<AreaToday, 'report'>) => !!x.report && !isRedo(x);
+
+/** Khu vực người này còn phải làm hôm nay: chưa chụp, hoặc bị chấm Không đạt phải chụp lại */
+export function leftFor(x: AreaToday, uid: string): boolean {
+  if (isRedo(x)) return x.report!.uid === uid;
+  return x.responsible === uid && (x.status === 'pending' || x.status === 'overdue');
+}
+
+/** Lý do không đạt để hiện ngắn gọn: ghi chú của người chấm, hoặc số tiêu chí chưa đạt */
+export function failReason(r: Report): string {
+  const note = r.review?.note?.trim();
+  if (note) return note;
+  const n = r.review?.failed?.length || 0;
+  return n ? `${n} tiêu chí chưa đạt` : 'Chụp lại theo yêu cầu';
+}
+
 export function todayBoard(areas: Area[], reports: Report[], store: Store, leaves: Leave[]): AreaToday[] {
   const today = vnDate();
   const idx = reportIndex(reports);

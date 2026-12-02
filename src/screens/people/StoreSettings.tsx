@@ -8,6 +8,7 @@ import { CHAIN_LABEL } from '../../lib/criteria';
 import { getPosition, geoErrorText } from '../../lib/geo';
 import { updateStore } from '../../lib/actions';
 import { capitalizeCode, collapse } from '../../lib/text';
+import { taskLabels } from '../../lib/constants';
 import type { Chain, Store } from '../../lib/types';
 
 export function StoreSettingsScreen() {
@@ -23,7 +24,7 @@ export function StoreSettingsScreen() {
   };
 
   const editList = async (field: 'departments' | 'brands', label: string) => {
-    const list = st[field];
+    const list = field === 'departments' ? taskLabels(st) : st[field];
     const v = await ui.actions(
       [{ label: `Thêm ${label.toLowerCase()}`, value: '__add', icon: 'plus' }, ...list.map((x) => ({ label: `Xoá “${x}”`, value: x, destructive: true }))],
       label,
@@ -146,7 +147,7 @@ export function StoreSettingsScreen() {
 
       <Section title="Danh mục" small>
         <Group>
-          <Cell title="Bộ phận" sub={st.departments.join(', ')} chevron onClick={() => editList('departments', 'Bộ phận')} />
+          <Cell title="Nhãn công việc" sub={taskLabels(st).join(', ') || 'Chưa có'} chevron onClick={() => editList('departments', 'Nhãn')} />
           <Cell title="Hãng" sub={st.brands.join(', ')} chevron onClick={() => editList('brands', 'Hãng')} />
         </Group>
       </Section>

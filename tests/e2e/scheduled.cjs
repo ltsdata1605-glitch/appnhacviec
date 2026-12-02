@@ -88,9 +88,14 @@ async function trigger(fn) {
   await put('tasks/due', { ...base, title: 'Việc vừa đến hạn', dueAt: now - 10 * 60000, remindBefore: null });
   await put('tasks/late', { ...base, title: 'Việc quá hạn lâu', dueAt: now - 45 * 60000, remindBefore: null });
   await put('tasks/later', { ...base, title: 'Việc còn xa', dueAt: now + 5 * 3600000, remindBefore: 30 });
-  // Việc bộ phận: bộ phận có người thì nhắc người của bộ phận; bộ phận chưa có ai thì nhắc cả kho
-  await put('tasks/deptKho', { ...base, shared: true, scope: 'department', department: 'Kho', assigneeUid: null, title: 'Việc bộ phận Kho', dueAt: now + 20 * 60000, remindBefore: 30 });
-  await put('tasks/deptEmpty', { ...base, shared: true, scope: 'department', department: 'Thu ngân', assigneeUid: null, title: 'Việc bộ phận chưa có người', dueAt: now + 20 * 60000, remindBefore: 30 });
+  // Việc giao nhóm (Quản lý / Nhân viên AIO / PG): nhóm có người thì nhắc người trong nhóm; nhóm chưa có ai thì nhắc cả kho
+  await put('tasks/roleStaff', { ...base, shared: true, scope: 'role', role: 'staff', label: 'Kho', assigneeUid: null, title: 'Việc nhóm Nhân viên AIO', dueAt: now + 20 * 60000, remindBefore: 30 });
+  await put('tasks/roleEmpty', { ...base, shared: true, scope: 'role', role: 'pg', assigneeUid: null, title: 'Việc nhóm PG chưa có người', dueAt: now + 20 * 60000, remindBefore: 30 });
+  // Việc cũ giao theo bộ phận: bộ phận nay chỉ là nhãn, cả kho được nhắc
+  await put('tasks/deptKho', { ...base, shared: true, scope: 'department', department: 'Kho', assigneeUid: null, title: 'Việc bộ phận Kho cũ', dueAt: now + 20 * 60000, remindBefore: 30 });
+  // Báo cáo 8NTTT hôm nay bị chấm Không đạt, chưa chụp lại
+  await put('areas/ar930b', { storeCode: '930', name: 'Quầy', ownerUid: 's930', ownerSince: vnDate(now - 864e5 * 5), active: true, criteria: ['Sạch'], order: 1, createdAt: now - 864e5 * 5, createdDate: vnDate(now - 864e5 * 5) });
+  await put(`reports/930_${today}_ar930b`, { storeCode: '930', date: today, areaId: 'ar930b', areaName: 'Quầy', uid: 's930', userName: 'Nhân Viên Ba', photos: [], checks: [true], submittedAt: now - 3600000, attempt: 1, review: { result: 'fail', failed: [0], note: 'Còn bụi', by: 'm930', byName: 'Quản Lý Ba', at: now - 1800000 } });
   await put('tasks/urg', { ...base, title: 'Khẩn chưa xem', priority: 'urgent', dueAt: null, createdAt: now - 6 * 60000 });
   await put('tasks/urgSeen', { ...base, title: 'Khẩn đã xem', priority: 'urgent', dueAt: null, createdAt: now - 6 * 60000, seenBy: { s930: now - 60000 } });
   await put('tasks/high', { ...base, title: 'Cao chưa xem', priority: 'high', dueAt: null, createdAt: now - 20 * 60000 });
@@ -140,9 +145,12 @@ async function trigger(fn) {
   check('Nhắc "Đã đến hạn"', s.some((n) => n.title === 'Đã đến hạn' && n.body.includes('Việc vừa đến hạn')));
   check('Báo Quản lý khi quá hạn 30 phút', m.some((n) => n.title === 'Việc quá hạn' && n.body.includes('Việc quá hạn lâu')));
   check('Chưa nhắc việc còn xa hạn', !s.some((n) => n.body.includes('Việc còn xa')));
-  check('Việc bộ phận Kho: nhắc người bộ phận Kho', s.some((n) => n.title === 'Sắp đến hạn' && n.body.includes('Việc bộ phận Kho')));
-  check('Việc bộ phận Kho: không nhắc người ngoài bộ phận', !m.some((n) => n.body.includes('Việc bộ phận Kho')));
-  check('Bộ phận chưa có ai: nhắc cả kho (việc không bị bỏ sót)', s.some((n) => n.body.includes('Việc bộ phận chưa có người')) && m.some((n) => n.body.includes('Việc bộ phận chưa có người')));
+  check('Việc giao nhóm Nhân viên AIO: nhắc nhân viên trong nhóm', s.some((n) => n.title === 'Sắp đến hạn' && n.body.includes('Việc nhóm Nhân viên AIO')));
+  check('Việc giao nhóm Nhân viên AIO: không nhắc người ngoài nhóm (quản lý)', !m.some((n) => n.body.includes('Việc nhóm Nhân viên AIO')));
+  check('Nhóm chưa có ai: nhắc cả kho (việc không bị bỏ sót)', s.some((n) => n.body.includes('Việc nhóm PG chưa có người')) && m.some((n) => n.body.includes('Việc nhóm PG chưa có người')));
+  check('Việc cũ giao theo bộ phận (nay là nhãn): nhắc cả kho', s.some((n) => n.body.includes('Việc bộ phận Kho cũ')) && m.some((n) => n.body.includes('Việc bộ phận Kho cũ')));
+  check('8NTTT bị chấm Không đạt: nhắc người chụp chụp lại', s.some((n) => n.title === 'Báo cáo 8NTTT chưa đạt' && n.body.includes('Quầy')));
+  check('8NTTT không đạt chưa chụp lại: báo Quản lý lúc hạn chót', m.some((n) => /không đạt chưa chụp lại/.test(n.title) && n.body.includes('Nhân Viên Ba')));
   check('Nhắc nhân viên chưa báo cáo 8NTTT', s.some((n) => n.title === 'Nhắc báo cáo 8NTTT'));
   check('Báo Quản lý danh sách quá giờ chưa báo cáo', m.some((n) => /quá giờ chưa báo cáo/.test(n.title) && n.body.includes('Nhân Viên Ba')));
   check('Tóm tắt đầu ngày cho nhân viên', s.some((n) => n.title === 'Hôm nay của bạn'));
@@ -196,7 +204,7 @@ async function trigger(fn) {
   await trigger('daily');
   await sleep(300);
   const gen = await get(`tasks/tpl_tplA_${today}`);
-  check('Tạo việc lặp lại hôm nay từ mẫu', !!gen && gen.title === 'Kiểm quỹ đầu ca' && gen.department === 'Kho');
+  check('Tạo việc lặp lại hôm nay từ mẫu (mẫu cũ theo bộ phận → nhãn Kho)', !!gen && gen.title === 'Kiểm quỹ đầu ca' && gen.label === 'Kho' && !gen.department);
   const tpl = await get('taskTemplates/tplA');
   check('Ghi nhận mẫu đã tạo việc hôm nay', tpl?.lastGenerated === today);
   const s3 = await notesOf('s930');

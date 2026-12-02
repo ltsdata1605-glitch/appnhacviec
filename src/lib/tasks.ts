@@ -1,5 +1,6 @@
 // Quy tắc nghiệp vụ cho Công việc.
 import { now } from './time';
+import { ROLE_LABEL } from './constants';
 import type { Task, UserProfile } from './types';
 
 export type TaskState = 'overdue' | 'soon' | 'open' | 'review' | 'returned' | 'done';
@@ -25,19 +26,21 @@ export function taskState(t: Task, at = now()): TaskState {
 /**
  * Ai xem và hoàn tất được việc này.
  * - Giao đích danh một người: bắt buộc người đó hoàn tất.
- * - Giao bộ phận (Kho, Thu ngân…), hãng hoặc toàn siêu thị: bộ phận chỉ để phân nhóm, ai trong kho cũng xem và hoàn tất được.
+ * - Giao cho nhóm (Quản lý / Nhân viên AIO / PG), hãng hoặc toàn siêu thị: ai trong kho cũng xem và hoàn tất được.
  */
 export function isActor(t: Task, me: UserProfile): boolean {
   return t.scope === 'personal' ? t.assigneeUid === me.uid : true;
 }
 
-/** Người thuộc nhóm được giao (bộ phận, hãng, toàn siêu thị): được báo khi giao, được nhắc, phải xác nhận ở chế độ "từng người" */
+/** Người thuộc nhóm được giao (nhóm, hãng, toàn siêu thị): được báo khi giao, được nhắc, phải xác nhận ở chế độ "từng người" */
 export function inGroup(t: Task, me: UserProfile): boolean {
   switch (t.scope) {
     case 'personal':
       return t.assigneeUid === me.uid;
-    case 'department':
-      return !!t.department && me.department === t.department;
+    case 'role':
+      return !!t.role && me.role === t.role;
+    case 'department': // dữ liệu cũ: bộ phận nay chỉ là nhãn, cả kho nhận
+      return true;
     case 'brand':
       return !!t.brand && me.brand === t.brand;
     case 'store':
@@ -74,13 +77,19 @@ export function targetLabel(t: Task): string {
   switch (t.scope) {
     case 'personal':
       return t.assigneeName || 'Cá nhân';
-    case 'department':
-      return `Bộ phận ${t.department}`;
+    case 'role':
+      return t.role ? ROLE_LABEL[t.role] : 'Nhóm';
     case 'brand':
       return `PG ${t.brand}`;
+    case 'department':
     case 'store':
       return 'Toàn siêu thị';
   }
+}
+
+/** Nhãn phân loại của việc (việc cũ giao theo bộ phận: tên bộ phận chính là nhãn) */
+export function labelOf(t: Pick<Task, 'label' | 'department' | 'scope'>): string | null {
+  return t.label || (t.scope === 'department' ? t.department || null : null);
 }
 
 export function sortTasks(list: Task[]): Task[] {

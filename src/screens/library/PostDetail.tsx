@@ -11,7 +11,7 @@ import { POST_CATEGORIES } from '../../lib/constants';
 import { dmy, friendly } from '../../lib/time';
 import { ackPost, deletePost, notify } from '../../lib/actions';
 import { useActor } from '../shared';
-import { Prose, needsAck, visibleTo } from './Library';
+import { Prose, audienceText, needsAck, visibleTo } from './Library';
 import { PostEditor } from './PostEditor';
 import type { Post } from '../../lib/types';
 
@@ -36,7 +36,7 @@ export function PostDetailScreen({ id }: { id: string }) {
   const audience = d.active.filter((m) => visibleTo(p, m, false));
   const acked = audience.filter((m) => p.acks?.[m.uid] && p.acks[m.uid].v >= p.version);
   const notAcked = audience.filter((m) => !(p.acks?.[m.uid] && p.acks[m.uid].v >= p.version));
-  const audienceText = p.audience.type === 'all' ? 'Toàn siêu thị' : p.audience.type === 'department' ? `Bộ phận ${p.audience.value}` : p.audience.type === 'brand' ? `PG ${p.audience.value}` : `${p.audience.value}`;
+  const audienceLabel = audienceText(p.audience);
 
   const more = async () => {
     const v = await ui.actions(
@@ -161,7 +161,7 @@ export function PostDetailScreen({ id }: { id: string }) {
       )}
 
       {canEdit && p.requireAck && (
-        <Section title={`Đã xác nhận ${acked.length}/${audience.length}`} small footer={`Đối tượng: ${audienceText}`}>
+        <Section title={`Đã xác nhận ${acked.length}/${audience.length}`} small footer={`Đối tượng: ${audienceLabel}`}>
           <div className="card" style={{ paddingBottom: 12 }}>
             <div className="bar">
               <i style={{ width: `${audience.length ? (acked.length / audience.length) * 100 : 0}%`, background: 'var(--green)' }} />

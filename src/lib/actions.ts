@@ -152,7 +152,6 @@ export async function register(auth: AuthUser, input: RegisterInput, isAdmin: bo
     storeCode: store,
     userCode: input.role === 'pg' ? undefined : capitalizeCode(input.code),
     brand: input.role === 'pg' ? capitalizeCode(input.code) : undefined,
-    department: input.role === 'pg' ? 'PG' : input.role === 'manager' ? 'Quản lý' : undefined,
     chain: input.role === 'manager' && !existing ? input.chain : undefined,
     createdAt: t,
     updatedAt: t,
@@ -245,7 +244,8 @@ export interface TaskInput {
   note: string;
   scope: TaskScope;
   assigneeUids: string[];
-  department?: string | null;
+  role?: Role | null; // scope 'role': Quản lý / Nhân viên AIO / PG
+  label?: string | null; // nhãn phân loại: Kho, Thu ngân…
   brand?: string | null;
   priority: Priority;
   dueAt: number | null;
@@ -277,6 +277,7 @@ export async function createTasks(input: TaskInput, storeCode: string, by: Actor
     storeCode,
     title: input.title.trim(),
     note: input.note.trim(),
+    label: input.label || null,
     priority: input.priority,
     dueAt: input.dueAt,
     remindBefore: input.remindBefore,
@@ -306,12 +307,12 @@ export async function createTasks(input: TaskInput, storeCode: string, by: Actor
         type: 'set',
         col: 'tasks',
         id: input.idSeed ? `${input.idSeed}_${uid.slice(0, 8)}` : api().newId(),
-        data: { ...base, shared: false, scope: 'personal', assigneeUid: uid, assigneeName: m?.fullName || '', groupId, department: null, brand: null },
+        data: { ...base, shared: false, scope: 'personal', assigneeUid: uid, assigneeName: m?.fullName || '', groupId, role: null, department: null, brand: null },
       });
     }
     recipients = input.assigneeUids;
   } else {
-    const data = { ...base, shared: true, scope: input.scope, assigneeUid: null, assigneeName: null, department: input.scope === 'department' ? input.department : null, brand: input.scope === 'brand' ? input.brand : null };
+    const data = { ...base, shared: true, scope: input.scope, assigneeUid: null, assigneeName: null, role: input.scope === 'role' ? input.role || null : null, department: null, brand: input.scope === 'brand' ? input.brand : null };
     ops.push({ type: 'set', col: 'tasks', id: input.idSeed || api().newId(), data });
     recipients = groupOf(data as unknown as Task, members).map((m) => m.uid);
   }
@@ -614,7 +615,8 @@ export async function deleteCashCount(id: string) {
 // ---------------- Bàn giao ca ----------------
 export interface HandoverItem {
   text: string;
-  target: { type: 'department' | 'person' | 'store'; value: string }; // value: tên bộ phận hoặc uid
+  // 'department': bàn giao theo nhãn (Kho, Thu ngân…) — cả kho thấy, nhãn để phân loại. value: tên nhãn hoặc uid
+  target: { type: 'department' | 'person' | 'store'; value: string };
   urgent: boolean;
 }
 
@@ -635,10 +637,11 @@ export async function submitHandover(storeCode: string, by: Actor, shift: string
       kind: 'handover',
       handover,
       shared: !personal,
-      scope: personal ? 'personal' : it.target.type === 'department' ? 'department' : 'store',
+      scope: personal ? 'personal' : 'store',
       assigneeUid: personal ? it.target.value : null,
       assigneeName: m?.fullName || null,
-      department: it.target.type === 'department' ? it.target.value : null,
+      label: it.target.type === 'department' ? it.target.value : null,
+      department: null,
       brand: null,
       title: text.split('\n')[0].slice(0, 120),
       note: text,

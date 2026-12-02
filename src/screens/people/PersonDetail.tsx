@@ -45,14 +45,9 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
 
   const setRole = async () => {
     const options: Role[] = s.isAdmin ? ['staff', 'pg', 'manager'] : ['staff', 'pg'];
-    const v = await ui.actions(options.map((r) => ({ label: ROLE_LABEL[r], value: r, icon: r === u.role ? 'check' : undefined })), 'Chức vụ');
+    const v = await ui.actions(options.map((r) => ({ label: ROLE_LABEL[r], value: r, icon: r === u.role ? 'check' : undefined })), 'Nhóm');
     if (!v || v === u.role) return;
-    await updateUser(u, actor, { role: v as Role, ...(v === 'pg' ? { department: 'PG' } : v === 'manager' ? { department: 'Quản lý' } : {}) }, `Đổi chức vụ thành ${ROLE_LABEL[v as Role]}`);
-  };
-
-  const setDept = async () => {
-    const v = await ui.actions((store?.departments || []).map((x) => ({ label: x, value: x, icon: x === u.department ? 'check' : undefined })), 'Bộ phận');
-    if (v) await updateUser(u, actor, { department: v }, `Chuyển bộ phận ${v}`);
+    await updateUser(u, actor, { role: v as Role }, `Đổi nhóm thành ${ROLE_LABEL[v as Role]}`);
   };
 
   const setBrand = async () => {
@@ -101,13 +96,9 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
         <Group>
           <Cell title="Họ tên" detail={u.fullName} chevron={editable} onClick={editable ? () => edit('fullName', 'Họ tên') : undefined} />
           {u.role !== 'pg' && <Cell title="User" detail={u.userCode || '—'} chevron={editable} onClick={editable ? () => edit('userCode', 'User') : undefined} />}
-          <Cell title="Chức vụ" detail={ROLE_LABEL[u.role]} chevron={editable} onClick={editable ? setRole : undefined} />
+          <Cell title="Nhóm" detail={ROLE_LABEL[u.role]} chevron={editable} onClick={editable ? setRole : undefined} />
           <Cell title="Chức danh" detail={u.position || '—'} chevron={editable} onClick={editable ? () => edit('position', 'Chức danh') : undefined} />
-          {u.role !== 'pg' ? (
-            <Cell title="Bộ phận" detail={u.department || 'Chưa xếp'} chevron={editable} onClick={editable ? setDept : undefined} />
-          ) : (
-            <Cell title="Hãng" detail={u.brand || '—'} chevron={editable} onClick={editable ? setBrand : undefined} />
-          )}
+          {u.role === 'pg' && <Cell title="Hãng" detail={u.brand || '—'} chevron={editable} onClick={editable ? setBrand : undefined} />}
           <Cell title="Mã kho" detail={u.storeCode} />
           {u.approvedAt && <Cell title="Ngày tham gia" detail={dmy(u.approvedAt)} />}
         </Group>

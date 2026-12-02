@@ -31,7 +31,7 @@ export function AdminScreen() {
       `${u.fullName} · ${u.userCode || ''}${u.chain ? ` · kho mới ${CHAIN_SHORT[u.chain]}` : ''}`,
     );
     if (v === 'ok') {
-      await approveUser(u, actor, { department: 'Quản lý' });
+      await approveUser(u, actor);
       ui.toast({ text: 'Đã duyệt quản lý', icon: 'check', color: 'green' });
     } else if (v === 'no') {
       const r = await ui.prompt('Lý do từ chối', undefined, 'Lý do', 'Từ chối');

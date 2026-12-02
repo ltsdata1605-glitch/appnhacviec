@@ -163,7 +163,7 @@ async function main() {
     if (chainLabel) await page.locator('.cell', { hasText: chainLabel }).first().click();
   }
 
-  async function newTask(page, { title, scope, people = [], pick, each, approval, priority }) {
+  async function newTask(page, { title, scope, people = [], pick, label, each, approval, priority }) {
     await tap(page, '.glass-btn[aria-label="Giao việc mới"]');
     const s = sheet(page);
     await s.locator('input[placeholder="Tiêu đề công việc"]').fill(title);
@@ -179,6 +179,7 @@ async function main() {
       await page.waitForTimeout(400);
       await action(page, pick.value);
     }
+    if (label) await sheet(page).locator('.task-labels .chip', { hasText: label }).first().click();
     if (each) await sheet(page).locator('.cell', { hasText: 'Từng người phải xác nhận' }).locator('input').check();
     if (approval) await sheet(page).locator('.cell', { hasText: 'Cần quản lý duyệt' }).locator('input').check();
     if (priority) await sheet(page).locator('.segmented button', { hasText: priority }).last().click();
@@ -246,6 +247,7 @@ async function main() {
 
   const C = await login('Nhân viên 910', 'hoa@test.vn', 'Hoa');
   // Họ tên một chữ: nút Gửi khoá nhưng ghi rõ còn thiếu gì (không "đơ im lặng")
+  check('Đăng ký: nhóm "Nhân viên AIO" (không còn chọn bộ phận)', await has(C, 'Nhân viên AIO'));
   await register(C, 'Thu ngân, kho, tư vấn', 'hoant', 'hoa', '910');
   check('Họ tên một chữ: báo rõ cần nhập đủ họ tên', (await has(C, 'Nhập đủ họ và tên')) && (await has(C, 'Còn thiếu: họ và tên đầy đủ')) && (await C.locator('.btn', { hasText: 'Gửi yêu cầu duyệt' }).isDisabled()));
   await C.locator('.field input').nth(1).fill('nguyễn thị hoa');
@@ -276,12 +278,11 @@ async function main() {
   await back(A);
   await cell(A, 'Nguyễn Thị Hoa');
   await action(A, 'Duyệt');
-  await action(A, 'Kho');
   await A.waitForTimeout(800);
   await cell(A, 'Phạm Thu Hà');
   await action(A, 'Duyệt');
   await A.waitForTimeout(1200);
-  check('Sau khi duyệt, Hoa vào nhóm Kho', await has(A, 'Kho'));
+  check('Duyệt không hỏi bộ phận: Hoa vào nhóm Nhân viên AIO', (await vis(A, '.section-head', 'Nhân viên AIO').count()) > 0 && (await hasNot(A, 'Xếp vào bộ phận')));
   check('Quản lý 911 vào được app', await has(B, 'Tổng quan', 10000));
   check('Nhân viên Hoa vào được app (Hôm nay)', await has(C, 'Hôm nay', 10000));
   check('PG Hà vào được app', await has(D, 'Hôm nay', 10000));
@@ -301,7 +302,6 @@ async function main() {
   await tab(B, 'Nhân sự');
   await cell(B, 'Lê Minh Tuấn');
   await action(B, 'Duyệt');
-  await action(B, 'Thu ngân');
   await B.waitForTimeout(1200);
   const tOpen = Date.now();
   await E.goto(appUrl);
@@ -371,18 +371,26 @@ async function main() {
   sec('3. Giao việc và phân quyền xem việc');
   await tab(A, 'Công việc');
   await newTask(A, { title: 'Kiểm kê kho cuối ngày', people: ['Nguyễn Thị Hoa'] });
-  await newTask(A, { title: 'Nhận hàng chuyến 2', scope: 'Bộ phận', pick: { cell: 'Bộ phận', value: 'Kho' } });
+  await newTask(A, { title: 'Nhận hàng chuyến 2', scope: 'Nhóm', pick: { cell: 'Nhóm', value: 'Nhân viên AIO' }, label: 'Kho' });
   await newTask(A, { title: 'Thay POSM Galaxy', scope: 'Hãng', pick: { cell: 'PG hãng', value: 'Samsung' } });
   await newTask(A, { title: 'Đọc chính sách đổi trả', scope: 'Toàn ST', each: true });
   await newTask(A, { title: 'Báo cáo tồn kho tuần', people: ['Nguyễn Thị Hoa'], approval: true });
-  check('Quản lý giao 5 việc (cá nhân, bộ phận, hãng, toàn siêu thị, cần duyệt)', await has(A, 'Báo cáo tồn kho tuần'));
+  check('Quản lý giao 5 việc (cá nhân, nhóm, hãng, toàn siêu thị, cần duyệt)', await has(A, 'Báo cáo tồn kho tuần'));
+  check('Việc có nhãn hiện chip "Kho" trên dòng việc', (await A.locator('.cell', { hasText: 'Nhận hàng chuyến 2' }).filter({ visible: true }).first().locator('.task-label', { hasText: 'Kho' }).count()) === 1);
+  await vis(A, '.task-label-filter .chip', 'Kho').first().click();
+  await A.waitForTimeout(400);
+  check('Lọc theo nhãn Kho: chỉ còn việc gắn nhãn Kho', (await has(A, 'Nhận hàng chuyến 2')) && (await hasNot(A, 'Thay POSM Galaxy')));
+  await vis(A, '.task-label-filter .chip', 'Mọi nhãn').first().click();
+  await A.waitForTimeout(300);
+  const groupTask = (await fsQuery('tasks', 'title', 'Nhận hàng chuyến 2'))[0];
+  check('Máy chủ lưu việc giao nhóm Nhân viên AIO, nhãn Kho', groupTask?.fields?.scope?.stringValue === 'role' && groupTask.fields.role.stringValue === 'staff' && groupTask.fields.label.stringValue === 'Kho');
   await shot(A, 'admin-tasks');
 
   await tab(C, 'Hôm nay');
   await C.reload();
   await C.waitForTimeout(2500);
   check('Hoa thấy việc cá nhân của mình', await has(C, 'Kiểm kê kho cuối ngày'));
-  check('Hoa thấy việc bộ phận Kho', await has(C, 'Nhận hàng chuyến 2'));
+  check('Hoa (Nhân viên AIO) thấy việc giao nhóm Nhân viên AIO', await has(C, 'Nhận hàng chuyến 2'));
   check('Hoa thấy việc toàn siêu thị', await has(C, 'Đọc chính sách đổi trả'));
   check('Hoa không thấy việc của PG Samsung trong mục cần làm', await hasNot(C, 'Thay POSM Galaxy'));
   await shot(C, 'staff-today');
@@ -391,12 +399,13 @@ async function main() {
   await D.waitForTimeout(2500);
   check('PG thấy việc của hãng Samsung', await has(D, 'Thay POSM Galaxy'));
   check('PG không thấy việc cá nhân của Hoa', await hasNot(D, 'Kiểm kê kho cuối ngày'));
+  check('PG không nhận việc của nhóm Nhân viên AIO trong Hôm nay', await hasNot(D, 'Nhận hàng chuyến 2'));
   await tab(D, 'Công việc');
   await tap(D, '.segmented button', 'Toàn kho');
-  check('PG xem được việc bộ phận Kho (mọi nhân viên kho đều thấy)', await has(D, 'Nhận hàng chuyến 2'));
+  check('PG vẫn xem được việc nhóm khác ở mục Toàn kho', await has(D, 'Nhận hàng chuyến 2'));
   await vis(D, '.cell-title', 'Nhận hàng chuyến 2').first().click();
   await D.waitForTimeout(1000);
-  check('Việc bộ phận Kho: PG (khác bộ phận) cũng hoàn tất được', await has(D, 'Đánh dấu hoàn tất'));
+  check('Việc giao nhóm: người ngoài nhóm cũng hoàn tất được', await has(D, 'Đánh dấu hoàn tất'));
   await back(D);
 
   await tab(E, 'Công việc');
@@ -521,8 +530,14 @@ async function main() {
   await sheetDone(A, 'Gửi');
   check('Quản lý chấm Không đạt', await has(A, 'Không đạt'));
   await back(A);
+  await A.waitForTimeout(600);
+  // Không đạt = phải chụp lại: chưa tính là hoàn thành, có chỉ số riêng và lý do
+  const repCard = await A.locator('.card', { hasText: 'Chờ chấm' }).filter({ visible: true }).first().innerText();
+  check('Thẻ 8NTTT có chỉ số Không đạt, báo khu vực chưa chụp lại', /Không đạt\s*1/.test(repCard) && /không đạt chưa chụp lại/.test(repCard), repCard.replace(/\n/g, ' '));
+  check('Dòng khu vực Không đạt ghi lý do, nhãn "Chụp lại"', (await has(A, 'Chụp lại: Còn bụi kệ tivi')) && (await has(A, 'Chụp lại')));
   await C.waitForTimeout(1500);
   check('Hoa thấy yêu cầu chụp lại', await has(C, 'Chụp lại báo cáo'));
+  check('Hoa thấy lý do không đạt', await has(C, 'Lý do: Còn bụi kệ tivi'));
   await tap(C, '.btn', 'Chụp lại báo cáo');
   await captureAndSend(C);
   check('Hoa gửi lại báo cáo', await has(C, 'Chờ quản lý chấm', 8000));
@@ -602,18 +617,19 @@ async function main() {
   sec('6. Quyền bổ sung, nghỉ phép, chuyển kho, vô hiệu hoá');
   await tab(C, 'Công việc');
   await tap(C, '.glass-btn[aria-label="Giao việc mới"]');
-  check('Nhân viên mặc định giao được việc cá nhân (chưa có quyền giao bộ phận)', (await sheet(C).locator('.cell', { hasText: 'Nhân viên' }).count()) > 0 && (await sheet(C).locator('.segmented button', { hasText: 'Bộ phận' }).count()) === 0);
+  check('Nhân viên mặc định giao được việc cá nhân (chưa có quyền giao nhóm)', (await sheet(C).locator('.cell', { hasText: 'Nhân viên' }).count()) > 0 && (await sheet(C).locator('.segmented button', { hasText: 'Nhóm' }).count()) === 0);
   await sheet(C).locator('.glass-btn[aria-label="Đóng"]').click();
   await C.waitForTimeout(500);
   await tab(A, 'Nhân sự');
   await cell(A, 'Nguyễn Thị Hoa');
-  await A.locator('.cell', { hasText: 'Giao việc bộ phận, toàn siêu thị' }).locator('input').click();
+  check('Hồ sơ nhân viên: không còn mục Bộ phận, có mục Nhóm', (await vis(A, '.cell', 'Bộ phận').count()) === 0 && (await has(A, 'Nhân viên AIO')));
+  await A.locator('.cell', { hasText: 'Giao việc nhóm, toàn siêu thị' }).locator('input').click();
   await A.waitForTimeout(1000);
   await back(A);
   await tab(C, 'Công việc');
   await C.waitForTimeout(1000);
   await tap(C, '.glass-btn[aria-label="Giao việc mới"]');
-  check('Cấp quyền → Hoa giao được việc cho bộ phận, toàn siêu thị', (await sheet(C).locator('.segmented button', { hasText: 'Bộ phận' }).count()) > 0);
+  check('Cấp quyền → Hoa giao được việc cho nhóm, toàn siêu thị', (await sheet(C).locator('.segmented button', { hasText: 'Nhóm' }).count()) > 0);
   await sheet(C).locator('.glass-btn[aria-label="Đóng"]').click();
   await C.waitForTimeout(500);
   await newTask(C, { title: 'Hỗ trợ trưng bày tủ phone', people: ['Phạm Thu Hà'] });
@@ -863,17 +879,18 @@ async function main() {
   await C.waitForTimeout(800);
   await sheet(C).locator('textarea').first().fill('Khách Lan hẹn 9h mai lấy tủ lạnh Aqua');
   await sheet(C).locator('button', { hasText: 'Giao cho' }).first().click();
-  await action(C, 'Bộ phận Quản lý');
+  await action(C, 'Thu ngân · cả ca sau thấy');
   await sheet(C).locator('.bottom-bar .btn').click();
   await C.waitForTimeout(1500);
   check('Nhân viên bàn giao ca', await has(C, 'Đã bàn giao 1 việc'));
   await A.waitForTimeout(1500);
-  check('Bộ phận nhận thấy "Bàn giao chưa xử lý"', (await has(A, 'Bàn giao chưa xử lý')) && (await has(A, 'Khách Lan hẹn 9h mai')));
+  check('Bàn giao gắn nhãn Thu ngân: cả kho thấy "Bàn giao chưa xử lý"', (await has(A, 'Bàn giao chưa xử lý')) && (await has(A, 'Khách Lan hẹn 9h mai')));
+  check('Việc bàn giao hiện nhãn Thu ngân', (await A.locator('.cell', { hasText: 'Khách Lan hẹn 9h mai' }).filter({ visible: true }).first().locator('.task-label', { hasText: 'Thu ngân' }).count()) === 1);
   await vis(A, '.cell', 'Khách Lan hẹn 9h mai').first().click();
   await A.waitForTimeout(900);
   check('Chi tiết ghi rõ bàn giao từ ai, ca nào', await has(A, 'Bàn giao từ'));
   await tap(A, '.btn', 'Đánh dấu hoàn tất');
-  check('Bộ phận nhận hoàn tất việc bàn giao', await has(A, 'Hoàn tất'));
+  check('Người ca sau hoàn tất việc bàn giao', await has(A, 'Hoàn tất'));
   await back(A);
 
   // Điểm danh: mọi người (kể cả quản lý, admin) cùng điểm danh, cùng xem tiến độ; Hoa phụ trách
@@ -932,10 +949,10 @@ async function main() {
   check('Quản lý (người tạo) cũng phải điểm danh', await has(A, 'Xác nhận tất cả 2 việc'));
   check('Tổng tiến độ tính cả quản lý', await has(A, 'Hoàn tất 1/2'));
   check('Bảng số liệu: đã xong / chưa xong / trễ / nghỉ', (await top(A).locator('.rc-kpi').count()) === 4 && (await top(A).locator('.rc-kpi.orange b').innerText()) === '1');
-  check('Bảng thống kê theo nhóm (Quản lý, bộ phận)', (await has(A, 'Thống kê theo nhóm')) && (await top(A).locator('.rc-tr').count()) === 3);
+  check('Bảng thống kê theo nhóm (Quản lý, Nhân viên AIO, PG)', (await has(A, 'Thống kê theo nhóm')) && (await top(A).locator('.rc-tr').count()) === 3);
   check('Quản lý thấy thống kê từng việc', (await has(A, 'Từng việc')) && (await A.locator('.rc-istat').filter({ visible: true }).count()) === 2);
   await tap(A, '.segmented button', 'Đã xong');
-  check('Lọc Đã xong: thấy người đã xong theo bộ phận', await has(A, 'Nguyễn Thị Hoa'));
+  check('Lọc Đã xong: thấy người đã xong theo nhóm', await has(A, 'Nguyễn Thị Hoa'));
 
   // Bỏ tích: hết hoàn tất, mọi người thấy ngay
   await top(C).locator('.rc-item').nth(1).click();

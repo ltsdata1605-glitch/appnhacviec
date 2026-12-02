@@ -18,10 +18,17 @@ export function visibleTo(p: Post, me: UserProfile | null, manager: boolean): bo
   if (manager || !me) return true;
   const a = p.audience;
   if (a.type === 'all') return true;
-  if (a.type === 'department') return a.value === me.department;
+  if (a.type === 'department') return true; // bài cũ gửi theo bộ phận: bộ phận nay chỉ là nhãn, ai cũng đọc
   if (a.type === 'brand') return a.value === me.brand;
   if (a.type === 'role') return a.value === me.role;
   return true;
+}
+
+/** Ai cần đọc bài: Toàn siêu thị, một nhóm (Quản lý / Nhân viên AIO / PG) hoặc PG một hãng */
+export function audienceText(a: Post['audience']): string {
+  if (a.type === 'brand') return `PG ${a.value}`;
+  if (a.type === 'role') return a.value === 'pg' ? 'Tất cả PG' : a.value === 'manager' ? 'Quản lý' : 'Nhân viên AIO';
+  return 'Toàn siêu thị';
 }
 
 export function needsAck(p: Post, uid: string): boolean {

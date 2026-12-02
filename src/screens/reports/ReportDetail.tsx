@@ -10,6 +10,7 @@ import { isLate } from '../../lib/reports';
 import { formatDistance } from '../../lib/geo';
 import { notifyMentions, reviewReport } from '../../lib/actions';
 import { extractMentions } from '../../lib/mentions';
+import { ROLE_LABEL } from '../../lib/constants';
 import { MentionInput, MentionText } from '../../ui/Mention';
 import { useActor } from '../shared';
 import { useCapture } from './Capture';
@@ -116,7 +117,7 @@ export function ReportDetailScreen({ id }: { id: string }) {
 
       <Section>
         <Group>
-          <Cell leading={<Avatar name={r.userName} src={user?.photoURL} size={36} />} sepInset={64} title={r.userName} sub={user ? (user.role === 'pg' ? `PG ${user.brand}` : user.department) : undefined} />
+          <Cell leading={<Avatar name={r.userName} src={user?.photoURL} size={36} />} sepInset={64} title={r.userName} sub={user ? (user.role === 'pg' ? `PG ${user.brand}` : ROLE_LABEL[user.role]) : undefined} />
           <Cell icon="calendar" iconColor="red" title="Ngày báo cáo" detail={dmy(r.date)} />
           <Cell icon="clock" iconColor="blue" title="Gửi lúc" detail={stamp(r.submittedAt)} />
           <Cell

@@ -34,6 +34,7 @@ import { REMIND_OPTIONS } from '../../lib/constants';
 import { addDays, dueLabel, fromInputs, friendly, now, vnDate, vnTime } from '../../lib/time';
 import { PersonPicker, useActor } from '../shared';
 import { PhotoViewer } from '../../ui/PhotoViewer';
+import { ROLE_LABEL } from '../../lib/constants';
 import type { Media, Rollcall, RollcallAudience, RollcallProgress, UserProfile } from '../../lib/types';
 
 export function audienceLabel(a: RollcallAudience, nameOf: (u: string) => string): string {
@@ -42,11 +43,11 @@ export function audienceLabel(a: RollcallAudience, nameOf: (u: string) => string
     case 'everyone':
       return 'Tất cả mọi người';
     case 'department':
-      return `Bộ phận ${a.value}`;
+      return a.value || 'Tất cả mọi người';
     case 'brand':
       return `PG ${a.value}`;
     case 'role':
-      return a.value === 'pg' ? 'Tất cả PG' : a.value === 'staff' ? 'Tất cả nhân viên' : 'Quản lý';
+      return a.value === 'pg' ? 'Tất cả PG' : a.value === 'staff' ? 'Tất cả Nhân viên AIO' : 'Quản lý';
     case 'people':
       return (a.uids || []).length <= 2 ? (a.uids || []).map(nameOf).join(', ') : `${(a.uids || []).length} người`;
   }
@@ -55,8 +56,8 @@ export function audienceLabel(a: RollcallAudience, nameOf: (u: string) => string
 
 const namesText = (uids: string[], nameOf: (u: string) => string) => (uids.length <= 2 ? uids.map(nameOf).join(', ') : `${nameOf(uids[0])} và ${uids.length - 1} người`);
 
-/** Nhóm hiển thị của một người: bộ phận, PG theo hãng */
-const groupOf = (u: UserProfile) => (u.role === 'pg' ? `PG ${u.brand || ''}`.trim() : u.role === 'manager' ? 'Quản lý' : u.department || 'Chưa xếp bộ phận');
+/** Nhóm hiển thị của một người: Quản lý / Nhân viên AIO / PG theo hãng */
+const groupOf = (u: UserProfile) => (u.role === 'pg' ? `PG ${u.brand || ''}`.trim() : ROLE_LABEL[u.role]);
 
 const waitText = (ms: number) => `${Math.max(1, Math.ceil(ms / 60000))} phút`;
 
@@ -433,7 +434,7 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
     list.forEach((m) => g.set(groupOf(m), [...(g.get(groupOf(m)) || []), m]));
     return [...g.entries()].sort((a, b) => a[0].localeCompare(b[0], 'vi'));
   }, [list]);
-  // Bảng theo nhóm: mỗi bộ phận / hãng PG xong bao nhiêu
+  // Bảng theo nhóm: mỗi nhóm / hãng PG xong bao nhiêu
   const tableMap = new Map<string, { total: number; done: number }>();
   for (const m of targets) {
     const x = tableMap.get(groupOf(m)) || { total: 0, done: 0 };
@@ -629,7 +630,7 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
         </div>
         {targets.length + off.length > 12 && (
           <div style={{ padding: '0 16px 10px' }}>
-            <SearchBar value={q} onChange={setQ} placeholder="Tìm tên, mã nhân viên, bộ phận" />
+            <SearchBar value={q} onChange={setQ} placeholder="Tìm tên, mã nhân viên, nhóm" />
           </div>
         )}
         {progress.loading && !progress.data.length ? (
@@ -711,10 +712,9 @@ export function RollcallEditor({ close, rc }: { close: () => void; rc?: Rollcall
     const v = await ui.actions(
       [
         { label: 'Tất cả mọi người trong kho', value: 'all' },
-        { label: 'Tất cả nhân viên', value: 'role:staff' },
+        { label: 'Tất cả Nhân viên AIO', value: 'role:staff' },
         { label: 'Tất cả PG', value: 'role:pg' },
         { label: 'Quản lý', value: 'role:manager' },
-        ...store.departments.filter((x) => x !== 'PG' && x !== 'Quản lý').map((x) => ({ label: `Bộ phận ${x}`, value: `department:${x}` })),
         ...brands.map((b) => ({ label: `PG ${b}`, value: `brand:${b}` })),
         { label: 'Chọn từng người…', value: 'people', icon: 'person' as const },
       ],
