@@ -339,8 +339,6 @@ async function main() {
   await alertBtn(A, 'Xoá');
   await A.waitForTimeout(1500);
   check('Xoá khu vực nhân bản: về danh sách', (await hasNot(A, 'Tivi Samsung', 3000)) && (await has(A, 'Tủ phone')));
-  await cell(A, 'Tivi');
-  await A.waitForTimeout(900);
   await cell(A, 'Tủ phone');
   await cell(A, 'Người phụ trách');
   await sheet(A).locator('.cell', { hasText: 'Phạm Thu Hà' }).click();
