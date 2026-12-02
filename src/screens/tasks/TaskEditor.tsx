@@ -1,17 +1,22 @@
 import { useMemo, useState } from 'react';
-import { useSession, useStoreData } from '../../state/session';
+import { useSession, useStoreData, useWatch } from '../../state/session';
 import { useUI, SheetHead } from '../../ui/Overlay';
 import { Cell, Group, Section, Segmented, Switch } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { PRIORITY_LABEL, REMIND_OPTIONS, ROLE_LABEL, SCOPE_LABEL, taskLabels } from '../../lib/constants';
 import { labelOf } from '../../lib/tasks';
-import { addDays, fromInputs, vnDate, vnTime, now, WEEKDAY_SHORT } from '../../lib/time';
-import { createTasks, saveErrorText, saveTemplate, updateTaskFields } from '../../lib/actions';
+import { addDays, fromInputs, vnDate, vnTime, WEEKDAY_SHORT } from '../../lib/time';
+import { createTasks, markPresetUsed, savePreset, saveErrorText, saveTemplate, updateTaskFields } from '../../lib/actions';
 import { generateForToday } from '../../lib/recurring';
+import { dueChoices, dueFromKey, dueText } from '../../lib/quickTask';
+import { BriefPicker, uploadBrief, type BriefItem } from './BriefPhotos';
 import { api } from '../../lib/backend';
 import { PersonPicker, useActor } from '../shared';
 import { MentionInput } from '../../ui/Mention';
-import type { Priority, Recurrence, Role, Task, TaskScope, TaskTemplate } from '../../lib/types';
+import type { Priority, Recurrence, Role, Task, TaskPreset, TaskScope, TaskTemplate } from '../../lib/types';
+
+/** Điền sẵn từ mẫu việc hay dùng hoặc từ thanh giao nhanh một dòng */
+export type EditorPreset = Partial<Omit<TaskPreset, 'id' | 'storeCode' | 'createdBy' | 'createdAt'>> & { dueAt?: number; presetId?: string };
 
 interface Props {
   close: () => void;
@@ -19,44 +24,118 @@ interface Props {
   template?: TaskTemplate; // sửa mẫu lặp lại
   forceRepeat?: boolean;
   presetAssignee?: string;
+  preset?: EditorPreset;
 }
 
-export function TaskEditor({ close, task, template, forceRepeat, presetAssignee }: Props) {
+export function TaskEditor({ close, task, template, forceRepeat, presetAssignee, preset }: Props) {
   const s = useSession();
   const d = useStoreData();
   const ui = useUI();
   const actor = useActor();
   const store = s.store!;
   const editing = !!task;
-  const src = task || template;
+  const src = task || template || undefined;
+  const pre = src ? undefined : preset;
 
-  const [title, setTitle] = useState(src?.title || '');
-  const [note, setNote] = useState(src?.note || '');
+  const [title, setTitle] = useState(src?.title || pre?.title || '');
+  const [note, setNote] = useState(src?.note || pre?.note || '');
   // Việc cũ giao theo bộ phận: nay là việc toàn siêu thị có nhãn
-  const [scope, setScope] = useState<TaskScope>(src?.scope === 'department' ? 'store' : src?.scope || 'personal');
-  const [assignees, setAssignees] = useState<string[]>(template?.assigneeUids || (task?.assigneeUid ? [task.assigneeUid] : presetAssignee ? [presetAssignee] : []));
-  const [group, setGroup] = useState<Role>(src?.role || 'staff');
+  const [scope, setScope] = useState<TaskScope>(src ? (src.scope === 'department' ? 'store' : src.scope) : pre?.scope || 'personal');
+  const [assignees, setAssignees] = useState<string[]>(
+    template?.assigneeUids || (task?.assigneeUid ? [task.assigneeUid] : pre?.assigneeUids?.length ? pre.assigneeUids : presetAssignee ? [presetAssignee] : []),
+  );
+  const [group, setGroup] = useState<Role>(src?.role || pre?.role || 'staff');
   const labels = taskLabels(store);
-  const [label, setLabel] = useState<string | null>(src ? labelOf(src) : null);
+  const [label, setLabel] = useState<string | null>(src ? labelOf(src) : pre?.label || null);
   const brands = useMemo(() => [...new Set([...d.active.filter((m) => m.role === 'pg' && m.brand).map((m) => m.brand!), ...store.brands])], [d.active, store.brands]);
-  const [brand, setBrand] = useState<string>(src?.brand || brands[0] || '');
-  const [priority, setPriority] = useState<Priority>(src?.priority || 'normal');
-  const initialDue = task?.dueAt ?? now() + 3 * 3600000;
+  const [brand, setBrand] = useState<string>(src?.brand || pre?.brand || brands[0] || '');
+  const [priority, setPriority] = useState<Priority>(src?.priority || pre?.priority || 'normal');
+  // mặc định 3 giờ nữa (làm tròn 15 phút); mẫu việc có mốc hạn riêng (17:00, sáng mai…)
+  const initialDue = task?.dueAt ?? pre?.dueAt ?? (pre?.dueKey ? dueFromKey(pre.dueKey) : null) ?? dueFromKey('+180')!;
   const [hasDue, setHasDue] = useState(task ? !!task.dueAt : true);
   const [dueDate, setDueDate] = useState(vnDate(initialDue));
-  const [dueTime, setDueTime] = useState(template?.recurrence.time || (task?.dueAt ? vnTime(task.dueAt) : roundTime(initialDue)));
-  const [remind, setRemind] = useState<number | null>(src?.remindBefore ?? 30);
-  const [checklist, setChecklist] = useState<string[]>(task ? task.checklist.map((c) => c.text) : template?.checklist || []);
-  const [requirePhoto, setRequirePhoto] = useState(src?.requirePhoto || false);
-  const [requireApproval, setRequireApproval] = useState(src?.requireApproval || false);
-  const [each, setEach] = useState(src?.completionMode === 'each');
+  const [dueTime, setDueTime] = useState(template?.recurrence.time || vnTime(initialDue));
+  // Chọn hạn bằng nút (1 giờ nữa, 17:00, Sáng mai…); "Chọn ngày giờ" mới mở ô ngày, giờ
+  const choices = useMemo(() => dueChoices(), []);
+  const [customDue, setCustomDue] = useState(!!task?.dueAt || (!!pre?.dueAt && !choices.some((c) => c.at === pre.dueAt)));
+  const dueMs = fromInputs(dueDate, dueTime);
+  const setDueAt = (at: number) => {
+    setDueDate(vnDate(at));
+    setDueTime(vnTime(at));
+  };
+  const [remind, setRemind] = useState<number | null>(src?.remindBefore ?? pre?.remindBefore ?? 30);
+  const [checklist, setChecklist] = useState<string[]>(task ? task.checklist.map((c) => c.text) : template?.checklist || pre?.checklist || []);
+  const [requirePhoto, setRequirePhoto] = useState(src?.requirePhoto || pre?.requirePhoto || false);
+  const [requireApproval, setRequireApproval] = useState(src?.requireApproval || pre?.requireApproval || false);
+  const [each, setEach] = useState((src?.completionMode || pre?.completionMode) === 'each');
   const [repeat, setRepeat] = useState<Recurrence['type'] | 'none'>(template ? template.recurrence.type : forceRepeat ? 'daily' : 'none');
   const [repeatDays, setRepeatDays] = useState<number[]>(template?.recurrence.days || [1, 2, 3, 4, 5, 6, 7]);
   const [busy, setBusy] = useState(false);
   const [idSeed] = useState(() => api().newId());
+  const [brief, setBrief] = useState<BriefItem[]>([]);
 
   const canBroad = s.can('assign'); // giao cho nhóm / hãng / toàn siêu thị, việc lặp lại
   const canRepeat = !editing && canBroad;
+  // Không có quyền giao việc nhóm: mẫu giao nhóm chuyển thành giao cá nhân
+  if (!canBroad && scope !== 'personal' && !editing) setScope('personal');
+
+  // Mẫu việc hay dùng: chạm là điền sẵn; mẫu dùng nhiều lên đầu
+  const fresh = !editing && !template && !forceRepeat;
+  const presetsW = useWatch<TaskPreset>('taskPresets', fresh && s.storeCode ? [['storeCode', '==', s.storeCode]] : null);
+  const presets = useMemo(() => [...presetsW.data].sort((a, b) => (b.uses || 0) - (a.uses || 0) || a.title.localeCompare(b.title, 'vi')), [presetsW.data]);
+  const [used, setUsed] = useState<Pick<TaskPreset, 'id' | 'uses'> | null>(pre?.presetId ? { id: pre.presetId, uses: pre.uses } : null);
+  const dueKeyNow = !customDue ? choices.find((c) => c.at === dueMs)?.key || null : null;
+  const applyPreset = (p: TaskPreset) => {
+    setTitle(p.title);
+    setNote(p.note || '');
+    setScope(canBroad ? p.scope : 'personal');
+    setAssignees(p.assigneeUids || []);
+    if (p.role) setGroup(p.role);
+    if (p.brand) setBrand(p.brand);
+    setLabel(p.label || null);
+    setPriority(p.priority);
+    const at = p.dueKey ? dueFromKey(p.dueKey) : null;
+    if (at) {
+      setHasDue(true);
+      setDueAt(at);
+      setCustomDue(false);
+    }
+    setRemind(p.remindBefore ?? 30);
+    setChecklist(p.checklist || []);
+    setRequirePhoto(!!p.requirePhoto);
+    setRequireApproval(!!p.requireApproval);
+    setEach(p.completionMode === 'each');
+    setUsed({ id: p.id, uses: p.uses });
+  };
+  const saveAsPreset = async () => {
+    const name = await ui.prompt('Lưu thành mẫu việc', 'Lần sau chạm vào mẫu là điền sẵn người nhận, hạn, nhãn, checklist.', 'Tên mẫu', 'Lưu', title.trim());
+    if (!name?.trim()) return;
+    try {
+      await savePreset(
+        {
+          storeCode: store.code,
+          title: name.trim(),
+          note: note.trim(),
+          scope,
+          assigneeUids: scope === 'personal' ? assignees : [],
+          role: scope === 'role' ? group : null,
+          brand: scope === 'brand' ? brand : null,
+          label,
+          priority,
+          dueKey: hasDue ? dueKeyNow : null,
+          remindBefore: remind,
+          checklist: checklist.filter((x) => x.trim()),
+          requirePhoto,
+          requireApproval,
+          completionMode: each ? 'each' : 'any',
+        },
+        actor,
+      );
+      ui.toast({ text: `Đã lưu mẫu “${name.trim()}”`, icon: 'star', color: 'indigo' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa lưu được mẫu', message: saveErrorText(e) });
+    }
+  };
   const valid =
     title.trim().length >= 2 &&
     (scope !== 'personal' || assignees.length > 0) &&
@@ -118,9 +197,12 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee 
         }
         ui.toast({ text: template ? 'Đã lưu việc lặp lại' : 'Đã tạo việc lặp lại', icon: 'repeat', color: 'indigo' });
       } else {
+        // Ảnh mô tả tải lên trước, rồi việc và thông báo lưu một lượt
+        const briefPhotos = brief.length ? await uploadBrief(brief, store.code, idSeed, actor.uid) : [];
         const ids = await createTasks(
           {
             title,
+            brief: briefPhotos,
             note,
             scope,
             assigneeUids: assignees,
@@ -140,6 +222,7 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee 
           actor,
           d.active,
         );
+        if (used) markPresetUsed(used);
         ui.toast({ text: ids.length > 1 ? `Đã giao ${ids.length} việc` : 'Đã giao việc', icon: 'check', color: 'green' });
       }
       close();
@@ -157,6 +240,19 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee 
     <>
       <SheetHead title={editing ? 'Sửa công việc' : template || forceRepeat ? 'Việc lặp lại' : 'Giao việc mới'} onCancel={close} onDone={save} doneLabel={editing || template ? 'Lưu' : 'Giao'} doneDisabled={!valid} busy={busy} />
       <div className="sheet-body">
+        {fresh && presets.length > 0 && (
+          <div className="preset-row" role="group" aria-label="Mẫu việc hay dùng">
+            <span className="preset-k">
+              <Icon name="star" size={14} stroke={2.2} />
+              Mẫu
+            </span>
+            {presets.slice(0, 12).map((p) => (
+              <button key={p.id} className={`chip${used?.id === p.id ? ' on' : ''}`} onClick={() => applyPreset(p)}>
+                {p.title}
+              </button>
+            ))}
+          </div>
+        )}
         <Section>
           <Group>
             <input className="textarea" style={{ minHeight: 0, height: 54, fontWeight: 600 }} placeholder="Tiêu đề công việc" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus={!editing} />
@@ -164,6 +260,12 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee 
             <MentionInput multiline rows={3} className="textarea" placeholder="Mô tả, hướng dẫn (tuỳ chọn). Gõ @ để gắn tên" value={note} onChange={setNote} below />
           </Group>
         </Section>
+
+        {!editing && repeat === 'none' && (
+          <Section title="Ảnh mô tả" small footer={brief.length ? undefined : 'Chụp chỗ cần xử lý để người nhận làm đúng ngay.'}>
+            <BriefPicker items={brief} onChange={setBrief} />
+          </Section>
+        )}
 
         {!editing && (
           <Section
@@ -256,12 +358,28 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee 
               <Cell icon="calendar" iconColor="red" title="Có hạn chót" trailing={<Switch checked={hasDue} onChange={setHasDue} label="Có hạn chót" />} />
             )}
             {repeat === 'none' && hasDue && (
+              <div className="due-chips">
+                <div className="chip-row">
+                  {choices.map((c) => (
+                    <button key={c.key} className={`chip${!customDue && c.at === dueMs ? ' on' : ''}`} onClick={() => (setDueAt(c.at), setCustomDue(false))}>
+                      {c.label}
+                    </button>
+                  ))}
+                  <button className={`chip${customDue ? ' on' : ''}`} onClick={() => setCustomDue(true)}>
+                    <Icon name="calendar" size={14} stroke={2.2} />
+                    Chọn ngày giờ
+                  </button>
+                </div>
+                <div className="due-sum t-foot c2">Hạn: {dueText(dueMs)}</div>
+              </div>
+            )}
+            {repeat === 'none' && hasDue && customDue && (
               <div className="field">
                 <label>Ngày</label>
                 <input type="date" value={dueDate} min={editing ? undefined : vnDate()} max={addDays(vnDate(), 365)} onChange={(e) => setDueDate(e.target.value)} />
               </div>
             )}
-            {(hasDue || repeat !== 'none') && (
+            {((hasDue && customDue) || repeat !== 'none') && (
               <div className="field">
                 <label>{repeat === 'none' ? 'Giờ' : 'Hạn trong ngày'}</label>
                 <input type="time" value={dueTime} onChange={(e) => setDueTime(e.target.value)} />
@@ -333,15 +451,15 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee 
             )}
           </Group>
         </Section>
+
+        {fresh && canBroad && repeat === 'none' && (
+          <Section small footer="Lưu cách giao này (người nhận, hạn, nhãn, checklist…) để lần sau chạm một lần là xong.">
+            <Group>
+              <Cell icon="star" iconColor="indigo" title="Lưu thành mẫu việc hay dùng" onClick={() => (title.trim().length < 2 ? ui.toast({ text: 'Nhập tiêu đề trước', icon: 'info', color: 'orange' }) : saveAsPreset())} />
+            </Group>
+          </Section>
+        )}
       </div>
     </>
   );
-}
-
-function roundTime(ms: number): string {
-  const t = vnTime(ms);
-  const [h, m] = t.split(':').map(Number);
-  const mm = m < 30 ? '30' : '00';
-  const hh = m < 30 ? h : (h + 1) % 24;
-  return `${String(hh).padStart(2, '0')}:${mm}`;
 }

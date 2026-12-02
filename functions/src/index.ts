@@ -1031,7 +1031,8 @@ async function purgeOldPhotos(today: string) {
       .where('createdAt', '>=', cutoffMs - 60 * 86400000)
       .get();
     for (const doc of tasks.docs) {
-      const photos = (doc.get('photos') || []) as { path?: string; thumbPath?: string; capturedAt?: number }[];
+      // Ảnh xác nhận hoàn tất và ảnh mô tả lúc giao việc
+      const photos = [...(doc.get('photos') || []), ...(doc.get('brief') || [])] as { path?: string; thumbPath?: string; capturedAt?: number }[];
       if (!photos.length || doc.get('photosPurged')) continue;
       if (photos.some((p) => (p.capturedAt || 0) >= cutoffMs)) continue; // còn ảnh trong hạn
       for (const p of photos) {

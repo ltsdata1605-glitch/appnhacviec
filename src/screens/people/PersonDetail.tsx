@@ -11,6 +11,7 @@ import { personStats } from '../../lib/reports';
 import { addLeave, deleteUserForever, disableUser, enableUser, saveArea, updateUser } from '../../lib/actions';
 import { roleLine, useActor } from '../shared';
 import { TaskEditor } from '../tasks/TaskEditor';
+import { PersonTasksScreen } from '../tasks/Workload';
 import { PersonReportsScreen } from '../reports/PersonReports';
 import { LeaveSheet } from './Leaves';
 import type { Permissions, Role } from '../../lib/types';
@@ -119,7 +120,7 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
           <Group>
             <Cell icon="camera" iconColor="green" title="Báo cáo đúng giờ" detail={`${stats.ontime}/${stats.required}`} chevron onClick={() => nav.push(<PersonReportsScreen uid={u.uid} ym={ym} />)} />
             <Cell icon="warning" iconColor="red" title="Ngày không báo cáo" detail={stats.missingDays} />
-            <Cell icon="checklist" iconColor="blue" title="Việc hoàn tất (30 ngày)" detail={`${tasksDone}/${tasks.length}`} />
+            <Cell icon="checklist" iconColor="blue" title="Việc hoàn tất (30 ngày)" detail={`${tasksDone}/${tasks.length}`} chevron={s.isManager} onClick={s.isManager ? () => nav.push(<PersonTasksScreen uid={u.uid} />) : undefined} />
           </Group>
         </Section>
       )}

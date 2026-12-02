@@ -2739,3 +2739,262 @@ body,
 .task-label-filter .chip {
   gap: 4px;
 }
+
+/* Chọn hạn nhanh khi giao việc */
+.due-chips {
+  padding: 10px 12px 10px 16px;
+}
+.due-chips .chip-row {
+  padding: 0;
+  margin: 0;
+  flex-wrap: wrap;
+  overflow: visible;
+  gap: 8px;
+}
+.due-chips .chip {
+  gap: 4px;
+}
+.due-sum {
+  margin-top: 8px;
+}
+
+/* Ảnh mô tả khi giao việc */
+.brief-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.brief-th {
+  position: relative;
+  width: 76px;
+  height: 76px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--fill-3, rgba(118, 118, 128, 0.12));
+}
+.brief-th img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.brief-x {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+}
+.brief-add {
+  width: 76px;
+  height: 76px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 4px;
+  padding: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  color: var(--tint);
+  border: 1.5px dashed color-mix(in srgb, var(--tint) 45%, transparent);
+  background: color-mix(in srgb, var(--tint) 6%, transparent);
+}
+.brief-pick:has(.brief-th) .brief-add span {
+  font-size: 12px;
+}
+.brief-view {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.brief-view .ph {
+  aspect-ratio: 1;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.brief-view .ph img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.task-label.lg {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 13px;
+  font-size: 13px;
+}
+
+/* Giao nhanh một dòng */
+.quick-assign {
+  padding: 10px 10px 10px 14px;
+  border-radius: var(--radius-card);
+  background: var(--bg-2);
+  box-shadow: var(--shadow-card);
+}
+.qa-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+}
+.qa-ic {
+  color: var(--orange);
+  flex: none;
+}
+.qa-row > :nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.qa-input {
+  width: 100%;
+  height: 38px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: 16px;
+  color: var(--label);
+}
+.qa-send {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 17px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: var(--tint);
+}
+.qa-send:disabled {
+  background: var(--fill-3, rgba(118, 118, 128, 0.24));
+  color: var(--label-3, rgba(60, 60, 67, 0.3));
+}
+.qa-prev {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.qa-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--tint);
+  background: color-mix(in srgb, var(--tint) 10%, transparent);
+}
+.qa-chip.dim {
+  color: var(--label-2);
+  background: var(--fill-3, rgba(118, 118, 128, 0.12));
+}
+.qa-chip.label {
+  color: var(--indigo);
+  background: color-mix(in srgb, var(--indigo) 12%, transparent);
+}
+.qa-chip.red {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+}
+.qa-chip.orange {
+  color: var(--orange);
+  background: color-mix(in srgb, var(--orange) 14%, transparent);
+}
+.qa-more,
+.qa-help {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tint);
+  padding: 2px 4px;
+}
+.qa-help {
+  margin-top: 4px;
+}
+.qa-warn {
+  width: 100%;
+  font-size: 13px;
+  color: var(--red);
+}
+.qa-tips {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--label-2);
+}
+
+/* Mẫu việc hay dùng: hàng chip đầu trình giao việc */
+.preset-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  overflow-x: auto;
+  padding: 10px 16px 2px;
+  scrollbar-width: none;
+}
+.preset-row::-webkit-scrollbar {
+  display: none;
+}
+.preset-row .chip {
+  flex: none;
+}
+.preset-k {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--indigo);
+}
+
+/* Việc theo nhân viên */
+.wl-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.wl-kpi {
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+  padding: 12px 4px;
+  border-radius: 16px;
+  background: var(--bg-2);
+  box-shadow: var(--shadow-card);
+}
+.wl-kpi b {
+  font-size: 22px;
+  font-weight: 700;
+}
+.wl-kpi span {
+  font-size: 12px;
+  color: var(--label-2);
+  text-align: center;
+}
+.wl-kpi.red b {
+  color: var(--red);
+}
+.wl-kpi.green b {
+  color: var(--green);
+}
+.wl-kpi.orange b {
+  color: var(--orange);
+}
+.wl-sub {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}

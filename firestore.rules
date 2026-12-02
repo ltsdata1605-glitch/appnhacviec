@@ -151,6 +151,16 @@ service cloud.firestore {
       allow update, delete: if can(resource.data.storeCode, 'assign');
     }
 
+    // Mẫu việc hay dùng (không lặp lại): cả kho dùng được, người có quyền giao việc tạo / sửa / xoá
+    match /taskPresets/{id} {
+      allow read: if inStore(resource.data.storeCode);
+      allow create: if can(request.resource.data.storeCode, 'assign')
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 200;
+      allow update: if can(resource.data.storeCode, 'assign') && request.resource.data.storeCode == resource.data.storeCode;
+      allow delete: if can(resource.data.storeCode, 'assign');
+    }
+
     // ---------- Báo cáo 8NTTT ----------
     match /reports/{id} {
       function validSubmit() {

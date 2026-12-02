@@ -6,7 +6,7 @@ import { useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Check, Empty, Group, Img, Loading, Pill, Section } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { dueLabel, friendly, stamp } from '../../lib/time';
-import { TASK_STATE_META, actorsOf, isActor, myDone, taskState, targetLabel } from '../../lib/tasks';
+import { TASK_STATE_META, actorsOf, isActor, labelOf, myDone, taskState, targetLabel } from '../../lib/tasks';
 import { PRIORITY_LABEL } from '../../lib/constants';
 import { uploadShots } from '../../lib/photos';
 import { approveTask, commentTask, completeTask, deleteTask, markSeen, nudgeTask, reopenTask, returnTask, toggleChecklist } from '../../lib/actions';
@@ -42,6 +42,7 @@ export function TaskDetailScreen({ id }: { id: string }) {
   const { data: t, loading } = useDoc<Task>('tasks', id);
   const [comment, setComment] = useState('');
   const [viewer, setViewer] = useState<number | null>(null);
+  const [briefViewer, setBriefViewer] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const proof = useProofCamera();
   const me = s.profile;
@@ -176,6 +177,7 @@ export function TaskDetailScreen({ id }: { id: string }) {
             </Pill>
           )}
           {t.templateId && <Pill icon="repeat">Lặp lại</Pill>}
+          {labelOf(t) && <span className="task-label lg">{labelOf(t)}</span>}
         </div>
         <div className="t-title2 mt12" style={{ userSelect: 'text' }}>
           {t.title}
@@ -183,6 +185,15 @@ export function TaskDetailScreen({ id }: { id: string }) {
         {t.note && t.note !== t.title && (
           <div className="t-body mt8" style={{ userSelect: 'text' }}>
             <MentionText text={t.note} />
+          </div>
+        )}
+        {(t.brief?.length || 0) > 0 && !t.photosPurged && (
+          <div className="brief-view mt12" aria-label="Ảnh mô tả">
+            {t.brief!.map((p, i) => (
+              <button key={i} className="ph" onClick={() => setBriefViewer(i)} aria-label={`Xem ảnh mô tả ${i + 1}`}>
+                <Img src={p.thumbUrl} />
+              </button>
+            ))}
           </div>
         )}
         {t.handover && (
@@ -326,6 +337,7 @@ export function TaskDetailScreen({ id }: { id: string }) {
         </div>
       </Section>
       {viewer !== null && <PhotoViewer photos={photos} index={viewer} title={t.title} onClose={() => setViewer(null)} />}
+      {briefViewer !== null && t.brief && <PhotoViewer photos={t.brief} index={briefViewer} title={`Ảnh mô tả · ${t.title}`} onClose={() => setBriefViewer(null)} />}
       {proof.element}
     </Page>
   );

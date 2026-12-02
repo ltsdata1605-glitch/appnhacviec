@@ -179,6 +179,7 @@ export interface Task {
   completions?: Record<string, number>; // chế độ 'each'
   seenBy?: Record<string, number>;
   photos?: Photo[];
+  brief?: Photo[]; // ảnh mô tả lúc giao việc (chụp chỗ cần xử lý)
   photosPurged?: boolean; // ảnh đã tự xoá theo thời hạn lưu trữ
   completedBy?: string | null;
   completedByName?: string | null;
@@ -190,6 +191,31 @@ export interface Task {
   createdAt: number;
   updatedAt?: number;
   reminded?: { before?: boolean; due?: boolean; escalated?: boolean };
+}
+
+/** Mẫu việc hay dùng (không lặp lại): chạm là điền sẵn để giao */
+export interface TaskPreset {
+  id: string;
+  storeCode: string;
+  title: string;
+  note?: string;
+  scope: TaskScope;
+  assigneeUids?: string[];
+  role?: Role | null;
+  brand?: string | null;
+  label?: string | null;
+  priority: Priority;
+  dueKey?: string | null; // '+60', '+180', '17:00', 'tmr09:00'… (xem quickTask.ts)
+  remindBefore?: number | null;
+  checklist: string[];
+  requirePhoto: boolean;
+  requireApproval: boolean;
+  completionMode: CompletionMode;
+  uses?: number;
+  lastUsedAt?: number;
+  createdBy: string;
+  createdByName?: string;
+  createdAt: number;
 }
 
 export interface Recurrence {

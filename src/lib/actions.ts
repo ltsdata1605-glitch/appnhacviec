@@ -29,6 +29,7 @@ import type {
   Store,
   Task,
   TaskScope,
+  TaskPreset,
   TaskTemplate,
   UserProfile,
   SalesReport,
@@ -247,6 +248,7 @@ export interface TaskInput {
   role?: Role | null; // scope 'role': Quản lý / Nhân viên AIO / PG
   label?: string | null; // nhãn phân loại: Kho, Thu ngân…
   brand?: string | null;
+  brief?: Photo[]; // ảnh mô tả chụp lúc giao
   priority: Priority;
   dueAt: number | null;
   remindBefore: number | null;
@@ -278,6 +280,7 @@ export async function createTasks(input: TaskInput, storeCode: string, by: Actor
     title: input.title.trim(),
     note: input.note.trim(),
     label: input.label || null,
+    ...(input.brief?.length ? { brief: input.brief } : {}),
     priority: input.priority,
     dueAt: input.dueAt,
     remindBefore: input.remindBefore,
@@ -412,6 +415,24 @@ export async function nudgeTask(task: Task, by: Actor, uids: string[]) {
 
 export async function deleteTask(task: Task) {
   await api().remove('tasks', task.id);
+}
+
+// ---------------- Mẫu việc hay dùng ----------------
+export async function savePreset(p: Omit<TaskPreset, 'id' | 'createdAt' | 'createdBy' | 'createdByName'>, by: Actor) {
+  const id = api().newId();
+  await api().set('taskPresets', id, { ...p, title: p.title.trim().slice(0, 200), uses: 0, createdBy: by.uid, createdByName: by.name, createdAt: now() });
+  return id;
+}
+
+export async function deletePreset(id: string) {
+  await api().remove('taskPresets', id);
+}
+
+/** Ghi nhận mẫu vừa được dùng (mẫu hay dùng lên đầu). Không có quyền sửa mẫu thì bỏ qua. */
+export function markPresetUsed(p: Pick<TaskPreset, 'id' | 'uses'>) {
+  api()
+    .update('taskPresets', p.id, { uses: (p.uses || 0) + 1, lastUsedAt: now() })
+    .catch(() => {});
 }
 
 export async function saveTemplate(tpl: Partial<TaskTemplate> & { storeCode: string }, by: Actor) {

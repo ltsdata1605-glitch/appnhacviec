@@ -240,6 +240,7 @@ export function TaskRow({ task, onOpen, showTarget = true }: { task: Task; onOpe
             </span>
           )}
           {eachCount !== null && <span className="t-foot c2">· {eachCount} đã xác nhận</span>}
+          {(task.brief?.length || 0) > 0 && <Icon name="photo" size={14} className="c3" />}
           {task.requirePhoto && <Icon name="camera" size={14} className="c3" />}
           {task.activity.some((a) => a.type === 'comment') && <Icon name="message" size={14} className="c3" />}
         </div>

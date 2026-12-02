@@ -252,6 +252,18 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('QL ngắt kết nối máy in', assertSucceeds(updateDoc(doc(mgr, 'printers/p1'), { paired: false, pairGen: deleteField(), publicKey: deleteField(), updatedAt: now })));
   await t('Ngắt kết nối xong, cầu nối mất quyền ngay', assertFails(getDocs(query(collection(br, 'printJobs'), where('printerId', '==', 'p1'), where('status', '==', 'queued')))));
 
+  // Mẫu việc hay dùng
+  const preset = { storeCode: '1234', title: 'Nhận hàng', scope: 'personal', priority: 'normal', checklist: [], requirePhoto: false, requireApproval: false, completionMode: 'any', createdAt: now };
+  await t('QL tạo mẫu việc hay dùng', assertSucceeds(setDoc(doc(mgr, 'taskPresets/ps1'), { ...preset, createdBy: 'mgr' })));
+  await t('Người có quyền giao việc tạo mẫu', assertSucceeds(setDoc(doc(lead, 'taskPresets/ps2'), { ...preset, createdBy: 'lead' })));
+  await t('NV không có quyền giao việc không tạo mẫu', assertFails(setDoc(doc(kho, 'taskPresets/ps3'), { ...preset, createdBy: 'kho' })));
+  await t('Không tạo mẫu dưới tên người khác', assertFails(setDoc(doc(lead, 'taskPresets/ps4'), { ...preset, createdBy: 'mgr' })));
+  await t('NV trong kho đọc được mẫu', assertSucceeds(getDoc(doc(kho, 'taskPresets/ps1'))));
+  await t('Kho khác không đọc mẫu', assertFails(getDoc(doc(mgr2, 'taskPresets/ps1'))));
+  await t('NV không sửa, xoá mẫu', assertFails(updateDoc(doc(kho, 'taskPresets/ps1'), { uses: 1 })));
+  await t('Người có quyền giao việc cập nhật lượt dùng', assertSucceeds(updateDoc(doc(lead, 'taskPresets/ps1'), { uses: 1, lastUsedAt: now })));
+  await t('QL xoá mẫu', assertSucceeds(deleteDoc(doc(mgr, 'taskPresets/ps2'))));
+
   console.log(`\n${pass} đạt, ${fail} lỗi`);
   await env.cleanup();
   process.exit(fail ? 1 : 0);

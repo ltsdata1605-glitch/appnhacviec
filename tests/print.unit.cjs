@@ -4,7 +4,7 @@ const path = require('path');
 const out = buildSync({ entryPoints: [path.join(__dirname, 'print.unit.entry.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent' });
 const m = { exports: {} };
 new Function('module', 'exports', 'require', out.outputFiles[0].text)(m, m.exports, require);
-const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText } = m.exports;
+const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload } = m.exports;
 
 let pass = 0, fail = 0;
 const t = async (name, fn) => {
@@ -84,6 +84,51 @@ const throws = async (p) => {
   const st = statsByStaff(hist);
   await t('Thống kê theo nhân viên: người thiếu nhiều lên đầu, chia theo ngày', () => st.map((x) => x.name).join('|') === 'Trần Thu|Nguyễn Thị Hoa|Lê Văn Nam' && st[1].days.length === 2 && st[1].days[0].date === '2026-12-02' && st[1].totals.short === 50000);
   await t('Bảng thống kê gửi Zalo có từng người, từng ca, thừa thiếu', () => { const x = statsText('7 ngày', st, tt, 'Kho 910'); return x.includes('THỐNG KÊ KIỂM QUỸ · Kho 910') && x.includes('Trần Thu: 1 lần · Thiếu 200.000') && x.includes('Ca sáng 02/12: 800.000 (+20.000)') && x.includes('Ca sáng 01/12: 900.000 (khớp)'); });
+  // ---------------- Giao việc một dòng ----------------
+  // 02/12/2026 10:07 giờ VN
+  const T0 = Date.UTC(2026, 11, 2, 3, 7);
+  const vn = (ms) => new Date(ms + 7 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
+  const P = [
+    { uid: 'me', fullName: 'Lê Trường Sơn', status: 'active', role: 'manager' },
+    { uid: 'hoa', fullName: 'Nguyễn Thị Hoa', status: 'active', role: 'staff' },
+    { uid: 'nam', fullName: 'Lê Văn Nam', status: 'active', role: 'staff' },
+    { uid: 'nam2', fullName: 'Trần Hải Nam', status: 'active', role: 'staff' },
+  ];
+  const L = ['Kho', 'Thu ngân', 'Trưng bày'];
+  const q = (x) => parseQuick(x, P, L, 'me', T0);
+  await t('Một dòng: @Tên đầy đủ, 15h, #Kho', () => { const r = q('Lau kệ tivi @Nguyễn Thị Hoa 15h #Kho'); return r.title === 'Lau kệ tivi' && r.assignees.join() === 'hoa' && vn(r.dueAt) === '2026-12-02 15:00' && r.label === 'Kho' && r.priority === 'normal'; });
+  await t('Một dòng: @tên gọi khớp đúng một người', () => { const r = q('Nhận hàng @Hoa 3h chiều'); return r.assignees.join() === 'hoa' && vn(r.dueAt) === '2026-12-02 15:00' && r.title === 'Nhận hàng'; });
+  await t('Một dòng: @tên gọi trùng hai người thì giữ nguyên, không đoán', () => { const r = q('Gọi khách @Nam'); return r.assignees.length === 0 && r.title.includes('@Nam'); });
+  await t('Một dòng: "mai 8h30", nhãn hai chữ, khẩn', () => { const r = q('Đếm quỹ mai 8h30 #Thu ngân khẩn'); return vn(r.dueAt) === '2026-12-03 08:30' && r.label === 'Thu ngân' && r.priority === 'urgent'; });
+  await t('Một dòng: giờ đã qua thì hiểu là mai', () => vn(q('Mở cửa 9h').dueAt) === '2026-12-03 09:00');
+  await t('Một dòng: "30 phút", "2 tiếng nữa"', () => vn(q('Dọn quầy 30 phút').dueAt) === '2026-12-02 10:45' && vn(q('Dọn quầy 2 tiếng nữa').dueAt) === '2026-12-02 12:15');
+  await t('Một dòng: không ghi giờ → 3 giờ nữa; chỉ ghi "mai" → 9:00 sáng mai', () => { const a = q('Kiểm kê'); const b = q('Kiểm kê mai'); return !a.dueSet && vn(a.dueAt) === '2026-12-02 13:15' && vn(b.dueAt) === '2026-12-03 09:00'; });
+  await t('Một dòng: @AIO, @PG, @tất cả giao cả nhóm / cả kho', () => q('Họp ca @AIO 17h').scope === 'role' && q('Họp ca @AIO').role === 'staff' && q('Thay POSM @PG').role === 'pg' && q('Đọc nội quy @tất cả').scope === 'store');
+  await t('Một dòng: "!" ưu tiên cao, "!!" khẩn', () => q('Xếp hàng !').priority === 'high' && q('Xếp hàng !!').priority === 'urgent' && q('Xếp hàng !').title === 'Xếp hàng');
+  await t('Một dòng: "500g" không bị hiểu là giờ', () => q('Cân 50g bột').title === 'Cân 50g bột');
+  const ch = dueChoices(T0);
+  await t('Hạn nhanh: 1 giờ nữa làm tròn 15 phút, có Trưa/Chiều/Tối, Sáng mai', () => vn(ch[0].at) === '2026-12-02 11:15' && ch.map((c) => c.key).join() === '+60,+180,12:00,17:00,21:00,tmr09:00' && vn(dueFromKey('tmr09:00', T0)) === '2026-12-03 09:00');
+  await t('Hạn nhanh: mốc đã qua thì ẩn (19:50 chỉ còn Tối 21:00)', () => dueChoices(Date.UTC(2026, 11, 2, 12, 50)).map((c) => c.key).join() === '+60,+180,21:00,tmr09:00');
+  // ---------------- Việc theo nhân viên ----------------
+  const W0 = T0;
+  const H = 3600000;
+  const task = (x) => ({ storeCode: '910', shared: x.scope !== 'personal', completionMode: 'any', status: 'open', checklist: [], activity: [], createdAt: W0 - 2 * 86400000, ...x });
+  const TS = [
+    task({ id: 'a', scope: 'personal', assigneeUid: 'hoa', dueAt: W0 - H }), // quá hạn
+    task({ id: 'b', scope: 'personal', assigneeUid: 'hoa', dueAt: W0 + H }),
+    task({ id: 'c', scope: 'personal', assigneeUid: 'hoa', status: 'done', completedBy: 'hoa', completedAt: W0 - 2 * H, dueAt: W0 - H }), // đúng hạn
+    task({ id: 'd', scope: 'personal', assigneeUid: 'nam', status: 'done', completedBy: 'nam', completedAt: W0 - H, dueAt: W0 - 3 * H }), // trễ
+    task({ id: 'e', scope: 'store', status: 'done', completedBy: 'nam', completedAt: W0 - H, dueAt: null }), // việc chung: người làm được tính
+    task({ id: 'f', scope: 'role', role: 'staff', completionMode: 'each', completions: { hoa: W0 - H }, dueAt: W0 }), // từng người xác nhận
+    task({ id: 'g', scope: 'store', dueAt: W0 - H }), // việc chung còn mở: không tính cho ai
+    task({ id: 'h', scope: 'personal', assigneeUid: 'hoa', status: 'done', completedBy: 'hoa', completedAt: W0 - 9 * 86400000 }), // quá 7 ngày
+  ];
+  const WL = workload(TS, P.filter((p) => p.uid !== 'nam2'), W0);
+  const wl = (u) => WL.find((x) => x.uid === u);
+  await t('Theo người: việc đang làm, quá hạn (việc chung còn mở không tính cho ai)', () => wl('hoa').open.map((x) => x.id).join() === 'a,b' && wl('hoa').overdue === 1 && wl('me').open.length === 0);
+  await t('Theo người: xong 7 ngày và % đúng hạn (tính cả từng người xác nhận)', () => wl('hoa').done.map((x) => x.id).join() === 'c,f' && wl('hoa').rate === 100 && wl('nam').done.length === 2 && wl('nam').rate === 50);
+  await t('Theo người: "từng người xác nhận" chưa xác nhận thì còn trong đang làm', () => wl('nam').open.map((x) => x.id).join() === 'f');
+  await t('Theo người: người nhiều việc quá hạn lên đầu', () => WL[0].uid === 'hoa');
   console.log(`\n${pass} đạt, ${fail} lỗi`);
   process.exit(fail ? 1 : 0);
 })();

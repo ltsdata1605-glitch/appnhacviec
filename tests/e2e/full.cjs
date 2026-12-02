@@ -471,6 +471,88 @@ async function main() {
   await back(A);
 
   // =====================================================================
+  sec('3b. Giao việc nhanh: hạn bằng nút, ảnh mô tả, mẫu việc, giao một dòng, việc theo nhân viên');
+  const ROOT0 = path.join(__dirname, '..', '..');
+  const vnHM = (ms) => new Date(Number(ms) + 7 * 3600000).toISOString().slice(11, 16);
+  const vnD = (ms) => new Date(Number(ms) + 7 * 3600000).toISOString().slice(0, 10);
+  const tomorrowVN = vnD(Date.now() + 86400000);
+  await tap(A, '.glass-btn[aria-label="Giao việc mới"]');
+  const ed = sheet(A);
+  check('Chọn hạn bằng nút: có "1 giờ nữa", "Sáng mai 9:00", "Chọn ngày giờ"; chưa mở ô ngày giờ', (await ed.locator('.due-chips .chip', { hasText: '1 giờ nữa' }).count()) === 1 && (await ed.locator('.due-chips .chip', { hasText: 'Sáng mai 9:00' }).count()) === 1 && (await ed.locator('input[type="date"]').count()) === 0);
+  await ed.locator('input[placeholder="Tiêu đề công việc"]').fill('Kiểm tra giá kệ');
+  await ed.locator('.cell', { hasText: 'Nhân viên' }).first().click();
+  await A.waitForTimeout(600);
+  await sheet(A).locator('.cell', { hasText: 'Nguyễn Thị Hoa' }).first().click();
+  await sheetDone(A);
+  await ed.locator('.due-chips .chip', { hasText: 'Sáng mai 9:00' }).click();
+  check('Bấm "Sáng mai 9:00": ghi rõ hạn 09:00 mai', await ed.locator('.due-sum', { hasText: '09:00 mai' }).isVisible());
+  await ed.locator('.task-labels .chip', { hasText: 'Trưng bày' }).click();
+  await ed.locator('.brief-pick input[type="file"]').setInputFiles([{ name: 'ke-gia.png', mimeType: 'image/png', buffer: fs.readFileSync(path.join(ROOT0, 'public/icons/icon-512.png')) }]);
+  await ed.locator('.brief-th').first().waitFor({ timeout: 8000 }).catch(() => {});
+  check('Ảnh mô tả: chọn ảnh, hiện ảnh xem trước', (await ed.locator('.brief-th').count()) === 1);
+  await ed.locator('.cell', { hasText: 'Lưu thành mẫu việc hay dùng' }).click();
+  await A.waitForTimeout(400);
+  check('Lưu thành mẫu: gợi ý sẵn tên mẫu là tiêu đề', (await A.locator('.alert-input').inputValue()) === 'Kiểm tra giá kệ');
+  await alertBtn(A, 'Lưu');
+  check('Lưu mẫu việc hay dùng', await has(A, 'Đã lưu mẫu'));
+  await sheetDone(A, 'Giao');
+  await A.waitForTimeout(1500);
+  const giaKe = (await fsQuery('tasks', 'title', 'Kiểm tra giá kệ'))[0];
+  check('Máy chủ lưu hạn 09:00 sáng mai, nhãn, 1 ảnh mô tả', !!giaKe && vnHM(giaKe.fields.dueAt.integerValue) === '09:00' && vnD(giaKe.fields.dueAt.integerValue) === tomorrowVN && giaKe.fields.label.stringValue === 'Trưng bày' && giaKe.fields.brief.arrayValue.values.length === 1);
+  const hoaUid0 = (await fsQuery('users', 'email', 'hoa@test.vn'))[0].name.split('/').pop();
+  const preset = (await fsQuery('taskPresets', 'title', 'Kiểm tra giá kệ'))[0];
+  check('Mẫu lưu người nhận, hạn "Sáng mai 9:00", nhãn', !!preset && preset.fields.dueKey.stringValue === 'tmr09:00' && preset.fields.label.stringValue === 'Trưng bày' && preset.fields.assigneeUids.arrayValue.values[0].stringValue === hoaUid0);
+  // Hoa mở việc: thấy ảnh mô tả
+  await tab(C, 'Công việc');
+  await C.waitForTimeout(800);
+  await cell(C, 'Kiểm tra giá kệ');
+  check('Người nhận thấy ảnh mô tả trong việc', (await vis(C, '.brief-view .ph').count()) === 1);
+  await vis(C, '.brief-view .ph').first().click();
+  await C.waitForTimeout(800);
+  check('Chạm ảnh mô tả: xem to', (await C.locator('.pv').count()) === 1);
+  await C.locator('.pv .glass-btn[aria-label="Đóng"]').click();
+  await C.waitForTimeout(400);
+  await back(C);
+
+  // Mẫu việc hay dùng: chạm là điền sẵn, giao ngay
+  await vis(A, '.cell', 'Mẫu việc hay dùng').first().click();
+  await A.waitForTimeout(900);
+  check('Trang mẫu việc: thấy mẫu, ghi người nhận và hạn', (await has(A, 'Kiểm tra giá kệ')) && (await has(A, 'Sáng mai 9:00')));
+  await vis(A, '.cell', 'Kiểm tra giá kệ').first().click();
+  await A.waitForTimeout(800);
+  check('Chạm mẫu: điền sẵn tiêu đề, người nhận, hạn', (await sheet(A).locator('input[placeholder="Tiêu đề công việc"]').inputValue()) === 'Kiểm tra giá kệ' && (await sheet(A).locator('.cell', { hasText: 'Nguyễn Thị Hoa' }).count()) > 0 && (await sheet(A).locator('.due-sum', { hasText: '09:00 mai' }).count()) === 1);
+  await sheetDone(A, 'Giao');
+  await A.waitForTimeout(1500);
+  check('Giao từ mẫu: thêm một việc, mẫu ghi 1 lần dùng', (await fsQuery('tasks', 'title', 'Kiểm tra giá kệ')).length === 2 && (await fsQuery('taskPresets', 'title', 'Kiểm tra giá kệ'))[0].fields.uses.integerValue === '1');
+  await back(A);
+
+  // Việc theo nhân viên
+  await vis(A, '.cell', 'Việc theo nhân viên').first().click();
+  await A.waitForTimeout(900);
+  const hoaRow = vis(A, '.cell', 'Nguyễn Thị Hoa').first();
+  check('Việc theo nhân viên: Hoa có số việc đang làm', /\d+ đang làm/.test(await hoaRow.innerText()));
+  await hoaRow.click();
+  await A.waitForTimeout(900);
+  check('Chạm một người: thấy việc người đó đang làm', (await has(A, 'Đang làm (')) && (await has(A, 'Kiểm tra giá kệ')));
+  await back(A);
+  await back(A);
+
+  // Giao một dòng (nhân viên chưa có quyền giao việc nhóm vẫn giao cá nhân được)
+  const qa = vis(C, '.qa-input').first();
+  await qa.click();
+  await qa.type('Dọn kệ phụ kiện @Hà 16h #Trưng bày');
+  await C.waitForTimeout(500);
+  const prev = await vis(C, '.qa-prev').first().innerText().catch(() => '');
+  check('Giao một dòng: xem trước người nhận, giờ, nhãn', prev.includes('Phạm Thu Hà') && prev.includes('16:00') && prev.includes('Trưng bày'), prev.replace(/\n/g, ' '));
+  await vis(C, '.qa-send').first().click();
+  check('Giao một dòng: giao ngay, báo đã giao', await has(C, 'Đã giao'));
+  await C.waitForTimeout(1200);
+  const haUid0 = (await fsQuery('users', 'email', 'pg@test.vn'))[0].name.split('/').pop();
+  const ke = (await fsQuery('tasks', 'title', 'Dọn kệ phụ kiện'))[0];
+  check('Máy chủ lưu đúng người, giờ 16:00, nhãn', !!ke && ke.fields.assigneeUid.stringValue === haUid0 && vnHM(ke.fields.dueAt.integerValue) === '16:00' && ke.fields.label.stringValue === 'Trưng bày');
+  check('Ô giao nhanh được làm trống sau khi giao', (await qa.inputValue()) === '');
+
+  // =====================================================================
   sec('4. Báo cáo 8NTTT');
   await tab(C, 'Hôm nay');
   check('Hoa thấy thẻ báo cáo khu vực Tivi', await has(C, 'Tivi'));
