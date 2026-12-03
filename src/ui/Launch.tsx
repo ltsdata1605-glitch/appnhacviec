@@ -29,10 +29,15 @@ export function LaunchIcon({ size = 88 }: { size?: number }) {
   );
 }
 
-/** done: dữ liệu đã sẵn sàng → phóng to, mờ dần rồi gỡ khỏi màn hình */
-export function Launch({ done }: { done: boolean }) {
+/**
+ * done: dữ liệu đã sẵn sàng → phóng to, mờ dần rồi gỡ khỏi màn hình.
+ * Chờ lâu: ghi rõ đang chờ bước nào (stage); quá 12 giây hoặc kênh dữ liệu báo bị treo thì hiện nút
+ * "Thử lại" (mở lại app) và "Đăng nhập lại" để người dùng không phải tắt app.
+ */
+export function Launch({ done, stage, onSignOut }: { done: boolean; stage?: string; onSignOut?: () => void }) {
   const [gone, setGone] = useState(false);
   const [slow, setSlow] = useState(false);
+  const [stuck, setStuck] = useState(false);
   useEffect(() => {
     if (done) {
       const t = window.setTimeout(() => setGone(true), 560);
@@ -40,7 +45,14 @@ export function Launch({ done }: { done: boolean }) {
     }
     setGone(false);
     const t = window.setTimeout(() => setSlow(true), 7000);
-    return () => clearTimeout(t);
+    const t2 = window.setTimeout(() => setStuck(true), 12000);
+    const onStuck = () => setStuck(true);
+    window.addEventListener('nv-net-stuck', onStuck);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(t2);
+      window.removeEventListener('nv-net-stuck', onStuck);
+    };
   }, [done]);
   if (gone) return null;
   return (
@@ -52,7 +64,19 @@ export function Launch({ done }: { done: boolean }) {
         <i />
         <i />
       </span>
-      {slow && !done && <span className="launch-slow">Mạng chậm, đang kết nối…</span>}
+      {slow && !done && <span className="launch-slow">{stage ? `Mạng chậm · ${stage}` : 'Mạng chậm, đang kết nối…'}</span>}
+      {stuck && !done && (
+        <div className="launch-actions">
+          <button className="btn" onClick={() => location.reload()}>
+            Thử lại
+          </button>
+          {onSignOut && (
+            <button className="btn gray" onClick={onSignOut}>
+              Đăng nhập lại
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

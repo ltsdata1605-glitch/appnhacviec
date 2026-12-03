@@ -75,6 +75,42 @@ const isStandalone = () =>
 const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T | 'timeout'> =>
   Promise.race([p, new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), ms))]);
 
+// ---------- Đọc dữ liệu dạng REST của Firestore ----------
+type RestValue = {
+  nullValue?: null;
+  booleanValue?: boolean;
+  integerValue?: string;
+  doubleValue?: number;
+  stringValue?: string;
+  timestampValue?: string;
+  referenceValue?: string;
+  bytesValue?: string;
+  geoPointValue?: { latitude: number; longitude: number };
+  arrayValue?: { values?: RestValue[] };
+  mapValue?: { fields?: Record<string, RestValue> };
+};
+
+function decodeValue(v: RestValue): unknown {
+  if ('nullValue' in v) return null;
+  if (v.booleanValue !== undefined) return v.booleanValue;
+  if (v.integerValue !== undefined) return Number(v.integerValue);
+  if (v.doubleValue !== undefined) return Number(v.doubleValue);
+  if (v.stringValue !== undefined) return v.stringValue;
+  if (v.timestampValue !== undefined) return Date.parse(v.timestampValue);
+  if (v.referenceValue !== undefined) return v.referenceValue;
+  if (v.bytesValue !== undefined) return v.bytesValue;
+  if (v.geoPointValue) return v.geoPointValue;
+  if (v.arrayValue) return (v.arrayValue.values || []).map(decodeValue);
+  if (v.mapValue) return decodeFields(v.mapValue.fields || {});
+  return null;
+}
+
+export function decodeFields(f: Record<string, RestValue>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(f)) out[k] = decodeValue(v);
+  return out;
+}
+
 /** Chuyển phiên đăng nhập cũ (đã lưu trong IndexedDB ở bản trước) sang localStorage — chỉ đọc, có giới hạn thời gian. */
 async function migrateAuthFromIndexedDB(apiKey: string) {
   const key = `firebase:authUser:${apiKey}:[DEFAULT]`;
@@ -125,9 +161,26 @@ export async function createFirebaseBackend(): Promise<Backend> {
   auth.languageCode = 'vi';
   const useEmulators = import.meta.env.VITE_USE_EMULATORS === '1';
   if (useEmulators) connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  // Máy từng bị treo kết nối (mạng wifi cửa hàng chặn / giữ luồng dữ liệu liên tục): 7 ngày tới dùng kiểu
+  // "hỏi – đáp" từng lượt (long polling). Chậm hơn một chút nhưng không bị kẹt.
+  const LP_KEY = 'nv-fs-lp';
+  let forceLP = false;
+  try {
+    forceLP = Number(localStorage.getItem(LP_KEY) || 0) > Date.now() - 7 * 86400000;
+  } catch {
+    /* bỏ qua */
+  }
+  const markStuck = () => {
+    try {
+      localStorage.setItem(LP_KEY, String(Date.now()));
+    } catch {
+      /* bỏ qua */
+    }
+  };
   const db = initializeFirestore(app, {
     localCache: memoryLocalCache(),
     ignoreUndefinedProperties: true,
+    ...(forceLP ? { experimentalForceLongPolling: true } : {}),
   });
 
   // Kết nối lại khi mở app từ nền (iPhone đóng băng kết nối khi app ở nền)
@@ -144,10 +197,27 @@ export async function createFirebaseBackend(): Promise<Backend> {
   const heard = (fromCache: boolean) => {
     if (!fromCache) lastServerAt = Date.now();
   };
-  // Mở app: 4 giây chưa nghe máy chủ trả lời (kết nối đầu tiên bị treo) thì kết nối lại
+  // Số danh sách đang theo dõi (để biết app có đang chờ dữ liệu hay chỉ đang ở màn đăng nhập)
+  let listening = 0;
+  const track = (off: () => void) => {
+    listening++;
+    let done = false;
+    return () => {
+      if (!done) listening--;
+      done = true;
+      off();
+    };
+  };
+  // Mở app: 4 giây chưa nghe máy chủ trả lời (kết nối đầu tiên bị treo) thì kết nối lại.
+  // 12 giây vẫn chưa có gì: ghi nhớ để lần mở sau dùng kết nối kiểu hỏi – đáp, và báo màn chờ hiện nút "Thử lại".
   window.setTimeout(() => {
     if (!lastServerAt && navigator.onLine !== false) void kick();
   }, 4000);
+  window.setTimeout(() => {
+    if (lastServerAt || !listening || navigator.onLine === false) return;
+    if (!forceLP) markStuck();
+    window.dispatchEvent(new CustomEvent('nv-net-stuck'));
+  }, 12000);
 
   // iPhone đóng băng kết nối khi app nằm nền, đổi wifi / 4G: mở lại hơn 5 giây là kết nối lại ngay,
   // không để lần lưu đầu tiên phải chờ kết nối cũ hết hạn (trước đây chờ tới 9–20 giây).
@@ -180,6 +250,7 @@ export async function createFirebaseBackend(): Promise<Backend> {
     if ((await withTimeout(p, 6000)) !== 'timeout') return;
     void kick();
     if ((await withTimeout(p, 8000)) !== 'timeout') return;
+    if (navigator.onLine !== false && !forceLP) markStuck(); // lần mở app sau dùng kết nối hỏi – đáp
     throw Object.assign(new Error('Máy chủ chưa xác nhận'), { code: 'timeout' });
   };
   // Các lượt ghi có mã (key): đang chờ hoặc đã xong — để bấm lưu lại không ghi trùng
@@ -204,8 +275,9 @@ export async function createFirebaseBackend(): Promise<Backend> {
   } catch {
     /* bỏ qua */
   }
+  // Có giới hạn 15 giây: trang xác thực của Google tải không xong thì vẫn mở app (về màn đăng nhập), không treo mãi
   const redirectDone: Promise<void> = redirectPending
-    ? getRedirectResult(auth, browserPopupRedirectResolver)
+    ? withTimeout(getRedirectResult(auth, browserPopupRedirectResolver), 15000)
         .then(() => undefined)
         .catch((e) => console.warn('redirect', e))
         .finally(() => {
@@ -275,7 +347,7 @@ export async function createFirebaseBackend(): Promise<Backend> {
       }
     },
     watch(col, where, cb, onError) {
-      return onSnapshot(
+      return track(onSnapshot(
         buildQuery(col, where),
         (snap) => {
           heard(snap.metadata.fromCache);
@@ -285,10 +357,10 @@ export async function createFirebaseBackend(): Promise<Backend> {
           console.warn('watch', col, where, e);
           onError?.(e);
         },
-      );
+      ));
     },
     watchDoc(col, id, cb, onError) {
-      return onSnapshot(
+      return track(onSnapshot(
         doc(db, col, id),
         (snap) => {
           heard(snap.metadata.fromCache);
@@ -301,7 +373,27 @@ export async function createFirebaseBackend(): Promise<Backend> {
           if (onError) onError(e);
           else cb(null);
         },
-      );
+      ));
+    },
+    // Đọc một tài liệu qua REST (HTTPS thường), không đi qua kênh dữ liệu trực tiếp — dùng khi kênh đó bị treo
+    // lúc mở app. Quy tắc bảo mật áp dụng y như đọc bình thường.
+    async fetchDoc(col, id) {
+      const u = auth.currentUser;
+      if (!u) return null;
+      const token = await u.getIdToken();
+      const base = useEmulators ? 'http://127.0.0.1:8080' : 'https://firestore.googleapis.com';
+      const url = `${base}/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents/${col}/${encodeURIComponent(id)}`;
+      const ctl = new AbortController();
+      const t = window.setTimeout(() => ctl.abort(), 10000);
+      try {
+        const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: ctl.signal, cache: 'no-store' });
+        if (r.status === 404) return null;
+        if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { code: r.status === 403 ? 'permission-denied' : 'unavailable' });
+        const j = (await r.json()) as { fields?: Record<string, RestValue> };
+        return { ...decodeFields(j.fields || {}), id } as never;
+      } finally {
+        clearTimeout(t);
+      }
     },
     async get(col, id) {
       const snap = await getDoc(doc(db, col, id));

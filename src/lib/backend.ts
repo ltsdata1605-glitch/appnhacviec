@@ -37,6 +37,8 @@ export interface Backend {
   isAdmin(user: AuthUser): Promise<boolean>;
   /** Kết nối lại với máy chủ (mạng treo sau khi app ở nền) */
   reconnect?(): void;
+  /** Đọc một tài liệu qua HTTPS thường (dự phòng khi kênh dữ liệu trực tiếp bị treo lúc mở app) */
+  fetchDoc?<T>(col: string, id: string): Promise<T | null>;
 
   watch<T>(col: string, where: Where[], cb: (docs: T[]) => void, onError?: (e: Error) => void): () => void;
   watchDoc<T>(col: string, id: string, cb: (doc: T | null) => void, onError?: (e: Error) => void): () => void;

@@ -2998,3 +2998,22 @@ body,
   flex-wrap: wrap;
   gap: 0 8px;
 }
+
+/* Màn chờ mở app: nút thoát khi kết nối bị treo */
+.launch-actions {
+  position: absolute;
+  top: calc(50% + 136px);
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 24px;
+  animation: fadeIn 0.4s ease both;
+}
+.launch-actions .btn {
+  min-width: 130px;
+}
+.launch.out .launch-actions {
+  display: none;
+}

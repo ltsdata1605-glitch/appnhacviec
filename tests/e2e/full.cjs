@@ -1443,6 +1443,36 @@ async function main() {
     same.map((x) => x.fields.total.integerValue).join(', ') || '0 phiếu',
   );
 
+  sec('13. Kênh dữ liệu trực tiếp bị treo khi mở app (wifi cửa hàng chặn)');
+  // Chặn kênh nhận dữ liệu liên tục của Firestore, xoá hồ sơ lưu tạm (như máy mới đăng nhập) rồi mở app:
+  // app phải tự đọc hồ sơ qua HTTPS và vào được, không đứng mãi ở màn chờ.
+  await C.route('**/google.firestore.v1.Firestore/Listen/**', (r) => r.abort());
+  await C.evaluate(() => {
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith('nv-session-') || k === 'nv-fs-lp')
+      .forEach((k) => localStorage.removeItem(k));
+  });
+  const tStuck = Date.now();
+  await C.reload();
+  const gotIn = await C.locator('nav.tabbar button', { hasText: 'Hôm nay' }).waitFor({ timeout: 15000 }).then(() => true, () => false);
+  check(`Kênh dữ liệu bị chặn: vẫn vào app nhờ đọc hồ sơ qua HTTPS (${Math.round((Date.now() - tStuck) / 1000)} giây)`, gotIn && Date.now() - tStuck < 12000);
+  await C.waitForTimeout(Math.max(0, 13500 - (Date.now() - tStuck)));
+  check('Ghi nhớ máy này hay bị treo: lần mở sau dùng kết nối hỏi – đáp', await C.evaluate(() => !!localStorage.getItem('nv-fs-lp')));
+  await C.unroute('**/google.firestore.v1.Firestore/Listen/**');
+  // Lần mở sau (kết nối hỏi – đáp) vẫn chạy bình thường
+  await C.reload();
+  check('Mở lại với kết nối hỏi – đáp: dữ liệu tải được', await has(C, 'Báo cáo 8NTTT', 12000));
+  // Màn chờ có nút thoát khi treo quá lâu
+  await C.route('**/google.firestore.v1.Firestore/Listen/**', (r) => r.abort());
+  await C.route('**/v1/projects/**/documents/users/**', (r) => r.abort());
+  await C.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('nv-session-')).forEach((k) => localStorage.removeItem(k)));
+  await C.reload();
+  const stuckBtns = await C.locator('.launch-actions .btn', { hasText: 'Thử lại' }).waitFor({ timeout: 16000 }).then(() => true, () => false);
+  check('Treo quá lâu: màn chờ ghi rõ bước đang chờ, có nút "Thử lại" và "Đăng nhập lại"', stuckBtns && (await C.locator('.launch-actions .btn', { hasText: 'Đăng nhập lại' }).count()) === 1 && (await has(C, 'đang tải hồ sơ')));
+  await C.unroute('**/google.firestore.v1.Firestore/Listen/**');
+  await C.unroute('**/v1/projects/**/documents/users/**');
+  await C.evaluate(() => localStorage.removeItem('nv-fs-lp'));
+
   await browser.close();
 
   // ---------------- Tổng kết ----------------

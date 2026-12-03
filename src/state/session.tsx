@@ -102,10 +102,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       .isAdmin(auth)
       .then((v) => alive && setIsAdmin(v));
     let timer = 0;
+    let heard = false;
+    // Dự phòng: 5 giây kênh dữ liệu chưa trả hồ sơ (mạng giữ kết nối bị treo) thì đọc thẳng qua HTTPS,
+    // để mở app / vừa được duyệt không phải chờ mãi. Kênh dữ liệu về sau vẫn tự cập nhật.
+    const fallback = window.setTimeout(() => {
+      if (heard || !api().fetchDoc) return;
+      api()
+        .fetchDoc!<UserProfile>('users', auth.uid)
+        .then((p) => {
+          if (!alive || heard) return;
+          setProfile(p ? { ...p, uid: p.uid || auth.uid } : null);
+          setProfileLoaded(true);
+          setProfileFresh(true);
+        })
+        .catch((e) => console.warn('fetch profile', e));
+    }, 5000);
     const off = api().watchDoc<UserProfile>(
       'users',
       auth.uid,
       (p) => {
+        heard = true;
         setProfile(p);
         setProfileLoaded(true);
         setProfileFresh(true);
@@ -119,6 +135,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => {
       alive = false;
       clearTimeout(timer);
+      clearTimeout(fallback);
       off();
     };
   }, [auth, retry]);
@@ -133,7 +150,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     // Giữ thông tin kho lưu tạm (nếu đúng kho) trong lúc chờ máy chủ
     setStore((cur) => (cur?.code === storeCode ? cur : null));
-    return api().watchDoc<Store>('stores', storeCode, (x) => x && setStore(x));
+    let heard = false;
+    let alive = true;
+    // Dự phòng giống hồ sơ: 5 giây chưa có thông tin kho thì đọc qua HTTPS
+    const fallback = window.setTimeout(() => {
+      if (heard || !api().fetchDoc) return;
+      api()
+        .fetchDoc!<Store>('stores', storeCode)
+        .then((x) => alive && !heard && x && setStore((cur) => cur || x))
+        .catch((e) => console.warn('fetch store', e));
+    }, 5000);
+    const off = api().watchDoc<Store>('stores', storeCode, (x) => {
+      heard = true;
+      if (x) setStore(x);
+    });
+    return () => {
+      alive = false;
+      clearTimeout(fallback);
+      off();
+    };
   }, [storeCode]);
 
   // Ghi lại bản lưu tạm khi dữ liệu từ máy chủ thay đổi

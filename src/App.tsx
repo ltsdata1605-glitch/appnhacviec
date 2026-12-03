@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { initBackend, type Backend } from './lib/backend';
+import { api, initBackend, type Backend } from './lib/backend';
 import { SessionProvider, StoreDataProvider, useSession, useStoreData } from './state/session';
 import { UIProvider } from './ui/Overlay';
 import { Stack, type StackHandle } from './ui/Nav';
@@ -66,10 +66,12 @@ function AppMain() {
 function Gate() {
   const s = useSession();
   const booting = !s.ready || (!!s.auth && !s.profileLoaded);
+  // Ghi rõ đang chờ bước nào khi mạng chậm (giúp biết treo ở đâu)
+  const stage = !s.ready ? 'đang xác nhận đăng nhập…' : 'đang tải hồ sơ…';
   return (
     <>
       {!booting && <GateContent />}
-      <Launch done={!booting} />
+      <Launch done={!booting} stage={stage} onSignOut={s.auth ? () => void api().signOut() : undefined} />
     </>
   );
 }
