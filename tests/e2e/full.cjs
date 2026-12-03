@@ -1559,6 +1559,7 @@ async function main() {
   check('Máy chủ lưu ảnh đại diện mới (thư mục avatars của chính mình)', ((await fsGet(`users/${hoaUid}`))?.fields?.photoURL?.stringValue || '').includes(`avatars%2F${hoaUid}`));
 
   sec('15. Phó quản lý: nhân viên được cấp quyền làm mọi việc như quản lý');
+  for (let i = 0; i < 5 && (await B.locator('nav.tabbar.hidden').count()); i++) await back(B);
   await tab(B, 'Nhân sự');
   await B.waitForTimeout(600);
   await cell(B, 'Phạm Thu Hà');
