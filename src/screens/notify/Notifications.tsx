@@ -18,7 +18,11 @@ export function kindOf(link?: string | null): { icon: IconName; color: string; l
   if (link.startsWith('task')) return { icon: 'checklist', color: 'blue', label: 'Công việc' };
   if (link.startsWith('report')) return { icon: 'camera', color: 'green', label: 'Báo cáo 8NTTT' };
   if (link.startsWith('post')) return { icon: 'books', color: 'orange', label: 'Thư viện' };
-  if (link === 'people') return { icon: 'people', color: 'indigo', label: 'Nhân sự' };
+  if (link === 'people' || link.startsWith('user:')) return { icon: 'people', color: 'indigo', label: 'Nhân sự' };
+  if (link.startsWith('rollcall')) return { icon: 'checklist', color: 'purple', label: 'Điểm danh' };
+  if (link.startsWith('cash')) return { icon: 'banknote', color: 'green', label: 'Kiểm quỹ' };
+  if (link.startsWith('sales')) return { icon: 'chart', color: 'teal', label: 'Khai thác' };
+  if (link === 'areas') return { icon: 'grid', color: 'orange', label: 'Khu vực 8NTTT' };
   return { icon: 'bell', color: 'gray', label: 'Nhắc việc' };
 }
 

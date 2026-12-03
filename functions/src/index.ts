@@ -243,7 +243,7 @@ export const onUserWritten = onDocumentWritten('users/{uid}', async (event) => {
     await createNotes(to, after.storeCode, {
       title: 'Có người đăng ký mới',
       body: `${after.fullName} (${label.trim()}) xin vào kho ${after.storeCode}`,
-      link: 'people',
+      link: `user:${after.uid}`,
     });
   }
 
@@ -253,7 +253,7 @@ export const onUserWritten = onDocumentWritten('users/{uid}', async (event) => {
     await createNotes(to, after.transferTo, {
       title: 'Yêu cầu chuyển kho',
       body: `${after.fullName} xin chuyển từ kho ${after.storeCode} sang kho ${after.transferTo}`,
-      link: 'people',
+      link: `user:${after.uid}`,
     });
   }
 
@@ -275,7 +275,7 @@ export const onUserWritten = onDocumentWritten('users/{uid}', async (event) => {
       await createNotes(mgr, store, {
         title: 'Khu vực cần phân công lại',
         body: `${after.fullName} ${moved ? 'đã chuyển kho' : 'đã bị vô hiệu hoá'}. ${own.docs.map((d) => d.get('name')).join(', ')} chưa có người phụ trách.`,
-        link: 'people',
+        link: 'areas',
       });
     }
   }

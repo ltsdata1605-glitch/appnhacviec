@@ -5,10 +5,10 @@ import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Empty, Group, Section, Switch } from '../../ui/controls';
 import { PERMISSION_LABEL, ROLE_LABEL } from '../../lib/constants';
-import { dmy, monthRange, vnDate } from '../../lib/time';
+import { dm, dmy, monthRange, vnDate } from '../../lib/time';
 import { inGroup } from '../../lib/tasks';
 import { personStats } from '../../lib/reports';
-import { addLeave, deleteUserForever, disableUser, enableUser, saveArea, updateUser } from '../../lib/actions';
+import { addLeave, approveTransfer, approveUser, decideLeave, deleteUserForever, disableUser, enableUser, rejectTransfer, rejectUser, saveArea, updateUser } from '../../lib/actions';
 import { roleLine, useActor } from '../shared';
 import { TaskEditor } from '../tasks/TaskEditor';
 import { PersonTasksScreen } from '../tasks/Workload';
@@ -66,6 +66,19 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
     ui.toast({ text: 'Đã phân công khu vực', icon: 'check' });
   };
 
+  // Quyết định chờ xử lý: đăng ký mới, xin chuyển kho, xin nghỉ
+  const canDecideReg = u.status === 'pending' && s.can('approve') && (u.role !== 'manager' || s.isAdmin);
+  const canDecideTransfer = !!u.transferTo && u.transferTo === s.storeCode && s.can('approve') && (u.role !== 'manager' || s.isAdmin);
+  const myLeaves = d.leaves.filter((l) => l.uid === u.uid && l.status === 'pending');
+  const approveReg = async () => {
+    await approveUser(u, actor);
+    ui.toast({ text: `Đã duyệt ${u.fullName}`, icon: 'check', color: 'green' });
+  };
+  const rejectReg = async () => {
+    const reason = await ui.prompt('Lý do từ chối', 'Người đăng ký sẽ thấy lý do này.', 'Ví dụ: Sai mã kho', 'Từ chối');
+    if (reason !== null) await rejectUser(u, actor, reason);
+  };
+
   const togglePerm = (k: keyof Permissions, v: boolean) => updateUser(u, actor, { permissions: { ...(u.permissions || {}), [k]: v } }, `${v ? 'Cấp' : 'Gỡ'} quyền ${PERMISSION_LABEL.find((p) => p.key === k)?.label.toLowerCase()}`);
 
   return (
@@ -81,6 +94,56 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
         </div>
         {u.status !== 'active' && <div className="pill red mt8">{u.status === 'disabled' ? 'Đã vô hiệu hoá' : u.status === 'pending' ? 'Chờ duyệt' : 'Bị từ chối'}</div>}
       </div>
+
+      {/* Việc chờ duyệt của người này (mở từ thông báo là xử lý được ngay) */}
+      {canDecideReg && (
+        <div className="decide-card">
+          <div className="t-headline">Đăng ký mới · chờ duyệt</div>
+          <div className="t-sub c2">
+            {u.role === 'pg' ? `PG ${u.brand || ''}` : `${ROLE_LABEL[u.role]} · User ${u.userCode || '—'}`} · xin vào kho {u.storeCode}
+          </div>
+          <div className="row gap8 mt12">
+            <button className="btn grow" onClick={approveReg}>
+              Duyệt
+            </button>
+            <button className="btn gray grow" onClick={rejectReg}>
+              Từ chối
+            </button>
+          </div>
+        </div>
+      )}
+      {u.status === 'pending' && !canDecideReg && u.role === 'manager' && <div className="decide-card t-sub c2">Tài khoản quản lý do Admin duyệt.</div>}
+      {canDecideTransfer && (
+        <div className="decide-card">
+          <div className="t-headline">Xin chuyển kho</div>
+          <div className="t-sub c2">
+            Từ kho {u.storeCode} sang kho {u.transferTo}
+          </div>
+          <div className="row gap8 mt12">
+            <button className="btn grow" onClick={() => void approveTransfer(u, actor).then(() => ui.toast({ text: 'Đã nhận chuyển kho', icon: 'check', color: 'green' }))}>
+              Nhận vào kho {u.transferTo}
+            </button>
+            <button className="btn gray grow" onClick={() => void rejectTransfer(u, actor)}>
+              Từ chối
+            </button>
+          </div>
+        </div>
+      )}
+      {manager &&
+        myLeaves.map((l) => (
+          <div className="decide-card" key={l.id}>
+            <div className="t-headline">Xin nghỉ ngày {dm(l.date)}</div>
+            {l.reason && <div className="t-sub c2">{l.reason}</div>}
+            <div className="row gap8 mt12">
+              <button className="btn grow" onClick={() => void decideLeave(l, actor, true).then(() => ui.toast({ text: 'Đã duyệt nghỉ', icon: 'check', color: 'green' }))}>
+                Duyệt nghỉ
+              </button>
+              <button className="btn gray grow" onClick={() => void decideLeave(l, actor, false)}>
+                Không duyệt
+              </button>
+            </div>
+          </div>
+        ))}
 
       {manager && u.status === 'active' && (
         <div className="row gap8" style={{ padding: '18px 16px 0' }}>

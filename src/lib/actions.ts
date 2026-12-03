@@ -181,6 +181,21 @@ export async function rejectUser(u: UserProfile, by: Actor, reason: string) {
   await audit(u.storeCode, by, 'Từ chối đăng ký', u, reason);
 }
 
+/** Người dùng tự sửa họ tên, ảnh đại diện của mình */
+export async function updateMyProfile(uid: string, patch: { fullName?: string; photoURL?: string }) {
+  const p: Record<string, unknown> = { updatedAt: now() };
+  if (patch.fullName !== undefined) p.fullName = titleCase(collapse(patch.fullName)).slice(0, 80);
+  if (patch.photoURL !== undefined) p.photoURL = patch.photoURL;
+  await api().update('users', uid, p);
+}
+
+/** Tải ảnh đại diện mới (đã thu nhỏ) và gắn vào hồ sơ */
+export async function uploadAvatar(uid: string, blob: Blob) {
+  const url = await api().upload(`avatars/${uid}/${Date.now()}.jpg`, blob, 'image/jpeg');
+  await updateMyProfile(uid, { photoURL: url });
+  return url;
+}
+
 export async function updateUser(u: UserProfile, by: Actor, patch: Partial<UserProfile>, what = 'Cập nhật hồ sơ') {
   const p: Record<string, unknown> = { ...patch, updatedAt: now() };
   if (patch.brand !== undefined) p.brand = patch.brand ? capitalizeCode(patch.brand) : null;
@@ -524,7 +539,7 @@ export async function deleteArea(id: string) {
 export async function addLeave(l: Omit<Leave, 'id' | 'createdAt'>, by: Actor, managers: string[]) {
   const id = `${l.storeCode}_${l.uid}_${l.date}`;
   await api().set('leaves', id, { ...l, createdAt: now() });
-  if (l.status === 'pending') await notify(managers, l.storeCode, by, { title: 'Xin nghỉ', body: `${l.userName} xin nghỉ ngày ${l.date.split('-').reverse().join('/')}${l.reason ? ` · ${l.reason}` : ''}`, link: 'people' });
+  if (l.status === 'pending') await notify(managers, l.storeCode, by, { title: 'Xin nghỉ', body: `${l.userName} xin nghỉ ngày ${l.date.split('-').reverse().join('/')}${l.reason ? ` · ${l.reason}` : ''}`, link: `user:${l.uid}` });
 }
 
 export async function decideLeave(l: Leave, by: Actor, ok: boolean) {

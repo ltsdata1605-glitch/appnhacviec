@@ -316,10 +316,17 @@ async function main() {
   // Nhân viên tắt app trong lúc chờ; quản lý duyệt; mở lại app phải vào thẳng, không kẹt ở bản "chờ duyệt" lưu trên máy
   const appUrl = E.url();
   await E.goto('about:blank');
+  // Quản lý bấm thông báo "Có người đăng ký mới" → mở thẳng hồ sơ người đó, duyệt ngay tại đó
   await tab(B, 'Nhân sự');
-  await cell(B, 'Lê Minh Tuấn');
-  await action(B, 'Duyệt');
+  await tap(B, '.glass-btn[aria-label="Thông báo"]');
+  await sheet(B).locator('.cell', { hasText: 'Lê Minh Tuấn' }).first().waitFor({ timeout: 10000 }).catch(() => {});
+  await sheet(B).locator('.cell', { hasText: 'Lê Minh Tuấn' }).first().click();
   await B.waitForTimeout(1200);
+  check('Bấm thông báo đăng ký mới: mở thẳng hồ sơ người đó, có nút Duyệt', (await has(B, 'Đăng ký mới · chờ duyệt')) && (await vis(B, '.decide-card .btn', 'Duyệt').count()) === 1);
+  await vis(B, '.decide-card .btn', 'Duyệt').first().click();
+  await B.waitForTimeout(1200);
+  check('Duyệt ngay trong hồ sơ: thẻ chờ duyệt biến mất', await hasNot(B, 'Đăng ký mới · chờ duyệt'));
+  await back(B);
   const tOpen = Date.now();
   await E.goto(appUrl);
   const inApp = await has(E, 'Hôm nay', 10000);
@@ -1532,6 +1539,24 @@ async function main() {
   await C.unroute('**/google.firestore.v1.Firestore/Listen/**');
   await C.unroute('**/v1/projects/**/documents/users/**');
   await C.evaluate(() => localStorage.removeItem('nv-fs-lp'));
+
+  sec('14. Tự đổi họ tên, ảnh đại diện');
+  await C.reload();
+  await C.locator('nav.tabbar button', { hasText: 'Hôm nay' }).waitFor({ timeout: 15000 }).catch(() => {});
+  await tap(C, '.glass-btn[aria-label="Tài khoản"]');
+  await sheet(C).locator('.name-edit').click();
+  await C.waitForTimeout(400);
+  await prompt(C, 'nguyễn thị hoa mai', 'Lưu');
+  check('Tự đổi họ tên (tự viết hoa)', await has(C, 'Đã đổi tên'));
+  await C.waitForTimeout(800);
+  check('Máy chủ lưu họ tên mới', (await fsGet(`users/${hoaUid}`))?.fields?.fullName?.stringValue === 'Nguyễn Thị Hoa Mai');
+  await sheet(C).locator('.avatar-edit').click();
+  await C.waitForTimeout(400);
+  const [chooser] = await Promise.all([C.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null), action(C, 'Chọn ảnh mới')]);
+  if (chooser) await chooser.setFiles([{ name: 'me.png', mimeType: 'image/png', buffer: fs.readFileSync(path.join(__dirname, '..', '..', 'public/icons/icon-192.png')) }]);
+  check('Tự đổi ảnh đại diện', await has(C, 'Đã đổi ảnh đại diện', 15000));
+  await C.waitForTimeout(800);
+  check('Máy chủ lưu ảnh đại diện mới (thư mục avatars của chính mình)', ((await fsGet(`users/${hoaUid}`))?.fields?.photoURL?.stringValue || '').includes(`avatars%2F${hoaUid}`));
 
   await browser.close();
 

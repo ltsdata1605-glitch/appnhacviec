@@ -60,9 +60,13 @@ service cloud.firestore {
           && d.storeCode is string && d.storeCode.size() > 0 && d.storeCode.size() < 20
           && !('permissions' in d) && !('approvedAt' in d) && !('approvedBy' in d);
       }
+      // Tự sửa: ảnh đại diện, họ tên (2–80 ký tự), xin chuyển kho
       function selfUpdate() {
         return request.auth.uid == uid && resource.data.status == 'active'
-          && changedOnly(['photoURL', 'transferTo', 'transferAt', 'updatedAt'])
+          && changedOnly(['photoURL', 'fullName', 'transferTo', 'transferAt', 'updatedAt'])
+          && request.resource.data.fullName is string
+          && request.resource.data.fullName.size() >= 2 && request.resource.data.fullName.size() <= 80
+          && (request.resource.data.get('photoURL', '') is string && request.resource.data.get('photoURL', '').size() < 2000)
           && (request.resource.data.get('transferTo', null) == null
               || exists(/databases/$(database)/documents/stores/$(request.resource.data.transferTo)));
       }

@@ -22,6 +22,8 @@ import { CashDetailScreen } from './screens/cash/CashHistory';
 import { RollcallDetailScreen } from './screens/rollcall/Rollcall';
 import { SalesDetailScreen, SalesScreen } from './screens/sales/Sales';
 import { PeopleScreen } from './screens/people/People';
+import { PersonDetailScreen } from './screens/people/PersonDetail';
+import { AreasScreen } from './screens/people/Areas';
 import { isOpen, forMe } from './lib/tasks';
 import { vnDate } from './lib/time';
 import { myPendingRollcalls } from './lib/rollcall';
@@ -173,6 +175,8 @@ function Main() {
       else if (kind === 'cash' && id) go('home', <CashDetailScreen id={id} />);
       else if (kind === 'rollcall' && id) go('home', <RollcallDetailScreen id={id} />);
       else if (kind === 'sales' && id) go('sales', <SalesDetailScreen id={id} />);
+      else if (kind === 'user' && id && manager) go('people', <PersonDetailScreen uid={id} />);
+      else if (kind === 'areas' && manager) go('home', <AreasScreen />);
       else if (kind === 'people' && manager) go('people');
       else if (kind === 'tasks') go('tasks');
       else if (kind === 'reports') go('home', <ReportsScreen />);

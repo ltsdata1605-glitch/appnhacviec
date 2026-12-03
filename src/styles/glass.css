@@ -3097,3 +3097,38 @@ body,
 .qa-links .qa-help {
   margin-top: 0;
 }
+
+/* Hồ sơ nhân viên: việc chờ duyệt (đăng ký, chuyển kho, xin nghỉ) */
+.decide-card {
+  margin: 16px 16px 0;
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--tint) 8%, var(--bg-2));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 22%, transparent);
+}
+
+/* Tài khoản: chạm ảnh / tên để sửa */
+.avatar-edit {
+  position: relative;
+  display: inline-block;
+  border-radius: 50%;
+}
+.avatar-cam {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 30px;
+  height: 30px;
+  border-radius: 15px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: var(--tint);
+  box-shadow: 0 0 0 3px var(--bg);
+}
+.name-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--label);
+}

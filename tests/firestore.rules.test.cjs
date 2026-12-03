@@ -49,6 +49,10 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('Trưởng ca có quyền duyệt chỉ đổi trạng thái', assertSucceeds(updateDoc(doc(lead, 'users/newbie'), { status: 'active', approvedAt: now, approvedBy: 'lead', updatedAt: now })));
   await t('Trưởng ca không cấp quyền cho người khác', assertFails(updateDoc(doc(lead, 'users/thungan'), { permissions: { assign: true } })));
   await t('NV tự sửa chức vụ: bị chặn', assertFails(updateDoc(doc(kho, 'users/kho'), { role: 'manager' })));
+  await t('NV tự đổi họ tên, ảnh đại diện', assertSucceeds(updateDoc(doc(kho, 'users/kho'), { fullName: 'Nguyễn Văn Kho', photoURL: 'https://x/a.jpg', updatedAt: now })));
+  await t('Họ tên quá ngắn: bị chặn', assertFails(updateDoc(doc(kho, 'users/kho'), { fullName: 'A' })));
+  await t('Không đổi tên người khác', assertFails(updateDoc(doc(kho, 'users/thungan'), { fullName: 'Tên Khác' })));
+  await t('Đổi tên kèm đổi quyền: bị chặn', assertFails(updateDoc(doc(kho, 'users/kho'), { fullName: 'Nguyễn Văn Kho', permissions: { assign: true } })));
   await t('NV xin chuyển kho', assertSucceeds(updateDoc(doc(other, 'users/other'), { transferTo: '1234', transferAt: now, updatedAt: now })));
   await t('QL kho đích thấy yêu cầu chuyển', assertSucceeds(getDocs(query(collection(mgr, 'users'), where('transferTo', '==', '1234')))));
   await t('QL kho đích duyệt chuyển kho', assertSucceeds(updateDoc(doc(mgr, 'users/other'), { storeCode: '1234', transferTo: null, transferAt: null, department: null, permissions: {}, updatedAt: now })));

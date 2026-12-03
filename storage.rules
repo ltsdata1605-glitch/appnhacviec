@@ -28,6 +28,13 @@ service firebase.storage {
       allow create: if request.auth.uid == uid && inStore(store) && jpeg(4);
     }
 
+    // Ảnh đại diện tự chọn: người trong app đều xem được, chỉ chủ tài khoản tải lên / xoá
+    match /avatars/{uid}/{file} {
+      allow read: if signedIn();
+      allow create: if request.auth.uid == uid && jpeg(1);
+      allow delete: if request.auth.uid == uid;
+    }
+
     // Tệp đính kèm thư viện
     match /library/{store}/{file} {
       allow read: if inStore(store);

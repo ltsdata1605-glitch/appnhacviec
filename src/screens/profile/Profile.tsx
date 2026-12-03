@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useSession, useStoreData } from '../../state/session';
 import { useUI, SheetHead } from '../../ui/Overlay';
 import { Avatar, Cell, Group, Pill, Section } from '../../ui/controls';
 import { api } from '../../lib/backend';
-import { addLeave, cancelTransfer, requestTransfer } from '../../lib/actions';
+import { addLeave, cancelTransfer, requestTransfer, saveErrorText, updateMyProfile, uploadAvatar } from '../../lib/actions';
+import { compressImageFile } from '../../lib/image';
+import { Icon } from '../../ui/Icon';
 import { APP_NAME } from '../../lib/constants';
 import { CHAIN_LABEL } from '../../lib/criteria';
 import { InstallGuide, isIOS, isStandalone, roleLine, useActor } from '../shared';
@@ -49,15 +51,85 @@ export function ProfileSheet({ close }: { close: () => void }) {
 
   const managers = d.active.filter((m) => m.role === 'manager' || m.permissions?.approve).map((m) => m.uid);
 
+  // Tự đổi họ tên, ảnh đại diện (tài khoản đã được duyệt)
+  const canEditSelf = !!p && p.status === 'active' && p.uid === s.auth?.uid;
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const editName = async () => {
+    if (!p) return;
+    const v = await ui.prompt('Họ và tên', 'Tên này hiện với mọi người trong kho.', 'Ví dụ: Phùng Minh Lâm', 'Lưu', p.fullName);
+    if (v === null) return;
+    if (v.trim().split(/\s+/).length < 2) {
+      ui.alert({ title: 'Nhập đủ họ và tên', message: 'Ít nhất 2 chữ, ví dụ: Phùng Minh Lâm.' });
+      return;
+    }
+    try {
+      await updateMyProfile(p.uid, { fullName: v });
+      ui.toast({ text: 'Đã đổi tên', icon: 'check', color: 'green' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });
+    }
+  };
+  const onPhoto = async (f: File | undefined) => {
+    if (!f || !p) return;
+    setUploading(true);
+    try {
+      const { blob } = await compressImageFile(f, 512);
+      await uploadAvatar(p.uid, blob);
+      ui.toast({ text: 'Đã đổi ảnh đại diện', icon: 'check', color: 'green' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa đổi được ảnh', message: saveErrorText(e) });
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+  const editPhoto = async () => {
+    if (!p) return;
+    const google = s.auth?.photoURL;
+    const v = await ui.actions(
+      [
+        { label: 'Chọn ảnh mới', value: 'pick', icon: 'photo' },
+        ...(google && google !== p.photoURL ? [{ label: 'Dùng ảnh tài khoản Google', value: 'google', icon: 'person' as const }] : []),
+        ...(p.photoURL ? [{ label: 'Bỏ ảnh (dùng chữ cái tên)', value: 'none', icon: 'xmark' as const, destructive: true }] : []),
+      ],
+      'Ảnh đại diện',
+    );
+    if (v === 'pick') fileRef.current?.click();
+    else if (v === 'google' || v === 'none') {
+      try {
+        await updateMyProfile(p.uid, { photoURL: v === 'google' ? google || '' : '' });
+        ui.toast({ text: 'Đã đổi ảnh đại diện', icon: 'check', color: 'green' });
+      } catch (e) {
+        ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });
+      }
+    }
+  };
+
   return (
     <>
       <SheetHead title="Tài khoản" onCancel={close} />
       <div className="sheet-body">
         <div className="center" style={{ padding: '4px 20px 0' }}>
-          <div style={{ display: 'inline-block' }}>
-            <Avatar name={p?.fullName || s.auth?.displayName || '?'} src={p?.photoURL || s.auth?.photoURL} size={84} />
-          </div>
-          <div className="t-title2 mt8">{p?.fullName || s.auth?.displayName}</div>
+          {canEditSelf ? (
+            <button className="avatar-edit" onClick={editPhoto} aria-label="Đổi ảnh đại diện" disabled={uploading}>
+              <Avatar name={p!.fullName} src={p!.photoURL} size={84} />
+              <span className="avatar-cam">{uploading ? <span className="spinner" style={{ width: 14, height: 14, borderTopColor: '#fff' }} /> : <Icon name="camera" size={15} stroke={2.2} />}</span>
+            </button>
+          ) : (
+            <div style={{ display: 'inline-block' }}>
+              <Avatar name={p?.fullName || s.auth?.displayName || '?'} src={p?.photoURL || s.auth?.photoURL} size={84} />
+            </div>
+          )}
+          <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => onPhoto(e.target.files?.[0])} />
+          {canEditSelf ? (
+            <button className="name-edit t-title2 mt8" onClick={editName} aria-label="Đổi họ tên">
+              {p!.fullName}
+              <Icon name="pencil" size={16} stroke={2.2} className="tint" />
+            </button>
+          ) : (
+            <div className="t-title2 mt8">{p?.fullName || s.auth?.displayName}</div>
+          )}
           <div className="t-sub c2">{p ? roleLine(p) : 'Admin'}</div>
           <div className="t-foot c3">{s.auth?.email}</div>
         </div>
