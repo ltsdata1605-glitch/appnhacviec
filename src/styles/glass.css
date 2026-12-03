@@ -3053,3 +3053,47 @@ body,
   color: var(--tint);
   margin-left: auto;
 }
+
+/* Giao nhanh: 3 nút chọn người nhận, hạn, nhãn */
+.qa-picks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.qa-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 15px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--label-2);
+  background: var(--fill-3, rgba(118, 118, 128, 0.12));
+}
+.qa-pick span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+.qa-pick.set {
+  color: var(--tint);
+  background: color-mix(in srgb, var(--tint) 11%, transparent);
+}
+.qa-pick.label.set {
+  color: var(--indigo);
+  background: color-mix(in srgb, var(--indigo) 12%, transparent);
+}
+.qa-links {
+  display: flex;
+  gap: 14px;
+  margin-top: 6px;
+}
+.qa-links .qa-help {
+  margin-top: 0;
+}

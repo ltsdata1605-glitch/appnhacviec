@@ -567,7 +567,7 @@ async function main() {
   await qa.click();
   await qa.type('Dọn kệ phụ kiện @Hà 16h #Trưng bày');
   await C.waitForTimeout(500);
-  const prev = await vis(C, '.qa-prev').first().innerText().catch(() => '');
+  const prev = await vis(C, '.qa-picks').first().innerText().catch(() => '');
   check('Giao một dòng: xem trước người nhận, giờ, nhãn', prev.includes('Phạm Thu Hà') && prev.includes('16:00') && prev.includes('Trưng bày'), prev.replace(/\n/g, ' '));
   await vis(C, '.qa-send').first().click();
   check('Giao một dòng: giao ngay, báo đã giao', await has(C, 'Đã giao'));
@@ -576,6 +576,31 @@ async function main() {
   const ke = (await fsQuery('tasks', 'title', 'Dọn kệ phụ kiện'))[0];
   check('Máy chủ lưu đúng người, giờ 16:00, nhãn', !!ke && ke.fields.assigneeUid.stringValue === haUid0 && vnHM(ke.fields.dueAt.integerValue) === '16:00' && ke.fields.label.stringValue === 'Trưng bày');
   check('Ô giao nhanh được làm trống sau khi giao', (await qa.inputValue()) === '');
+  // Giao nhanh bằng nút chọn: người nhận, hạn, nhãn (không cần gõ cú pháp)
+  const qaA = vis(A, '.qa-input').first();
+  await qaA.click();
+  await qaA.type('Xếp hàng khuyến mãi');
+  await vis(A, '.qa-pick[aria-label="Chọn người nhận"]').first().click();
+  await A.waitForTimeout(400);
+  check('Nút Người nhận: có chọn người, nhóm, cả siêu thị', (await A.locator('.action-btn', { hasText: 'Nhóm Nhân viên AIO' }).count()) === 1 && (await A.locator('.action-btn', { hasText: 'Cả siêu thị' }).count()) === 1);
+  await action(A, 'Chọn người…');
+  await A.waitForTimeout(500);
+  await sheet(A).locator('.cell', { hasText: 'Nguyễn Thị Hoa' }).first().click();
+  await sheetDone(A);
+  await vis(A, '.qa-pick[aria-label="Chọn hạn chót"]').first().click();
+  await A.waitForTimeout(400);
+  await action(A, 'Sáng mai 9:00');
+  await vis(A, '.qa-pick[aria-label="Chọn nhãn"]').first().click();
+  await A.waitForTimeout(400);
+  await action(A, 'Kho');
+  const picks = await vis(A, '.qa-picks').first().innerText();
+  check('Ba nút hiện đúng lựa chọn: Hoa, 09:00 mai, Kho', picks.includes('Nguyễn Thị Hoa') && picks.includes('09:00 mai') && picks.includes('Kho'), picks.replace(/\n/g, ' '));
+  await vis(A, '.qa-send').first().click();
+  check('Giao bằng nút chọn: báo đã giao', await has(A, 'Đã giao'));
+  await A.waitForTimeout(1200);
+  const kh = (await fsQuery('tasks', 'title', 'Xếp hàng khuyến mãi'))[0];
+  check('Máy chủ lưu đúng người, hạn 09:00 mai, nhãn Kho', !!kh && kh.fields.assigneeUid.stringValue === hoaUid0 && vnHM(kh.fields.dueAt.integerValue) === '09:00' && vnD(kh.fields.dueAt.integerValue) === tomorrowVN && kh.fields.label.stringValue === 'Kho');
+  check('Sau khi giao, các nút chọn trở về mặc định', (await vis(A, '.qa-pick[aria-label="Chọn nhãn"]').first().innerText()).trim() === 'Nhãn');
 
   // =====================================================================
   sec('4. Báo cáo 8NTTT');
