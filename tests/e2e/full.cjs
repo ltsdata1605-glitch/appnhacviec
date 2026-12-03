@@ -1543,7 +1543,7 @@ async function main() {
   sec('14. Tự đổi họ tên, ảnh đại diện');
   await C.reload();
   await C.locator('nav.tabbar button', { hasText: 'Hôm nay' }).waitFor({ timeout: 15000 }).catch(() => {});
-  await tap(C, '.glass-btn[aria-label="Tài khoản"]');
+  await tap(C, '.avatar-btn[aria-label="Tài khoản"]');
   await sheet(C).locator('.name-edit').click();
   await C.waitForTimeout(400);
   await prompt(C, 'nguyễn thị hoa mai', 'Lưu');
