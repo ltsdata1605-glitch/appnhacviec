@@ -121,6 +121,13 @@ async function main() {
     await page.waitForTimeout(wait);
     return (await page.getByText(text, { exact: false }).filter({ visible: true }).count()) === 0;
   };
+  // Về trang đầu (nhóm PG chỉ có một trang, không có thanh tab)
+  const homeOf = async (page) => {
+    for (let i = 0; i < 5 && (await page.locator('.glass-btn[aria-label="Quay lại"]:not(.screen[aria-hidden="true"] *)').filter({ visible: true }).count()); i++) {
+      await page.locator('.glass-btn[aria-label="Quay lại"]:not(.screen[aria-hidden="true"] *)').filter({ visible: true }).last().click();
+      await page.waitForTimeout(600);
+    }
+  };
   const tab = async (page, label) => {
     await noBanner(page);
     await page.locator('nav.tabbar button', { hasText: label }).click();
@@ -424,12 +431,13 @@ async function main() {
   check('PG thấy việc của hãng Samsung', await has(D, 'Thay POSM Galaxy'));
   check('PG không thấy việc cá nhân của Hoa', await hasNot(D, 'Kiểm kê kho cuối ngày'));
   check('PG không nhận việc của nhóm Nhân viên AIO trong Hôm nay', await hasNot(D, 'Nhận hàng chuyến 2'));
-  await tab(D, 'Công việc');
-  await tap(D, '.segmented button', 'Toàn kho');
-  check('PG vẫn xem được việc nhóm khác ở mục Toàn kho', await has(D, 'Nhận hàng chuyến 2'));
-  await vis(D, '.cell-title', 'Nhận hàng chuyến 2').first().click();
+  // Nhóm PG: chỉ trang Hôm nay, không có kiểm quỹ, bàn giao ca, giao việc
+  check('Nhóm PG: không có tab Công việc, Khai thác, Thư viện', (await D.locator('nav.tabbar button', { hasText: 'Công việc' }).count()) === 0 && (await D.locator('nav.tabbar button', { hasText: 'Thư viện' }).count()) === 0 && (await D.locator('nav.tabbar.hidden').count()) === 1);
+  const pgTiles = (await vis(D, '.quick button').allInnerTexts()).map((x) => x.trim()).join('|');
+  check('Nhóm PG: nút nhanh chỉ còn Báo cáo 8NTTT, Điểm danh, In phiếu TK', !/Kiểm quỹ|Bàn giao ca|Giao việc/.test(pgTiles) && /Báo cáo 8NTTT/.test(pgTiles) && /Điểm danh/.test(pgTiles) && /In phiếu/.test(pgTiles), pgTiles.replace(/\n/g, ' '));
+  await vis(D, '.cell-title', 'Thay POSM Galaxy').first().click();
   await D.waitForTimeout(1000);
-  check('Việc giao nhóm: người ngoài nhóm cũng hoàn tất được', await has(D, 'Đánh dấu hoàn tất'));
+  check('PG mở việc được giao ngay ở Hôm nay, hoàn tất được', await has(D, 'Đánh dấu hoàn tất'));
   await back(D);
 
   await tab(E, 'Công việc');
@@ -618,7 +626,7 @@ async function main() {
   await captureAndSend(C);
   check('Hoa chụp trực tiếp và gửi báo cáo Tivi', await has(C, 'Chờ quản lý chấm', 8000));
 
-  await tab(D, 'Hôm nay');
+  await homeOf(D);
   await D.context().setGeolocation(FAR);
   await tap(D, '.btn', 'Chụp báo cáo');
   const btnD = await captureAndSend(D, { expectBlocked: true });
@@ -773,7 +781,7 @@ async function main() {
   await C.waitForTimeout(500);
   await newTask(C, { title: 'Hỗ trợ trưng bày tủ phone', people: ['Phạm Thu Hà'] });
   await D.waitForTimeout(1500);
-  await tab(D, 'Hôm nay');
+  await homeOf(D);
   check('PG nhận việc do Hoa giao', await has(D, 'Hỗ trợ trưng bày tủ phone'));
 
   await tap(C, '.avatar-btn');
@@ -808,9 +816,8 @@ async function main() {
   check('Quản lý kho 911 nhận PG', await has(B, 'Phạm Thu Hà'));
   await D.reload();
   await D.waitForTimeout(3000);
-  await tab(D, 'Công việc');
-  await tap(D, '.segmented button', 'Toàn kho');
-  check('PG sau khi chuyển không còn thấy việc kho 910', await hasNot(D, 'Nhận hàng chuyến 2'));
+  await homeOf(D);
+  check('PG sau khi chuyển không còn thấy việc kho 910', await hasNot(D, 'Thay POSM Galaxy'));
   await A.waitForTimeout(3000);
   await cell(A, 'Khu vực 8NTTT');
   const tp = vis(A, '.cell', 'Tủ phone').first();

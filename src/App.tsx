@@ -128,12 +128,16 @@ function Main() {
         { key: 'library', label: 'Thư viện', icon: 'books' },
         { key: 'people', label: 'Nhân sự', icon: 'people' },
       ]
-    : [
-        { key: 'home', label: 'Hôm nay', icon: 'today' },
-        { key: 'tasks', label: 'Công việc', icon: 'checklist' },
-        { key: 'sales', label: 'Khai thác', icon: 'chart' },
-        { key: 'library', label: 'Thư viện', icon: 'books' },
-      ];
+    : s.profile?.role === 'pg'
+      ? // Nhóm PG chỉ cần trang Hôm nay (báo cáo 8NTTT, điểm danh, in phiếu, việc được giao)
+        [{ key: 'home', label: 'Hôm nay', icon: 'today' }]
+      : [
+          { key: 'home', label: 'Hôm nay', icon: 'today' },
+          { key: 'tasks', label: 'Công việc', icon: 'checklist' },
+          { key: 'sales', label: 'Khai thác', icon: 'chart' },
+          { key: 'library', label: 'Thư viện', icon: 'books' },
+        ];
+  const tabKeys = useMemo(() => tabs.map((t) => t.key), [tabs.map((t) => t.key).join()]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Số đếm trên tab
   const me = s.profile;
@@ -161,7 +165,9 @@ function Main() {
   const openLink = useCallback(
     (link: string) => {
       const [kind, id] = link.split(':');
-      const go = (k: TabKey, node?: ReactNode) => {
+      const go = (want: TabKey, node?: ReactNode) => {
+        // Tab không có (ví dụ nhóm PG chỉ có Hôm nay): mở nội dung ngay trên trang chủ
+        const k: TabKey = tabKeys.includes(want) ? want : 'home';
         setTab(k);
         const st = stacks.current[k];
         if (st && node) {
@@ -183,7 +189,7 @@ function Main() {
       else if (kind === 'sales') go('sales');
       else go('home');
     },
-    [manager],
+    [manager, tabKeys],
   );
 
   // Khung nổi (danh sách thông báo…) nằm ngoài bộ điều hướng: đăng ký để bấm vào vẫn mở đúng nội dung
@@ -211,7 +217,7 @@ function Main() {
     people: <PeopleScreen />,
   };
 
-  const hideTabBar = (depths[tab] || 0) > 0;
+  const hideTabBar = (depths[tab] || 0) > 0 || tabs.length < 2;
 
   return (
     <LinkCtx.Provider value={openLink}>
