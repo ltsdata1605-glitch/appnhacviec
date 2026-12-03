@@ -14,7 +14,13 @@ import { leftFor, todayBoard } from '../lib/reports';
 import { actorOf, completeTask, reopenTask } from '../lib/actions';
 import type { Task, UserProfile } from '../lib/types';
 
-export const LinkCtx = createContext<(link: string) => void>(() => {});
+// Mở một mục trong app theo link ("task:…", "user:…"). Danh sách thông báo và các khung nổi khác được vẽ
+// bên ngoài bộ điều hướng của app, nên mặc định gọi qua bộ điều hướng đã đăng ký (không im lặng bỏ qua).
+let linkHandler: ((link: string) => void) | null = null;
+export function setLinkHandler(fn: ((link: string) => void) | null) {
+  linkHandler = fn;
+}
+export const LinkCtx = createContext<(link: string) => void>((link) => linkHandler?.(link));
 export const useOpenLink = () => useContext(LinkCtx);
 
 export function useActor() {

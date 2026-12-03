@@ -27,7 +27,7 @@ import { AreasScreen } from './screens/people/Areas';
 import { isOpen, forMe } from './lib/tasks';
 import { vnDate } from './lib/time';
 import { myPendingRollcalls } from './lib/rollcall';
-import { LinkCtx, useReportsBadge } from './screens/shared';
+import { LinkCtx, setLinkHandler, useReportsBadge } from './screens/shared';
 import { NotificationCenter } from './screens/notify/Notifications';
 
 type TabKey = 'home' | 'tasks' | 'sales' | 'library' | 'people';
@@ -185,6 +185,12 @@ function Main() {
     },
     [manager],
   );
+
+  // Khung nổi (danh sách thông báo…) nằm ngoài bộ điều hướng: đăng ký để bấm vào vẫn mở đúng nội dung
+  useEffect(() => {
+    setLinkHandler(openLink);
+    return () => setLinkHandler(null);
+  }, [openLink]);
 
   // Mở từ thông báo đẩy hoặc từ link gửi qua Zalo (?open=rollcall:…)
   useEffect(() => {
