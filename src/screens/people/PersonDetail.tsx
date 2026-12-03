@@ -194,8 +194,8 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
           small
           footer={
             u.permissions?.deputy
-              ? 'Đang là Phó quản lý: có đủ mọi quyền như quản lý, các quyền lẻ bên dưới không cần bật riêng.'
-              : 'Dành cho trưởng ca, phó quản lý. Bật "Phó quản lý" để người này làm mọi việc như quản lý. Quản lý luôn có đủ quyền.'
+              ? 'Đang là Nhân viên uỷ quyền: có đủ mọi quyền như quản lý, các quyền lẻ bên dưới không cần bật riêng.'
+              : 'Dành cho trưởng ca, người hỗ trợ quản lý. Bật "Nhân viên uỷ quyền" để người này làm mọi việc như quản lý. Quản lý luôn có đủ quyền.'
           }
         >
           <Group>

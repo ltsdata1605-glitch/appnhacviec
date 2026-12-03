@@ -215,7 +215,7 @@ export const onNotificationCreated = onDocumentCreated('notifications/{id}', asy
 // ======================================================================
 // 2. Đăng ký mới, chuyển kho
 // ======================================================================
-/** Quản lý của kho, hoặc nhân viên được cấp quyền Phó quản lý */
+/** Quản lý của kho, hoặc Nhân viên uỷ quyền (được cấp quyền như quản lý) */
 const isMgr = (u: User) => u.role === 'manager' || !!u.permissions?.deputy;
 
 async function approversOf(storeCode: string, role: string): Promise<string[]> {

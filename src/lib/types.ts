@@ -6,7 +6,7 @@ export type UserStatus = 'pending' | 'active' | 'rejected' | 'disabled';
 export type Chain = 'TGDD' | 'DMX' | 'TOPZONE';
 
 export interface Permissions {
-  deputy?: boolean; // Phó quản lý: toàn quyền như quản lý của kho (trừ duyệt / sửa tài khoản quản lý)
+  deputy?: boolean; // Nhân viên uỷ quyền: toàn quyền như quản lý của kho (trừ duyệt / sửa tài khoản quản lý)
   assign?: boolean; // Giao việc cho bộ phận / toàn siêu thị, tạo điểm danh (giao việc cá nhân: mọi người đều được)
   cash?: boolean; // Xem toàn bộ lịch sử kiểm quỹ của kho
   library?: boolean; // Đăng thư viện

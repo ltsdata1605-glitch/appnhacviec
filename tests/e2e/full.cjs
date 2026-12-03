@@ -1558,28 +1558,28 @@ async function main() {
   await C.waitForTimeout(800);
   check('Máy chủ lưu ảnh đại diện mới (thư mục avatars của chính mình)', ((await fsGet(`users/${hoaUid}`))?.fields?.photoURL?.stringValue || '').includes(`avatars%2F${hoaUid}`));
 
-  sec('15. Phó quản lý: nhân viên được cấp quyền làm mọi việc như quản lý');
+  sec('15. Nhân viên uỷ quyền: được cấp quyền làm mọi việc như quản lý');
   for (let i = 0; i < 5 && (await B.locator('nav.tabbar.hidden').count()); i++) await back(B);
   await tab(B, 'Nhân sự');
   await B.waitForTimeout(600);
   await cell(B, 'Phạm Thu Hà');
-  await B.locator('.cell', { hasText: 'Phó quản lý' }).filter({ visible: true }).first().locator('input').click();
+  await B.locator('.cell', { hasText: 'Nhân viên uỷ quyền' }).filter({ visible: true }).first().locator('input').click();
   await B.waitForTimeout(1200);
-  check('Bật Phó quản lý: các quyền lẻ được gộp (không cần bật riêng)', (await has(B, 'Đang là Phó quản lý')) && (await vis(B, '.cell', 'Chấm báo cáo ảnh').count()) === 0);
+  check('Bật Nhân viên uỷ quyền: các quyền lẻ được gộp (không cần bật riêng)', (await has(B, 'Đang là Nhân viên uỷ quyền')) && (await vis(B, '.cell', 'Chấm báo cáo ảnh').count()) === 0);
   const haUidDep = (await fsQuery('users', 'email', 'pg@test.vn'))[0].name.split('/').pop();
-  check('Máy chủ lưu quyền Phó quản lý', (await fsGet(`users/${haUidDep}`))?.fields?.permissions?.mapValue?.fields?.deputy?.booleanValue === true);
+  check('Máy chủ lưu quyền Nhân viên uỷ quyền', (await fsGet(`users/${haUidDep}`))?.fields?.permissions?.mapValue?.fields?.deputy?.booleanValue === true);
   await back(B);
   await D.reload();
   await D.locator('nav.tabbar button', { hasText: 'Tổng quan' }).waitFor({ timeout: 15000 }).catch(() => {});
   const depTabs = (await D.locator('nav.tabbar button').allInnerTexts()).map((x) => x.split('\n')[0].trim()).join('|');
-  check('Phó quản lý dùng app như quản lý: có Tổng quan, Nhân sự', depTabs.includes('Tổng quan') && depTabs.includes('Nhân sự'), depTabs);
+  check('Nhân viên uỷ quyền dùng app như quản lý: có Tổng quan, Nhân sự', depTabs.includes('Tổng quan') && depTabs.includes('Nhân sự'), depTabs);
   await tab(D, 'Nhân sự');
-  check('Phó quản lý thấy Khu vực 8NTTT, Cài đặt siêu thị', (await has(D, 'Khu vực 8NTTT')) && (await has(D, 'Cài đặt siêu thị')));
+  check('Nhân viên uỷ quyền thấy Khu vực 8NTTT, Cài đặt siêu thị', (await has(D, 'Khu vực 8NTTT')) && (await has(D, 'Cài đặt siêu thị')));
   await cell(D, 'Cài đặt siêu thị');
   await cell(D, 'Tên siêu thị');
   await prompt(D, 'Siêu thị 911 Bình Thạnh', 'Lưu');
   await D.waitForTimeout(1200);
-  check('Phó quản lý sửa được cài đặt siêu thị (máy chủ cho phép)', (await fsGet('stores/911'))?.fields?.name?.stringValue === 'Siêu thị 911 Bình Thạnh');
+  check('Nhân viên uỷ quyền sửa được cài đặt siêu thị (máy chủ cho phép)', (await fsGet('stores/911'))?.fields?.name?.stringValue === 'Siêu thị 911 Bình Thạnh');
 
   await browser.close();
 

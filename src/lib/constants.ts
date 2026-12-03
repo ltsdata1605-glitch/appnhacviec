@@ -79,7 +79,7 @@ export const POST_CATEGORIES: { key: PostCategory; label: string; icon: string; 
 export const PERMISSION_LABEL: { key: 'deputy' | 'assign' | 'library' | 'review' | 'approve' | 'cash' | 'sales'; label: string; desc: string }[] = [
   {
     key: 'deputy',
-    label: 'Phó quản lý (quyền như quản lý)',
+    label: 'Nhân viên uỷ quyền (quyền như quản lý)',
     desc: 'Làm được mọi việc của quản lý: phân công 8NTTT, khu vực, cài đặt siêu thị, nhân sự, cấp quyền, giao việc, chấm báo cáo… Không duyệt, sửa tài khoản quản lý.',
   },
   { key: 'assign', label: 'Giao việc nhóm, toàn siêu thị', desc: 'Giao việc cho nhóm, PG, toàn siêu thị, việc lặp lại và tạo điểm danh. Ai cũng giao được việc cá nhân.' },

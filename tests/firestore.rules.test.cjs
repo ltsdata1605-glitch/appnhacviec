@@ -258,16 +258,16 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('QL ngắt kết nối máy in', assertSucceeds(updateDoc(doc(mgr, 'printers/p1'), { paired: false, pairGen: deleteField(), publicKey: deleteField(), updatedAt: now })));
   await t('Ngắt kết nối xong, cầu nối mất quyền ngay', assertFails(getDocs(query(collection(br, 'printJobs'), where('printerId', '==', 'p1'), where('status', '==', 'queued')))));
 
-  // Phó quản lý: làm mọi việc như quản lý trong kho của mình
+  // Nhân viên uỷ quyền: làm mọi việc như quản lý trong kho của mình
   const dep = as('dep'), dep2 = as('dep2');
-  await t('Phó quản lý phân công khu vực 8NTTT', assertSucceeds(updateDoc(doc(dep, 'areas/a1'), { ownerUid: 'thungan', ownerSince: today })));
-  await t('Phó quản lý tạo khu vực', assertSucceeds(setDoc(doc(dep, 'areas/a9'), { storeCode: '1234', name: 'Tủ phone', active: true, criteria: ['Sạch'], order: 9 })));
-  await t('Phó quản lý sửa cài đặt siêu thị', assertSucceeds(updateDoc(doc(dep, 'stores/1234'), { deadline: '20:00' })));
-  await t('Phó quản lý cấp quyền cho nhân viên', assertSucceeds(updateDoc(doc(dep, 'users/kho'), { permissions: { review: true }, updatedAt: now })));
-  await t('Phó quản lý không sửa tài khoản quản lý', assertFails(updateDoc(doc(dep, 'users/mgr'), { permissions: { review: true } })));
-  await t('Phó quản lý không tự sửa quyền của mình', assertFails(updateDoc(doc(dep, 'users/dep'), { permissions: { deputy: true, approve: true } })));
-  await t('Phó quản lý xem mọi việc riêng trong kho', assertSucceeds(getDoc(doc(dep, 'tasks/p1'))));
-  await t('Phó quản lý kho khác không phân công khu vực kho này', assertFails(updateDoc(doc(dep2, 'areas/a1'), { ownerUid: 'kho' })));
+  await t('NV uỷ quyền phân công khu vực 8NTTT', assertSucceeds(updateDoc(doc(dep, 'areas/a1'), { ownerUid: 'thungan', ownerSince: today })));
+  await t('NV uỷ quyền tạo khu vực', assertSucceeds(setDoc(doc(dep, 'areas/a9'), { storeCode: '1234', name: 'Tủ phone', active: true, criteria: ['Sạch'], order: 9 })));
+  await t('NV uỷ quyền sửa cài đặt siêu thị', assertSucceeds(updateDoc(doc(dep, 'stores/1234'), { deadline: '20:00' })));
+  await t('NV uỷ quyền cấp quyền cho nhân viên', assertSucceeds(updateDoc(doc(dep, 'users/kho'), { permissions: { review: true }, updatedAt: now })));
+  await t('NV uỷ quyền không sửa tài khoản quản lý', assertFails(updateDoc(doc(dep, 'users/mgr'), { permissions: { review: true } })));
+  await t('NV uỷ quyền không tự sửa quyền của mình', assertFails(updateDoc(doc(dep, 'users/dep'), { permissions: { deputy: true, approve: true } })));
+  await t('NV uỷ quyền xem mọi việc riêng trong kho', assertSucceeds(getDoc(doc(dep, 'tasks/p1'))));
+  await t('NV uỷ quyền kho khác không phân công khu vực kho này', assertFails(updateDoc(doc(dep2, 'areas/a1'), { ownerUid: 'kho' })));
   await t('NV thường không phân công khu vực', assertFails(updateDoc(doc(thungan, 'areas/a1'), { ownerUid: 'thungan' })));
 
   // Mẫu việc hay dùng
