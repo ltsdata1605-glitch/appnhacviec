@@ -45,6 +45,7 @@ async function fsQuery(collection, field, value) {
 }
 
 const users = {};
+let rcLink = '';
 async function main() {
   const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
 
@@ -224,6 +225,22 @@ async function main() {
     await page.goto(BASE);
     await page.waitForTimeout(2500);
     check('Máy tính: không chặn', (await page.locator('.install-gate').count()) === 0);
+    await ctx.close();
+  }
+  for (const [label, ua] of [
+    ['Safari', UA],
+    ['Zalo', UA.replace('Safari/604.1', 'Zalo iOS/631')],
+  ]) {
+    const ctx = await browser.newContext({ viewport: { width: 430, height: 932 }, isMobile: true, hasTouch: true, userAgent: ua, locale: 'vi-VN', permissions: ['clipboard-read', 'clipboard-write'] });
+    const page = await ctx.newPage();
+    await page.goto(`${BASE}/?open=rollcall:abc123`);
+    await page.waitForTimeout(2500);
+    if (label === 'Safari') check('Link điểm danh mở bằng Safari: vào thẳng (không bắt cài app trước), hiện đăng nhập', (await page.locator('.install-gate').count()) === 0 && (await page.getByText('Tiếp tục với Google').count()) === 1);
+    else {
+      await page.getByText('Chép link').first().click().catch(() => {});
+      const clipZ = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '');
+      check('Link điểm danh mở trong Zalo: hướng dẫn mở Safari, chép nguyên link điểm danh', (await page.locator('.install-gate').count()) === 1 && clipZ.includes('?open=rollcall:abc123'), clipZ);
+    }
     await ctx.close();
   }
 
@@ -482,6 +499,14 @@ async function main() {
   await ed.locator('input[placeholder="Tiêu đề công việc"]').fill('Kiểm tra giá kệ');
   await ed.locator('.cell', { hasText: 'Nhân viên' }).first().click();
   await A.waitForTimeout(600);
+  // Chọn cả nhóm một lần
+  await sheet(A).locator('.pick-groups .chip', { hasText: 'Tất cả' }).click();
+  const allCount = await sheet(A).locator('.pick-count').innerText().catch(() => '');
+  check('Chọn người: chọn "Tất cả" một lần', /Đã chọn [3-9]/.test(allCount), allCount);
+  await sheet(A).locator('.pick-groups .chip', { hasText: 'Tất cả' }).click();
+  await sheet(A).locator('.pick-groups .chip', { hasText: 'PG' }).click();
+  check('Chọn người: chọn cả nhóm PG', (await sheet(A).locator('.pick-count').innerText().catch(() => '')) === 'Đã chọn 1' && (await sheet(A).locator('.section-head .action', { hasText: 'Bỏ chọn nhóm' }).count()) === 1);
+  await sheet(A).locator('.pick-groups .chip', { hasText: 'PG' }).click();
   await sheet(A).locator('.cell', { hasText: 'Nguyễn Thị Hoa' }).first().click();
   await sheetDone(A);
   await ed.locator('.due-chips .chip', { hasText: 'Sáng mai 9:00' }).click();
@@ -1045,6 +1070,11 @@ async function main() {
   await tap(A, '.btn', 'Chép danh sách');
   const rcClip = await A.evaluate(() => navigator.clipboard.readText()).catch(() => '');
   check('Chép danh sách chưa xong để gửi Zalo (gồm cả quản lý)', rcClip.includes('Chưa hoàn tất 2/2') && rcClip.includes('Nguyễn Thị Hoa') && rcClip.includes('Lê Trường Sơn'), rcClip.split('\n')[2]);
+  check('Danh sách chưa xong kèm link bấm vào là điểm danh', rcClip.includes(`/?open=rollcall:${rcId}`));
+  await vis(A, '.btn', 'Gửi link điểm danh').first().click();
+  await A.waitForTimeout(500);
+  rcLink = (await A.evaluate(() => navigator.clipboard.readText()).catch(() => '')).match(/https?:\/\/\S+/)?.[0] || '';
+  check('Nút "Gửi link điểm danh": chép link mở thẳng điểm danh', rcLink.endsWith(`/?open=rollcall:${rcId}`) && (await has(A, 'Đã chép link')), rcLink);
   await vis(A, '.cell', 'Nguyễn Thị Hoa').first().click();
   await A.waitForTimeout(400);
   await action(A, 'Nhắc Nguyễn Thị Hoa');
@@ -1442,6 +1472,11 @@ async function main() {
     same.length === 1 && same[0].fields.counts.mapValue.fields['500000'].integerValue === '7',
     same.map((x) => x.fields.total.integerValue).join(', ') || '0 phiếu',
   );
+
+  sec('12b. Link điểm danh gửi qua Zalo');
+  await C.goto(rcLink);
+  check('Bấm link: mở app vào thẳng màn điểm danh', (await has(C, 'Thay POSM tháng 12', 12000)) && (await C.locator('.rc-item').filter({ visible: true }).count()) > 0);
+  check('Link được xoá khỏi địa chỉ sau khi mở (mở lại app không bị nhảy vào điểm danh)', !C.url().includes('open='));
 
   sec('13. Kênh dữ liệu trực tiếp bị treo khi mở app (wifi cửa hàng chặn)');
   // Chặn kênh nhận dữ liệu liên tục của Firestore, xoá hồ sơ lưu tạm (như máy mới đăng nhập) rồi mở app:

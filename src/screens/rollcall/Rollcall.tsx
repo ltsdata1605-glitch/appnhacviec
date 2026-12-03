@@ -29,6 +29,7 @@ import {
   rollcallStats,
 } from '../../lib/rollcall';
 import { shareText } from '../../lib/cashExport';
+import { appLink } from '../../lib/deepLink';
 import { matches } from '../../lib/text';
 import { REMIND_OPTIONS } from '../../lib/constants';
 import { addDays, dueLabel, fromInputs, friendly, now, vnDate, vnTime } from '../../lib/time';
@@ -256,6 +257,15 @@ export function RollcallDetailScreen({ id }: { id: string }) {
     }
   };
 
+  // Link bấm vào là mở thẳng điểm danh này (gửi vào nhóm Zalo thay vì nhắc mọi người tự vào app)
+  const shareLink = async () => {
+    const link = appLink(`rollcall:${r.id}`);
+    const due = r.dueAt ? `Hạn: ${dueLabel(r.dueAt)}` : '';
+    const text = [`📋 Điểm danh: ${r.title}`, due, `👉 Bấm vào link để điểm danh ngay: ${link}`].filter(Boolean).join('\n');
+    const res = await shareText(text);
+    if (res === 'copied') ui.toast({ text: 'Đã chép link, dán vào nhóm Zalo', icon: 'link', color: 'green' });
+  };
+
   const more = async () => {
     const v = await ui.actions(
       [
@@ -315,6 +325,12 @@ export function RollcallDetailScreen({ id }: { id: string }) {
             Đã đóng {r.closedByName ? `bởi ${r.closedByName} ` : ''}lúc {vnTime(r.closedAt)} · {friendly(r.closedAt)}
           </div>
         ) : null}
+        {!r.closed && (
+          <button className="btn tinted block mt12 rc-share" onClick={shareLink}>
+            <Icon name="link" size={18} stroke={2.2} />
+            Gửi link điểm danh vào nhóm Zalo
+          </button>
+        )}
         {r.body && (
           <div className="t-body mt12" style={{ userSelect: 'text' }}>
             <Linkified text={r.body} />
@@ -464,7 +480,7 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
   };
 
   const copyList = async () => {
-    const text = notDoneText(r, notDone, targets.length, groupOf);
+    const text = notDoneText(r, notDone, targets.length, groupOf, appLink(`rollcall:${r.id}`));
     const res = await shareText(text);
     if (res === 'copied') ui.toast({ text: 'Đã chép danh sách chưa xong', icon: 'copy', color: 'green' });
   };

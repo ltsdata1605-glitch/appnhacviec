@@ -117,6 +117,15 @@ export function PersonPicker({
     }
     setSel((s) => (s.includes(uid) ? s.filter((x) => x !== uid) : [...s, uid]));
   };
+  // Chọn / bỏ chọn cả nhóm một lần (Quản lý, Nhân viên AIO, PG hoặc tất cả)
+  const allGroups = useMemo(() => {
+    const m = new Map<string, string[]>();
+    people.forEach((p) => m.set(ROLE_LABEL[p.role], [...(m.get(ROLE_LABEL[p.role]) || []), p.uid]));
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'vi'));
+  }, [people]);
+  const allIn = (uids: string[]) => uids.length > 0 && uids.every((u) => sel.includes(u));
+  const toggleMany = (uids: string[]) =>
+    setSel((s) => (uids.every((u) => s.includes(u)) ? s.filter((x) => !uids.includes(x)) : [...new Set([...s, ...uids])]));
   return (
     <>
       <SheetHead
@@ -136,6 +145,20 @@ export function PersonPicker({
         <div style={{ padding: '4px 16px 0' }}>
           <SearchBar value={q} onChange={setQ} placeholder="Tìm theo tên, nhóm, hãng" />
         </div>
+        {multi && people.length > 1 && (
+          <div className="pick-groups" role="group" aria-label="Chọn cả nhóm">
+            <button className={`chip${allIn(people.map((p) => p.uid)) ? ' on' : ''}`} onClick={() => toggleMany(people.map((p) => p.uid))}>
+              Tất cả ({people.length})
+            </button>
+            {allGroups.length > 1 &&
+              allGroups.map(([g, uids]) => (
+                <button key={g} className={`chip${allIn(uids) ? ' on' : ''}`} onClick={() => toggleMany(uids)}>
+                  {g} ({uids.length})
+                </button>
+              ))}
+            {sel.length > 0 && <span className="pick-count">Đã chọn {sel.length}</span>}
+          </div>
+        )}
         {allowNone && !multi && (
           <Section>
             <Group>
@@ -151,7 +174,13 @@ export function PersonPicker({
           </Section>
         )}
         {groups.map(([g, ps]) => (
-          <Section key={g} title={g} small>
+          <Section
+            key={g}
+            title={g}
+            small
+            action={multi ? (allIn(ps.map((p) => p.uid)) ? 'Bỏ chọn nhóm' : 'Chọn cả nhóm') : undefined}
+            onAction={multi ? () => toggleMany(ps.map((p) => p.uid)) : undefined}
+          >
             <Group>
               {ps.map((p) => (
                 <Cell

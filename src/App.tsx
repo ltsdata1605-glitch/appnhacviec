@@ -6,6 +6,7 @@ import { Stack, type StackHandle } from './ui/Nav';
 import { Icon, type IconName } from './ui/Icon';
 import { Launch } from './ui/Launch';
 import { InstallGate, needsInstall } from './ui/InstallGate';
+import { capturePendingOpen, quickOpen, takePendingOpen } from './lib/deepLink';
 import { PushFirstRun } from './screens/shared';
 import { LoginScreen } from './screens/auth/Login';
 import { OnboardingScreen, StatusScreen } from './screens/auth/Onboarding';
@@ -29,9 +30,13 @@ import { NotificationCenter } from './screens/notify/Notifications';
 
 type TabKey = 'home' | 'tasks' | 'sales' | 'library' | 'people';
 
+// Link mở thẳng (?open=…) được ghi nhớ ngay khi tải trang, giữ qua bước đăng nhập Google
+capturePendingOpen();
+
 export function App() {
-  // iPhone, iPad mở bằng trình duyệt: bắt buộc thêm vào Màn hình chính trước, kể cả trước khi đăng nhập
-  if (needsInstall()) return <InstallGate />;
+  // iPhone, iPad mở bằng trình duyệt: bắt buộc thêm vào Màn hình chính trước, kể cả trước khi đăng nhập.
+  // Ngoại lệ: bấm link điểm danh mở bằng Safari thì vào thẳng để điểm danh nhanh.
+  if (needsInstall() && !quickOpen()) return <InstallGate />;
   return <AppMain />;
 }
 
@@ -177,14 +182,10 @@ function Main() {
     [manager],
   );
 
-  // Mở từ thông báo đẩy
+  // Mở từ thông báo đẩy hoặc từ link gửi qua Zalo (?open=rollcall:…)
   useEffect(() => {
-    const q = new URLSearchParams(location.search);
-    const link = q.get('open');
-    if (link) {
-      setTimeout(() => openLink(link), 300);
-      history.replaceState(null, '', location.pathname);
-    }
+    const link = takePendingOpen();
+    if (link) setTimeout(() => openLink(link), 300);
     const onMsg = (e: MessageEvent) => {
       if (e.data?.type === 'open' && e.data.link) openLink(e.data.link);
     };

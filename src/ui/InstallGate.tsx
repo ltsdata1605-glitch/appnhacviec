@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import { AppIcon } from './AppIcon';
 import { Icon, type IconName } from './Icon';
+import { peekPendingOpen } from '../lib/deepLink';
 
 export function isIOSDevice(): boolean {
   return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -60,7 +61,8 @@ export function InstallGate() {
   const ua = navigator.userAgent;
   const { inApp, other } = browserOf(ua);
   const [copied, setCopied] = useState(false);
-  const link = `${location.origin}/`;
+  // Đang mở link điểm danh trong Zalo: chép nguyên link để mở bằng Safari là vào thẳng điểm danh
+  const link = peekPendingOpen() ? location.href : `${location.origin}/`;
 
   // Trang đang mở trong Safari: nếu người dùng đã thêm app, khi mở lại từ Màn hình chính sẽ vào thẳng app
   useEffect(() => {

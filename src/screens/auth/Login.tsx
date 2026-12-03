@@ -6,6 +6,7 @@ import { AppIcon } from '../../ui/AppIcon';
 import { Group, Section, Cell } from '../../ui/controls';
 import { APP_NAME } from '../../lib/constants';
 import { InstallGuide, isIOS, isStandalone } from '../shared';
+import { chromeIntent, inAppBrowser } from '../../lib/deepLink';
 
 function GoogleG() {
   return (
@@ -22,6 +23,8 @@ export function LoginScreen() {
   const ui = useUI();
   const [busy, setBusy] = useState(false);
   const demo = api().mode === 'demo';
+  // Android mở link trong Zalo, Facebook…: Google không cho đăng nhập ở trình duyệt này → mở bằng Chrome
+  const androidInApp = /Android/i.test(navigator.userAgent) ? inAppBrowser() : null;
 
   const signIn = async () => {
     setBusy(true);
@@ -57,6 +60,16 @@ export function LoginScreen() {
             <DemoPersonas />
           ) : (
             <div style={{ padding: '32px 24px 0' }}>
+              {androidInApp && (
+                <div className="notice" role="alert" style={{ marginBottom: 12 }}>
+                  <div className="t-sub">
+                    Bạn đang mở trong {androidInApp}. Google không cho đăng nhập ở đây.
+                    <button className="btn block mt12" onClick={() => (location.href = chromeIntent())}>
+                      Mở bằng Chrome
+                    </button>
+                  </div>
+                </div>
+              )}
               <button className="btn block dark" onClick={signIn} disabled={busy} style={{ gap: 10 }}>
                 {busy ? <span className="spinner" style={{ borderTopColor: 'var(--bg-2)' }} /> : <GoogleG />}
                 Tiếp tục với Google

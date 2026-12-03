@@ -3017,3 +3017,39 @@ body,
 .launch.out .launch-actions {
   display: none;
 }
+
+/* Laptop, máy tính bảng ngang: khung soạn (giao việc, bàn giao, chọn người…) và bảng chọn thao tác
+   nằm giữa, rộng bằng khung app (560px) thay vì bung hết chiều ngang cửa sổ */
+@media (min-width: 700px) {
+  .sheet {
+    left: calc(50% - 300px);
+    right: calc(50% - 300px);
+    top: max(24px, calc(var(--safe-top) + 12px));
+    border-radius: 28px 28px 0 0;
+  }
+  .sheet.auto {
+    max-height: calc(100% - 48px);
+  }
+  .action-wrap {
+    align-items: center;
+  }
+  .action-wrap > * {
+    width: 100%;
+    max-width: 480px;
+  }
+}
+
+/* Chọn người: chọn cả nhóm một lần */
+.pick-groups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px 0;
+}
+.pick-count {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tint);
+  margin-left: auto;
+}
