@@ -25,6 +25,8 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
     await u('other', { role: 'staff', department: 'Kho', storeCode: '5678' });
     await u('mgr2', { role: 'manager', storeCode: '5678' });
     await u('pend', { role: 'staff', status: 'pending' });
+    await u('dep', { role: 'staff', permissions: { deputy: true } });
+    await u('dep2', { role: 'staff', permissions: { deputy: true }, storeCode: '5678' });
     await setDoc(doc(db, 'areas/a1'), { storeCode: '1234', name: 'Kho', ownerUid: 'kho', active: true });
     await setDoc(doc(db, 'tasks/p1'), { storeCode: '1234', shared: false, scope: 'personal', assigneeUid: 'kho', title: 'Riêng Kho', status: 'open', createdBy: 'mgr', createdAt: now, activity: [] });
     await setDoc(doc(db, 'tasks/d1'), { storeCode: '1234', shared: true, scope: 'department', department: 'Kho', title: 'Bộ phận Kho', status: 'open', createdBy: 'mgr', createdAt: now, activity: [] });
@@ -255,6 +257,18 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('Người in xoá lệnh đã xong', assertSucceeds(deleteDoc(doc(kho, 'printJobs/j1'))));
   await t('QL ngắt kết nối máy in', assertSucceeds(updateDoc(doc(mgr, 'printers/p1'), { paired: false, pairGen: deleteField(), publicKey: deleteField(), updatedAt: now })));
   await t('Ngắt kết nối xong, cầu nối mất quyền ngay', assertFails(getDocs(query(collection(br, 'printJobs'), where('printerId', '==', 'p1'), where('status', '==', 'queued')))));
+
+  // Phó quản lý: làm mọi việc như quản lý trong kho của mình
+  const dep = as('dep'), dep2 = as('dep2');
+  await t('Phó quản lý phân công khu vực 8NTTT', assertSucceeds(updateDoc(doc(dep, 'areas/a1'), { ownerUid: 'thungan', ownerSince: today })));
+  await t('Phó quản lý tạo khu vực', assertSucceeds(setDoc(doc(dep, 'areas/a9'), { storeCode: '1234', name: 'Tủ phone', active: true, criteria: ['Sạch'], order: 9 })));
+  await t('Phó quản lý sửa cài đặt siêu thị', assertSucceeds(updateDoc(doc(dep, 'stores/1234'), { deadline: '20:00' })));
+  await t('Phó quản lý cấp quyền cho nhân viên', assertSucceeds(updateDoc(doc(dep, 'users/kho'), { permissions: { review: true }, updatedAt: now })));
+  await t('Phó quản lý không sửa tài khoản quản lý', assertFails(updateDoc(doc(dep, 'users/mgr'), { permissions: { review: true } })));
+  await t('Phó quản lý không tự sửa quyền của mình', assertFails(updateDoc(doc(dep, 'users/dep'), { permissions: { deputy: true, approve: true } })));
+  await t('Phó quản lý xem mọi việc riêng trong kho', assertSucceeds(getDoc(doc(dep, 'tasks/p1'))));
+  await t('Phó quản lý kho khác không phân công khu vực kho này', assertFails(updateDoc(doc(dep2, 'areas/a1'), { ownerUid: 'kho' })));
+  await t('NV thường không phân công khu vực', assertFails(updateDoc(doc(thungan, 'areas/a1'), { ownerUid: 'thungan' })));
 
   // Mẫu việc hay dùng
   const preset = { storeCode: '1234', title: 'Nhận hàng', scope: 'personal', priority: 'normal', checklist: [], requirePhoto: false, requireApproval: false, completionMode: 'any', createdAt: now };

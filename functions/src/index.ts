@@ -215,6 +215,9 @@ export const onNotificationCreated = onDocumentCreated('notifications/{id}', asy
 // ======================================================================
 // 2. Đăng ký mới, chuyển kho
 // ======================================================================
+/** Quản lý của kho, hoặc nhân viên được cấp quyền Phó quản lý */
+const isMgr = (u: User) => u.role === 'manager' || !!u.permissions?.deputy;
+
 async function approversOf(storeCode: string, role: string): Promise<string[]> {
   if (role === 'manager') {
     const admins = await db.collection('admins').get();
@@ -228,7 +231,7 @@ async function approversOf(storeCode: string, role: string): Promise<string[]> {
     return out;
   }
   const list = await members(storeCode);
-  return list.filter((u) => u.role === 'manager' || u.permissions?.approve).map((u) => u.uid);
+  return list.filter((u) => isMgr(u) || u.permissions?.approve).map((u) => u.uid);
 }
 
 export const onUserWritten = onDocumentWritten('users/{uid}', async (event) => {
@@ -373,7 +376,7 @@ async function taskReminders(now: number) {
     }
     const esc = (store?.escalateMinutes || 30) * 60000;
     if (!r.escalated && now >= t.dueAt + esc) {
-      const managers = list.filter((u) => u.role === 'manager').map((u) => u.uid);
+      const managers = list.filter(isMgr).map((u) => u.uid);
       const who = t.scope === 'personal' ? list.find((u) => u.uid === t.assigneeUid)?.fullName || '' : `${actors.length} người`;
       await createNotes(managers, t.storeCode, { title: 'Việc quá hạn', body: `${t.title} · ${who} · quá hạn ${Math.round((now - t.dueAt) / 60000)} phút`, link: `task:${t.id}`, level: 'high' });
       patch['reminded.escalated'] = true;
@@ -576,7 +579,7 @@ async function rollcallReminders(now: number) {
     if (!rm.due && now >= r.dueAt) {
       await createNotes(pending.map((u) => u.uid), r.storeCode, { title: 'Đã hết hạn điểm danh', body: `${r.title} — bạn chưa hoàn tất`, link: `rollcall:${doc.id}`, level: 'urgent' });
       // Báo cáo khi hết hạn: người phụ trách + người tạo; chưa chọn người phụ trách thì người tạo + quản lý
-      const leads = r.owners?.length ? [...r.owners, r.createdBy] : [r.createdBy, ...list.filter((u) => u.role === 'manager').map((u) => u.uid)];
+      const leads = r.owners?.length ? [...r.owners, r.createdBy] : [r.createdBy, ...list.filter(isMgr).map((u) => u.uid)];
       if (pending.length)
         await createNotes([...new Set(leads)], r.storeCode, {
           title: `Hết hạn: ${pending.length}/${targets.length} người chưa điểm danh`,
@@ -665,7 +668,7 @@ async function storeRoutines(now: number) {
       }
     }
     if (deadlineHit && redo.length) {
-      const managers = list.filter((u) => u.role === 'manager' || u.permissions?.review).map((u) => u.uid);
+      const managers = list.filter((u) => isMgr(u) || u.permissions?.review).map((u) => u.uid);
       await createNotes(managers, store.code, {
         title: `${redo.length} khu vực không đạt chưa chụp lại`,
         body: redo.map((r) => `${list.find((u) => u.uid === r.uid)?.fullName || '?'} (${r.areaName})`).slice(0, 8).join(', '),
@@ -679,7 +682,7 @@ async function storeRoutines(now: number) {
       }
     }
     if (deadlineHit && missing.length) {
-      const managers = list.filter((u) => u.role === 'manager' || u.permissions?.review).map((u) => u.uid);
+      const managers = list.filter((u) => isMgr(u) || u.permissions?.review).map((u) => u.uid);
       const names = missing.map((m) => `${list.find((u) => u.uid === m.uid)?.fullName || '?'} (${m.area.name})`);
       await createNotes(managers, store.code, {
         title: `${missing.length} khu vực quá giờ chưa báo cáo`,

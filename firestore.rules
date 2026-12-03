@@ -18,7 +18,11 @@ service cloud.firestore {
     function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
     function active() { return hasProfile() && me().status == 'active'; }
     function inStore(s) { return isAdmin() || (active() && me().storeCode == s); }
-    function isManagerOf(s) { return isAdmin() || (active() && me().storeCode == s && me().role == 'manager'); }
+    // Quản lý của kho, hoặc nhân viên được cấp quyền Phó quản lý (như quản lý)
+    function isManagerOf(s) {
+      return isAdmin() || (active() && me().storeCode == s
+        && (me().role == 'manager' || me().get('permissions', {}).get('deputy', false) == true));
+    }
     function can(s, p) {
       return isManagerOf(s) || (active() && me().storeCode == s && me().get('permissions', {}).get(p, false) == true);
     }

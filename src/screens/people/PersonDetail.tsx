@@ -189,9 +189,17 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
       )}
 
       {editable && u.role !== 'manager' && u.status === 'active' && (
-        <Section title="Quyền bổ sung" small footer="Dành cho trưởng ca, phó quản lý. Quản lý luôn có đủ quyền.">
+        <Section
+          title="Quyền bổ sung"
+          small
+          footer={
+            u.permissions?.deputy
+              ? 'Đang là Phó quản lý: có đủ mọi quyền như quản lý, các quyền lẻ bên dưới không cần bật riêng.'
+              : 'Dành cho trưởng ca, phó quản lý. Bật "Phó quản lý" để người này làm mọi việc như quản lý. Quản lý luôn có đủ quyền.'
+          }
+        >
           <Group>
-            {PERMISSION_LABEL.map((p) => (
+            {PERMISSION_LABEL.filter((p) => p.key === 'deputy' || !u.permissions?.deputy).map((p) => (
               <Cell key={p.key} title={p.label} sub={p.desc} trailing={<Switch checked={!!u.permissions?.[p.key]} onChange={(v) => togglePerm(p.key, v)} label={p.label} />} />
             ))}
           </Group>

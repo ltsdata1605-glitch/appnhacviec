@@ -76,7 +76,12 @@ export const POST_CATEGORIES: { key: PostCategory; label: string; icon: string; 
   { key: 'forms', label: 'Biểu mẫu', icon: 'paperclip', color: 'gray' },
 ];
 
-export const PERMISSION_LABEL: { key: 'assign' | 'library' | 'review' | 'approve' | 'cash' | 'sales'; label: string; desc: string }[] = [
+export const PERMISSION_LABEL: { key: 'deputy' | 'assign' | 'library' | 'review' | 'approve' | 'cash' | 'sales'; label: string; desc: string }[] = [
+  {
+    key: 'deputy',
+    label: 'Phó quản lý (quyền như quản lý)',
+    desc: 'Làm được mọi việc của quản lý: phân công 8NTTT, khu vực, cài đặt siêu thị, nhân sự, cấp quyền, giao việc, chấm báo cáo… Không duyệt, sửa tài khoản quản lý.',
+  },
   { key: 'assign', label: 'Giao việc nhóm, toàn siêu thị', desc: 'Giao việc cho nhóm, PG, toàn siêu thị, việc lặp lại và tạo điểm danh. Ai cũng giao được việc cá nhân.' },
   { key: 'cash', label: 'Xem kiểm quỹ toàn kho', desc: 'Xem lịch sử kiểm quỹ của mọi người trong kho' },
   { key: 'sales', label: 'Xem khai thác toàn kho', desc: 'Xem báo cáo khai thác, thống kê và xếp hạng của mọi người trong kho' },

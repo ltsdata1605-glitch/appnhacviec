@@ -9,7 +9,9 @@ service firebase.storage {
       return signedIn() && firestore.exists(/databases/(default)/documents/admins/$(request.auth.token.email.lower()));
     }
     function inStore(s) { return isAdmin() || (signedIn() && user().status == 'active' && user().storeCode == s); }
-    function isManagerOf(s) { return isAdmin() || (inStore(s) && user().role == 'manager'); }
+    function isManagerOf(s) {
+      return isAdmin() || (inStore(s) && (user().role == 'manager' || user().get('permissions', {}).get('deputy', false) == true));
+    }
     function can(s, p) { return isManagerOf(s) || (inStore(s) && user().get('permissions', {}).get(p, false) == true); }
     function jpeg(maxMb) {
       return request.resource.size < maxMb * 1024 * 1024 && request.resource.contentType == 'image/jpeg';

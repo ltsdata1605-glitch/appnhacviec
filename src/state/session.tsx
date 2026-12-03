@@ -179,7 +179,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Session>(() => {
     const viewingOther = isAdmin && !!viewStore && viewStore !== profile?.storeCode;
-    const isManager = isAdmin || (!!profile && active && profile.role === 'manager');
+    // Phó quản lý (nhân viên được cấp quyền "như quản lý") dùng app như quản lý
+    const isManager = isAdmin || (!!profile && active && (profile.role === 'manager' || !!profile.permissions?.deputy));
     return {
       ready: authReady,
       auth,
