@@ -32,7 +32,7 @@ export type PushResult = 'granted' | 'denied' | 'unsupported' | 'error';
 export interface Backend {
   mode: 'firebase' | 'demo';
   onAuth(cb: (u: AuthUser | null) => void): () => void;
-  signIn(opts?: { demoUid?: string }): Promise<void>;
+  signIn(opts?: { demoUid?: string; popup?: boolean }): Promise<void>; // popup: mở cửa sổ đăng nhập thay vì chuyển trang
   signOut(): Promise<void>;
   isAdmin(user: AuthUser): Promise<boolean>;
   /** Kết nối lại với máy chủ (mạng treo sau khi app ở nền) */

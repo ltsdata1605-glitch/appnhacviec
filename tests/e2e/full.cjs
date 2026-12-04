@@ -232,6 +232,11 @@ async function main() {
     await page.goto(BASE);
     await page.waitForTimeout(2500);
     check('Máy tính: không chặn', (await page.locator('.install-gate').count()) === 0);
+    // Lần đăng nhập Google trước không xong: màn đăng nhập báo lý do, cách khắc phục, mã lỗi
+    await page.evaluate(() => localStorage.setItem('nv-auth-problem', JSON.stringify({ code: 'no-result', at: Date.now() })));
+    await page.reload();
+    await page.getByText('Thử lại với Google').waitFor({ timeout: 10000 }).catch(() => {});
+    check('Đăng nhập chưa xong: báo lý do, cách khắc phục và mã lỗi', (await page.getByText('App chưa nhận được kết quả đăng nhập từ Google').count()) === 1 && (await page.getByText('Mã: no-result').count()) === 1 && (await page.getByText('Đừng bấm dấu X', { exact: false }).count()) === 1);
     await ctx.close();
   }
   for (const [label, ua] of [

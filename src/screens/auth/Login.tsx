@@ -7,6 +7,7 @@ import { Group, Section, Cell } from '../../ui/controls';
 import { APP_NAME } from '../../lib/constants';
 import { InstallGuide, isIOS, isStandalone } from '../shared';
 import { chromeIntent, inAppBrowser } from '../../lib/deepLink';
+import { authProblemText, recentAuthProblem, saveAuthProblem, type AuthProblem } from '../../lib/authProblem';
 
 function GoogleG() {
   return (
@@ -23,16 +24,24 @@ export function LoginScreen() {
   const ui = useUI();
   const [busy, setBusy] = useState(false);
   const demo = api().mode === 'demo';
+  // Lần đăng nhập vừa rồi không xong: báo lý do và cách khắc phục
+  const [problem, setProblem] = useState<AuthProblem | null>(() => (demo ? null : recentAuthProblem()));
+  const info = problem ? authProblemText(problem.code) : null;
   // Android mở link trong Zalo, Facebook…: Google không cho đăng nhập ở trình duyệt này → mở bằng Chrome
   const androidInApp = /Android/i.test(navigator.userAgent) ? inAppBrowser() : null;
 
-  const signIn = async () => {
+  // popup: mở trang Google trong cửa sổ riêng (cách dự phòng khi chuyển trang trên iPhone không quay về được)
+  const signIn = async (popup = false) => {
     setBusy(true);
+    setProblem(null);
     try {
-      await api().signIn();
+      await api().signIn(popup ? { popup: true } : undefined);
     } catch (e) {
-      const msg = String((e as Error)?.message || e);
-      if (!/popup-closed|cancelled/i.test(msg)) ui.alert({ title: 'Không đăng nhập được', message: 'Kiểm tra kết nối mạng rồi thử lại.' });
+      const code = String((e as { code?: string })?.code || (e as Error)?.message || e);
+      if (!/popup-closed|cancelled/i.test(code)) {
+        saveAuthProblem(code);
+        setProblem(recentAuthProblem());
+      }
     } finally {
       setBusy(false);
     }
@@ -70,10 +79,30 @@ export function LoginScreen() {
                   </div>
                 </div>
               )}
-              <button className="btn block dark" onClick={signIn} disabled={busy} style={{ gap: 10 }}>
+              {info && problem && (
+                <div className="notice auth-problem" role="alert" style={{ marginBottom: 12, display: 'block' }}>
+                  <div className="t-sub semibold">{info.title}</div>
+                  <ul className="t-foot c2" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                    {info.tips.map((t) => (
+                      <li key={t} style={{ marginTop: 3 }}>
+                        {t}
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="t-cap2 c3" style={{ marginTop: 6 }}>
+                    Mã: {problem.code}
+                  </div>
+                </div>
+              )}
+              <button className="btn block dark" onClick={() => signIn()} disabled={busy} style={{ gap: 10 }}>
                 {busy ? <span className="spinner" style={{ borderTopColor: 'var(--bg-2)' }} /> : <GoogleG />}
-                Tiếp tục với Google
+                {problem ? 'Thử lại với Google' : 'Tiếp tục với Google'}
               </button>
+              {problem && isIOS() && (
+                <button className="btn block plain mt8" onClick={() => signIn(true)} disabled={busy}>
+                  Thử cách khác (mở cửa sổ đăng nhập riêng)
+                </button>
+              )}
               <div className="t-foot c2 center" style={{ marginTop: 14, padding: '0 12px' }}>
                 Dùng tài khoản Google cá nhân. Lần đầu đăng nhập, bạn sẽ khai báo chức vụ và mã kho để quản lý duyệt.
               </div>

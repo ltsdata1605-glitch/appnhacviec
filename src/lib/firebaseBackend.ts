@@ -39,6 +39,7 @@ import { getMessaging, getToken, isSupported } from 'firebase/messaging';
 import { firebaseConfig, isFieldOp, vapidKey, type Backend, type Where } from './backend';
 import type { AuthUser } from './types';
 import { uid as randomId } from './text';
+import { clearAuthProblem, saveAuthProblem } from './authProblem';
 
 function translate(value: unknown): unknown {
   if (isFieldOp(value)) {
@@ -269,24 +270,49 @@ export async function createFirebaseBackend(): Promise<Backend> {
 
   // Hoàn tất đăng nhập sau khi chuyển hướng (iPhone) — chỉ khi vừa bấm "Đăng nhập với Google"
   const REDIRECT_KEY = 'nv-auth-redirect';
+  const REDIRECT_AT = 'nv-auth-redirect-at'; // bản dự phòng: iPhone đôi khi xoá sessionStorage khi quay về từ trang Google
   let redirectPending = false;
+  let lostSession = false;
   try {
     redirectPending = sessionStorage.getItem(REDIRECT_KEY) === '1';
+    if (!redirectPending && Date.now() - Number(localStorage.getItem(REDIRECT_AT) || 0) < 10 * 60000) {
+      // Vừa bấm đăng nhập chưa tới 10 phút nhưng dấu trong phiên đã mất: khôi phục dấu "đang chờ kết quả" của Firebase
+      const fbKey = `firebase:pendingRedirect:${firebaseConfig.apiKey}:[DEFAULT]`;
+      if (sessionStorage.getItem(fbKey) === null) sessionStorage.setItem(fbKey, JSON.stringify('true'));
+      redirectPending = true;
+      lostSession = true;
+    }
   } catch {
     /* bỏ qua */
   }
-  // Có giới hạn 15 giây: trang xác thực của Google tải không xong thì vẫn mở app (về màn đăng nhập), không treo mãi
-  const redirectDone: Promise<void> = redirectPending
-    ? withTimeout(getRedirectResult(auth, browserPopupRedirectResolver), 15000)
-        .then(() => undefined)
-        .catch((e) => console.warn('redirect', e))
-        .finally(() => {
-          try {
-            sessionStorage.removeItem(REDIRECT_KEY);
-          } catch {
-            /* bỏ qua */
-          }
+  const clearRedirectMarks = () => {
+    try {
+      sessionStorage.removeItem(REDIRECT_KEY);
+      localStorage.removeItem(REDIRECT_AT);
+    } catch {
+      /* bỏ qua */
+    }
+  };
+  // Có giới hạn 15 giây: trang xác thực của Google tải không xong thì vẫn mở app (về màn đăng nhập), không treo mãi.
+  // Kết quả đến muộn vẫn được nhận (Firebase tự đăng nhập), lỗi thì ghi lại để màn đăng nhập báo rõ lý do.
+  const redirectResult = redirectPending
+    ? getRedirectResult(auth, browserPopupRedirectResolver).then(
+        (r) => {
+          if (r?.user) clearAuthProblem();
+          else if (!auth.currentUser) saveAuthProblem(lostSession ? 'lost-session' : 'no-result');
+        },
+        (e) => {
+          console.warn('redirect', e);
+          if (!auth.currentUser) saveAuthProblem((e as { code?: string })?.code || 'unknown');
+        },
+      )
+    : null;
+  const redirectDone: Promise<void> = redirectResult
+    ? withTimeout(redirectResult, 15000)
+        .then((v) => {
+          if (v === 'timeout' && !auth.currentUser) saveAuthProblem('timeout');
         })
+        .finally(clearRedirectMarks)
     : Promise.resolve();
 
   const toUser = (u: { uid: string; email: string | null; displayName: string | null; photoURL: string | null }): AuthUser => ({
@@ -308,7 +334,11 @@ export async function createFirebaseBackend(): Promise<Backend> {
       let off: () => void = () => {};
       let cancelled = false;
       const start = () => {
-        if (!cancelled) off = onAuthStateChanged(auth, (u) => cb(u ? toUser(u) : null));
+        if (!cancelled)
+          off = onAuthStateChanged(auth, (u) => {
+            if (u) clearAuthProblem();
+            cb(u ? toUser(u) : null);
+          });
       };
       if (redirectPending) void redirectDone.then(start);
       else start();
@@ -317,12 +347,14 @@ export async function createFirebaseBackend(): Promise<Backend> {
         off();
       };
     },
-    async signIn() {
+    async signIn(opts) {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
-      if (isIOS() || isStandalone()) {
+      clearAuthProblem();
+      if ((isIOS() || isStandalone()) && !opts?.popup) {
         try {
           sessionStorage.setItem(REDIRECT_KEY, '1');
+          localStorage.setItem(REDIRECT_AT, String(Date.now()));
         } catch {
           /* bỏ qua */
         }
