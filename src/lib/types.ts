@@ -172,6 +172,8 @@ export interface Task {
   note?: string;
   priority: Priority;
   dueAt?: number | null;
+  /** Việc hẹn giờ: đến lúc này mới hiện và báo cho người nhận (máy chủ báo xong thì xoá mốc này) */
+  showAt?: number | null;
   remindBefore?: number | null; // phút
   checklist: ChecklistItem[];
   requirePhoto: boolean;

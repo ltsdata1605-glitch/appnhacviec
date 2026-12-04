@@ -3132,3 +3132,16 @@ body,
   gap: 8px;
   color: var(--label);
 }
+
+/* Việc hẹn giờ: người nhận chưa thấy */
+.task-sched {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--purple, #af52de);
+  background: color-mix(in srgb, var(--purple, #af52de) 12%, transparent);
+}

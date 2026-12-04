@@ -6,3 +6,4 @@ export { cashText } from '../src/lib/cashExport';
 export * from '../src/lib/cashStats';
 export { parseQuick, dueChoices, dueFromKey, dueText } from '../src/lib/quickTask';
 export { workload } from '../src/lib/workload';
+export { scheduleShowAt } from '../src/lib/tasks';

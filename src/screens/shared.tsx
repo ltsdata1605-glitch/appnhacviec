@@ -7,8 +7,8 @@ import { Icon } from '../ui/Icon';
 import { AppIcon } from '../ui/AppIcon';
 import { matches } from '../lib/text';
 import { ROLE_LABEL, APP_NAME } from '../lib/constants';
-import { TASK_STATE_META, taskState, targetLabel, myDone, isActor, labelOf } from '../lib/tasks';
-import { dueLabel } from '../lib/time';
+import { TASK_STATE_META, taskState, targetLabel, myDone, isActor, isScheduled, labelOf } from '../lib/tasks';
+import { dm, dueLabel, vnTime } from '../lib/time';
 import { api } from '../lib/backend';
 import { leftFor, todayBoard } from '../lib/reports';
 import { actorOf, completeTask, reopenTask } from '../lib/actions';
@@ -261,6 +261,11 @@ export function TaskRow({ task, onOpen, showTarget = true }: { task: Task; onOpe
           </div>
         </div>
         <div className="row gap6 wrap" style={{ marginTop: 4 }}>
+          {isScheduled(task) && (
+            <span className="task-sched" title="Người nhận chưa thấy việc này">
+              Hẹn {vnTime(task.showAt!)} {dm(task.showAt!)}
+            </span>
+          )}
           {labelOf(task) && <span className="task-label">{labelOf(task)}</span>}
           {task.dueAt && (
             <span className={`t-foot ${st === 'overdue' ? 'c-red semibold' : st === 'soon' ? 'c-orange semibold' : 'c2'}`}>

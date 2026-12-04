@@ -11,6 +11,7 @@ import { api } from '../../lib/backend';
 import { addDays, fromInputs, vnDate, vnTime } from '../../lib/time';
 import { PersonPicker, useActor } from '../shared';
 import { TaskEditor } from './TaskEditor';
+import { scheduleShowAt } from '../../lib/tasks';
 import type { Role, TaskScope } from '../../lib/types';
 
 /** Người nhận chọn bằng nút (ưu tiên hơn @tên gõ trong câu) */
@@ -45,6 +46,8 @@ export function QuickAssign() {
   const dueChosen = pickDue !== null || !!p?.dueSet;
   const label = pickLabel !== undefined ? pickLabel : p?.label || null;
   const priority = p?.priority || 'normal';
+  // Hạn ở ngày sau: lưu lại, đến 07:00 ngày hạn mới hiện và báo người nhận
+  const showAt = scheduleShowAt(dueAt, 30);
 
   const blocked = scope !== 'personal' && !canBroad;
   const ok = !!p && p.title.length >= 2 && !blocked && !busy;
@@ -128,6 +131,7 @@ export function QuickAssign() {
           brand: null,
           priority,
           dueAt,
+          showAt,
           remindBefore: 30,
           checklist: [],
           requirePhoto: false,
@@ -144,7 +148,7 @@ export function QuickAssign() {
       setPickWho(null);
       setPickDue(null);
       setPickLabel(undefined);
-      ui.toast({ text: ids.length > 1 ? `Đã giao ${ids.length} việc` : `Đã giao · ${dueText(dueAt)}`, icon: 'check', color: 'green' });
+      ui.toast({ text: showAt ? `Đã lên lịch · hiện cho người nhận ${dueText(showAt)}` : ids.length > 1 ? `Đã giao ${ids.length} việc` : `Đã giao · ${dueText(dueAt)}`, icon: 'check', color: 'green' });
     } catch (e) {
       ui.alert({ title: 'Chưa giao được', message: saveErrorText(e) });
     } finally {
@@ -197,6 +201,7 @@ export function QuickAssign() {
           <Icon name="chevronDown" size={12} stroke={2.6} />
         </button>
         {priority !== 'normal' && <span className={`qa-chip ${priority === 'urgent' ? 'red' : 'orange'}`}>{priority === 'urgent' ? 'Khẩn' : 'Ưu tiên cao'}</span>}
+        {showAt && p && <span className="qa-chip dim">Hiện cho người nhận {dueText(showAt)}</span>}
       </div>
       {blocked && <div className="qa-warn">Cần quyền giao việc nhóm để giao cho cả nhóm / cả kho.</div>}
       <div className="qa-links">

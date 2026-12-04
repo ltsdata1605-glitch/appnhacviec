@@ -101,6 +101,10 @@ interface Task {
   title: string;
   priority: string;
   dueAt?: number | null;
+  showAt?: number | null; // việc hẹn giờ: đến lúc này mới hiện và báo cho người nhận
+  createdBy?: string;
+  createdByName?: string;
+  mentions?: string[];
   remindBefore?: number | null;
   status: string;
   completionMode: string;
@@ -361,6 +365,7 @@ async function taskReminders(now: number) {
   for (const doc of snap.docs) {
     const t = { ...(doc.data() as Task), id: doc.id };
     if (!t.dueAt) continue;
+    if (t.showAt && t.showAt > now) continue; // việc hẹn giờ chưa đến lúc hiện
     const r = t.reminded || {};
     const store = await getStore(t.storeCode);
     const list = await getMembers(t.storeCode);
@@ -387,6 +392,31 @@ async function taskReminders(now: number) {
 }
 
 /**
+ * Việc hẹn giờ (giao trước cho ngày sau): đến giờ hiện thì báo "Việc mới" cho người nhận và người được gắn tên,
+ * rồi bỏ mốc hẹn (việc hiện bình thường từ đây).
+ */
+async function announceScheduled(now: number) {
+  const snap = await db.collection('tasks').where('showAt', '<=', now).limit(300).get();
+  const memberCache = new Map<string, User[]>();
+  for (const doc of snap.docs) {
+    const t = { ...(doc.data() as Task), id: doc.id };
+    if (t.status === 'open' || t.status === 'returned') {
+      if (!memberCache.has(t.storeCode)) memberCache.set(t.storeCode, await members(t.storeCode));
+      const list = memberCache.get(t.storeCode)!;
+      const to = [...new Set([...groupOf(t, list).map((u) => u.uid), ...(t.mentions || [])])].filter((u) => u !== t.createdBy);
+      const due = t.dueAt ? new Date(t.dueAt + VN).toISOString() : '';
+      await createNotes(to, t.storeCode, {
+        title: `Việc mới · ${t.title}`,
+        body: `${t.createdByName || 'Quản lý'} giao${due ? ` · Hạn ${due.slice(11, 16)} ${due.slice(8, 10)}/${due.slice(5, 7)}` : ''}`,
+        link: `task:${t.id}`,
+        level: levelOfPriority(t.priority),
+      });
+    }
+    await doc.ref.update({ showAt: null });
+  }
+}
+
+/**
  * Nhắc lại việc Khẩn / Ưu tiên cao mà người nhận CHƯA MỞ XEM:
  * - Khẩn: nhắc lại mỗi 5 phút, tối đa 3 lần
  * - Ưu tiên cao: nhắc lại 1 lần sau 15 phút
@@ -402,6 +432,7 @@ async function unseenRealerts(now: number) {
   for (const doc of snap.docs) {
     const t = { ...(doc.data() as Task & { createdAt: number; seenBy?: Record<string, number> }), id: doc.id };
     if (t.status !== 'open' && t.status !== 'returned') continue;
+    if (t.showAt && t.showAt > now) continue; // việc hẹn giờ chưa đến lúc hiện
     const r = (t.reminded || {}) as { repeat?: number; lastRepeat?: number };
     const count = r.repeat || 0;
     const max = t.priority === 'urgent' ? 3 : 1;
@@ -912,6 +943,7 @@ async function cleanupPrinting(now: number) {
 export const every5Minutes = onSchedule({ schedule: 'every 5 minutes', timeZone: 'Asia/Ho_Chi_Minh', retryCount: 0 }, async () => {
   const now = Date.now();
   await Promise.all([
+    announceScheduled(now).catch((e) => logger.error('announceScheduled', e)),
     taskReminders(now).catch((e) => logger.error('taskReminders', e)),
     unseenRealerts(now).catch((e) => logger.error('unseenRealerts', e)),
     rollcallReminders(now).catch((e) => logger.error('rollcallReminders', e)),

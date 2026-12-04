@@ -6,7 +6,7 @@ import { useUI } from '../../ui/Overlay';
 import { Cell, Empty, Group, SearchBar, Section, Segmented, SwipeRow, type SwipeAction, SkeletonList } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { addDays, vnDate } from '../../lib/time';
-import { forMe, groupOf, isActor, isOpen, labelOf, sortTasks, taskState, targetLabel } from '../../lib/tasks';
+import { forMe, groupOf, hiddenFor, isActor, isOpen, labelOf, sortTasks, taskState, targetLabel } from '../../lib/tasks';
 import { matches } from '../../lib/text';
 import { completeTask, deleteTask, nudgeTask } from '../../lib/actions';
 import { generateForToday } from '../../lib/recurring';
@@ -60,7 +60,7 @@ export function TaskListScreen() {
     }
     return {
       mine: sortTasks(filtered.filter((t) => me && forMe(t, me, d.active) && isOpen(t, uid))),
-      shared: sortTasks(filtered.filter((t) => t.shared && (t.status === 'open' || t.status === 'returned') && !(me && forMe(t, me, d.active) && isOpen(t, uid)))),
+      shared: sortTasks(filtered.filter((t) => t.shared && (t.status === 'open' || t.status === 'returned') && !hiddenFor(t, uid) && !(me && forMe(t, me, d.active) && isOpen(t, uid)))),
       done: sortTasks(filtered.filter((t) => me && (forMe(t, me, d.active) || t.completedBy === uid) && !isOpen(t, uid))).slice(0, 80),
     };
   }, [filtered, me, manager]);

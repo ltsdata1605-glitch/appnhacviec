@@ -557,9 +557,21 @@ async function main() {
   const hoaUid0 = (await fsQuery('users', 'email', 'hoa@test.vn'))[0].name.split('/').pop();
   const preset = (await fsQuery('taskPresets', 'title', 'Kiểm tra giá kệ'))[0];
   check('Mẫu lưu người nhận, hạn "Sáng mai 9:00", nhãn', !!preset && preset.fields.dueKey.stringValue === 'tmr09:00' && preset.fields.label.stringValue === 'Trưng bày' && preset.fields.assigneeUids.arrayValue.values[0].stringValue === hoaUid0);
-  // Hoa mở việc: thấy ảnh mô tả
+  // Hạn sáng mai: việc được lên lịch, người nhận chưa thấy; người giao thấy nhãn "Hẹn"
+  check('Hạn ở ngày sau: lên lịch, hiện cho người nhận lúc 07:00 ngày hạn', !!giaKe?.fields?.showAt?.integerValue && vnHM(giaKe.fields.showAt.integerValue) === '07:00' && vnD(giaKe.fields.showAt.integerValue) === tomorrowVN);
+  check('Người giao thấy nhãn "Hẹn" trên dòng việc', (await vis(A, '.cell', 'Kiểm tra giá kệ').first().locator('.task-sched').count()) === 1);
   await tab(C, 'Công việc');
   await C.waitForTimeout(800);
+  check('Người nhận chưa thấy việc hẹn giờ (chưa tới lịch)', await hasNot(C, 'Kiểm tra giá kệ'));
+  check('Việc hẹn giờ chưa báo cho người nhận', !(await fsQuery('notifications', 'uid', hoaUid0)).some((n) => (n.fields.title?.stringValue || '').includes('Kiểm tra giá kệ')));
+  await vis(A, '.cell', 'Kiểm tra giá kệ').first().click();
+  await A.waitForTimeout(800);
+  check('Chi tiết việc ghi rõ lịch hiện cho người nhận, có nút Giao ngay', (await has(A, 'Đã lên lịch')) && (await vis(A, '.btn', 'Giao ngay').count()) === 1);
+  await vis(A, '.btn', 'Giao ngay').first().click();
+  await A.waitForTimeout(1200);
+  await back(A);
+  check('Giao ngay: người nhận thấy việc và được báo', (await has(C, 'Kiểm tra giá kệ', 8000)) && (await fsQuery('notifications', 'uid', hoaUid0)).some((n) => (n.fields.title?.stringValue || '').includes('Kiểm tra giá kệ')));
+  // Hoa mở việc: thấy ảnh mô tả
   await cell(C, 'Kiểm tra giá kệ');
   check('Người nhận thấy ảnh mô tả trong việc', (await vis(C, '.brief-view .ph').count()) === 1);
   await vis(C, '.brief-view .ph').first().click();

@@ -267,6 +267,8 @@ export interface TaskInput {
   brief?: Photo[]; // ảnh mô tả chụp lúc giao
   priority: Priority;
   dueAt: number | null;
+  /** Hẹn giờ hiện cho người nhận (việc giao trước cho ngày sau); null = hiện ngay */
+  showAt?: number | null;
   remindBefore: number | null;
   checklist: string[];
   requirePhoto: boolean;
@@ -275,6 +277,16 @@ export interface TaskInput {
   templateId?: string | null;
   /** mã cố định cho mỗi lần mở trình soạn → bấm lại khi mạng chậm không tạo việc trùng */
   idSeed?: string;
+}
+
+/** Giao ngay việc đang hẹn giờ: hiện và báo người nhận luôn */
+export async function releaseScheduled(task: Task, by: Actor, members: UserProfile[]) {
+  const to = task.scope === 'personal' ? [task.assigneeUid!] : groupOf(task, members).map((m) => m.uid);
+  const due = task.dueAt ? dueText(task.dueAt) : '';
+  await batchAll([
+    { type: 'update', col: 'tasks', id: task.id, data: { showAt: null, updatedAt: now() } },
+    ...notifyOps([...new Set([...to, ...(task.mentions || [])])], task.storeCode, by, { title: `Việc mới · ${task.title}`, body: `${by.name} giao${due ? ` · Hạn ${due}` : ''}`, link: `task:${task.id}`, level: task.priority }),
+  ]);
 }
 
 /** Lời nhắn lỗi khi lưu không thành công */
@@ -298,11 +310,14 @@ function groupFields(input: Pick<TaskInput, 'scope' | 'role' | 'roles'>): { role
 
 export async function createTasks(input: TaskInput, storeCode: string, by: Actor, members: UserProfile[]) {
   const t = now();
+  // Việc hẹn giờ: lưu lại, chưa báo ai; đến giờ máy chủ mới báo người nhận
+  const showAt = input.showAt && input.showAt > t + 60000 ? input.showAt : null;
   const base = {
     storeCode,
     title: input.title.trim(),
     note: input.note.trim(),
     label: input.label || null,
+    showAt,
     ...(input.brief?.length ? { brief: input.brief } : {}),
     priority: input.priority,
     dueAt: input.dueAt,
@@ -348,13 +363,13 @@ export async function createTasks(input: TaskInput, storeCode: string, by: Actor
   // Việc và thông báo lưu cùng một lượt: chỉ chờ máy chủ một lần
   await batchAll([
     ...ops,
-    ...notifyOps(recipients, storeCode, by, {
+    ...(showAt ? [] : notifyOps(recipients, storeCode, by, {
       title: `Việc mới · ${base.title}`,
       body: `${by.name} giao${due ? ` · Hạn ${due}` : ''}${input.checklist.filter((x) => x.trim()).length ? ` · ${input.checklist.filter((x) => x.trim()).length} bước` : ''}`,
       link,
       level: input.priority,
-    }),
-    ...(extra.length ? notifyOps(extra, storeCode, by, mentionMsg(by, `việc “${base.title}”`, base.note, link)) : []),
+    })),
+    ...(extra.length && !showAt ? notifyOps(extra, storeCode, by, mentionMsg(by, `việc “${base.title}”`, base.note, link)) : []),
   ], input.idSeed && `tasks:${input.idSeed}:${sig(input)}`);
   return ops.map((o) => o.id);
 }

@@ -5,11 +5,11 @@ import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Check, Empty, Group, Img, Loading, Pill, Section } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
-import { dueLabel, friendly, stamp } from '../../lib/time';
-import { TASK_STATE_META, actorsOf, isActor, labelOf, myDone, taskState, targetLabel } from '../../lib/tasks';
+import { dueLabel, friendly, stamp, dm, vnTime } from '../../lib/time';
+import { TASK_STATE_META, actorsOf, isActor, labelOf, myDone, taskState, targetLabel, isScheduled } from '../../lib/tasks';
 import { PRIORITY_LABEL } from '../../lib/constants';
 import { uploadShots } from '../../lib/photos';
-import { approveTask, commentTask, completeTask, deleteTask, markSeen, nudgeTask, reopenTask, returnTask, toggleChecklist } from '../../lib/actions';
+import { approveTask, commentTask, completeTask, deleteTask, markSeen, nudgeTask, releaseScheduled, reopenTask, returnTask, toggleChecklist } from '../../lib/actions';
 import { useActor } from '../shared';
 import { useProofCamera } from '../reports/Capture';
 import { MentionInput, MentionText } from '../../ui/Mention';
@@ -194,6 +194,27 @@ export function TaskDetailScreen({ id }: { id: string }) {
                 <Img src={p.thumbUrl} />
               </button>
             ))}
+          </div>
+        )}
+        {isScheduled(t) && (
+          <div className="notice mt12">
+            <span className="notice-icon bg-purple">
+              <Icon name="clock" size={18} />
+            </span>
+            <div className="t-sub grow">
+              Đã lên lịch: người nhận sẽ thấy và được báo lúc <b>{vnTime(t.showAt!)} ngày {dm(t.showAt!)}</b>.
+              {manage && (
+                <button
+                  className="btn sm mt8"
+                  onClick={async () => {
+                    await releaseScheduled(t, actor, d.active);
+                    ui.toast({ text: 'Đã giao ngay', icon: 'check', color: 'green' });
+                  }}
+                >
+                  Giao ngay
+                </button>
+              )}
+            </div>
           </div>
         )}
         {t.handover && (

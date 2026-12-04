@@ -90,6 +90,9 @@ async function trigger(fn) {
   await put('tasks/later', { ...base, title: 'Việc còn xa', dueAt: now + 5 * 3600000, remindBefore: 30 });
   // Việc giao nhóm (Quản lý / Nhân viên AIO / PG): nhóm có người thì nhắc người trong nhóm; nhóm chưa có ai thì nhắc cả kho
   await put('tasks/roleStaff', { ...base, shared: true, scope: 'role', role: 'staff', label: 'Kho', assigneeUid: null, title: 'Việc nhóm Nhân viên AIO', dueAt: now + 20 * 60000, remindBefore: 30 });
+  // Việc hẹn giờ: một việc tới giờ hiện (phải báo), một việc còn hẹn (chưa báo, chưa nhắc)
+  await put('tasks/schedDue', { ...base, title: 'Việc hẹn đã tới giờ', showAt: now - 60000, dueAt: now + 6 * 3600000, remindBefore: 30, createdByName: 'Quản Lý Ba' });
+  await put('tasks/schedLater', { ...base, title: 'Việc hẹn ngày sau', showAt: now + 864e5, dueAt: now + 20 * 60000, remindBefore: 30, createdByName: 'Quản Lý Ba' });
   await put('tasks/roleMulti', { ...base, shared: true, scope: 'role', role: 'staff', roles: ['staff', 'manager'], assigneeUid: null, title: 'Việc 2 nhóm AIO và Quản lý', dueAt: now + 20 * 60000, remindBefore: 30 });
   await put('tasks/roleEmpty', { ...base, shared: true, scope: 'role', role: 'pg', assigneeUid: null, title: 'Việc nhóm PG chưa có người', dueAt: now + 20 * 60000, remindBefore: 30 });
   // Việc cũ giao theo bộ phận: bộ phận nay chỉ là nhãn, cả kho được nhắc
@@ -148,6 +151,9 @@ async function trigger(fn) {
   check('Chưa nhắc việc còn xa hạn', !s.some((n) => n.body.includes('Việc còn xa')));
   check('Việc giao nhóm Nhân viên AIO: nhắc nhân viên trong nhóm', s.some((n) => n.title === 'Sắp đến hạn' && n.body.includes('Việc nhóm Nhân viên AIO')));
   check('Việc giao nhóm Nhân viên AIO: không nhắc người ngoài nhóm (quản lý)', !m.some((n) => n.body.includes('Việc nhóm Nhân viên AIO')));
+  check('Việc hẹn giờ tới lúc hiện: báo "Việc mới" cho người nhận', s.some((n) => n.title === 'Việc mới · Việc hẹn đã tới giờ'));
+  check('Việc hẹn giờ đã báo thì bỏ mốc hẹn (hiện bình thường)', (await get('tasks/schedDue'))?.showAt === null);
+  check('Việc còn hẹn: chưa báo, chưa nhắc trước hạn', !s.some((n) => n.body.includes('Việc hẹn ngày sau') || n.title.includes('Việc hẹn ngày sau')) && !!(await get('tasks/schedLater'))?.showAt);
   check('Việc giao 2 nhóm: nhắc cả Nhân viên AIO và Quản lý', s.some((n) => n.body.includes('Việc 2 nhóm AIO')) && m.some((n) => n.body.includes('Việc 2 nhóm AIO')));
   check('Nhóm chưa có ai: nhắc cả kho (việc không bị bỏ sót)', s.some((n) => n.body.includes('Việc nhóm PG chưa có người')) && m.some((n) => n.body.includes('Việc nhóm PG chưa có người')));
   check('Việc cũ giao theo bộ phận (nay là nhãn): nhắc cả kho', s.some((n) => n.body.includes('Việc bộ phận Kho cũ')) && m.some((n) => n.body.includes('Việc bộ phận Kho cũ')));

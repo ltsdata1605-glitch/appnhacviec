@@ -20,6 +20,7 @@ const WEEK = 7 * 86400000;
  * Việc giao chung (ai làm cũng được) không tính cho từng người khi còn mở, chỉ tính cho người đã làm xong.
  */
 function openFor(t: Task, u: UserProfile): boolean {
+  if (t.showAt && t.showAt > Date.now()) return false; // việc hẹn giờ chưa hiện cho người nhận
   if (t.scope === 'personal') return t.assigneeUid === u.uid && (t.status === 'open' || t.status === 'returned');
   if (t.completionMode === 'each') return t.status !== 'done' && inGroup(t, u) && !t.completions?.[u.uid];
   return false;

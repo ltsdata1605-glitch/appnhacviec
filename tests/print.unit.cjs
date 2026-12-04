@@ -4,7 +4,7 @@ const path = require('path');
 const out = buildSync({ entryPoints: [path.join(__dirname, 'print.unit.entry.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent' });
 const m = { exports: {} };
 new Function('module', 'exports', 'require', out.outputFiles[0].text)(m, m.exports, require);
-const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload } = m.exports;
+const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt } = m.exports;
 
 let pass = 0, fail = 0;
 const t = async (name, fn) => {
@@ -129,6 +129,14 @@ const throws = async (p) => {
   await t('Theo người: xong 7 ngày và % đúng hạn (tính cả từng người xác nhận)', () => wl('hoa').done.map((x) => x.id).join() === 'c,f' && wl('hoa').rate === 100 && wl('nam').done.length === 2 && wl('nam').rate === 50);
   await t('Theo người: "từng người xác nhận" chưa xác nhận thì còn trong đang làm', () => wl('nam').open.map((x) => x.id).join() === 'f');
   await t('Theo người: người nhiều việc quá hạn lên đầu', () => WL[0].uid === 'hoa');
+  // ---------------- Việc hẹn giờ ----------------
+  const at = (d, hm) => Date.parse(`${d}T${hm}:00+07:00`);
+  const N0 = at('2026-12-04', '10:00');
+  await t('Hẹn giờ: hạn 28/12 → hiện 07:00 ngày 28/12', () => vn(scheduleShowAt(at('2026-12-28', '16:00'), 30, N0)) === '2026-12-28 07:00');
+  await t('Hẹn giờ: nhắc trước 1 ngày → hiện trước 1 ngày', () => vn(scheduleShowAt(at('2026-12-28', '16:00'), 1440, N0)) === '2026-12-27 16:00');
+  await t('Hẹn giờ: hạn trong hôm nay → hiện ngay', () => scheduleShowAt(at('2026-12-04', '20:00'), 30, N0) === null);
+  await t('Hẹn giờ: giao 22:00 cho việc 01:00 rạng sáng → hiện ngay (chưa tới 3 tiếng)', () => scheduleShowAt(at('2026-12-05', '01:00'), 30, at('2026-12-04', '22:00')) === null);
+  await t('Hẹn giờ: hạn 06:30 sáng mai → hiện 06:00 (nhắc trước 30 phút)', () => vn(scheduleShowAt(at('2026-12-05', '06:30'), 30, N0)) === '2026-12-05 06:00');
   console.log(`\n${pass} đạt, ${fail} lỗi`);
   process.exit(fail ? 1 : 0);
 })();

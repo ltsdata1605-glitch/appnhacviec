@@ -1,5 +1,5 @@
 // Quy tắc nghiệp vụ cho Công việc.
-import { now } from './time';
+import { now, vnAt, vnDate } from './time';
 import { ROLE_LABEL } from './constants';
 import type { Role, Task, UserProfile } from './types';
 
@@ -61,8 +61,30 @@ export function myDone(t: Task, uid: string): boolean {
   return t.status === 'done' || t.status === 'pending_review';
 }
 
+/** Việc hẹn giờ chưa đến lúc hiện: người nhận chưa thấy (người giao và quản lý vẫn thấy để theo dõi) */
+export function isScheduled(t: Pick<Task, 'showAt'>, at = now()): boolean {
+  return !!t.showAt && t.showAt > at;
+}
+export function hiddenFor(t: Pick<Task, 'showAt' | 'createdBy'>, uid: string, at = now()): boolean {
+  return isScheduled(t, at) && t.createdBy !== uid;
+}
+
+/**
+ * Giờ hiện cho người nhận khi hạn ở ngày sau: 07:00 ngày hạn, hoặc sớm hơn nếu nhắc trước hạn lâu hơn
+ * (ví dụ nhắc trước 1 ngày → hiện trước 1 ngày). Hạn trong hôm nay / không có hạn / sắp tới giờ hiện: hiện ngay (null).
+ */
+export function scheduleShowAt(dueAt: number | null | undefined, remindBefore: number | null | undefined, at = now()): number | null {
+  if (!dueAt) return null;
+  const day = vnDate(dueAt);
+  if (day <= vnDate(at)) return null;
+  const s = Math.min(vnAt(day, '07:00'), remindBefore ? dueAt - remindBefore * 60000 : Infinity, dueAt);
+  // Còn dưới 3 tiếng nữa là tới giờ hiện (giao lúc tối cho việc rạng sáng): hiện ngay cho người nhận
+  return s > at + 3 * 3600000 ? s : null;
+}
+
 /** Việc hiện ở mục "Của tôi", "Hôm nay": việc giao cho tôi hoặc nhóm của tôi (nhóm chưa có ai thì cả kho) */
 export function forMe(t: Task, me: UserProfile, members: UserProfile[]): boolean {
+  if (hiddenFor(t, me.uid)) return false;
   if (t.scope === 'personal') return t.assigneeUid === me.uid;
   if (inGroup(t, me)) return true;
   return !members.some((m) => m.status === 'active' && inGroup(t, m));

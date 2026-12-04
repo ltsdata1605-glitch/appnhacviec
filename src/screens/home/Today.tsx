@@ -5,7 +5,7 @@ import { Page } from '../../ui/Page';
 import { Cell, Empty, Group, Section, SkeletonList } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { dueLabel, greeting, longDate, vnDate, now } from '../../lib/time';
-import { forMe, isOpen, sortTasks } from '../../lib/tasks';
+import { forMe, isOpen, sortTasks, hiddenFor } from '../../lib/tasks';
 import { visibleTo } from '../library/Library';
 import { isDoneToday, leftFor, todayBoard } from '../../lib/reports';
 import { shortName } from '../../lib/text';
@@ -28,7 +28,7 @@ function useMyDay() {
   const myAreas = useMemo(() => (s.store ? todayBoard(d.areas, d.reports, s.store, d.leaves).filter((x) => x.responsible === me.uid || x.report?.uid === me.uid) : []), [d, s.store, me.uid]);
   const handovers = sortTasks(d.tasks.filter((t) => t.kind === 'handover' && forMe(t, me, d.active) && isOpen(t, me.uid)));
   const rollcalls = myPendingRollcalls(d.rollcalls, me, d.rcMine).sort((a, b) => (a.dueAt || Infinity) - (b.dueAt || Infinity));
-  const mine = sortTasks(d.tasks.filter((t) => t.kind !== 'handover' && t.scope === 'personal' && t.assigneeUid === me.uid && isOpen(t, me.uid)));
+  const mine = sortTasks(d.tasks.filter((t) => t.kind !== 'handover' && t.scope === 'personal' && t.assigneeUid === me.uid && isOpen(t, me.uid) && !hiddenFor(t, me.uid)));
   const group = sortTasks(d.tasks.filter((t) => t.kind !== 'handover' && t.scope !== 'personal' && forMe(t, me, d.active) && isOpen(t, me.uid) && (!t.dueAt || vnDate(t.dueAt) <= vnDate(now() + 2 * 86400000))));
   const doneToday = d.tasks.filter((t) => forMe(t, me, d.active) && !isOpen(t, me.uid) && ((t.completedAt && vnDate(t.completedAt) === today) || (t.completions?.[me.uid] && vnDate(t.completions[me.uid]) === today))).length;
   const acks = d.posts.filter((p) => p.requireAck && (!p.acks?.[me.uid] || p.acks[me.uid].v < p.version) && visibleTo(p, me, false));
