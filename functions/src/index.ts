@@ -94,6 +94,7 @@ interface Task {
   scope: 'personal' | 'role' | 'department' | 'brand' | 'store';
   assigneeUid?: string | null;
   role?: string | null;
+  roles?: string[] | null;
   label?: string | null;
   department?: string | null;
   brand?: string | null;
@@ -140,7 +141,7 @@ async function members(storeCode: string): Promise<User[]> {
 /** Thuộc nhóm được giao (giống app). Ai trong kho cũng hoàn tất được việc nhóm; nhóm dùng để báo và nhắc. */
 function inGroup(t: Task, u: User): boolean {
   if (t.scope === 'personal') return t.assigneeUid === u.uid;
-  if (t.scope === 'role') return !!t.role && u.role === t.role; // nhóm: Quản lý / Nhân viên AIO / PG
+  if (t.scope === 'role') return (t.roles?.length ? t.roles : t.role ? [t.role] : []).includes(u.role); // nhóm: Quản lý / Nhân viên AIO / PG (một hoặc nhiều nhóm)
   if (t.scope === 'department') return true; // dữ liệu cũ: bộ phận nay chỉ là nhãn, cả kho nhận
   if (t.scope === 'brand') return !!t.brand && u.brand === t.brand;
   return true;
@@ -931,6 +932,7 @@ interface Template {
   scope: Task['scope'];
   assigneeUids?: string[];
   role?: string | null;
+  roles?: string[] | null;
   label?: string | null;
   department?: string | null;
   brand?: string | null;
@@ -971,7 +973,8 @@ async function generateRecurring(today: string) {
         scope: tpl.scope,
         assigneeUid: uid,
         assigneeName: uid ? list.find((u) => u.uid === uid)?.fullName || null : null,
-        role: tpl.scope === 'role' ? tpl.role || null : null,
+        role: tpl.scope === 'role' ? tpl.roles?.[0] || tpl.role || null : null,
+        roles: tpl.scope === 'role' ? (tpl.roles?.length ? tpl.roles : tpl.role ? [tpl.role] : null) : null,
         label: tpl.label || (tpl.scope === 'department' ? tpl.department || null : null),
         department: null,
         brand: tpl.scope === 'brand' ? tpl.brand || null : null,

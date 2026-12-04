@@ -402,7 +402,7 @@ async function main() {
   sec('3. Giao việc và phân quyền xem việc');
   await tab(A, 'Công việc');
   await newTask(A, { title: 'Kiểm kê kho cuối ngày', people: ['Nguyễn Thị Hoa'] });
-  await newTask(A, { title: 'Nhận hàng chuyến 2', scope: 'Nhóm', pick: { cell: 'Nhóm', value: 'Nhân viên AIO' }, label: 'Kho' });
+  await newTask(A, { title: 'Nhận hàng chuyến 2', scope: 'Nhóm', label: 'Kho' }); // mặc định nhóm Nhân viên AIO
   await newTask(A, { title: 'Thay POSM Galaxy', scope: 'Hãng', pick: { cell: 'PG hãng', value: 'Samsung' } });
   await newTask(A, { title: 'Đọc chính sách đổi trả', scope: 'Toàn ST', each: true });
   await newTask(A, { title: 'Báo cáo tồn kho tuần', people: ['Nguyễn Thị Hoa'], approval: true });
@@ -415,6 +415,20 @@ async function main() {
   await A.waitForTimeout(300);
   const groupTask = (await fsQuery('tasks', 'title', 'Nhận hàng chuyến 2'))[0];
   check('Máy chủ lưu việc giao nhóm Nhân viên AIO, nhãn Kho', groupTask?.fields?.scope?.stringValue === 'role' && groupTask.fields.role.stringValue === 'staff' && groupTask.fields.label.stringValue === 'Kho');
+  // Giao cho nhiều nhóm cùng lúc
+  await tap(A, '.glass-btn[aria-label="Giao việc mới"]');
+  await sheet(A).locator('input[placeholder="Tiêu đề công việc"]').fill('Họp đầu ca');
+  await sheet(A).locator('.segmented button', { hasText: 'Nhóm' }).first().click();
+  await sheet(A).locator('.cell', { hasText: 'Nhóm' }).first().click();
+  await A.waitForTimeout(500);
+  check('Chọn nhóm: danh sách có dấu tích, chọn được nhiều nhóm', (await sheet(A).locator('.cell', { hasText: 'Quản lý' }).count()) === 1 && (await sheet(A).getByText('Chọn tất cả nhóm').count()) === 1);
+  await sheet(A).locator('.cell', { hasText: 'Quản lý' }).first().click();
+  await sheetDone(A);
+  check('Đã chọn 2 nhóm: "Nhân viên AIO + Quản lý"', (await sheet(A).locator('.cell', { hasText: 'Nhân viên AIO + Quản lý' }).count()) === 1);
+  await sheetDone(A, 'Giao');
+  await A.waitForTimeout(1200);
+  const multi = (await fsQuery('tasks', 'title', 'Họp đầu ca'))[0];
+  check('Máy chủ lưu việc giao 2 nhóm (Nhân viên AIO, Quản lý)', (multi?.fields?.roles?.arrayValue?.values || []).map((v) => v.stringValue).join() === 'staff,manager');
   await shot(A, 'admin-tasks');
 
   await tab(C, 'Hôm nay');
@@ -422,6 +436,7 @@ async function main() {
   await C.waitForTimeout(2500);
   check('Hoa thấy việc cá nhân của mình', await has(C, 'Kiểm kê kho cuối ngày'));
   check('Hoa (Nhân viên AIO) thấy việc giao nhóm Nhân viên AIO', await has(C, 'Nhận hàng chuyến 2'));
+  check('Hoa thấy việc giao 2 nhóm (Nhân viên AIO + Quản lý)', await has(C, 'Họp đầu ca'));
   check('Hoa thấy việc toàn siêu thị', await has(C, 'Đọc chính sách đổi trả'));
   check('Hoa không thấy việc của PG Samsung trong mục cần làm', await hasNot(C, 'Thay POSM Galaxy'));
   await shot(C, 'staff-today');
@@ -430,7 +445,7 @@ async function main() {
   await D.waitForTimeout(2500);
   check('PG thấy việc của hãng Samsung', await has(D, 'Thay POSM Galaxy'));
   check('PG không thấy việc cá nhân của Hoa', await hasNot(D, 'Kiểm kê kho cuối ngày'));
-  check('PG không nhận việc của nhóm Nhân viên AIO trong Hôm nay', await hasNot(D, 'Nhận hàng chuyến 2'));
+  check('PG không nhận việc của nhóm Nhân viên AIO trong Hôm nay', (await hasNot(D, 'Nhận hàng chuyến 2')) && (await hasNot(D, 'Họp đầu ca', 300)));
   // Nhóm PG: chỉ trang Hôm nay, không có kiểm quỹ, bàn giao ca, giao việc
   check('Nhóm PG: không có tab Công việc, Khai thác, Thư viện', (await D.locator('nav.tabbar button', { hasText: 'Công việc' }).count()) === 0 && (await D.locator('nav.tabbar button', { hasText: 'Thư viện' }).count()) === 0 && (await D.locator('nav.tabbar.hidden').count()) === 1);
   const pgTiles = (await vis(D, '.quick button').allInnerTexts()).map((x) => x.trim()).join('|');

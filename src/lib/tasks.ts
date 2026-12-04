@@ -1,7 +1,7 @@
 // Quy tắc nghiệp vụ cho Công việc.
 import { now } from './time';
 import { ROLE_LABEL } from './constants';
-import type { Task, UserProfile } from './types';
+import type { Role, Task, UserProfile } from './types';
 
 export type TaskState = 'overdue' | 'soon' | 'open' | 'review' | 'returned' | 'done';
 
@@ -38,7 +38,7 @@ export function inGroup(t: Task, me: UserProfile): boolean {
     case 'personal':
       return t.assigneeUid === me.uid;
     case 'role':
-      return !!t.role && me.role === t.role;
+      return rolesOf(t).includes(me.role);
     case 'department': // dữ liệu cũ: bộ phận nay chỉ là nhãn, cả kho nhận
       return true;
     case 'brand':
@@ -78,13 +78,18 @@ export function targetLabel(t: Task): string {
     case 'personal':
       return t.assigneeName || 'Cá nhân';
     case 'role':
-      return t.role ? ROLE_LABEL[t.role] : 'Nhóm';
+      return rolesOf(t).map((r) => ROLE_LABEL[r]).join(' + ') || 'Nhóm';
     case 'brand':
       return `PG ${t.brand}`;
     case 'department':
     case 'store':
       return 'Toàn siêu thị';
   }
+}
+
+/** Các nhóm được giao (việc cũ chỉ có một nhóm trong trường role) */
+export function rolesOf(t: Pick<Task, 'role' | 'roles'>): Role[] {
+  return t.roles?.length ? t.roles : t.role ? [t.role] : [];
 }
 
 /** Nhãn phân loại của việc (việc cũ giao theo bộ phận: tên bộ phận chính là nhãn) */

@@ -90,6 +90,7 @@ async function trigger(fn) {
   await put('tasks/later', { ...base, title: 'Việc còn xa', dueAt: now + 5 * 3600000, remindBefore: 30 });
   // Việc giao nhóm (Quản lý / Nhân viên AIO / PG): nhóm có người thì nhắc người trong nhóm; nhóm chưa có ai thì nhắc cả kho
   await put('tasks/roleStaff', { ...base, shared: true, scope: 'role', role: 'staff', label: 'Kho', assigneeUid: null, title: 'Việc nhóm Nhân viên AIO', dueAt: now + 20 * 60000, remindBefore: 30 });
+  await put('tasks/roleMulti', { ...base, shared: true, scope: 'role', role: 'staff', roles: ['staff', 'manager'], assigneeUid: null, title: 'Việc 2 nhóm AIO và Quản lý', dueAt: now + 20 * 60000, remindBefore: 30 });
   await put('tasks/roleEmpty', { ...base, shared: true, scope: 'role', role: 'pg', assigneeUid: null, title: 'Việc nhóm PG chưa có người', dueAt: now + 20 * 60000, remindBefore: 30 });
   // Việc cũ giao theo bộ phận: bộ phận nay chỉ là nhãn, cả kho được nhắc
   await put('tasks/deptKho', { ...base, shared: true, scope: 'department', department: 'Kho', assigneeUid: null, title: 'Việc bộ phận Kho cũ', dueAt: now + 20 * 60000, remindBefore: 30 });
@@ -147,6 +148,7 @@ async function trigger(fn) {
   check('Chưa nhắc việc còn xa hạn', !s.some((n) => n.body.includes('Việc còn xa')));
   check('Việc giao nhóm Nhân viên AIO: nhắc nhân viên trong nhóm', s.some((n) => n.title === 'Sắp đến hạn' && n.body.includes('Việc nhóm Nhân viên AIO')));
   check('Việc giao nhóm Nhân viên AIO: không nhắc người ngoài nhóm (quản lý)', !m.some((n) => n.body.includes('Việc nhóm Nhân viên AIO')));
+  check('Việc giao 2 nhóm: nhắc cả Nhân viên AIO và Quản lý', s.some((n) => n.body.includes('Việc 2 nhóm AIO')) && m.some((n) => n.body.includes('Việc 2 nhóm AIO')));
   check('Nhóm chưa có ai: nhắc cả kho (việc không bị bỏ sót)', s.some((n) => n.body.includes('Việc nhóm PG chưa có người')) && m.some((n) => n.body.includes('Việc nhóm PG chưa có người')));
   check('Việc cũ giao theo bộ phận (nay là nhãn): nhắc cả kho', s.some((n) => n.body.includes('Việc bộ phận Kho cũ')) && m.some((n) => n.body.includes('Việc bộ phận Kho cũ')));
   check('8NTTT bị chấm Không đạt: nhắc người chụp chụp lại', s.some((n) => n.title === 'Báo cáo 8NTTT chưa đạt' && n.body.includes('Quầy')));
@@ -196,7 +198,7 @@ async function trigger(fn) {
   };
   const dup = Object.entries(soonCount(s2)).filter(([, k]) => k > 1);
   const added = s2.filter((n) => !s.some((x) => x.id === n.id)).map((n) => n.title);
-  check('Chạy lần 2 không nhắc trùng việc', !dup.length && Object.keys(soonCount(s2)).length === 4, `số thông báo ${before} → ${s2.length}; thêm: ${added.join(', ') || 'không'}`);
+  check('Chạy lần 2 không nhắc trùng việc', !dup.length && Object.keys(soonCount(s2)).length === 5, `số thông báo ${before} → ${s2.length}; thêm: ${added.join(', ') || 'không'}`);
   check('Không nhắc lại việc Khẩn dồn dập (cách 5 phút)', s2.filter((n) => n.title === 'Việc khẩn chưa xem').length === 1);
   check('Không nhắc lại điểm danh trước chu kỳ 30 phút', s2.filter((n) => n.link === 'rollcall:rcRepeat').length === 1);
 

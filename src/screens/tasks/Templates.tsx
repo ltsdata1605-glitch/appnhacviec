@@ -1,6 +1,6 @@
 import { useSession, useStoreData, useWatch } from '../../state/session';
 import { ROLE_LABEL } from '../../lib/constants';
-import { labelOf } from '../../lib/tasks';
+import { labelOf, rolesOf } from '../../lib/tasks';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
 import { Cell, Empty, Group, Section, Switch, SwipeRow } from '../../ui/controls';
@@ -20,7 +20,7 @@ export function TemplatesScreen() {
   const list = [...data].sort((a, b) => a.recurrence.time.localeCompare(b.recurrence.time));
   const target = (t: TaskTemplate) =>
     [
-      t.scope === 'personal' ? (t.assigneeUids || []).map((u) => d.nameOf(u)).join(', ') : t.scope === 'role' && t.role ? ROLE_LABEL[t.role] : t.scope === 'brand' ? `PG ${t.brand}` : 'Toàn siêu thị',
+      t.scope === 'personal' ? (t.assigneeUids || []).map((u) => d.nameOf(u)).join(', ') : t.scope === 'role' && rolesOf(t).length ? rolesOf(t).map((r) => ROLE_LABEL[r]).join(' + ') : t.scope === 'brand' ? `PG ${t.brand}` : 'Toàn siêu thị',
       labelOf(t),
     ]
       .filter(Boolean)

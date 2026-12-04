@@ -162,7 +162,8 @@ export interface Task {
   scope: TaskScope;
   assigneeUid?: string | null;
   assigneeName?: string | null;
-  role?: Role | null; // nhóm được giao khi scope = 'role'
+  role?: Role | null; // nhóm đầu tiên (giữ cho bản app cũ)
+  roles?: Role[] | null; // các nhóm được giao khi scope = 'role' (chọn được nhiều nhóm)
   label?: string | null; // nhãn phân loại công việc: Kho, Thu ngân, Trưng bày…
   department?: string | null; // dữ liệu cũ (nay coi như nhãn)
   brand?: string | null;
@@ -203,6 +204,7 @@ export interface TaskPreset {
   scope: TaskScope;
   assigneeUids?: string[];
   role?: Role | null;
+  roles?: Role[] | null;
   brand?: string | null;
   label?: string | null;
   priority: Priority;
@@ -233,6 +235,7 @@ export interface TaskTemplate {
   scope: TaskScope;
   assigneeUids?: string[];
   role?: Role | null;
+  roles?: Role[] | null;
   label?: string | null;
   department?: string | null; // dữ liệu cũ (nay coi như nhãn)
   brand?: string | null;

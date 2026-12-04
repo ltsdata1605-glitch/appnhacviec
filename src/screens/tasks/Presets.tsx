@@ -8,6 +8,7 @@ import { Icon } from '../../ui/Icon';
 import { ROLE_LABEL } from '../../lib/constants';
 import { deletePreset } from '../../lib/actions';
 import { dueChoices } from '../../lib/quickTask';
+import { rolesOf } from '../../lib/tasks';
 import { TaskEditor } from './TaskEditor';
 import type { TaskPreset } from '../../lib/types';
 
@@ -19,8 +20,8 @@ export function presetSummary(p: TaskPreset, nameOf: (uid: string) => string): s
       ? (p.assigneeUids || []).length
         ? (p.assigneeUids || []).map(nameOf).join(', ')
         : 'Chọn người khi giao'
-      : p.scope === 'role' && p.role
-        ? ROLE_LABEL[p.role]
+      : p.scope === 'role' && rolesOf(p).length
+        ? rolesOf(p).map((r) => ROLE_LABEL[r]).join(' + ')
         : p.scope === 'brand'
           ? `PG ${p.brand}`
           : 'Toàn siêu thị';

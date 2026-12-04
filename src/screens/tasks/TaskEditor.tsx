@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useSession, useStoreData, useWatch } from '../../state/session';
 import { useUI, SheetHead } from '../../ui/Overlay';
-import { Cell, Group, Section, Segmented, Switch } from '../../ui/controls';
+import { Cell, Check, Group, Section, Segmented, Switch } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { PRIORITY_LABEL, REMIND_OPTIONS, ROLE_LABEL, SCOPE_LABEL, taskLabels } from '../../lib/constants';
-import { labelOf } from '../../lib/tasks';
+import { labelOf, rolesOf } from '../../lib/tasks';
 import { addDays, fromInputs, vnDate, vnTime, WEEKDAY_SHORT } from '../../lib/time';
 import { createTasks, markPresetUsed, savePreset, saveErrorText, saveTemplate, updateTaskFields } from '../../lib/actions';
 import { generateForToday } from '../../lib/recurring';
@@ -44,7 +44,11 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
   const [assignees, setAssignees] = useState<string[]>(
     template?.assigneeUids || (task?.assigneeUid ? [task.assigneeUid] : pre?.assigneeUids?.length ? pre.assigneeUids : presetAssignee ? [presetAssignee] : []),
   );
-  const [group, setGroup] = useState<Role>(src?.role || pre?.role || 'staff');
+  // Giao cho một hoặc nhiều nhóm (Nhân viên AIO, PG, Quản lý)
+  const [groups, setGroups] = useState<Role[]>(() => {
+    const g = src ? rolesOf(src) : pre ? rolesOf({ role: pre.role, roles: pre.roles }) : [];
+    return g.length ? g : ['staff'];
+  });
   const labels = taskLabels(store);
   const [label, setLabel] = useState<string | null>(src ? labelOf(src) : pre?.label || null);
   const brands = useMemo(() => [...new Set([...d.active.filter((m) => m.role === 'pg' && m.brand).map((m) => m.brand!), ...store.brands])], [d.active, store.brands]);
@@ -90,7 +94,7 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
     setNote(p.note || '');
     setScope(canBroad ? p.scope : 'personal');
     setAssignees(p.assigneeUids || []);
-    if (p.role) setGroup(p.role);
+    if (rolesOf(p).length) setGroups(rolesOf(p));
     if (p.brand) setBrand(p.brand);
     setLabel(p.label || null);
     setPriority(p.priority);
@@ -118,7 +122,8 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
           note: note.trim(),
           scope,
           assigneeUids: scope === 'personal' ? assignees : [],
-          role: scope === 'role' ? group : null,
+          role: scope === 'role' ? groups[0] : null,
+          roles: scope === 'role' ? groups : null,
           brand: scope === 'brand' ? brand : null,
           label,
           priority,
@@ -139,6 +144,7 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
   const valid =
     title.trim().length >= 2 &&
     (scope !== 'personal' || assignees.length > 0) &&
+    (scope !== 'role' || groups.length > 0) &&
     (scope !== 'brand' || !!brand) &&
     (repeat === 'none' || repeat === 'daily' || repeatDays.length > 0);
 
@@ -173,7 +179,8 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
             note: note.trim(),
             scope,
             assigneeUids: scope === 'personal' ? assignees : [],
-            role: scope === 'role' ? group : null,
+            role: scope === 'role' ? groups[0] : null,
+            roles: scope === 'role' ? groups : null,
             label,
             department: null,
             brand: scope === 'brand' ? brand : null,
@@ -206,7 +213,8 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
             note,
             scope,
             assigneeUids: assignees,
-            role: group,
+            role: groups[0],
+            roles: groups,
             label,
             brand,
             priority,
@@ -293,15 +301,9 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
                   icon="people"
                   iconColor="blue"
                   title="Nhóm"
-                  detail={`${ROLE_LABEL[group]} · ${d.active.filter((m) => m.role === group).length} người`}
+                  detail={`${groups.map((r) => ROLE_LABEL[r]).join(' + ')} · ${d.active.filter((m) => groups.includes(m.role)).length} người`}
                   chevron
-                  onClick={async () => {
-                    const v = await ui.actions(
-                      (['staff', 'pg', 'manager'] as Role[]).map((r) => ({ label: `${ROLE_LABEL[r]} (${d.active.filter((m) => m.role === r).length} người)`, value: r, icon: r === group ? ('check' as const) : undefined })),
-                      'Giao cho nhóm',
-                    );
-                    if (v) setGroup(v as Role);
-                  }}
+                  onClick={() => ui.sheet((c) => <GroupSheet value={groups} counts={(r) => d.active.filter((m) => m.role === r).length} onDone={setGroups} close={c} />)}
                 />
               )}
               {scope === 'brand' && <Cell icon="tag" iconColor="pink" title="PG hãng" detail={brand || 'Chọn hãng'} chevron onClick={() => pickFrom(brands, brand, setBrand, 'Chọn hãng')} />}
@@ -459,6 +461,41 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
             </Group>
           </Section>
         )}
+      </div>
+    </>
+  );
+}
+
+const GROUP_ORDER: Role[] = ['staff', 'pg', 'manager'];
+
+/** Chọn một hoặc nhiều nhóm nhận việc */
+function GroupSheet({ value, counts, onDone, close }: { value: Role[]; counts: (r: Role) => number; onDone: (v: Role[]) => void; close: () => void }) {
+  const [sel, setSel] = useState<Role[]>(value);
+  const toggle = (r: Role) => setSel((x) => (x.includes(r) ? x.filter((y) => y !== r) : [...x, r]));
+  return (
+    <>
+      <SheetHead
+        title="Giao cho nhóm"
+        onCancel={close}
+        onDone={() => {
+          onDone(GROUP_ORDER.filter((r) => sel.includes(r)));
+          close();
+        }}
+        doneDisabled={!sel.length}
+      />
+      <div className="sheet-body">
+        <Section footer="Chọn một hoặc nhiều nhóm. Mọi người trong các nhóm đã chọn đều được báo và nhắc.">
+          <Group>
+            {GROUP_ORDER.map((r) => (
+              <Cell key={r} icon="people" iconColor={r === 'pg' ? 'pink' : r === 'manager' ? 'indigo' : 'blue'} title={ROLE_LABEL[r]} sub={`${counts(r)} người`} trailing={<Check on={sel.includes(r)} />} onClick={() => toggle(r)} />
+            ))}
+          </Group>
+        </Section>
+        <div style={{ padding: '4px 16px 0' }}>
+          <button className="btn tinted sm" onClick={() => setSel([...GROUP_ORDER])}>
+            Chọn tất cả nhóm
+          </button>
+        </div>
       </div>
     </>
   );

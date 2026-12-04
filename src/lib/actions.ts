@@ -260,7 +260,8 @@ export interface TaskInput {
   note: string;
   scope: TaskScope;
   assigneeUids: string[];
-  role?: Role | null; // scope 'role': Quản lý / Nhân viên AIO / PG
+  role?: Role | null; // scope 'role': Quản lý / Nhân viên AIO / PG (một nhóm)
+  roles?: Role[] | null; // nhiều nhóm
   label?: string | null; // nhãn phân loại: Kho, Thu ngân…
   brand?: string | null;
   brief?: Photo[]; // ảnh mô tả chụp lúc giao
@@ -286,6 +287,13 @@ export function saveErrorText(e: unknown): string {
 
 function activity(type: Activity['type'], by: Actor, note?: string): Activity {
   return { type, uid: by.uid, name: by.name, at: now(), ...(note ? { note } : {}) };
+}
+
+/** Trường nhóm của việc giao theo nhóm: roles (nhiều nhóm) và role (nhóm đầu, cho bản app cũ) */
+function groupFields(input: Pick<TaskInput, 'scope' | 'role' | 'roles'>): { role: Role | null; roles: Role[] | null } {
+  if (input.scope !== 'role') return { role: null, roles: null };
+  const roles = input.roles?.length ? input.roles : input.role ? [input.role] : [];
+  return { role: roles[0] || null, roles: roles.length ? roles : null };
 }
 
 export async function createTasks(input: TaskInput, storeCode: string, by: Actor, members: UserProfile[]) {
@@ -330,7 +338,7 @@ export async function createTasks(input: TaskInput, storeCode: string, by: Actor
     }
     recipients = input.assigneeUids;
   } else {
-    const data = { ...base, shared: true, scope: input.scope, assigneeUid: null, assigneeName: null, role: input.scope === 'role' ? input.role || null : null, department: null, brand: input.scope === 'brand' ? input.brand : null };
+    const data = { ...base, shared: true, scope: input.scope, assigneeUid: null, assigneeName: null, ...groupFields(input), department: null, brand: input.scope === 'brand' ? input.brand : null };
     ops.push({ type: 'set', col: 'tasks', id: input.idSeed || api().newId(), data });
     recipients = groupOf(data as unknown as Task, members).map((m) => m.uid);
   }
