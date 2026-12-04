@@ -709,6 +709,17 @@ async function main() {
   const repCard = await A.locator('.card', { hasText: 'Chờ chấm' }).filter({ visible: true }).first().innerText();
   check('Thẻ 8NTTT có chỉ số Không đạt, báo khu vực chưa chụp lại', /Không đạt\s*1/.test(repCard) && /không đạt chưa chụp lại/.test(repCard), repCard.replace(/\n/g, ' '));
   check('Dòng khu vực Không đạt ghi lý do, nhãn "Chụp lại"', (await has(A, 'Chụp lại: Còn bụi kệ tivi')) && (await has(A, 'Chụp lại')));
+  // Tìm khu vực hoặc người phụ trách
+  const repSearch = vis(A, 'input[placeholder="Tìm khu vực hoặc người phụ trách"]').first();
+  await repSearch.fill('tivi');
+  await A.waitForTimeout(300);
+  const rowsTivi = await vis(A, '.cell', 'Nguyễn Thị Hoa').count();
+  check('Tìm "tivi": chỉ còn khu vực Tivi', (await vis(A, '.cell .cell-title', 'Tivi').count()) >= 1 && (await vis(A, '.cell .cell-title', 'Tủ phone').count()) === 0, String(rowsTivi));
+  await repSearch.fill('Phạm Thu');
+  await A.waitForTimeout(300);
+  check('Tìm theo tên người phụ trách: thấy khu vực của Phạm Thu Hà', (await vis(A, '.cell', 'Tủ phone').count()) >= 1 && (await vis(A, '.cell .cell-title', 'Tivi').count()) === 0);
+  await repSearch.fill('');
+  await A.waitForTimeout(300);
   await C.waitForTimeout(1500);
   check('Hoa thấy yêu cầu chụp lại', await has(C, 'Chụp lại báo cáo'));
   check('Hoa thấy lý do không đạt', await has(C, 'Lý do: Còn bụi kệ tivi'));

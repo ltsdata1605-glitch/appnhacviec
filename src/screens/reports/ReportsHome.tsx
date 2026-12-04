@@ -3,7 +3,8 @@ import { useSession, useStoreData, useWatch } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Avatar, Cell, Empty, Group, Img, Pill, Ring, Section, Segmented, SkeletonList } from '../../ui/controls';
+import { Avatar, Cell, Empty, Group, Img, Pill, Ring, SearchBar, Section, Segmented, SkeletonList } from '../../ui/controls';
+import { matches } from '../../lib/text';
 import { Icon } from '../../ui/Icon';
 import { dm, longDate, monthRange, vnAt, vnDate, vnTime } from '../../lib/time';
 import { STATUS_META, todayBoard, personStats, ontimeRate, isDoneToday, isRedo, leftFor, failReason, type AreaToday, type PersonStats } from '../../lib/reports';
@@ -217,6 +218,7 @@ function TodayBoard() {
   const ui = useUI();
   const actor = useActor();
   const [filter, setFilter] = useState<Filter>('all');
+  const [q, setQ] = useState(''); // tìm theo tên khu vực hoặc người phụ trách / người chụp
   const store = s.store;
   const board = useMemo(() => (store ? todayBoard(d.areas, d.reports, store, d.leaves) : []), [d, store]);
   if (!store) return null;
@@ -240,8 +242,10 @@ function TodayBoard() {
   const failed = board.filter(isRedo);
   const toNudge = waiting.length + failed.length;
 
-  const list = board.filter((x) =>
-    filter === 'all' ? true : filter === 'todo' ? x.status === 'pending' || x.status === 'overdue' : filter === 'review' ? x.report && !x.report.review : x.report?.review?.result === 'fail',
+  const list = board.filter(
+    (x) =>
+      (filter === 'all' ? true : filter === 'todo' ? x.status === 'pending' || x.status === 'overdue' : filter === 'review' ? x.report && !x.report.review : x.report?.review?.result === 'fail') &&
+      (!q.trim() || matches(`${x.area.name} ${d.nameOf(x.responsible)} ${d.nameOf(x.area.ownerUid)} ${d.nameOf(x.area.backupUid)} ${x.report ? d.nameOf(x.report.uid) : ''}`, q)),
   );
 
   const nudgeAll = async () => {
@@ -327,7 +331,10 @@ function TodayBoard() {
         </div>
       </Section>
 
-      <div className="chip-row" style={{ marginTop: 18 }}>
+      <div style={{ padding: '16px 16px 0' }}>
+        <SearchBar value={q} onChange={setQ} placeholder="Tìm khu vực hoặc người phụ trách" />
+      </div>
+      <div className="chip-row" style={{ marginTop: 12 }}>
         {(
           [
             ['all', `Tất cả ${board.length}`],
@@ -388,7 +395,11 @@ function TodayBoard() {
             })}
           </Group>
         ) : (
-          <Empty icon={filter === 'all' ? 'grid' : 'check'} title={filter === 'all' ? 'Chưa có khu vực' : 'Không có mục nào'} text={filter === 'all' ? 'Tạo khu vực từ bộ tiêu chí 8NTTT trong phần cài đặt khu vực.' : undefined} />
+          q.trim() ? (
+            <Empty icon="search" title="Không tìm thấy" text={`Không có khu vực hoặc người phụ trách nào khớp “${q.trim()}”.`} />
+          ) : (
+            <Empty icon={filter === 'all' ? 'grid' : 'check'} title={filter === 'all' ? 'Chưa có khu vực' : 'Không có mục nào'} text={filter === 'all' ? 'Tạo khu vực từ bộ tiêu chí 8NTTT trong phần cài đặt khu vực.' : undefined} />
+          )
         )}
       </Section>
     </>

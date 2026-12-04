@@ -3,7 +3,8 @@ import { useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI, SheetHead } from '../../ui/Overlay';
-import { Avatar, Cell, Check, Empty, Group, Img, Pill, Section, Switch } from '../../ui/controls';
+import { Avatar, Cell, Check, Empty, Group, Img, Pill, SearchBar, Section, Switch } from '../../ui/controls';
+import { matches } from '../../lib/text';
 import { Icon } from '../../ui/Icon';
 import { CHAIN_LABEL, CRITERIA } from '../../lib/criteria';
 import { api } from '../../lib/backend';
@@ -20,6 +21,8 @@ export function AreasScreen() {
   const ui = useUI();
   const store = s.store!;
   const areas = d.areas;
+  const [q, setQ] = useState(''); // tìm theo tên khu vực hoặc người phụ trách
+  const shown = q.trim() ? areas.filter((a) => matches(`${a.name} ${d.nameOf(a.ownerUid)} ${d.nameOf(a.backupUid)}`, q)) : areas;
 
   const add = async () => {
     const v = await ui.actions(
@@ -45,6 +48,13 @@ export function AreasScreen() {
     <Page
       title="Khu vực 8NTTT"
       large={false}
+      headerExtra={
+        areas.length > 6 ? (
+          <div style={{ padding: '6px 16px 0' }}>
+            <SearchBar value={q} onChange={setQ} placeholder="Tìm khu vực hoặc người phụ trách" />
+          </div>
+        ) : undefined
+      }
       right={
         <button className="glass-btn icon prominent" onClick={add} aria-label="Thêm khu vực">
           <Icon name="plus" size={22} stroke={2.4} />
@@ -65,7 +75,7 @@ export function AreasScreen() {
       ) : (
         <Section footer={unassigned ? `${unassigned} khu vực chưa có người phụ trách.` : 'Mỗi khu vực có một người phụ trách chính và một người dự phòng khi nghỉ.'}>
           <Group>
-            {areas.map((a) => (
+            {shown.map((a) => (
               <Cell
                 key={a.id}
                 leading={
@@ -85,6 +95,7 @@ export function AreasScreen() {
                 onClick={() => nav.push(<AreaEditScreen id={a.id} />)}
               />
             ))}
+            {!shown.length && <div className="cell t-sub c2">Không có khu vực hoặc người phụ trách nào khớp “{q.trim()}”.</div>}
           </Group>
         </Section>
       )}
