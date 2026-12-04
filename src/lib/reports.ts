@@ -40,6 +40,9 @@ export function responsibleFor(area: Area, date: string, leaves: Leave[]): strin
   const owner = area.ownerUid && (!area.ownerSince || date >= area.ownerSince) ? area.ownerUid : null;
   if (!owner) return null;
   if (!onLeave(leaves, owner, date)) return owner;
+  // Người làm thay đã chọn khi báo nghỉ, rồi mới tới người dự phòng của khu vực
+  const sub = leaves.find((l) => l.uid === owner && l.date === date && l.status === 'approved')?.substituteUid;
+  if (sub && sub !== owner && !onLeave(leaves, sub, date)) return sub;
   if (area.backupUid && area.backupUid !== owner && !onLeave(leaves, area.backupUid, date)) return area.backupUid;
   return null;
 }

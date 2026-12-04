@@ -136,20 +136,62 @@ service cloud.firestore {
       // Ai cũng giao được việc cá nhân và bàn giao ca; việc bộ phận / hãng / toàn siêu thị cần quyền giao việc
       allow create: if inStore(request.resource.data.storeCode)
         && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.status == 'open'
         && request.resource.data.shared == (request.resource.data.scope != 'personal')
         && (request.resource.data.scope == 'personal'
             || request.resource.data.get('kind', 'task') == 'handover'
             || can(request.resource.data.storeCode, 'assign')
             || (request.resource.data.get('templateId', null) != null && can(request.resource.data.storeCode, 'assign')));
+      // Dòng hoạt động chỉ được ghi thêm (không sửa, không xoá dòng cũ), dòng mới đứng tên chính mình
+      function actOk(types) {
+        let a = resource.data.get('activity', []);
+        let b = request.resource.data.get('activity', []);
+        return b == a || (b.size() == a.size() + 1 && b[0:a.size()] == a
+          && b[a.size()].uid == request.auth.uid && b[a.size()].type in types);
+      }
+      // Người làm chỉ chuyển trạng thái theo đúng luồng: Cần làm → Hoàn tất (không cần duyệt) hoặc → Chờ duyệt (cần duyệt);
+      // Chờ duyệt → Cần làm (rút lại). Duyệt / trả lại là việc của quản lý. Việc "từng người xác nhận" do máy chủ đóng.
+      function statusOk() {
+        let o = resource.data.status;
+        let n = request.resource.data.status;
+        let perPerson = resource.data.get('completionMode', 'any') == 'each' && resource.data.scope != 'personal';
+        return n == o
+          || (!perPerson && o in ['open', 'returned'] && n == (resource.data.get('requireApproval', false) == true ? 'pending_review' : 'done'))
+          || (o == 'pending_review' && n == 'open')
+          || (perPerson && o in ['open', 'returned'] && n == 'open');
+      }
+      // Việc bắt buộc ảnh: hoàn tất / xác nhận phải kèm ảnh mới
+      function photoOk() {
+        let d = request.resource.data;
+        let finishing = d.status != resource.data.status && d.status in ['done', 'pending_review'];
+        let confirming = d.get('completions', {}).size() > resource.data.get('completions', {}).size();
+        return resource.data.get('requirePhoto', false) != true || !(finishing || confirming)
+          || d.get('photos', []).size() > resource.data.get('photos', []).size();
+      }
+      function actorUpdate() {
+        let d = request.resource.data;
+        return changedOnly(['status', 'checklist', 'completions', 'seenBy', 'activity', 'photos',
+            'completedBy', 'completedByName', 'completedAt', 'updatedAt'])
+          && statusOk() && photoOk()
+          && d.get('completions', {}).diff(resource.data.get('completions', {})).affectedKeys().hasOnly([request.auth.uid])
+          && d.get('seenBy', {}).diff(resource.data.get('seenBy', {})).affectedKeys().hasOnly([request.auth.uid])
+          && (d.get('completedBy', null) == resource.data.get('completedBy', null) || d.get('completedBy', null) in [null, request.auth.uid])
+          && d.get('checklist', []).size() == resource.data.get('checklist', []).size()
+          && actOk(['seen', 'done', 'confirmed', 'reopened', 'submitted', 'comment']);
+      }
       allow update: if
-        ((isManagerOf(resource.data.storeCode) || (inStore(resource.data.storeCode) && resource.data.createdBy == request.auth.uid))
-          && request.resource.data.storeCode == resource.data.storeCode)
-        || (isActorOf(resource.data) && changedOnly([
-            'status', 'checklist', 'completions', 'seenBy', 'activity', 'photos',
-            'completedBy', 'completedByName', 'completedAt', 'updatedAt']))
+        (isManagerOf(resource.data.storeCode) && request.resource.data.storeCode == resource.data.storeCode)
+        // Người giao (không phải quản lý): chỉ sửa nội dung, hạn, nhắc; không đổi người nhận, phạm vi, trạng thái
+        || (inStore(resource.data.storeCode) && resource.data.createdBy == request.auth.uid
+            && changedOnly(['title', 'note', 'label', 'priority', 'dueAt', 'remindBefore', 'checklist', 'requirePhoto',
+              'requireApproval', 'reminded', 'showAt', 'updatedAt', 'activity'])
+            && actOk(['edited', 'nudged', 'comment', 'seen']))
+        || (isActorOf(resource.data) && actorUpdate())
         || (inStore(resource.data.storeCode)
             && (resource.data.shared == true || resource.data.assigneeUid == request.auth.uid)
-            && changedOnly(['seenBy', 'activity', 'updatedAt']));
+            && changedOnly(['seenBy', 'activity', 'updatedAt'])
+            && request.resource.data.get('seenBy', {}).diff(resource.data.get('seenBy', {})).affectedKeys().hasOnly([request.auth.uid])
+            && actOk(['seen', 'comment']));
       allow delete: if isManagerOf(resource.data.storeCode) || resource.data.createdBy == request.auth.uid;
     }
 
@@ -388,6 +430,10 @@ service cloud.firestore {
       allow update: if signedIn() && resource.data.uid == request.auth.uid && changedOnly(['read']);
       allow create: if (active() || isAdmin()) && inStore(request.resource.data.storeCode)
         && request.resource.data.fromUid == request.auth.uid
+        // Không mạo danh: tên người gửi là tên trong hồ sơ (hoặc "Việc lặp lại" do app sinh việc lặp lại)
+        && (isAdmin() || request.resource.data.fromName in [me().fullName, 'Việc lặp lại'])
+        // Thông báo thử chỉ gửi cho chính mình
+        && (request.resource.data.get('test', false) != true || request.resource.data.uid == request.auth.uid)
         && request.resource.data.title is string && request.resource.data.title.size() < 200
         && request.resource.data.body is string && request.resource.data.body.size() < 1000
         && request.resource.data.read == false;

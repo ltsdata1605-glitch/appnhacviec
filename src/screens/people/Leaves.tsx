@@ -20,6 +20,13 @@ export function LeaveSheet({ close, presetUid, onSave, self }: { close: () => vo
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const person = d.byUid(uid) || (self ? s.profile : undefined);
+  // Người nghỉ đang phụ trách khu vực 8NTTT: bắt buộc chọn người làm báo cáo thay (mặc định gợi ý người dự phòng)
+  const myAreas = person ? d.areas.filter((a) => a.active && a.ownerUid === person.uid) : [];
+  const suggested = myAreas.map((a) => a.backupUid).find((b) => !!b && b !== person?.uid) || '';
+  const [subPick, setSub] = useState<string | null>(null);
+  const subUid = subPick ?? suggested;
+  const sub = subUid ? d.byUid(subUid) : undefined;
+  const needSub = myAreas.length > 0;
   const days: string[] = [];
   for (let x = from; x <= to && days.length < 31; x = addDays(x, 1)) days.push(x);
 
@@ -29,18 +36,18 @@ export function LeaveSheet({ close, presetUid, onSave, self }: { close: () => vo
         title={self ? 'Xin nghỉ' : 'Báo nghỉ'}
         onCancel={close}
         doneLabel={self ? 'Gửi' : 'Lưu'}
-        doneDisabled={!person || !days.length}
+        doneDisabled={!person || !days.length || (needSub && !sub)}
         busy={busy}
         onDone={async () => {
           setBusy(true);
           for (const date of days)
-            await onSave({ storeCode: s.storeCode!, uid: person!.uid, userName: person!.fullName, date, reason: reason.trim(), status: self ? 'pending' : 'approved', createdBy: actor.uid });
+            await onSave({ storeCode: s.storeCode!, uid: person!.uid, userName: person!.fullName, date, reason: reason.trim(), ...(needSub && sub ? { substituteUid: sub.uid, substituteName: sub.fullName } : {}), status: self ? 'pending' : 'approved', createdBy: actor.uid });
           ui.toast({ text: self ? 'Đã gửi đơn xin nghỉ' : `Đã báo nghỉ ${days.length} ngày`, icon: 'calendar', color: 'orange' });
           close();
         }}
       />
       <div className="sheet-body">
-        <Section footer={self ? 'Quản lý sẽ duyệt. Ngày nghỉ được duyệt không tính thiếu báo cáo 8NTTT, người dự phòng sẽ báo cáo thay.' : 'Ngày nghỉ không tính thiếu báo cáo. Người dự phòng của khu vực sẽ được giao báo cáo thay.'}>
+        <Section footer={self ? 'Quản lý sẽ duyệt. Ngày nghỉ được duyệt không tính thiếu báo cáo 8NTTT của bạn.' : 'Ngày nghỉ không tính thiếu báo cáo của người nghỉ.'}>
           <Group>
             {!self && (
               <Cell
@@ -65,6 +72,26 @@ export function LeaveSheet({ close, presetUid, onSave, self }: { close: () => vo
             </div>
           </Group>
         </Section>
+        {needSub && (
+          <Section
+            title="Báo cáo 8NTTT"
+            footer={`${person!.fullName} đang phụ trách ${myAreas.map((a) => a.name).join(', ')}. Chọn người chụp báo cáo thay trong ngày nghỉ; người này sẽ được nhắc báo cáo. Công việc được giao vẫn báo cho ${self ? 'bạn' : 'người nghỉ'} như bình thường.`}
+          >
+            <Group>
+              <Cell
+                leading={sub ? <Avatar name={sub.fullName} src={sub.photoURL} size={32} /> : undefined}
+                title="Người làm báo cáo thay"
+                detail={sub?.fullName || 'Bắt buộc chọn'}
+                chevron
+                onClick={() =>
+                  ui.sheet((c) => (
+                    <PersonPicker title="Người làm báo cáo thay" people={d.active.filter((m) => m.uid !== person!.uid)} selected={subUid ? [subUid] : []} close={c} onDone={(u) => setSub(u[0] || null)} />
+                  ))
+                }
+              />
+            </Group>
+          </Section>
+        )}
         {days.length > 1 && <div className="t-foot c2 center">{days.length} ngày</div>}
       </div>
     </>
@@ -87,7 +114,7 @@ export function LeavesScreen() {
         leading={<Avatar name={l.userName} src={d.byUid(l.uid)?.photoURL} size={36} />}
         sepInset={64}
         title={l.userName}
-        sub={l.reason || undefined}
+        sub={[l.reason, l.substituteName && `8NTTT thay: ${l.substituteName}`].filter(Boolean).join(' · ') || undefined}
         trailing={l.status === 'pending' ? <Pill sm color="orange">Chờ duyệt</Pill> : undefined}
         onClick={
           l.status === 'pending'

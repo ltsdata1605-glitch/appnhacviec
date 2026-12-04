@@ -95,7 +95,7 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('NV xác nhận đã đọc', assertSucceeds(updateDoc(doc(kho, 'posts/n1'), { 'acks.kho': { at: now, v: 1, name: 'kho' } })));
   await t('NV không xác nhận hộ người khác', assertFails(updateDoc(doc(kho, 'posts/n1'), { 'acks.thungan': { at: now, v: 1, name: 'x' } })));
   await t('NV không sửa bài', assertFails(updateDoc(doc(kho, 'posts/n1'), { title: 'x' })));
-  await t('NV gửi thông báo trong kho', assertSucceeds(setDoc(doc(kho, 'notifications/z1'), { uid: 'thungan', storeCode: '1234', fromUid: 'kho', fromName: 'kho', title: 'a', body: 'b', read: false, createdAt: now })));
+  await t('NV gửi thông báo trong kho', assertSucceeds(setDoc(doc(kho, 'notifications/z1'), { uid: 'thungan', storeCode: '1234', fromUid: 'kho', fromName: 'Nguyễn Văn Kho', title: 'a', body: 'b', read: false, createdAt: now })));
   await t('Không gửi thông báo sang kho khác', assertFails(setDoc(doc(kho, 'notifications/z2'), { uid: 'mgr2', storeCode: '5678', fromUid: 'kho', fromName: 'kho', title: 'a', body: 'b', read: false, createdAt: now })));
   await t('Không đọc thông báo của người khác', assertFails(getDoc(doc(kho, 'notifications/z1'))));
 
@@ -203,7 +203,7 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('Người phụ trách không tự ghi ai đã xong', assertFails(updateDoc(doc(thungan, 'rollcalls/rcOwn'), { 'doneBy.kho': now, updatedAt: now })));
   await t('Không phải người phụ trách thì không đóng', assertFails(updateDoc(doc(kho, 'rollcalls/rcOwn'), closeBy('Kho'))));
   await t('Người phụ trách không xoá điểm danh', assertFails(deleteDoc(doc(thungan, 'rollcalls/rcOwn'))));
-  await t('Ai trong kho cũng gửi nhắc điểm danh', assertSucceeds(setDoc(doc(kho, 'notifications/nudge1'), { uid: 'thungan', storeCode: '1234', fromUid: 'kho', fromName: 'Kho', title: 'Kho nhắc bạn điểm danh', body: 'D', link: 'rollcall:rcOwn', level: 'high', urgent: false, read: false, createdAt: now })));
+  await t('Ai trong kho cũng gửi nhắc điểm danh', assertSucceeds(setDoc(doc(kho, 'notifications/nudge1'), { uid: 'thungan', storeCode: '1234', fromUid: 'kho', fromName: 'Nguyễn Văn Kho', title: 'Kho nhắc bạn điểm danh', body: 'D', link: 'rollcall:rcOwn', level: 'high', urgent: false, read: false, createdAt: now })));
 
   console.log('In phiếu tài khoản (máy in nhiệt)');
   await env.withSecurityRulesDisabled(async (ctx) => {
@@ -284,6 +284,44 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('NV không sửa, xoá mẫu', assertFails(updateDoc(doc(kho, 'taskPresets/ps1'), { uses: 1 })));
   await t('Người có quyền giao việc cập nhật lượt dùng', assertSucceeds(updateDoc(doc(lead, 'taskPresets/ps1'), { uses: 1, lastUsedAt: now })));
   await t('QL xoá mẫu', assertSucceeds(deleteDoc(doc(mgr, 'taskPresets/ps2'))));
+
+  console.log('Luồng hoàn tất, duyệt, lịch sử việc');
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const base = { storeCode: '1234', shared: false, scope: 'personal', assigneeUid: 'kho', status: 'open', createdBy: 'mgr', createdByName: 'mgr', createdAt: now, completionMode: 'any', checklist: [{ id: 'c1', text: 'A', done: false }], activity: [{ type: 'created', uid: 'mgr', name: 'mgr', at: now }] };
+    await setDoc(doc(db, 'tasks/ap1'), { ...base, title: 'Cần duyệt', requireApproval: true, requirePhoto: false });
+    await setDoc(doc(db, 'tasks/ph1'), { ...base, title: 'Cần ảnh', requireApproval: false, requirePhoto: true });
+    await setDoc(doc(db, 'tasks/ok1'), { ...base, title: 'Thường', requireApproval: false, requirePhoto: false });
+    await setDoc(doc(db, 'tasks/ea1'), { ...base, title: 'Từng người', shared: true, scope: 'store', assigneeUid: null, completionMode: 'each', requireApproval: false, requirePhoto: false, completions: {} });
+    await setDoc(doc(db, 'tasks/own1'), { ...base, title: 'Của NV', assigneeUid: 'kho', createdBy: 'thungan', requireApproval: true, requirePhoto: false });
+  });
+  const act = (type, uid) => ({ type, uid, name: uid, at: now });
+  const hist = [{ type: 'created', uid: 'mgr', name: 'mgr', at: now }];
+  await t('Việc cần duyệt: NV không tự đặt Hoàn tất', assertFails(updateDoc(doc(kho, 'tasks/ap1'), { status: 'done', completedBy: 'kho', completedAt: now, updatedAt: now })));
+  await t('Việc cần duyệt: NV gửi duyệt được', assertSucceeds(updateDoc(doc(kho, 'tasks/ap1'), { status: 'pending_review', completedBy: 'kho', completedByName: 'kho', completedAt: now, updatedAt: now, activity: [...hist, act('submitted', 'kho')] })));
+  await t('Việc chờ duyệt: NV không tự duyệt', assertFails(updateDoc(doc(kho, 'tasks/ap1'), { status: 'done', updatedAt: now })));
+  await t('Việc chờ duyệt: NV rút lại được', assertSucceeds(updateDoc(doc(kho, 'tasks/ap1'), { status: 'open', completedBy: null, completedByName: null, completedAt: null, updatedAt: now })));
+  await t('Việc cần ảnh: không hoàn tất khi thiếu ảnh', assertFails(updateDoc(doc(kho, 'tasks/ph1'), { status: 'done', completedBy: 'kho', completedAt: now, updatedAt: now })));
+  await t('Việc cần ảnh: hoàn tất kèm ảnh', assertSucceeds(updateDoc(doc(kho, 'tasks/ph1'), { status: 'done', completedBy: 'kho', completedByName: 'kho', completedAt: now, updatedAt: now, photos: [{ url: 'x', thumbUrl: 'x', capturedAt: now }] })));
+  await t('Không ghi đè dòng hoạt động', assertFails(updateDoc(doc(kho, 'tasks/ok1'), { activity: [act('approved', 'mgr')], updatedAt: now })));
+  await t('Không thêm dòng hoạt động đứng tên quản lý', assertFails(updateDoc(doc(kho, 'tasks/ok1'), { activity: [...hist, act('approved', 'mgr')], updatedAt: now })));
+  await t('Không ghi dòng "đã duyệt" cho chính mình', assertFails(updateDoc(doc(kho, 'tasks/ok1'), { activity: [...hist, act('approved', 'kho')], updatedAt: now })));
+  await t('Không hoàn tất đứng tên người khác', assertFails(updateDoc(doc(kho, 'tasks/ok1'), { status: 'done', completedBy: 'thungan', completedAt: now, updatedAt: now })));
+  await t('NV hoàn tất việc thường', assertSucceeds(updateDoc(doc(kho, 'tasks/ok1'), { status: 'done', completedBy: 'kho', completedByName: 'kho', completedAt: now, updatedAt: now, activity: [...hist, act('done', 'kho')] })));
+  await t('Từng người: chỉ xác nhận cho chính mình', assertFails(updateDoc(doc(kho, 'tasks/ea1'), { 'completions.thungan': now, updatedAt: now })));
+  await t('Từng người: tự xác nhận được', assertSucceeds(updateDoc(doc(kho, 'tasks/ea1'), { 'completions.kho': now, updatedAt: now })));
+  await t('Từng người: NV không tự đóng cả việc', assertFails(updateDoc(doc(kho, 'tasks/ea1'), { status: 'done', updatedAt: now })));
+  await t('Người giao (NV) không đổi việc cá nhân thành việc cả siêu thị', assertFails(updateDoc(doc(thungan, 'tasks/own1'), { scope: 'store', shared: true, assigneeUid: null })));
+  await t('Người giao (NV) không đổi người giao', assertFails(updateDoc(doc(thungan, 'tasks/own1'), { createdBy: 'mgr' })));
+  await t('Người giao (NV) không tự duyệt việc mình giao', assertFails(updateDoc(doc(thungan, 'tasks/own1'), { status: 'done' })));
+  await t('Người giao (NV) sửa hạn, ưu tiên', assertSucceeds(updateDoc(doc(thungan, 'tasks/own1'), { dueAt: now + 3600000, priority: 'high', reminded: {}, updatedAt: now })));
+  await t('Không tạo việc ở trạng thái Hoàn tất', assertFails(setDoc(doc(thungan, 'tasks/pt9'), { storeCode: '1234', shared: false, scope: 'personal', assigneeUid: 'kho', title: 'x', status: 'done', createdBy: 'thungan', createdAt: now, activity: [] })));
+  await t('QL duyệt việc', assertSucceeds(updateDoc(doc(mgr, 'tasks/own1'), { status: 'done', updatedAt: now })));
+
+  console.log('Thông báo không mạo danh');
+  await t('Không gửi thông báo dưới tên người khác', assertFails(setDoc(doc(kho, 'notifications/sp1'), { uid: 'thungan', storeCode: '1234', fromUid: 'kho', fromName: 'Quản lý A', title: 'a', body: 'b', level: 'urgent', read: false, createdAt: now })));
+  await t('Không gửi thông báo thử cho người khác', assertFails(setDoc(doc(kho, 'notifications/sp2'), { uid: 'thungan', storeCode: '1234', fromUid: 'kho', fromName: 'Nguyễn Văn Kho', title: 'a', body: 'b', test: true, read: false, createdAt: now })));
+  await t('Gửi thông báo thử cho chính mình', assertSucceeds(setDoc(doc(kho, 'notifications/sp3'), { uid: 'kho', storeCode: '1234', fromUid: 'kho', fromName: 'Nguyễn Văn Kho', title: 'a', body: 'b', test: true, read: false, createdAt: now })));
 
   console.log(`\n${pass} đạt, ${fail} lỗi`);
   await env.cleanup();
