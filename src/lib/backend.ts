@@ -55,7 +55,8 @@ export interface Backend {
   batch(ops: BatchOp[], key?: string): Promise<void>;
   newId(): string;
 
-  upload(path: string, blob: Blob, contentType: string): Promise<string>;
+  /** onProgress: số byte đã tải lên / tổng (tệp lớn như video) */
+  upload(path: string, blob: Blob, contentType: string, onProgress?: (sent: number, total: number) => void): Promise<string>;
   removeFile(path: string): Promise<void>;
 
   enablePush(uid: string): Promise<PushResult>;

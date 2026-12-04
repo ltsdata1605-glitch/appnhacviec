@@ -9,6 +9,10 @@ export interface Shot {
   w: number;
   h: number;
   quality?: number; // mức nén JPEG đã chọn
+  kind?: 'video'; // video: blob là video, thumb là ảnh bìa đã đóng dấu
+  mime?: string;
+  dur?: number; // số giây
+  device?: boolean; // chụp/quay bằng máy ảnh của điện thoại
 }
 
 export interface StampInfo {
@@ -17,6 +21,7 @@ export interface StampInfo {
   area: string;
   store: string;
   geo?: string; // "Cách siêu thị 35 m"
+  tag?: string; // dòng nhận diện góc trên, mặc định "Nhắc việc · Ảnh chụp trực tiếp"
 }
 
 // Giữ nguyên độ phân giải camera (1920×1440). Đo trên 6 ảnh siêu thị thật (kệ hàng, quầy, kho):
@@ -42,7 +47,7 @@ function toBlob(canvas: HTMLCanvasElement, q = 0.82): Promise<Blob> {
   );
 }
 
-function scaled(srcW: number, srcH: number, max: number) {
+export function scaled(srcW: number, srcH: number, max: number) {
   const k = Math.min(1, max / Math.max(srcW, srcH));
   return { w: Math.round(srcW * k), h: Math.round(srcH * k) };
 }
@@ -109,7 +114,7 @@ async function thumbOf(canvas: HTMLCanvasElement): Promise<Blob> {
 }
 
 /** dHash 16×16 (256 bit) — dùng để phát hiện ảnh trùng lặp gần như tuyệt đối */
-function dhash(source: CanvasImageSource): string {
+export function dhash(source: CanvasImageSource): string {
   const c = document.createElement('canvas');
   c.width = 17;
   c.height = 16;
@@ -140,7 +145,7 @@ export function hamming(a: string, b: string): number {
   return d;
 }
 
-function drawStamp(ctx: CanvasRenderingContext2D, w: number, h: number, s: StampInfo) {
+export function drawStamp(ctx: CanvasRenderingContext2D, w: number, h: number, s: StampInfo) {
   const base = Math.max(14, Math.round(w / 38));
   const pad = Math.round(base * 0.8);
   const lines = [s.time, `${s.name} · ${s.area}`, `Kho ${s.store}${s.geo ? ` · ${s.geo}` : ''}`];
@@ -156,7 +161,7 @@ function drawStamp(ctx: CanvasRenderingContext2D, w: number, h: number, s: Stamp
   });
   // Dấu nhận diện góc trên
   ctx.font = `600 ${Math.round(base * 0.8)}px -apple-system, "SF Pro Text", Arial, sans-serif`;
-  const tag = 'Nhắc việc · Ảnh chụp trực tiếp';
+  const tag = s.tag || 'Nhắc việc · Ảnh chụp trực tiếp';
   const tw = ctx.measureText(tag).width + pad * 1.4;
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
   const th = Math.round(base * 1.5);
@@ -168,19 +173,65 @@ function drawStamp(ctx: CanvasRenderingContext2D, w: number, h: number, s: Stamp
   ctx.fillText(tag, pad + pad * 0.7, pad + th / 2);
 }
 
+/** Đóng dấu, nén, tạo ảnh nhỏ cho một ảnh đã thu về đúng cỡ */
+async function finishShot(canvas: HTMLCanvasElement, stampInfo: StampInfo, capturedAt: number): Promise<Shot> {
+  const { width: w, height: h } = canvas;
+  const hash = dhash(canvas); // tính trước khi đóng dấu để dấu thời gian không ảnh hưởng
+  drawStamp(canvas.getContext('2d')!, w, h, stampInfo);
+  const { blob, quality } = await encodeSmart(canvas);
+  const thumb = await thumbOf(canvas);
+  return { blob, thumb, previewUrl: URL.createObjectURL(blob), capturedAt, hash, w, h, quality };
+}
+
 /** Chụp một khung hình từ camera, đóng dấu và nén. */
 export async function captureFrame(video: HTMLVideoElement, stampInfo: StampInfo, capturedAt: number): Promise<Shot> {
   const vw = video.videoWidth;
   const vh = video.videoHeight;
   if (!vw || !vh) throw new Error('Camera chưa sẵn sàng');
   const { w, h } = scaled(vw, vh, MAX_EDGE);
-  const canvas = resample(video, vw, vh, w, h);
-  const ctx = canvas.getContext('2d')!;
-  const hash = dhash(canvas); // tính trước khi đóng dấu để dấu thời gian không ảnh hưởng
-  drawStamp(ctx, w, h, stampInfo);
-  const { blob, quality } = await encodeSmart(canvas);
-  const thumb = await thumbOf(canvas);
-  return { blob, thumb, previewUrl: URL.createObjectURL(blob), capturedAt, hash, w, h, quality };
+  return finishShot(resample(video, vw, vh, w, h), stampInfo, capturedAt);
+}
+
+async function bitmapOf(file: Blob): Promise<ImageBitmap> {
+  try {
+    return await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch {
+    return await createImageBitmap(file);
+  }
+}
+
+/** Ảnh chụp bằng máy ảnh của điện thoại: xoay đúng chiều, thu nhỏ, đóng dấu như ảnh chụp trong app. */
+export async function shotFromImageFile(file: Blob, stampInfo: StampInfo, capturedAt: number): Promise<Shot> {
+  let bmp: ImageBitmap;
+  try {
+    bmp = await bitmapOf(file);
+  } catch {
+    throw new Error('Máy không đọc được ảnh này. Hãy chụp lại.');
+  }
+  const { w, h } = scaled(bmp.width, bmp.height, MAX_EDGE);
+  const c = resample(bmp, bmp.width, bmp.height, w, h);
+  bmp.close?.();
+  return finishShot(c, stampInfo, capturedAt);
+}
+
+const POSTER_EDGE = 960;
+
+/** Ảnh bìa cho video: khung hình đầu, đóng dấu giờ. Dấu vân tay tính trên khung hình gốc. */
+export async function posterOf(src: CanvasImageSource | null, sw: number, sh: number, stampInfo: StampInfo): Promise<{ blob: Blob; hash: string }> {
+  const { w, h } = src && sw && sh ? scaled(sw, sh, POSTER_EDGE) : { w: POSTER_EDGE, h: Math.round((POSTER_EDGE * 9) / 16) };
+  let c: HTMLCanvasElement;
+  let hash = '';
+  if (src && sw && sh) {
+    c = resample(src, sw, sh, w, h);
+    hash = dhash(c);
+  } else {
+    c = makeCanvas(w, h).c;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#1c1c1e';
+    ctx.fillRect(0, 0, w, h);
+  }
+  drawStamp(c.getContext('2d')!, w, h, stampInfo);
+  return { blob: await toBlob(c, 0.74), hash };
 }
 
 /**
@@ -188,12 +239,7 @@ export async function captureFrame(video: HTMLVideoElement, stampInfo: StampInfo
  * nén thích ứng. Ảnh được mã hoá lại nên thông tin EXIF (vị trí GPS, đời máy) bị loại bỏ.
  */
 export async function compressImageFile(file: File, max = MAX_EDGE): Promise<{ blob: Blob; thumb: Blob }> {
-  let bmp: ImageBitmap;
-  try {
-    bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  } catch {
-    bmp = await createImageBitmap(file);
-  }
+  const bmp = await bitmapOf(file);
   const { w, h } = scaled(bmp.width, bmp.height, max);
   const c = resample(bmp, bmp.width, bmp.height, w, h);
   bmp.close?.();

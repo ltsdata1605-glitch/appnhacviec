@@ -7,3 +7,4 @@ export * from '../src/lib/cashStats';
 export { parseQuick, dueChoices, dueFromKey, dueText } from '../src/lib/quickTask';
 export { workload } from '../src/lib/workload';
 export { scheduleShowAt, collapseBatches, batchStats } from '../src/lib/tasks';
+export { mediaLabel, fmtDur, videoExt, videoMime, deviceFileProblem, lensStops, zoomLabel, ultraWideOf } from '../src/lib/media';

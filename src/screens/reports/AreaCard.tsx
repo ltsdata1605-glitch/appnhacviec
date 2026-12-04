@@ -2,6 +2,7 @@ import { Icon } from '../../ui/Icon';
 import { Img, Pill } from '../../ui/controls';
 import { duration, now, vnAt, vnDate } from '../../lib/time';
 import { STATUS_META, failReason, type AreaToday } from '../../lib/reports';
+import { isVideo, mediaLabel } from '../../lib/media';
 import { useCapture } from './Capture';
 import type { Store } from '../../lib/types';
 
@@ -25,7 +26,7 @@ export function AreaCard({ item, store, onOpenReport }: { item: AreaToday; store
             {report
               ? failed
                 ? `${report.review?.byName || 'Quản lý'} chấm Không đạt · cần chụp lại`
-                : `${report.photos.length} ảnh · ${report.review?.result === 'pass' ? 'Đã chấm Đạt' : 'Chờ quản lý chấm'}`
+                : `${mediaLabel(report.photos)} · ${report.review?.result === 'pass' ? 'Đã chấm Đạt' : 'Chờ quản lý chấm'}`
               : status === 'pending'
                 ? `Hạn ${store.deadline} · còn ${duration(left)}`
                 : `Quá giờ ${duration(-left)} · vẫn nộp được, tính trễ`}
@@ -40,6 +41,11 @@ export function AreaCard({ item, store, onOpenReport }: { item: AreaToday; store
           {report.photos.slice(0, 4).map((p, i) => (
             <div key={i} className="thumb" style={{ width: 64, height: 64 }}>
               <Img src={p.thumbUrl} />
+              {isVideo(p) && (
+                <span className="media-play sm" aria-label="Video">
+                  <Icon name="play" size={13} />
+                </span>
+              )}
             </div>
           ))}
           <div className="grow" />

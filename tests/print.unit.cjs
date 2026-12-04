@@ -4,7 +4,7 @@ const path = require('path');
 const out = buildSync({ entryPoints: [path.join(__dirname, 'print.unit.entry.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent' });
 const m = { exports: {} };
 new Function('module', 'exports', 'require', out.outputFiles[0].text)(m, m.exports, require);
-const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt, collapseBatches, batchStats } = m.exports;
+const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt, collapseBatches, batchStats, mediaLabel, fmtDur, videoExt, videoMime, deviceFileProblem, lensStops, zoomLabel, ultraWideOf } = m.exports;
 
 let pass = 0, fail = 0;
 const t = async (name, fn) => {
@@ -152,6 +152,25 @@ const throws = async (p) => {
     const s = batchStats(BL.filter((x) => x.groupId === 'G' && x.scope === 'personal'), at('2026-12-04', '21:00'));
     return s.total === 3 && s.done === 1 && s.review === 1 && s.open === 1 && s.overdue === 1;
   });
+  // ---------------- Ảnh, video báo cáo ----------------
+  await t('Đếm ảnh, video', () => mediaLabel([{}, {}, { kind: 'video' }]) === '2 ảnh · 1 video' && mediaLabel([{ kind: 'video' }]) === '1 video' && mediaLabel([{}]) === '1 ảnh');
+  await t('Thời lượng video', () => fmtDur(75.4) === '1:15' && fmtDur(9) === '0:09' && fmtDur(undefined) === '0:00');
+  await t('Đuôi tệp, loại video', () =>
+    videoExt('video/quicktime') === 'mov' && videoExt('video/webm;codecs=vp9') === 'webm' && videoExt('', 'a.MOV') === 'mov' && videoExt('video/mp4') === 'mp4' &&
+    videoMime('video/mp4;codecs=avc1') === 'video/mp4' && videoMime('', 'IMG_1.MOV') === 'video/quicktime' && videoMime('', 'x') === 'video/mp4');
+  const NOW = Date.parse('2026-12-04T09:00:00Z');
+  await t('Camera điện thoại: nhận ảnh vừa chụp', () => deviceFileProblem({ type: 'image/jpeg', size: 3e6, lastModified: NOW - 20000 }, false, NOW) === null);
+  await t('Camera điện thoại: từ chối ảnh cũ trong thư viện', () => /từ trước/.test(deviceFileProblem({ type: 'image/jpeg', size: 3e6, lastModified: NOW - 3600e3 }, false, NOW) || ''));
+  await t('Camera điện thoại: từ chối video quá 100 MB', () => /100 MB/.test(deviceFileProblem({ type: 'video/quicktime', size: 150 * 1024 * 1024, lastModified: NOW - 5000 }, true, NOW) || ''));
+  await t('Camera điện thoại: chế độ video không nhận ảnh', () => /không phải video/.test(deviceFileProblem({ type: 'image/jpeg', size: 1, lastModified: NOW }, true, NOW) || ''));
+  await t('Camera điện thoại: video không rõ loại nhưng đuôi .mov vẫn nhận', () => deviceFileProblem({ type: '', name: 'a.mov', size: 1e6, lastModified: NOW }, true, NOW) === null);
+  await t('Nút ống kính từ mức thu phóng', () => lensStops(0.5, 10).join() === '0.5,1,2' && lensStops(0.6, 1.5).join() === '0.6,1' && lensStops(1, 8).join() === '1,2' && lensStops(1, 1).join() === '1');
+  await t('Nhãn ống kính kiểu Việt', () => zoomLabel(0.5) === '0,5×' && zoomLabel(1) === '1×' && zoomLabel(0.6) === '0,6×');
+  const dev = (label, kind = 'videoinput') => ({ kind, label, deviceId: label });
+  await t('Nhận ra camera góc siêu rộng iPhone', () =>
+    ultraWideOf([dev('Front Camera'), dev('Back Camera'), dev('Back Dual Wide Camera'), dev('Back Ultra Wide Camera')])?.label === 'Back Ultra Wide Camera' &&
+    ultraWideOf([dev('Camera mặt sau'), dev('Camera Siêu rộng Mặt sau')])?.label === 'Camera Siêu rộng Mặt sau' &&
+    ultraWideOf([dev('camera2 0, facing back'), dev('camera2 1, facing front')]) === undefined);
   console.log(`\n${pass} đạt, ${fail} lỗi`);
   process.exit(fail ? 1 : 0);
 })();

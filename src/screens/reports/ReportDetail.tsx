@@ -13,7 +13,8 @@ import { extractMentions } from '../../lib/mentions';
 import { ROLE_LABEL } from '../../lib/constants';
 import { MentionInput, MentionText } from '../../ui/Mention';
 import { useActor } from '../shared';
-import { useCapture } from './Capture';
+import { MediaBadge, useCapture } from './Capture';
+import { isVideo, mediaLabel } from '../../lib/media';
 import type { Photo, Report } from '../../lib/types';
 
 export function ReportDetailScreen({ id }: { id: string }) {
@@ -106,14 +107,15 @@ export function ReportDetailScreen({ id }: { id: string }) {
         </Section>
       )}
 
-      <Section title={`${r.photos.length} ảnh`} small>
+      <Section title={mediaLabel(r.photos)} small>
         {r.photosPurged ? (
           <div className="card t-sub c2">Ảnh đã được tự động xoá theo chính sách lưu trữ.</div>
         ) : (
           <div className="photo-grid" style={{ gridTemplateColumns: r.photos.length === 1 ? '1fr' : 'repeat(2, 1fr)' }}>
             {r.photos.map((p, i) => (
-              <button key={i} className="ph" onClick={() => setViewer({ photos: r.photos, index: i, title: r.areaName })}>
+              <button key={i} className="ph" onClick={() => setViewer({ photos: r.photos, index: i, title: r.areaName })} aria-label={isVideo(p) ? `Xem video ${i + 1}` : `Xem ảnh ${i + 1}`}>
                 <Img src={p.thumbUrl || p.url} />
+                <MediaBadge item={p} />
               </button>
             ))}
           </div>

@@ -90,6 +90,10 @@ export interface Photo {
   hash?: string;
   w?: number;
   h?: number;
+  kind?: 'video'; // video: url là video, thumbUrl là ảnh bìa
+  mime?: string;
+  dur?: number; // số giây
+  device?: boolean; // chụp/quay bằng máy ảnh của điện thoại
 }
 
 export interface GeoStamp {

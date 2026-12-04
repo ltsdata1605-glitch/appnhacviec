@@ -16,11 +16,14 @@ service firebase.storage {
     function jpeg(maxMb) {
       return request.resource.size < maxMb * 1024 * 1024 && request.resource.contentType == 'image/jpeg';
     }
+    function video(maxMb) {
+      return request.resource.size < maxMb * 1024 * 1024 && request.resource.contentType.matches('video/(mp4|quicktime|webm|3gpp)');
+    }
 
-    // Ảnh báo cáo 8NTTT: reports/{kho}/{ngày}/{khu vực}/{uid}/{tệp}
+    // Ảnh, video báo cáo 8NTTT: reports/{kho}/{ngày}/{khu vực}/{uid}/{tệp}
     match /reports/{store}/{date}/{area}/{uid}/{file} {
       allow read: if request.auth.uid == uid || can(store, 'review');
-      allow create: if request.auth.uid == uid && inStore(store) && jpeg(4);
+      allow create: if request.auth.uid == uid && inStore(store) && (jpeg(4) || video(100));
       allow delete: if isAdmin();
     }
 

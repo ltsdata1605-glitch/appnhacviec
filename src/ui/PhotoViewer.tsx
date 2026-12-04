@@ -2,11 +2,13 @@
 // - chụm 2 ngón để phóng to (tới 5×), chạm 2 lần để phóng to/thu nhỏ đúng chỗ chạm, kéo để xem khi đang phóng to
 // - vuốt ngang để sang ảnh khác, vuốt xuống để đóng, chạm 1 lần để ẩn/hiện thanh công cụ
 // - hiện ngay ảnh thu nhỏ (đã có trong bộ nhớ đệm) rồi thay bằng ảnh nét khi tải xong; tải sẵn ảnh kế bên
+// - video báo cáo: hiện ảnh bìa, chạm nút phát để xem (có thanh tua, âm lượng)
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 import { resolveSrc } from '../lib/image';
 import { stamp } from '../lib/time';
+import { fmtDur, isVideo } from '../lib/media';
 import type { Photo } from '../lib/types';
 
 const MAX_SCALE = 5;
@@ -195,7 +197,11 @@ export function PhotoViewer({ photos, index, title, onClose, onSave }: { photos:
 
   // Chặn thu phóng cả trang của Safari và cuộn nền khi đang xem ảnh
   useEffect(() => {
-    const stop = (e: Event) => e.preventDefault();
+    const stop = (e: Event) => {
+      // để nguyên thao tác tua, chỉnh âm lượng trên video
+      if ((e.target as Element | null)?.closest?.('video, .pv-play')) return;
+      e.preventDefault();
+    };
     const stage = stageRef.current;
     document.addEventListener('gesturestart', stop);
     document.addEventListener('gesturechange', stop);
@@ -384,7 +390,7 @@ export function PhotoViewer({ photos, index, title, onClose, onSave }: { photos:
   };
 
   const cur = photos[i];
-  const note = cur?.capturedAt ? stamp(cur.capturedAt) : cur?.label || '';
+  const note = [cur?.capturedAt ? stamp(cur.capturedAt) : cur?.label || '', isVideo(cur) ? `Video ${fmtDur(cur.dur)}` : ''].filter(Boolean).join(' · ');
 
   return createPortal(
     <div className={`pv${chrome ? '' : ' no-chrome'}${closing ? ' closing' : ''}${opening ? ' opening' : ''}`} role="dialog" aria-modal="true" aria-label="Xem ảnh">
@@ -413,30 +419,42 @@ export function PhotoViewer({ photos, index, title, onClose, onSave }: { photos:
                     }}
                     style={{ width: b.w, height: b.h }}
                   >
-                    <img
-                      className="pv-thumb"
-                      src={resolveSrc(p.thumbUrl || p.url)}
-                      alt=""
-                      draggable={false}
-                      onLoad={(e) => {
-                        const im = e.currentTarget;
-                        if (!dims[k] && im.naturalWidth) setDims((d) => (d[k] ? d : { ...d, [k]: { w: im.naturalWidth, h: im.naturalHeight } }));
-                      }}
-                    />
-                    <img
-                      className={`pv-full${loaded[k] ? ' on' : ''}`}
-                      src={resolveSrc(p.url)}
-                      alt={`Ảnh ${k + 1}`}
-                      draggable={false}
-                      decoding="async"
-                      {...{ fetchpriority: k === i ? 'high' : 'low' }}
-                      onLoad={(e) => {
-                        const im = e.currentTarget;
-                        setLoaded((l) => ({ ...l, [k]: true }));
-                        setDims((d) => ({ ...d, [k]: { w: im.naturalWidth, h: im.naturalHeight } }));
-                      }}
-                    />
-                    {k === i && !loaded[k] && <span className="spinner pv-spin" aria-label="Đang tải ảnh nét" />}
+                    {isVideo(p) ? (
+                      <VideoSlide
+                        p={p}
+                        active={k === i}
+                        onDims={(w, h) => {
+                          if (!dims[k]) setDims((d) => (d[k] ? d : { ...d, [k]: { w, h } }));
+                        }}
+                      />
+                    ) : (
+                      <>
+                      <img
+                        className="pv-thumb"
+                        src={resolveSrc(p.thumbUrl || p.url)}
+                        alt=""
+                        draggable={false}
+                        onLoad={(e) => {
+                          const im = e.currentTarget;
+                          if (!dims[k] && im.naturalWidth) setDims((d) => (d[k] ? d : { ...d, [k]: { w: im.naturalWidth, h: im.naturalHeight } }));
+                        }}
+                      />
+                      <img
+                        className={`pv-full${loaded[k] ? ' on' : ''}`}
+                        src={resolveSrc(p.url)}
+                        alt={`Ảnh ${k + 1}`}
+                        draggable={false}
+                        decoding="async"
+                        {...{ fetchpriority: k === i ? 'high' : 'low' }}
+                        onLoad={(e) => {
+                          const im = e.currentTarget;
+                          setLoaded((l) => ({ ...l, [k]: true }));
+                          setDims((d) => ({ ...d, [k]: { w: im.naturalWidth, h: im.naturalHeight } }));
+                        }}
+                      />
+                      {k === i && !loaded[k] && <span className="spinner pv-spin" aria-label="Đang tải ảnh nét" />}
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -460,6 +478,7 @@ export function PhotoViewer({ photos, index, title, onClose, onSave }: { photos:
             <Icon name="download" size={19} stroke={2.2} />
           </button>
         )}
+{!isVideo(cur) && (
         <button
           className="glass-btn icon"
           aria-label={zoomed ? 'Thu nhỏ' : 'Phóng to'}
@@ -472,6 +491,7 @@ export function PhotoViewer({ photos, index, title, onClose, onSave }: { photos:
         >
           <Icon name={zoomed ? 'minus' : 'plus'} size={20} stroke={2.4} />
         </button>
+        )}
       </div>
 
       {n > 1 && n <= 12 && (
@@ -484,5 +504,57 @@ export function PhotoViewer({ photos, index, title, onClose, onSave }: { photos:
       {hint && <div className="pv-hint">Chụm 2 ngón hoặc chạm 2 lần để phóng to · Vuốt xuống để đóng</div>}
     </div>,
     document.body,
+  );
+}
+
+/** Một video trong dãy ảnh: ảnh bìa + nút phát; chỉ tải video khi bấm phát, rời trang thì dừng. */
+function VideoSlide({ p, active, onDims }: { p: ViewerPhoto; active: boolean; onDims: (w: number, h: number) => void }) {
+  const [play, setPlay] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!active) setPlay(false);
+  }, [active]);
+  // Chạm vào video / nút phát không bị hiểu là vuốt chuyển ảnh, chụm phóng to
+  const keep = (e: React.SyntheticEvent) => e.stopPropagation();
+  return (
+    <>
+      <img
+        className="pv-thumb"
+        src={resolveSrc(p.thumbUrl || p.url)}
+        alt=""
+        draggable={false}
+        onLoad={(e) => {
+          const im = e.currentTarget;
+          if (im.naturalWidth) onDims(p.w || im.naturalWidth, p.h || im.naturalHeight);
+        }}
+      />
+      {play && !failed ? (
+        <video
+          className="pv-video"
+          src={p.url}
+          poster={resolveSrc(p.thumbUrl)}
+          controls
+          autoPlay
+          playsInline
+          onPointerDown={keep}
+          onPointerUp={keep}
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        !failed && (
+          <button className="pv-play" onPointerDown={keep} onPointerUp={keep} onClick={() => setPlay(true)} aria-label="Phát video">
+            <Icon name="play" size={30} />
+          </button>
+        )
+      )}
+      {failed && (
+        <div className="pv-vid-err" onPointerDown={keep} onPointerUp={keep}>
+          Máy này không phát được video này.{' '}
+          <a href={p.url} target="_blank" rel="noreferrer">
+            Mở video
+          </a>
+        </div>
+      )}
+    </>
   );
 }

@@ -617,7 +617,8 @@ async function main() {
   const prev = await vis(C, '.qa-picks').first().innerText().catch(() => '');
   check('Giao một dòng: xem trước người nhận, giờ, nhãn', prev.includes('Phạm Thu Hà') && prev.includes('16:00') && prev.includes('Trưng bày'), prev.replace(/\n/g, ' '));
   await vis(C, '.qa-send').first().click();
-  check('Giao một dòng: giao ngay, báo đã giao', await has(C, 'Đã giao'));
+  // Sau 16:00 thì "16h" là 16:00 ngày mai: việc được hẹn giờ, báo "Đã lên lịch"
+  check('Giao một dòng: giao ngay, báo đã giao (hoặc đã lên lịch nếu hạn là ngày mai)', await has(C, /Đã giao|Đã lên lịch/));
   await C.waitForTimeout(1200);
   const haUid0 = (await fsQuery('users', 'email', 'pg@test.vn'))[0].name.split('/').pop();
   const ke = (await fsQuery('tasks', 'title', 'Dọn kệ phụ kiện'))[0];
@@ -768,9 +769,126 @@ async function main() {
   await C.waitForTimeout(1500);
   check('Hoa thấy yêu cầu chụp lại', await has(C, 'Chụp lại báo cáo'));
   check('Hoa thấy lý do không đạt', await has(C, 'Lý do: Còn bụi kệ tivi'));
+  {
+  // Chụp lại: chọn ống kính góc rộng 0,5×, quay video trong app, chụp/quay bằng camera của điện thoại
+  await C.evaluate(() => {
+    const caps = MediaStreamTrack.prototype.getCapabilities;
+    MediaStreamTrack.prototype.getCapabilities = function () {
+      return { ...(caps ? caps.call(this) : {}), zoom: { min: 0.5, max: 10, step: 0.1 } };
+    };
+    const ac = MediaStreamTrack.prototype.applyConstraints;
+    MediaStreamTrack.prototype.applyConstraints = function (c) {
+      (window.__zoom = window.__zoom || []).push(JSON.stringify(c));
+      return ac.call(this, {}).catch(() => {});
+    };
+  });
   await tap(C, '.btn', 'Chụp lại báo cáo');
-  await captureAndSend(C);
-  check('Hoa gửi lại báo cáo', await has(C, 'Chờ quản lý chấm', 8000));
+  await C.locator('.camera .shutter').waitFor({ timeout: 10000 });
+  await C.waitForTimeout(1500);
+  const camCount = async (n) => C.locator('.cam-title', { hasText: `${n}/` }).waitFor({ timeout: 10000 }).then(() => true, () => false);
+  check('Máy có ống kính góc rộng: hiện nút 0,5 · 1× · 2', (await C.locator('.cam-lenses button').allInnerTexts()).join(' ') === '0,5 1× 2', (await C.locator('.cam-lenses button').allInnerTexts()).join(' '));
+  await C.locator('.cam-lenses button', { hasText: '0,5' }).click();
+  await C.waitForTimeout(300);
+  check('Chọn 0,5×: camera chuyển sang góc rộng', (await C.evaluate(() => (window.__zoom || []).join())).includes('"zoom":0.5') && (await C.locator('.cam-lenses button.on').innerText()) === '0,5×');
+  await C.locator('.shutter').click();
+  check('Chụp ảnh góc rộng', await camCount(1));
+  await C.locator('.cam-modes button', { hasText: 'VIDEO' }).click();
+  await C.locator('.shutter[aria-label="Quay video"]').click();
+  await C.waitForTimeout(2600);
+  check('Đang quay video: giờ chạy màu đỏ, không bấm Tiếp được', (await C.locator('.camera-live.rec').count()) === 1 && (await C.locator('.camera-top .glass-btn', { hasText: 'Tiếp' }).isDisabled()));
+  await shot(C, 'camera-video');
+  await C.locator('.shutter[aria-label="Dừng quay"]').click();
+  check('Quay video trong app xong: có video, ảnh bìa có nút phát', (await camCount(2)) && (await C.locator('.cam-thumb .cam-play').count()) === 1);
+  // Camera của điện thoại (quay video): tạo đoạn video mẫu ngay trên trình duyệt
+  const clip = await C.evaluate(async () => {
+    const c = document.createElement('canvas');
+    c.width = 320;
+    c.height = 240;
+    const ctx = c.getContext('2d');
+    const rec = new MediaRecorder(c.captureStream(15), { mimeType: 'video/webm' });
+    const parts = [];
+    rec.ondataavailable = (e) => parts.push(e.data);
+    let i = 0;
+    const id = setInterval(() => {
+      ctx.fillStyle = `hsl(${(i += 25)},80%,50%)`;
+      ctx.fillRect(0, 0, 320, 240);
+    }, 60);
+    rec.start(200);
+    await new Promise((r) => setTimeout(r, 1600));
+    await new Promise((r) => ((rec.onstop = r), rec.stop()));
+    clearInterval(id);
+    return Array.from(new Uint8Array(await new Blob(parts).arrayBuffer()));
+  });
+  let fc = C.waitForEvent('filechooser');
+  await C.locator('.cam-device').click();
+  let chooser = await fc;
+  check('Nút Camera điện thoại (chế độ Video) mở máy quay của máy', (await chooser.element().getAttribute('accept')) === 'video/*' && (await chooser.element().getAttribute('capture')) === 'environment');
+  await chooser.setFiles({ name: 'VID_20261204.webm', mimeType: 'video/webm', buffer: Buffer.from(clip) });
+  check('Nhận video quay bằng camera điện thoại', await camCount(3));
+  // Camera của điện thoại (chụp ảnh)
+  await C.locator('.cam-modes button', { hasText: 'ẢNH' }).click();
+  const jpg = await C.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 800;
+    c.height = 600;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#3a6';
+    ctx.fillRect(0, 0, 800, 600);
+    return c.toDataURL('image/jpeg', 0.8).split(',')[1];
+  });
+  fc = C.waitForEvent('filechooser');
+  await C.locator('.cam-device').click();
+  chooser = await fc;
+  check('Nút Camera điện thoại (chế độ Ảnh) mở máy ảnh của máy', (await chooser.element().getAttribute('accept')) === 'image/*');
+  await chooser.setFiles({ name: 'IMG_20261204.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpg, 'base64') });
+  check('Nhận ảnh chụp bằng camera điện thoại', await camCount(4));
+  // Ảnh cũ trong máy (giờ tạo tệp 2 tiếng trước): không nhận
+  const oldJpg = require('path').join(require('os').tmpdir(), 'nv-old-photo.jpg');
+  require('fs').writeFileSync(oldJpg, Buffer.from(jpg, 'base64'));
+  const twoHours = new Date(Date.now() - 7200e3);
+  require('fs').utimesSync(oldJpg, twoHours, twoHours);
+  fc = C.waitForEvent('filechooser');
+  await C.locator('.cam-device').click();
+  chooser = await fc;
+  await chooser.setFiles(oldJpg);
+  await C.locator('.cam-msg').waitFor({ timeout: 8000 }).catch(() => {});
+  check('Ảnh chụp từ trước bị từ chối, báo lý do', (await C.locator('.cam-msg', { hasText: 'từ trước' }).count()) === 1 && (await C.locator('.cam-title', { hasText: '4/' }).count()) === 1);
+  await C.waitForTimeout(1200);
+  check('Camera trong app bật lại sau khi dùng camera điện thoại', (await C.locator('.cam-cover').count()) === 0 && !(await C.locator('.shutter').isDisabled()));
+  await C.locator('.camera-top .glass-btn', { hasText: 'Tiếp' }).click();
+  await C.waitForTimeout(1200);
+  const tags = await C.locator('.photo-grid .media-tag').allInnerTexts();
+  check('Màn gửi: 2 video có thời lượng, đánh dấu mục từ camera điện thoại', tags.length === 3 && tags.filter((x) => /\d:\d\d/.test(x)).length === 2 && tags.filter((x) => x.includes('Camera ĐT')).length === 2, tags.join(' | '));
+  await C.locator('.section-head .action', { hasText: 'Đạt tất cả' }).click();
+  await C.locator('.camera .bottom-bar .btn').click();
+  check('Hoa gửi lại báo cáo (ảnh + video)', await has(C, 'Chờ quản lý chấm', 15000));
+  {
+    const r = (await fsQuery('reports', 'areaName', 'Tivi'))[0];
+    const items = r ? r.fields.photos.arrayValue.values.map((v) => v.mapValue.fields) : [];
+    const vids = items.filter((f) => f.kind && f.kind.stringValue === 'video');
+    check(
+      'Báo cáo lưu 2 ảnh + 2 video (tệp video, ảnh bìa, thời lượng)',
+      items.length === 4 && vids.length === 2 && vids.every((f) => /\.(mp4|webm)$/.test(f.path.stringValue) && /_t\.jpg$/.test(f.thumbPath.stringValue) && Number(f.dur.doubleValue ?? f.dur.integerValue) > 0.5),
+      JSON.stringify(vids.map((f) => [f.path && f.path.stringValue, f.mime && f.mime.stringValue, f.dur])),
+    );
+    check('Mục chụp bằng camera điện thoại được đánh dấu', items.filter((f) => f.device && f.device.booleanValue).length === 2);
+  }
+  // Quản lý xem video trong báo cáo
+  await cell(A, 'Tivi');
+  check('Báo cáo ghi "2 ảnh · 2 video"', await has(A, '2 ảnh · 2 video'));
+  await A.locator('.photo-grid .ph[aria-label="Xem video 3"]').filter({ visible: true }).first().click();
+  await A.locator('.pv-box.current .pv-play').click();
+  const vidOk = await A.waitForFunction(() => {
+    const v = document.querySelector('.pv-video');
+    return v && v.readyState >= 1 && v.duration > 0.5;
+  }, null, { timeout: 10000 }).then(() => true, () => false);
+  check('Quản lý bấm phát xem video từ camera điện thoại', vidOk);
+  await shot(A, 'report-video');
+  await A.locator('.pv .glass-btn[aria-label="Đóng"]').click();
+  await A.waitForTimeout(400);
+  await back(A);
+  await A.waitForTimeout(500);
+  }
   await cell(A, 'Tủ phone');
   await tap(A, '.btn', /^Đạt$/);
   check('Quản lý chấm Đạt', await has(A, 'Đã chấm Đạt'));

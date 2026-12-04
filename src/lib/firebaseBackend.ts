@@ -34,7 +34,7 @@ import {
   writeBatch,
   type DocumentData,
 } from 'firebase/firestore';
-import { connectStorageEmulator, deleteObject, getDownloadURL, getStorage, ref, uploadBytes } from 'firebase/storage';
+import { connectStorageEmulator, deleteObject, getDownloadURL, getStorage, ref, uploadBytes, uploadBytesResumable } from 'firebase/storage';
 import { getMessaging, getToken, isSupported } from 'firebase/messaging';
 import { firebaseConfig, isFieldOp, vapidKey, type Backend, type Where } from './backend';
 import type { AuthUser } from './types';
@@ -479,12 +479,45 @@ export async function createFirebaseBackend(): Promise<Backend> {
     newId() {
       return randomId(20);
     },
-    async upload(path, blob, contentType) {
+    async upload(path, blob, contentType, onProgress) {
       const r = ref(storage, path);
-      // Một ảnh quá 75 giây chưa lên được (mạng treo): báo lỗi để người dùng thử lại, không quay mãi
-      const up = uploadBytes(r, blob, { contentType, cacheControl: 'private, max-age=31536000' });
-      up.catch(() => {});
-      if ((await withTimeout(up, 75_000)) === 'timeout') throw Object.assign(new Error('Mạng yếu, ảnh chưa tải lên được'), { code: 'timeout' });
+      const meta = { contentType, cacheControl: 'private, max-age=31536000' };
+      const stalled = () => Object.assign(new Error('Mạng yếu, ảnh chưa tải lên được'), { code: 'timeout' });
+      if (blob.size <= 2 * 1024 * 1024 && !onProgress) {
+        // Một ảnh quá 75 giây chưa lên được (mạng treo): báo lỗi để người dùng thử lại, không quay mãi
+        const up = uploadBytes(r, blob, meta);
+        up.catch(() => {});
+        if ((await withTimeout(up, 75_000)) === 'timeout') throw stalled();
+        return getDownloadURL(r);
+      }
+      // Tệp lớn (video): tải từng phần, chỉ báo lỗi khi 60 giây liền không lên thêm được byte nào
+      await new Promise<void>((resolve, reject) => {
+        const task = uploadBytesResumable(r, blob, meta);
+        let timer = 0;
+        const arm = () => {
+          window.clearTimeout(timer);
+          timer = window.setTimeout(() => {
+            task.cancel();
+            reject(stalled());
+          }, 60_000);
+        };
+        arm();
+        task.on(
+          'state_changed',
+          (snap) => {
+            arm();
+            onProgress?.(snap.bytesTransferred, snap.totalBytes);
+          },
+          (e) => {
+            window.clearTimeout(timer);
+            reject(e);
+          },
+          () => {
+            window.clearTimeout(timer);
+            resolve();
+          },
+        );
+      });
       return getDownloadURL(r);
     },
     async removeFile(path) {

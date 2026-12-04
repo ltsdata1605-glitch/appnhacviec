@@ -1,11 +1,14 @@
-// Chụp báo cáo 8NTTT: chỉ dùng camera trong app, đóng dấu giờ máy chủ, kiểm tra vị trí.
+// Chụp báo cáo 8NTTT: camera trong app (chọn ống kính góc rộng, quay video) hoặc máy ảnh của điện thoại.
+// Ảnh, video đều đóng dấu giờ máy chủ; tệp từ máy ảnh điện thoại phải vừa chụp xong. Kiểm tra vị trí.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSession, useStoreData } from '../../state/session';
 import { useUI } from '../../ui/Overlay';
 import { Icon } from '../../ui/Icon';
 import { Check, Group, Section, Cell, Img } from '../../ui/controls';
-import { captureFrame, type Shot } from '../../lib/image';
+import { captureFrame, shotFromImageFile, type Shot, type StampInfo } from '../../lib/image';
+import { canRecordVideo, shotFromVideoFile, startRecording, type Recording } from '../../lib/video';
+import { deviceFileProblem, fmtDur, isVideo, lensStops, MAX_VIDEO_SEC, MAX_VIDEOS, ultraWideOf, zoomLabel } from '../../lib/media';
 import { distanceMeters, formatDistance, geoErrorText, getPosition, type Position } from '../../lib/geo';
 import { now, stamp, vnDate } from '../../lib/time';
 import { uploadShots } from '../../lib/photos';
@@ -97,6 +100,7 @@ function CaptureFlow({ area, existing, onClose }: { area: Area; existing?: Repor
         geo={geo}
         shots={shots}
         minPhotos={minPhotos}
+        allowVideo
         onShot={(sh) => setShots((x) => [...x, sh])}
         onClose={close}
         onNext={() => setMode('compose')}
@@ -119,6 +123,9 @@ function CaptureFlow({ area, existing, onClose }: { area: Area; existing?: Repor
   );
 }
 
+type Lens = { label: string; zoom?: number; device?: string };
+type ZoomCaps = MediaTrackCapabilities & { zoom?: { min: number; max: number } };
+
 function CameraView({
   area,
   storeCode,
@@ -126,6 +133,7 @@ function CameraView({
   geo,
   shots,
   minPhotos,
+  allowVideo = false,
   onShot,
   onClose,
   onNext,
@@ -136,19 +144,36 @@ function CameraView({
   geo: GeoState;
   shots: Shot[];
   minPhotos: number;
+  allowVideo?: boolean;
   onShot: (s: Shot) => void;
   onClose: () => void;
   onNext: () => void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const videoInput = useRef<HTMLInputElement>(null);
+  const recRef = useRef<Recording | null>(null);
+  const pendingZoom = useRef<number | null>(null);
   const [facing, setFacing] = useState<'environment' | 'user'>('environment');
+  const [deviceId, setDeviceId] = useState(''); // ống kính mở theo thiết bị (iPhone: góc siêu rộng); '' = ống chính
+  const [lenses, setLenses] = useState<Lens[]>([]);
+  const [lens, setLens] = useState(-1);
+  const lensesRef = useRef(lenses);
+  lensesRef.current = lenses;
+  const [paused, setPaused] = useState(false); // đang mở máy ảnh của điện thoại
+  const [mode, setMode] = useState<'photo' | 'video'>('photo');
+  const [recAt, setRecAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [showRef, setShowRef] = useState(!!area.refPhotoUrl);
   const [clock, setClock] = useState(stamp(now()));
   const [flash, setFlash] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState(false); // đang xử lý ảnh/video vừa nhận
+  const canRec = allowVideo && canRecordVideo();
+  const videos = shots.filter(isVideo).length;
 
   useEffect(() => {
     const id = setInterval(() => setClock(stamp(now())), 1000);
@@ -156,14 +181,50 @@ function CameraView({
   }, []);
 
   useEffect(() => {
+    if (!msg) return;
+    const t = setTimeout(() => setMsg(null), 6000);
+    return () => clearTimeout(t);
+  }, [msg]);
+
+  const applyZoom = (z: number) => {
+    const t = streamRef.current?.getVideoTracks()[0];
+    t?.applyConstraints({ advanced: [{ zoom: z } as MediaTrackConstraintSet] }).catch(() => {});
+  };
+
+  // Tìm các ống kính: Android báo mức thu phóng (có thể nhỏ hơn 1× = góc rộng), iPhone liệt kê riêng camera góc siêu rộng
+  const detectLenses = async (stream: MediaStream) => {
+    const track = stream.getVideoTracks()[0];
+    const z = (track?.getCapabilities?.() as ZoomCaps | undefined)?.zoom;
+    let list: Lens[] = [];
+    if (z && z.min < 0.95) list = lensStops(z.min, z.max).map((v) => ({ label: zoomLabel(v), zoom: v }));
+    else {
+      const devs = await navigator.mediaDevices.enumerateDevices().catch(() => [] as MediaDeviceInfo[]);
+      const uw = ultraWideOf(devs);
+      if (uw && uw.deviceId !== track?.getSettings?.().deviceId) list.push({ label: '0,5×', device: uw.deviceId });
+      if (list.length || (z && z.max >= 2)) {
+        list.push({ label: '1×', zoom: z ? 1 : undefined });
+        if (z && z.max >= 2) list.push({ label: '2×', zoom: 2 });
+      }
+    }
+    if (list.length < 2) return;
+    setLenses(list);
+    // Chọn sẵn nút đúng mức thu phóng camera đang dùng (thường là 1×)
+    const cur = (track?.getSettings?.() as { zoom?: number } | undefined)?.zoom;
+    const near = cur === undefined ? -1 : list.findIndex((l) => l.zoom !== undefined && Math.abs(l.zoom - cur) < 0.05);
+    setLens(near >= 0 ? near : Math.max(0, list.findIndex((l) => l.label === '1×')));
+  };
+
+  useEffect(() => {
+    if (paused) return;
     let cancelled = false;
     setReady(false);
     setError(null);
     (async () => {
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('unsupported');
+        const size = { width: { ideal: 1920 }, height: { ideal: 1440 } };
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1440 } },
+          video: deviceId ? { deviceId: { exact: deviceId }, ...size } : { facingMode: { ideal: facing }, ...size },
           audio: false,
         });
         if (cancelled) {
@@ -175,12 +236,24 @@ function CameraView({
           video.current.srcObject = stream;
           await video.current.play().catch(() => {});
         }
+        if (pendingZoom.current !== null) {
+          applyZoom(pendingZoom.current);
+          pendingZoom.current = null;
+        }
+        if (!deviceId && facing === 'environment' && !lensesRef.current.length) void detectLenses(stream);
       } catch (e) {
+        if (cancelled) return;
+        if (deviceId) {
+          // ống kính phụ không mở được: quay về ống chính
+          setDeviceId('');
+          setLens(lensesRef.current.findIndex((l) => l.label === '1×'));
+          return;
+        }
         const n = (e as Error).name;
         setError(
           n === 'NotAllowedError'
-            ? 'Chưa cho phép dùng camera. Vào Cài đặt › Safari › Camera (hoặc Cài đặt › Nhắc việc) và chọn Cho phép, rồi mở lại.'
-            : 'Không mở được camera trên thiết bị này. Báo cáo 8NTTT bắt buộc chụp trực tiếp bằng camera.',
+            ? 'Chưa cho phép dùng camera trong app. Vào Cài đặt › Safari › Camera (hoặc Cài đặt › Nhắc việc) và chọn Cho phép, hoặc dùng máy ảnh của điện thoại.'
+            : 'Không mở được camera trong app. Hãy dùng máy ảnh của điện thoại.',
         );
       }
     })();
@@ -189,9 +262,13 @@ function CameraView({
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
-  }, [facing]);
+  }, [facing, deviceId, paused]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Rời màn hình khi đang quay: bỏ đoạn đang quay
+  useEffect(() => () => recRef.current?.cancel(), []);
 
   const geoText = geo.status === 'ok' && geo.distance !== null ? `Cách siêu thị ${formatDistance(geo.distance)}` : undefined;
+  const info = (ms: number, tag?: string): StampInfo => ({ time: stamp(ms), name, area: area.name, store: storeCode, geo: geoText, tag });
 
   const shoot = async () => {
     if (!video.current || busy || shots.length >= MAX_PHOTOS) return;
@@ -199,35 +276,146 @@ function CameraView({
     setFlash((f) => f + 1);
     try {
       const at = now();
-      const shot = await captureFrame(video.current, { time: stamp(at), name, area: area.name, store: storeCode, geo: geoText }, at);
-      onShot(shot);
+      onShot(await captureFrame(video.current, info(at), at));
     } catch (e) {
-      setError((e as Error).message);
+      setMsg((e as Error).message);
     } finally {
       setBusy(false);
     }
   };
 
+  const startRec = () => {
+    if (!video.current || recRef.current) return;
+    try {
+      const at = now();
+      recRef.current = startRecording(video.current, (ms) => info(ms, 'Nhắc việc · Video quay trực tiếp'), at, now);
+      setRecAt(at);
+    } catch (e) {
+      setMsg((e as Error).message);
+    }
+  };
+
+  const stopRec = async () => {
+    const r = recRef.current;
+    if (!r) return;
+    recRef.current = null;
+    setRecAt(null);
+    setWorking(true);
+    try {
+      onShot(await r.stop());
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  // Quay đủ thời lượng tối đa thì tự dừng
+  const elapsed = recAt ? Math.max(0, (now() - recAt) / 1000) : 0;
+  useEffect(() => {
+    if (recAt && elapsed >= MAX_VIDEO_SEC) void stopRec();
+  }, [clock]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pickLens = (i: number) => {
+    const L = lenses[i];
+    if (!L || i === lens) return;
+    const want = L.device || '';
+    if (want !== deviceId) {
+      if (recRef.current) return; // đang quay không đổi ống kính vật lý
+      pendingZoom.current = L.zoom ?? null;
+      setLens(i);
+      setDeviceId(want);
+      return;
+    }
+    setLens(i);
+    if (L.zoom !== undefined) applyZoom(L.zoom);
+  };
+
+  const flip = () => {
+    if (recRef.current) return;
+    setFacing((f) => (f === 'environment' ? 'user' : 'environment'));
+    setDeviceId('');
+    setLenses([]);
+    setLens(-1);
+  };
+
+  // ---------- Máy ảnh của điện thoại ----------
+  const openDevice = () => {
+    if (recRef.current || working) return;
+    const input = (mode === 'video' ? videoInput : photoInput).current;
+    if (!input) return;
+    input.value = '';
+    // Nhả camera trong app để máy ảnh của điện thoại dùng được
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    setPaused(true);
+    input.click();
+  };
+
+  useEffect(() => {
+    const resume = () => setPaused(false);
+    const inputs = [photoInput.current, videoInput.current];
+    inputs.forEach((el) => el?.addEventListener('cancel', resume));
+    return () => inputs.forEach((el) => el?.removeEventListener('cancel', resume));
+  }, []);
+
+  const onDeviceFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    const asVideo = e.target === videoInput.current;
+    e.target.value = '';
+    if (!f) {
+      setPaused(false);
+      return;
+    }
+    setWorking(true);
+    try {
+      const problem = deviceFileProblem(f, asVideo, Date.now());
+      if (problem) throw new Error(problem);
+      if (shots.length >= MAX_PHOTOS) throw new Error(`Báo cáo đã đủ ${MAX_PHOTOS} ảnh, video.`);
+      if (asVideo && videos >= MAX_VIDEOS) throw new Error(`Mỗi báo cáo tối đa ${MAX_VIDEOS} video.`);
+      const at = now() - Math.max(0, Date.now() - f.lastModified);
+      const shot = asVideo
+        ? await shotFromVideoFile(f, info(at, 'Nhắc việc · Video máy ảnh điện thoại'), at)
+        : { ...(await shotFromImageFile(f, info(at, 'Nhắc việc · Máy ảnh điện thoại'), at)), device: true };
+      onShot(shot);
+    } catch (err) {
+      setMsg((err as Error).message);
+    } finally {
+      setWorking(false);
+      setPaused(false);
+    }
+  };
+
+  const close = () => {
+    recRef.current?.cancel();
+    recRef.current = null;
+    setRecAt(null);
+    onClose();
+  };
+
   const last = shots[shots.length - 1];
   const enough = shots.length >= minPhotos;
+  const full = shots.length >= MAX_PHOTOS;
+  const videoBlocked = !canRec ? 'Máy này chưa quay video trong app được. Bấm Camera điện thoại để quay.' : videos >= MAX_VIDEOS ? `Đã đủ ${MAX_VIDEOS} video cho báo cáo này.` : null;
+  const shutterOff = recAt ? false : !ready || busy || working || full || (mode === 'video' && !!videoBlocked);
+  const dark = { color: '#fff', background: 'rgba(60,60,64,0.6)' };
 
   return createPortal(
     <div className="camera" role="dialog" aria-label="Chụp báo cáo">
       <div className="camera-top">
-        <button className="glass-btn icon" style={{ color: '#fff', background: 'rgba(60,60,64,0.6)' }} onClick={onClose} aria-label="Đóng">
+        <button className="glass-btn icon" style={dark} onClick={close} aria-label="Đóng">
           <Icon name="xmark" size={20} stroke={2.4} />
         </button>
         <div className="cam-title">
           <div className="t-headline ellipsis">{area.name}</div>
           <div className="t-foot" style={{ color: 'rgba(255,255,255,0.7)' }}>
-            {shots.length}/{minPhotos} ảnh tối thiểu
+            {shots.length}/{minPhotos} {allowVideo ? 'ảnh, video tối thiểu' : 'ảnh tối thiểu'}
           </div>
         </div>
         <button
           className="glass-btn"
           style={{ color: enough ? '#fff' : 'rgba(255,255,255,0.4)', background: enough ? 'var(--tint)' : 'rgba(60,60,64,0.6)', fontWeight: 600 }}
           onClick={onNext}
-          disabled={!shots.length}
+          disabled={!shots.length || !!recAt || working}
         >
           Tiếp
         </button>
@@ -237,20 +425,49 @@ function CameraView({
         {showRef && area.refPhotoUrl && <Img className="ref-overlay" src={area.refPhotoUrl} />}
         <div className="camera-grid" />
         <div key={flash} className={`camera-flash${flash ? ' go' : ''}`} />
-        <div className="camera-live">{clock}</div>
-        {!ready && !error && (
-          <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' }}>
+        <div className={`camera-live${recAt ? ' rec' : ''}`}>{recAt ? `● ${fmtDur(elapsed)} / ${fmtDur(MAX_VIDEO_SEC)} · ${clock.slice(11)}` : clock}</div>
+        {!ready && !error && !paused && (
+          <div className="cam-cover">
             <span className="spinner" style={{ borderColor: 'rgba(255,255,255,0.2)', borderTopColor: '#fff' }} />
           </div>
         )}
-        {error && (
-          <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', padding: 32, textAlign: 'center' }}>
+        {error && !paused && (
+          <div className="cam-cover" style={{ padding: 32, textAlign: 'center' }}>
             <div>
               <Icon name="camera" size={48} stroke={1.5} style={{ color: 'rgba(255,255,255,0.5)' }} />
               <div className="t-callout mt12">{error}</div>
+              <button className="btn mt16" onClick={openDevice}>
+                <Icon name={mode === 'video' ? 'video' : 'camera'} size={19} />
+                {mode === 'video' ? 'Quay bằng camera điện thoại' : 'Chụp bằng camera điện thoại'}
+              </button>
             </div>
           </div>
         )}
+        {(paused || working) && (
+          <div className="cam-cover" style={{ background: 'rgba(0,0,0,0.75)', padding: 32, textAlign: 'center' }}>
+            {working ? (
+              <div>
+                <span className="spinner" style={{ borderColor: 'rgba(255,255,255,0.2)', borderTopColor: '#fff' }} />
+                <div className="t-sub mt12">Đang xử lý…</div>
+              </div>
+            ) : (
+              <div>
+                <div className="t-callout">Đang dùng camera điện thoại</div>
+                <button className="btn tinted mt16" onClick={() => setPaused(false)}>
+                  Bật lại camera trong app
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+        {msg && (
+          <button className="cam-msg" onClick={() => setMsg(null)}>
+            {msg}
+          </button>
+        )}
+        <button className="glass-btn icon cam-flip" style={dark} onClick={flip} disabled={!!recAt} aria-label="Đổi camera trước / sau">
+          <Icon name="flip" size={20} />
+        </button>
         {area.refPhotoUrl && (
           <button
             className="glass-btn"
@@ -261,29 +478,72 @@ function CameraView({
             Ảnh chuẩn
           </button>
         )}
+        {lenses.length > 1 && (
+          <div className={`cam-lenses${area.refPhotoUrl ? ' shift' : ''}`} role="group" aria-label="Ống kính">
+            {lenses.map((L, i) => (
+              <button
+                key={L.label}
+                className={i === lens ? 'on' : ''}
+                onClick={() => pickLens(i)}
+                disabled={!!recAt && (L.device || '') !== deviceId}
+                aria-label={`Ống kính ${L.label}${L.label.startsWith('0') ? ' góc rộng' : ''}`}
+                aria-pressed={i === lens}
+              >
+                {i === lens ? L.label : L.label.replace('×', '')}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       <div className="camera-bottom">
-        <div>
-          {last ? (
-            <button className="cam-thumb" onClick={onNext} aria-label="Xem ảnh đã chụp">
-              <img src={last.previewUrl} alt="" />
-              <span className="badge">{shots.length}</span>
-            </button>
-          ) : (
-            <span className="t-foot" style={{ color: 'rgba(255,255,255,0.6)' }}>
-              Chụp trực tiếp
-            </span>
-          )}
-        </div>
-        <button className="shutter" onClick={shoot} disabled={!ready || busy || shots.length >= MAX_PHOTOS} aria-label="Chụp">
-          <span />
-        </button>
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <button className="glass-btn icon" style={{ color: '#fff', background: 'rgba(60,60,64,0.6)' }} onClick={() => setFacing((f) => (f === 'environment' ? 'user' : 'environment'))} aria-label="Đổi camera">
-            <Icon name="flip" size={22} />
+        {allowVideo && (
+          <div className="cam-modes" role="tablist" aria-label="Chế độ">
+            {(['photo', 'video'] as const).map((m) => (
+              <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? 'on' : ''} disabled={!!recAt || working} onClick={() => setMode(m)}>
+                {m === 'photo' ? 'ẢNH' : 'VIDEO'}
+              </button>
+            ))}
+          </div>
+        )}
+        {mode === 'video' && videoBlocked && !recAt && <div className="cam-hint">{videoBlocked}</div>}
+        <div className="cam-row">
+          <div>
+            {last ? (
+              <button className="cam-thumb" onClick={onNext} disabled={!!recAt} aria-label="Xem ảnh, video đã chụp">
+                <img src={last.previewUrl} alt="" />
+                {isVideo(last) && (
+                  <span className="cam-play">
+                    <Icon name="play" size={14} />
+                  </span>
+                )}
+                <span className="badge">{shots.length}</span>
+              </button>
+            ) : (
+              <span className="t-foot" style={{ color: 'rgba(255,255,255,0.6)' }}>
+                Chụp trực tiếp
+              </span>
+            )}
+          </div>
+          <button
+            className={`shutter${mode === 'video' ? ' video' : ''}${recAt ? ' rec' : ''}`}
+            onClick={mode === 'video' ? (recAt ? stopRec : startRec) : shoot}
+            disabled={shutterOff}
+            aria-label={mode === 'video' ? (recAt ? 'Dừng quay' : 'Quay video') : 'Chụp'}
+          >
+            <span />
           </button>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button className="cam-device" onClick={openDevice} disabled={!!recAt || working || full} aria-label={mode === 'video' ? 'Quay bằng camera của điện thoại' : 'Chụp bằng camera của điện thoại'}>
+              <span className="ic">
+                <Icon name={mode === 'video' ? 'video' : 'camera'} size={21} />
+              </span>
+              <span className="lb">Camera điện thoại</span>
+            </button>
+          </div>
         </div>
       </div>
+      <input ref={photoInput} type="file" accept="image/*" capture={facing} className="visually-hidden" tabIndex={-1} aria-hidden onChange={onDeviceFile} />
+      <input ref={videoInput} type="file" accept="video/*" capture={facing} className="visually-hidden" tabIndex={-1} aria-hidden onChange={onDeviceFile} />
     </div>,
     document.body,
   );
@@ -358,7 +618,7 @@ function Compose({
       onDone();
     } catch (e) {
       console.error(e);
-      ui.alert({ title: 'Chưa gửi được', message: 'Kiểm tra kết nối mạng rồi thử lại. Ảnh vẫn được giữ trên máy.' });
+      ui.alert({ title: 'Chưa gửi được', message: 'Kiểm tra kết nối mạng rồi thử lại. Ảnh, video vẫn được giữ trên máy.' });
     } finally {
       setBusy(false);
     }
@@ -376,14 +636,21 @@ function Compose({
         <div style={{ width: 88 }} />
       </div>
       <div className="sheet-body" style={{ paddingBottom: 'calc(var(--safe-bottom) + 110px)' }}>
-        <Section title={`Ảnh (${shots.length})`} small action={shots.length < MAX_PHOTOS ? 'Chụp thêm' : undefined} onAction={onMore} footer={`Tối thiểu ${minPhotos} ảnh. Ảnh được đóng dấu giờ máy chủ và phải gửi trong 15 phút sau khi chụp.`}>
+        <Section
+          title={`Ảnh, video (${shots.length})`}
+          small
+          action={shots.length < MAX_PHOTOS ? 'Chụp thêm' : undefined}
+          onAction={onMore}
+          footer={`Tối thiểu ${minPhotos} ảnh hoặc video, tối đa ${MAX_VIDEOS} video. Ảnh, video được đóng dấu giờ máy chủ và phải gửi trong 15 phút sau khi chụp.`}
+        >
           <div className="photo-grid">
             {shots.map((sh, i) => (
               <div className="ph" key={sh.capturedAt + '-' + i}>
-                <img src={sh.previewUrl} alt={`Ảnh ${i + 1}`} />
+                <img src={sh.previewUrl} alt={isVideo(sh) ? `Video ${i + 1}` : `Ảnh ${i + 1}`} />
+                <MediaBadge item={sh} />
                 <button
                   onClick={() => setShots((x) => x.filter((_, k) => k !== i))}
-                  aria-label="Xoá ảnh"
+                  aria-label={isVideo(sh) ? 'Xoá video' : 'Xoá ảnh'}
                   style={{ position: 'absolute', top: 6, right: 6, width: 28, height: 28, borderRadius: 14, background: 'rgba(0,0,0,0.55)', color: '#fff', display: 'grid', placeItems: 'center' }}
                   disabled={busy}
                 >
@@ -400,7 +667,7 @@ function Compose({
               </button>
             )}
           </div>
-          {tooOld && <div className="field-hint c-red">Có ảnh đã chụp hơn 15 phút. Xoá ảnh đó và chụp lại.</div>}
+          {tooOld && <div className="field-hint c-red">Có ảnh hoặc video đã chụp hơn 15 phút. Xoá mục đó và chụp lại.</div>}
         </Section>
 
         <Section title="Vị trí" small>
@@ -467,7 +734,7 @@ function Compose({
               <span className="spinner" style={{ borderTopColor: '#fff', borderColor: 'rgba(255,255,255,0.3)' }} /> Đang gửi {progress}%
             </>
           ) : shots.length < minPhotos ? (
-            `Cần thêm ${minPhotos - shots.length} ảnh`
+            `Cần thêm ${minPhotos - shots.length} ảnh hoặc video`
           ) : !geoOk ? (
             'Chưa xác nhận vị trí'
           ) : (
@@ -477,5 +744,28 @@ function Compose({
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** Dấu trên ô ảnh: video (nút phát + thời lượng), chụp bằng camera điện thoại */
+export function MediaBadge({ item }: { item: { kind?: 'video'; dur?: number; device?: boolean } }) {
+  if (!isVideo(item) && !item.device) return null;
+  return (
+    <>
+      {isVideo(item) && (
+        <span className="media-play" aria-hidden>
+          <Icon name="play" size={18} />
+        </span>
+      )}
+      <span className="media-tag">
+        {isVideo(item) && (
+          <>
+            <Icon name="video" size={12} stroke={2.2} /> {fmtDur(item.dur)}
+          </>
+        )}
+        {isVideo(item) && item.device ? ' · ' : ''}
+        {item.device ? 'Camera ĐT' : ''}
+      </span>
+    </>
   );
 }
