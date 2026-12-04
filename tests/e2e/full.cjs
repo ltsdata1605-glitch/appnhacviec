@@ -1672,6 +1672,7 @@ async function main() {
   await put('areas/e2e-dep-area', { storeCode: S('911'), name: S('Quầy phụ kiện E2E'), criteria: { arrayValue: { values: [S('Sạch')] } }, ownerUid: S(haUidDep), ownerSince: S(dayVN), order: I(99), active: { booleanValue: true }, createdAt: I(Date.now()), createdDate: S(dayVN) });
   const ph = { mapValue: { fields: { url: S('/icons/icon-192.png'), thumbUrl: S('/icons/icon-192.png'), capturedAt: I(Date.now()) } } };
   await put(`reports/911_${dayVN}_e2e-dep-area`, { storeCode: S('911'), date: S(dayVN), areaId: S('e2e-dep-area'), areaName: S('Quầy phụ kiện E2E'), uid: S(haUidDep), userName: S('Phạm Thu Hà'), photos: { arrayValue: { values: [ph] } }, checks: { arrayValue: { values: [{ booleanValue: true }] } }, submittedAt: I(Date.now()), attempt: I(1), review: { nullValue: null } });
+  await homeOf(D);
   await tab(D, 'Tổng quan');
   await D.waitForTimeout(1200);
   check('Tổng quan của người gửi: không nhắc tự chấm báo cáo của mình', await hasNot(D, 'Chấm báo cáo 8NTTT'));
@@ -1682,6 +1683,7 @@ async function main() {
   await D.waitForTimeout(600);
   check('Mở báo cáo của mình: ghi rõ không tự chấm, không có nút Đạt / Không đạt', (await has(D, 'Không tự chấm được')) && (await vis(D, '.btn', 'Không đạt').count()) === 0);
   await back(D);
+  await homeOf(B);
   await tab(B, 'Tổng quan');
   await B.waitForTimeout(1200);
   check('Quản lý khác thấy báo cáo của Nhân viên uỷ quyền cần chấm', await has(B, 'Chấm báo cáo 8NTTT'));
