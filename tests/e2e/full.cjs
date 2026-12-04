@@ -643,6 +643,46 @@ async function main() {
   const kh = (await fsQuery('tasks', 'title', 'Xếp hàng khuyến mãi'))[0];
   check('Máy chủ lưu đúng người, hạn 09:00 mai, nhãn Kho', !!kh && kh.fields.assigneeUid.stringValue === hoaUid0 && vnHM(kh.fields.dueAt.integerValue) === '09:00' && vnD(kh.fields.dueAt.integerValue) === tomorrowVN && kh.fields.label.stringValue === 'Kho');
   check('Sau khi giao, các nút chọn trở về mặc định', (await vis(A, '.qa-pick[aria-label="Chọn nhãn"]').first().innerText()).trim() === 'Nhãn');
+  // Giao "Cá nhân" cho nhiều người: mỗi người một việc, danh sách của quản lý gộp thành 1 dòng
+  await qaA.click();
+  await qaA.type('Thông báo họp chiều');
+  await vis(A, '.qa-pick[aria-label="Chọn người nhận"]').first().click();
+  await A.waitForTimeout(400);
+  await action(A, 'Chọn người…');
+  await A.waitForTimeout(500);
+  await sheet(A).locator('.cell', { hasText: 'Nguyễn Thị Hoa' }).first().click();
+  await sheet(A).locator('.cell', { hasText: 'Phạm Thu Hà' }).first().click();
+  await sheetDone(A);
+  await vis(A, '.qa-send').first().click();
+  check('Giao cho 2 người: tạo 2 việc riêng', await has(A, 'Đã giao 2 việc'));
+  await A.waitForTimeout(1500);
+  check('Máy chủ lưu 2 việc cùng một lượt giao', (await fsQuery('tasks', 'title', 'Thông báo họp chiều')).filter((x) => x.fields.groupId?.stringValue).length === 2);
+  const brow = vis(A, '.batch-row', 'Thông báo họp chiều');
+  const browText = ((await brow.first().innerText().catch(() => '')) || '').replace(/\n/g, ' ');
+  check('Danh sách gộp 2 việc thành 1 dòng "2 người · 0/2 xong"', (await brow.count()) === 1 && /2 người · 0\/2 xong/.test(browText) && (await vis(A, '.cell:not(.batch-row)', 'Thông báo họp chiều').count()) === 0, browText);
+  await brow.first().click();
+  await A.waitForTimeout(700);
+  check('Chạm dòng gộp: thấy từng người chưa xong', (await has(A, 'Chưa xong (2)')) && (await vis(A, '.cell', 'Nguyễn Thị Hoa').count()) > 0 && (await vis(A, '.cell', 'Phạm Thu Hà').count()) > 0);
+  await tap(A, '.action', 'Nhắc tất cả');
+  await alertBtn(A, 'Gửi nhắc');
+  check('Nhắc cả lượt: gửi cho 2 người chưa xong', await has(A, 'Đã nhắc 2 người'));
+  await A.waitForTimeout(800);
+  check('Người nhận được báo nhắc', (await fsQuery('notifications', 'uid', hoaUid0)).some((n) => (n.fields.body?.stringValue || '').includes('nhắc bạn: Thông báo họp chiều')));
+  await back(A);
+  // Gợi ý khi giao Cá nhân cho nhiều người
+  await vis(A, '.glass-btn[aria-label="Giao việc mới"]').first().click();
+  await A.waitForTimeout(600);
+  await sheet(A).locator('.cell', { hasText: 'Nhân viên' }).first().click();
+  await A.waitForTimeout(500);
+  await sheet(A).locator('.pick-groups .chip', { hasText: 'Tất cả' }).click();
+  await sheetDone(A);
+  const hint = ((await A.locator('.scope-hint').first().innerText().catch(() => '')) || '').replace(/\n/g, ' ');
+  check('Giao Cá nhân cho nhiều người: nhắc dùng Nhóm / Toàn ST nếu chỉ cần cùng nắm thông tin', hint.includes('cùng nắm thông tin') && hint.includes('Toàn ST'), hint);
+  await A.locator('.scope-hint .chip', { hasText: 'Toàn ST' }).first().click().catch(() => {});
+  await A.waitForTimeout(300);
+  check('Chạm "Toàn ST": chuyển sang giao 1 việc chung', (await sheet(A).locator('.cell', { hasText: 'Toàn siêu thị' }).count()) > 0);
+  await sheet(A).locator('.sheet-head .glass-btn[aria-label="Đóng"]').first().click();
+  await A.waitForTimeout(700);
 
   // =====================================================================
   sec('4. Báo cáo 8NTTT');
@@ -1625,6 +1665,26 @@ async function main() {
   await prompt(D, 'Siêu thị 911 Bình Thạnh', 'Lưu');
   await D.waitForTimeout(1200);
   check('Nhân viên uỷ quyền sửa được cài đặt siêu thị (máy chủ cho phép)', (await fsGet('stores/911'))?.fields?.name?.stringValue === 'Siêu thị 911 Bình Thạnh');
+  // Không ai tự chấm báo cáo 8NTTT của chính mình (kể cả Nhân viên uỷ quyền, quản lý)
+  const dayVN = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+  const put = (p, fields) => fetch(`${FS}/${p}`, { method: 'PATCH', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }) });
+  const S = (v) => ({ stringValue: v }), I = (v) => ({ integerValue: String(v) });
+  await put('areas/e2e-dep-area', { storeCode: S('911'), name: S('Quầy phụ kiện E2E'), criteria: { arrayValue: { values: [S('Sạch')] } }, ownerUid: S(haUidDep), ownerSince: S(dayVN), order: I(99), active: { booleanValue: true }, createdAt: I(Date.now()), createdDate: S(dayVN) });
+  const ph = { mapValue: { fields: { url: S('/icons/icon-192.png'), thumbUrl: S('/icons/icon-192.png'), capturedAt: I(Date.now()) } } };
+  await put(`reports/911_${dayVN}_e2e-dep-area`, { storeCode: S('911'), date: S(dayVN), areaId: S('e2e-dep-area'), areaName: S('Quầy phụ kiện E2E'), uid: S(haUidDep), userName: S('Phạm Thu Hà'), photos: { arrayValue: { values: [ph] } }, checks: { arrayValue: { values: [{ booleanValue: true }] } }, submittedAt: I(Date.now()), attempt: I(1), review: { nullValue: null } });
+  await tab(D, 'Tổng quan');
+  await D.waitForTimeout(1200);
+  check('Tổng quan của người gửi: không nhắc tự chấm báo cáo của mình', await hasNot(D, 'Chấm báo cáo 8NTTT'));
+  await vis(D, '.quick button', 'Báo cáo 8NTTT').first().click();
+  await D.waitForTimeout(900);
+  check('Báo cáo của mình không tính vào "Chờ chấm"', await has(D, 'Chờ chấm 0'));
+  await cell(D, 'Quầy phụ kiện E2E');
+  await D.waitForTimeout(600);
+  check('Mở báo cáo của mình: ghi rõ không tự chấm, không có nút Đạt / Không đạt', (await has(D, 'Không tự chấm được')) && (await vis(D, '.btn', 'Không đạt').count()) === 0);
+  await back(D);
+  await tab(B, 'Tổng quan');
+  await B.waitForTimeout(1200);
+  check('Quản lý khác thấy báo cáo của Nhân viên uỷ quyền cần chấm', await has(B, 'Chấm báo cáo 8NTTT'));
 
   await browser.close();
 

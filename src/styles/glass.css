@@ -3145,3 +3145,38 @@ body,
   color: var(--purple, #af52de);
   background: color-mix(in srgb, var(--purple, #af52de) 12%, transparent);
 }
+
+/* Lượt giao việc cho nhiều người: vòng tiến độ thay cho ô tích */
+.batch-ring {
+  --p: 0;
+  --ring: var(--green);
+  position: relative;
+  width: 26px;
+  height: 26px;
+  margin-top: 1px;
+  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--label-2);
+}
+.batch-ring::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(var(--ring) calc(var(--p) * 1%), var(--fill-2, rgba(120, 120, 128, 0.24)) 0);
+  -webkit-mask: radial-gradient(closest-side, transparent 80%, #000 82%);
+  mask: radial-gradient(closest-side, transparent 80%, #000 82%);
+}
+.batch-ring.late {
+  --ring: var(--red);
+  color: var(--red);
+}
+.batch-ring.done {
+  background: var(--green);
+  color: #fff;
+}
+.batch-ring.done::before {
+  display: none;
+}

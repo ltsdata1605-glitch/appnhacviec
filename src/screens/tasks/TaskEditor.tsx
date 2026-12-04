@@ -288,7 +288,9 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
             small
             footer={
               scope === 'personal'
-                ? 'Mỗi người nhận một việc riêng, bắt buộc người đó hoàn tất. Chỉ quản lý và người được giao thấy việc cá nhân.'
+                ? assignees.length > 1
+                  ? `Sẽ tạo ${assignees.length} việc riêng, mỗi người tự đánh dấu xong. Trong danh sách công việc, ${assignees.length} việc này hiện gọn thành 1 dòng.`
+                  : 'Mỗi người nhận một việc riêng, bắt buộc người đó hoàn tất. Chỉ quản lý và người được giao thấy việc cá nhân.'
                 : 'Cả nhóm được báo và nhắc. Ai trong kho cũng xem và hoàn tất được.'
             }
           >
@@ -319,6 +321,24 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
                 <Cell title="Từng người phải xác nhận" sub="Dùng cho phổ biến chính sách, quy định" trailing={<Switch checked={each} onChange={setEach} label="Từng người xác nhận" />} />
               )}
             </Group>
+            {scope === 'personal' && assignees.length > 2 && canBroad && (
+              <div className="notice mt8 scope-hint">
+                <span className="notice-icon bg-blue">
+                  <Icon name="info" size={18} stroke={2.2} />
+                </span>
+                <div className="t-sub">
+                  Chỉ cần mọi người <b>cùng nắm thông tin</b>? Giao cho <b>Nhóm</b> hoặc <b>Toàn ST</b> để tạo 1 việc chung thay vì {assignees.length} việc riêng.
+                  <div className="row gap8 mt8 wrap">
+                    <button className="chip" onClick={() => setScope('role')}>
+                      Giao cho Nhóm
+                    </button>
+                    <button className="chip" onClick={() => setScope('store')}>
+                      Toàn ST
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </Section>
         )}
 

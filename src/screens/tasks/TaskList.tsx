@@ -6,9 +6,9 @@ import { useUI } from '../../ui/Overlay';
 import { Cell, Empty, Group, SearchBar, Section, Segmented, SwipeRow, type SwipeAction, SkeletonList } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { addDays, vnDate } from '../../lib/time';
-import { forMe, groupOf, hiddenFor, isActor, isOpen, labelOf, sortTasks, taskState, targetLabel } from '../../lib/tasks';
+import { batchKey, collapseBatches, forMe, groupOf, hiddenFor, isActor, isOpen, labelOf, sortTasks, taskState, targetLabel, type TaskItem } from '../../lib/tasks';
 import { matches } from '../../lib/text';
-import { completeTask, deleteTask, nudgeTask } from '../../lib/actions';
+import { completeTask, deleteTask, deleteTasks, nudgeTask, nudgeTasks } from '../../lib/actions';
 import { generateForToday } from '../../lib/recurring';
 import { NavActions, TaskRow, useActor } from '../shared';
 import { TaskDetailScreen } from './TaskDetail';
@@ -17,6 +17,7 @@ import { QuickAssign } from './QuickAssign';
 import { PresetsScreen } from './Presets';
 import { WorkloadScreen } from './Workload';
 import { TemplatesScreen } from './Templates';
+import { BatchRow, TaskBatchScreen } from './TaskBatch';
 import type { Task, TaskTemplate } from '../../lib/types';
 
 type StaffSeg = 'mine' | 'shared' | 'done';
@@ -97,6 +98,33 @@ export function TaskListScreen() {
     return acts;
   };
 
+  // Một lượt giao cho nhiều người: nhắc người chưa xong, xoá cả lượt
+  const swipeBatch = (key: string): SwipeAction[] => {
+    const all = d.tasks.filter((t) => batchKey(t) === key);
+    const left = all.filter((t) => t.status === 'open' || t.status === 'returned');
+    const acts: SwipeAction[] = [];
+    if (left.length)
+      acts.push({
+        label: 'Nhắc',
+        icon: 'bell',
+        color: 'orange',
+        onClick: async () => {
+          await nudgeTasks(left, actor);
+          ui.toast({ text: `Đã nhắc ${left.length} người`, icon: 'bell', color: 'orange' });
+        },
+      });
+    if (manager || all[0]?.createdBy === me?.uid)
+      acts.push({
+        label: 'Xoá',
+        icon: 'trash',
+        color: 'red',
+        onClick: async () => {
+          if (await ui.confirm(`Xoá cả ${all.length} việc?`, `“${all[0]?.title}” sẽ bị xoá khỏi danh sách của ${all.length} người.`, 'Xoá tất cả', true)) await deleteTasks(all);
+        },
+      });
+    return acts;
+  };
+
   // Nhóm theo thời hạn
   const groups = useMemo(() => {
     if (seg === 'done') return [{ key: 'done', title: 'Đã hoàn tất', items: current }];
@@ -120,6 +148,8 @@ export function TaskListScreen() {
       .filter(([, v]) => v.length)
       .map(([k, v]) => ({ key: k, title: titles[k], items: v }));
   }, [current, seg]);
+  // Quản lý: việc giao cùng lúc cho nhiều người gộp thành một dòng
+  const rowsOf = (items: Task[]): TaskItem[] => (manager && seg !== 'mine' ? collapseBatches(items) : items.map((task) => ({ kind: 'task' as const, task })));
 
   const lateIn = (k: string) => ((lists as unknown as Record<string, Task[] | undefined>)[k] || []).some((t) => taskState(t) === 'overdue');
   const dotFor = (k: string, n?: number) => (k === seg || !n ? false : lateIn(k) ? ('red' as const) : k === 'review' ? ('orange' as const) : false);
@@ -197,11 +227,17 @@ export function TaskListScreen() {
         groups.map((g) => (
           <Section key={g.key} title={g.title} small action={`${g.items.length}`}>
             <Group cards>
-              {g.items.map((t) => (
-                <SwipeRow key={t.id} actions={swipe(t)}>
-                  <TaskRow task={t} onOpen={() => open(t)} showTarget={manager || seg !== 'mine' || t.scope !== 'personal'} />
-                </SwipeRow>
-              ))}
+              {rowsOf(g.items).map((it) =>
+                it.kind === 'batch' ? (
+                  <SwipeRow key={it.key} actions={swipeBatch(it.key)}>
+                    <BatchRow batchId={it.key} onOpen={() => nav.push(<TaskBatchScreen batchId={it.key} />)} />
+                  </SwipeRow>
+                ) : (
+                  <SwipeRow key={it.task.id} actions={swipe(it.task)}>
+                    <TaskRow task={it.task} onOpen={() => open(it.task)} showTarget={manager || seg !== 'mine' || it.task.scope !== 'personal'} />
+                  </SwipeRow>
+                ),
+              )}
             </Group>
           </Section>
         ))

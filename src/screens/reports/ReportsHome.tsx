@@ -237,14 +237,16 @@ function TodayBoard() {
   const late = board.filter((x) => x.status === 'late').length;
   const waiting = board.filter((x) => x.status === 'pending' || x.status === 'overdue');
   const overdue = board.filter((x) => x.status === 'overdue');
-  const toReview = board.filter((x) => x.report && !x.report.review);
+  // Báo cáo của chính mình không tự chấm được: để người khác chấm
+  const canGrade = (x: (typeof board)[number]) => !!x.report && !x.report.review && x.report.uid !== s.auth?.uid;
+  const toReview = board.filter(canGrade);
   const passed = board.filter((x) => x.report?.review?.result === 'pass');
   const failed = board.filter(isRedo);
   const toNudge = waiting.length + failed.length;
 
   const list = board.filter(
     (x) =>
-      (filter === 'all' ? true : filter === 'todo' ? x.status === 'pending' || x.status === 'overdue' : filter === 'review' ? x.report && !x.report.review : x.report?.review?.result === 'fail') &&
+      (filter === 'all' ? true : filter === 'todo' ? x.status === 'pending' || x.status === 'overdue' : filter === 'review' ? canGrade(x) : x.report?.review?.result === 'fail') &&
       (!q.trim() || matches(`${x.area.name} ${d.nameOf(x.responsible)} ${d.nameOf(x.area.ownerUid)} ${d.nameOf(x.area.backupUid)} ${x.report ? d.nameOf(x.report.uid) : ''}`, q)),
   );
 

@@ -267,6 +267,9 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('NV uỷ quyền không sửa tài khoản quản lý', assertFails(updateDoc(doc(dep, 'users/mgr'), { permissions: { review: true } })));
   await t('NV uỷ quyền không tự sửa quyền của mình', assertFails(updateDoc(doc(dep, 'users/dep'), { permissions: { deputy: true, approve: true } })));
   await t('NV uỷ quyền xem mọi việc riêng trong kho', assertSucceeds(getDoc(doc(dep, 'tasks/p1'))));
+  await t('NV uỷ quyền gửi báo cáo 8NTTT', assertSucceeds(setDoc(doc(dep, `reports/1234_${today}_a9`), { storeCode: '1234', date: today, areaId: 'a9', uid: 'dep', photos: [{ url: 'x' }], submittedAt: now, review: null })));
+  await t('NV uỷ quyền không tự chấm báo cáo của mình', assertFails(updateDoc(doc(dep, `reports/1234_${today}_a9`), { review: { result: 'pass', failed: [], note: '', by: 'dep', byName: 'dep', at: now } })));
+  await t('QL chấm báo cáo của NV uỷ quyền', assertSucceeds(updateDoc(doc(mgr, `reports/1234_${today}_a9`), { review: { result: 'pass', failed: [], note: '', by: 'mgr', byName: 'mgr', at: now } })));
   await t('NV uỷ quyền kho khác không phân công khu vực kho này', assertFails(updateDoc(doc(dep2, 'areas/a1'), { ownerUid: 'kho' })));
   await t('NV thường không phân công khu vực', assertFails(updateDoc(doc(thungan, 'areas/a1'), { ownerUid: 'thungan' })));
 

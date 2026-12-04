@@ -455,6 +455,21 @@ export async function deleteTask(task: Task) {
   await api().remove('tasks', task.id);
 }
 
+/** Nhắc những người chưa xong trong một lượt giao (mỗi người một việc): ghi một lượt */
+export async function nudgeTasks(tasks: Task[], by: Actor) {
+  const t = now();
+  const ops: BatchOp[] = tasks.flatMap((task) => [
+    { type: 'update' as const, col: 'tasks', id: task.id, data: { updatedAt: t, activity: F.arrayUnion(activity('nudged', by)) } },
+    ...notifyOps(task.assigneeUid ? [task.assigneeUid] : [], task.storeCode, by, { title: 'Nhắc việc', body: `${by.name} nhắc bạn: ${task.title}`, link: `task:${task.id}`, level: task.priority === 'urgent' ? 'urgent' : 'high' }),
+  ]);
+  if (ops.length) await batchAll(ops);
+}
+
+/** Xoá cả lượt giao */
+export async function deleteTasks(tasks: Task[]) {
+  if (tasks.length) await batchAll(tasks.map((x) => ({ type: 'delete' as const, col: 'tasks', id: x.id })));
+}
+
 // ---------------- Mẫu việc hay dùng ----------------
 export async function savePreset(p: Omit<TaskPreset, 'id' | 'createdAt' | 'createdBy' | 'createdByName'>, by: Actor) {
   const id = api().newId();

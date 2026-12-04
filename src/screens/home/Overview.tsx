@@ -6,11 +6,12 @@ import { useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Group, Pill, Ring, Section, Segmented, SkeletonList, SkeletonStats } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { dueLabel, longDate, monthRange, vnDate, now, duration, vnAt } from '../../lib/time';
-import { isOpen, sortTasks, taskState } from '../../lib/tasks';
+import { collapseBatches, isOpen, sortTasks, taskState } from '../../lib/tasks';
 import { failReason, isDoneToday, isRedo, personStats, todayBoard } from '../../lib/reports';
 import { notify } from '../../lib/actions';
 import { InstallBanner, NavActions, PushBanner, TaskRow, useActor } from '../shared';
 import { TaskDetailScreen } from '../tasks/TaskDetail';
+import { BatchRow, TaskBatchScreen } from '../tasks/TaskBatch';
 import { PersonReportsScreen } from '../reports/PersonReports';
 import { ReportDetailScreen } from '../reports/ReportDetail';
 import { ReportsScreen } from '../reports/ReportsHome';
@@ -58,7 +59,8 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
   const redo = board.filter(isRedo);
   const waiting = board.filter((x) => x.status === 'pending' || x.status === 'overdue');
   const overdueReports = board.filter((x) => x.status === 'overdue');
-  const toReview = board.filter((x) => x.report && !x.report.review);
+  // Báo cáo của chính mình không tự chấm được: để người khác chấm
+  const toReview = board.filter((x) => x.report && !x.report.review && x.report.uid !== s.auth?.uid);
   const unassigned = board.filter((x) => x.status === 'none').length;
 
   const todayTasks = d.tasks.filter((t) => (t.dueAt && vnDate(t.dueAt) === today) || (t.completedAt && vnDate(t.completedAt) === today));
@@ -328,9 +330,15 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
           {overdueTasks.length > 0 && (
             <Section title="Việc quá hạn" action={`${overdueTasks.length}`}>
               <Group cards>
-                {overdueTasks.slice(0, 6).map((t) => (
-                  <TaskRow key={t.id} task={t} onOpen={() => nav.push(<TaskDetailScreen id={t.id} />)} />
-                ))}
+                {collapseBatches(overdueTasks)
+                  .slice(0, 6)
+                  .map((it) =>
+                    it.kind === 'batch' ? (
+                      <BatchRow key={it.key} batchId={it.key} onOpen={() => nav.push(<TaskBatchScreen batchId={it.key} />)} />
+                    ) : (
+                      <TaskRow key={it.task.id} task={it.task} onOpen={() => nav.push(<TaskDetailScreen id={it.task.id} />)} />
+                    ),
+                  )}
               </Group>
             </Section>
           )}

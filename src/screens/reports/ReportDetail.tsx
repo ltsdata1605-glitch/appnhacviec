@@ -84,6 +84,17 @@ export function ReportDetailScreen({ id }: { id: string }) {
         </div>
       </div>
 
+      {canReview && mine && !rv && (
+        <Section>
+          <div className="notice">
+            <span className="notice-icon bg-purple">
+              <Icon name="person" size={18} stroke={2.2} />
+            </span>
+            <div className="t-sub">Báo cáo của bạn. Không tự chấm được, quản lý hoặc người có quyền chấm khác sẽ chấm.</div>
+          </div>
+        </Section>
+      )}
+
       {r.suspect && (
         <Section>
           <div className="notice">

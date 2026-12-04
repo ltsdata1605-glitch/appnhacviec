@@ -140,3 +140,48 @@ export function isOpen(t: Task, uid?: string): boolean {
   if (t.completionMode === 'each' && t.scope !== 'personal' && uid) return !t.completions?.[uid] && t.status !== 'done';
   return t.status === 'open' || t.status === 'returned';
 }
+
+/**
+ * Việc giao "Cá nhân" cho nhiều người cùng lúc tạo ra mỗi người một việc riêng.
+ * Mã lượt giao: cùng một lần giao (groupId), hoặc cùng một việc lặp lại trong cùng ngày.
+ */
+export function batchKey(t: Task): string | null {
+  if (t.scope !== 'personal') return null;
+  if (t.groupId) return `g:${t.groupId}`;
+  if (t.templateId && t.dueAt) return `t:${t.templateId}:${vnDate(t.dueAt)}`;
+  return null;
+}
+
+/** Tình hình một lượt giao: bao nhiêu người, xong, chờ duyệt, quá hạn */
+export function batchStats(tasks: Task[], at = now()) {
+  const done = tasks.filter((t) => t.status === 'done').length;
+  const review = tasks.filter((t) => t.status === 'pending_review').length;
+  const open = tasks.filter((t) => t.status === 'open' || t.status === 'returned');
+  return { total: tasks.length, done, review, open: open.length, overdue: open.filter((t) => taskState(t, at) === 'overdue').length };
+}
+
+export type TaskItem = { kind: 'task'; task: Task } | { kind: 'batch'; key: string; tasks: Task[] };
+
+/** Gộp các việc cùng lượt giao (từ 2 việc trở lên trong danh sách) thành một dòng, giữ thứ tự của việc đầu tiên */
+export function collapseBatches(list: Task[]): TaskItem[] {
+  const count = new Map<string, number>();
+  list.forEach((t) => {
+    const k = batchKey(t);
+    if (k) count.set(k, (count.get(k) || 0) + 1);
+  });
+  const seen = new Map<string, Task[]>();
+  const out: TaskItem[] = [];
+  for (const t of list) {
+    const k = batchKey(t);
+    if (k && (count.get(k) || 0) > 1) {
+      const g = seen.get(k);
+      if (g) g.push(t);
+      else {
+        const tasks = [t];
+        seen.set(k, tasks);
+        out.push({ kind: 'batch', key: k, tasks });
+      }
+    } else out.push({ kind: 'task', task: t });
+  }
+  return out;
+}

@@ -4,7 +4,7 @@ const path = require('path');
 const out = buildSync({ entryPoints: [path.join(__dirname, 'print.unit.entry.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent' });
 const m = { exports: {} };
 new Function('module', 'exports', 'require', out.outputFiles[0].text)(m, m.exports, require);
-const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt } = m.exports;
+const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt, collapseBatches, batchStats } = m.exports;
 
 let pass = 0, fail = 0;
 const t = async (name, fn) => {
@@ -137,6 +137,21 @@ const throws = async (p) => {
   await t('Hẹn giờ: hạn trong hôm nay → hiện ngay', () => scheduleShowAt(at('2026-12-04', '20:00'), 30, N0) === null);
   await t('Hẹn giờ: giao 22:00 cho việc 01:00 rạng sáng → hiện ngay (chưa tới 3 tiếng)', () => scheduleShowAt(at('2026-12-05', '01:00'), 30, at('2026-12-04', '22:00')) === null);
   await t('Hẹn giờ: hạn 06:30 sáng mai → hiện 06:00 (nhắc trước 30 phút)', () => vn(scheduleShowAt(at('2026-12-05', '06:30'), 30, N0)) === '2026-12-05 06:00');
+  // ---------------- Lượt giao cho nhiều người ----------------
+  const bt = (id, x) => ({ id, scope: 'personal', status: 'open', title: 'Thông báo', checklist: [], activity: [], dueAt: at('2026-12-04', '20:00'), ...x });
+  const BL = [
+    bt('g1', { groupId: 'G' }), bt('s1', {}), bt('g2', { groupId: 'G', status: 'done' }), bt('g3', { groupId: 'G', status: 'pending_review' }),
+    bt('r1', { templateId: 'T' }), bt('r2', { templateId: 'T' }), bt('r3', { templateId: 'T', dueAt: at('2026-12-05', '20:00') }),
+    bt('h1', { groupId: 'H' }), { ...bt('st', { groupId: 'G' }), scope: 'store' },
+  ];
+  const CB = collapseBatches(BL);
+  const ids = (it) => (it.kind === 'batch' ? `[${it.tasks.map((x) => x.id).join(',')}]` : it.task.id);
+  await t('Gộp lượt giao: cùng lần giao thành 1 dòng, đúng vị trí việc đầu tiên', () => CB.map(ids).join(' ') === '[g1,g2,g3] s1 [r1,r2] r3 h1 st');
+  await t('Gộp lượt giao: chỉ 1 việc trong danh sách thì hiện như thường', () => CB.some((x) => x.kind === 'task' && x.task.id === 'h1'));
+  await t('Gộp lượt giao: đếm xong, chờ duyệt, quá hạn', () => {
+    const s = batchStats(BL.filter((x) => x.groupId === 'G' && x.scope === 'personal'), at('2026-12-04', '21:00'));
+    return s.total === 3 && s.done === 1 && s.review === 1 && s.open === 1 && s.overdue === 1;
+  });
   console.log(`\n${pass} đạt, ${fail} lỗi`);
   process.exit(fail ? 1 : 0);
 })();
