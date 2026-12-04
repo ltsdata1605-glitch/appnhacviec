@@ -638,7 +638,7 @@ async function main() {
   const picks = await vis(A, '.qa-picks').first().innerText();
   check('Ba nút hiện đúng lựa chọn: Hoa, 09:00 mai, Kho', picks.includes('Nguyễn Thị Hoa') && picks.includes('09:00 mai') && picks.includes('Kho'), picks.replace(/\n/g, ' '));
   await vis(A, '.qa-send').first().click();
-  check('Giao bằng nút chọn: báo đã giao', await has(A, 'Đã giao'));
+  check('Giao bằng nút chọn (hạn sáng mai): báo đã lên lịch, ghi giờ hiện cho người nhận', await has(A, 'Đã lên lịch · hiện cho người nhận'));
   await A.waitForTimeout(1200);
   const kh = (await fsQuery('tasks', 'title', 'Xếp hàng khuyến mãi'))[0];
   check('Máy chủ lưu đúng người, hạn 09:00 mai, nhãn Kho', !!kh && kh.fields.assigneeUid.stringValue === hoaUid0 && vnHM(kh.fields.dueAt.integerValue) === '09:00' && vnD(kh.fields.dueAt.integerValue) === tomorrowVN && kh.fields.label.stringValue === 'Kho');
