@@ -567,7 +567,7 @@ export function PushBanner() {
         <div className="grow">
           <div className="t-headline">Bật thông báo nhắc việc</div>
           <div className="t-sub c2" style={{ marginTop: 2 }}>
-            {status === 'denied' ? `Thông báo đang bị tắt. ${pushSettingsSteps().join(' › ')}.` : 'Nhận nhắc khi có việc mới, sắp đến hạn và giờ báo cáo 8NTTT.'}
+            {status === 'denied' ? `Thông báo đang bị tắt. ${pushSettingsSteps().map((t, i) => (i ? t[0].toLowerCase() + t.slice(1) : t)).join(', ')}.` : 'Nhận nhắc khi có việc mới, sắp đến hạn và giờ báo cáo 8NTTT.'}
           </div>
           {status !== 'denied' && (
             <button
