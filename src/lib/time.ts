@@ -103,6 +103,11 @@ const WD_LONG = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ N�
 const WD_SHORT = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 export const WEEKDAY_SHORT = WD_SHORT;
 
+/** "Thứ Hai" … "Chủ Nhật" của ngày 'YYYY-MM-DD' */
+export function weekdayName(date: string): string {
+  return WD_LONG[weekdayOf(date) % 7];
+}
+
 /** "Thứ Tư, 25 tháng 11" */
 export function longDate(ms: number = now()): string {
   const p = vnParts(ms);

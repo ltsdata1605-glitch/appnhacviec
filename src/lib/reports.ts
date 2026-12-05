@@ -117,8 +117,8 @@ export function failCount(r: Pick<Report, 'attempt' | 'review'>): number {
   return Math.max(0, (r.attempt || 1) - 1) + (r.review?.result === 'fail' ? 1 : 0);
 }
 
-export interface PersonStats {
-  uid: string;
+/** Các con số cộng dồn được (theo người, theo tháng, theo năm) */
+export interface StatCounts {
   required: number; // số lượt (khu vực × ngày) phải báo cáo
   ontime: number;
   late: number;
@@ -128,6 +128,16 @@ export interface PersonStats {
   failed: number; // số báo cáo đang bị chấm Không đạt
   fails: number; // tổng số lần bị chấm Không đạt phải chụp lại
   unfixed: number; // báo cáo các ngày đã qua bị Không đạt mà không chụp lại
+  passed: number; // số báo cáo được chấm Đạt
+  unreviewed: number; // số báo cáo chưa được chấm
+}
+
+export const COUNT_KEYS: (keyof StatCounts)[] = ['required', 'ontime', 'late', 'missing', 'missingDays', 'leave', 'failed', 'fails', 'unfixed', 'passed', 'unreviewed'];
+
+export const emptyCounts = (): StatCounts => ({ required: 0, ontime: 0, late: 0, missing: 0, missingDays: 0, leave: 0, failed: 0, fails: 0, unfixed: 0, passed: 0, unreviewed: 0 });
+
+export interface PersonStats extends StatCounts {
+  uid: string;
   streak: number; // số ngày thiếu liên tiếp gần nhất
   days: Record<string, DayStatus>;
 }
@@ -150,7 +160,7 @@ export function personStats(
   const get = (uid: string) => {
     let s = map.get(uid);
     if (!s) {
-      s = { uid, required: 0, ontime: 0, late: 0, missing: 0, missingDays: 0, leave: 0, failed: 0, fails: 0, unfixed: 0, streak: 0, days: {} };
+      s = { uid, ...emptyCounts(), streak: 0, days: {} };
       map.set(uid, s);
     }
     return s;
@@ -173,6 +183,8 @@ export function personStats(
           if (date < today) s.unfixed++;
         }
         s.fails += failCount(rep);
+        if (rep.review?.result === 'pass') s.passed++;
+        else if (!rep.review) s.unreviewed++;
         const st: DayStatus = isLate(rep, store.deadline) ? 'late' : 'ontime';
         if (!s.days[date] || rank[st] > rank[s.days[date]]) s.days[date] = st;
         continue;
@@ -221,30 +233,63 @@ export function ontimeRate(s: Pick<PersonStats, 'required' | 'ontime'>): number 
 /** Số báo cáo đã nộp (đúng giờ + trễ) */
 export const submittedOf = (s: Pick<PersonStats, 'ontime' | 'late'>) => s.ontime + s.late;
 
-export interface StatTotals {
+export interface StatTotals extends StatCounts {
   people: number;
-  required: number;
-  ontime: number;
-  late: number;
-  missing: number;
-  leave: number;
-  fails: number;
-  unfixed: number;
 }
 
-export function sumStats(list: PersonStats[]): StatTotals {
-  const t: StatTotals = { people: 0, required: 0, ontime: 0, late: 0, missing: 0, leave: 0, fails: 0, unfixed: 0 };
+export function sumStats(list: StatCounts[]): StatTotals {
+  const t: StatTotals = { people: 0, ...emptyCounts() };
   for (const x of list) {
     t.people++;
-    t.required += x.required;
-    t.ontime += x.ontime;
-    t.late += x.late;
-    t.missing += x.missing;
-    t.leave += x.leave;
-    t.fails += x.fails;
-    t.unfixed += x.unfixed;
+    for (const k of COUNT_KEYS) t[k] += x[k] || 0;
   }
   return t;
+}
+
+/** Tỷ lệ báo cáo được chấm Đạt trên số đã chấm */
+export function passRate(s: Pick<StatCounts, 'passed' | 'failed'>): number {
+  const n = s.passed + s.failed;
+  return n ? Math.round((s.passed / n) * 100) : 100;
+}
+
+/** Thống kê cả tháng của một kho, máy chủ tổng hợp sẵn (reportMonths/{kho}_{yyyy-mm}) */
+export interface ReportMonth {
+  id: string;
+  storeCode: string;
+  ym: string;
+  upTo: string; // ngày cuối đã tính
+  final: boolean;
+  at: number;
+  people: Record<string, StatCounts>;
+}
+
+/** Thông tin chung: tháng đầu tiên có báo cáo (reportMonths/{kho}_meta) */
+export interface ReportMonthsMeta {
+  id: string;
+  storeCode: string;
+  first: string | null;
+  at: number;
+}
+
+export function monthPeople(m: Pick<ReportMonth, 'people'>): PersonStats[] {
+  return Object.entries(m.people || {}).map(([uid, c]) => ({ ...emptyCounts(), ...c, uid, streak: 0, days: {} }));
+}
+
+/** Cộng thống kê nhiều khoảng ngày nối nhau theo người (vd. các tháng trong năm, theo thứ tự thời gian) */
+export function mergePersonStats(parts: PersonStats[][]): PersonStats[] {
+  const map = new Map<string, PersonStats>();
+  for (const list of parts)
+    for (const x of list) {
+      const s = map.get(x.uid);
+      if (!s) {
+        map.set(x.uid, { ...x, days: { ...x.days } });
+        continue;
+      }
+      for (const k of COUNT_KEYS) s[k] += x[k] || 0;
+      Object.assign(s.days, x.days);
+      s.streak = x.streak;
+    }
+  return [...map.values()];
 }
 
 export interface GroupStats extends StatTotals {

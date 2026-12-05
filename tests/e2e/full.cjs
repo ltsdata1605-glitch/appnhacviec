@@ -924,23 +924,129 @@ async function main() {
   await back(A);
   await tap(A, '.segmented button', 'Thống kê');
   check('Thống kê mở theo tuần này, có tổng: đã báo cáo, trễ, không báo cáo, không đạt', (await has(A, 'Tuần này')) && (await has(A, 'Đã báo cáo')) && (await has(A, 'Không đạt, làm lại')));
+  check(
+    'Chọn kỳ Ngày, Tuần, Tháng, Năm; có nút Sao chép báo cáo và Xuất ảnh',
+    (await vis(A, '.segmented button', 'Ngày').count()) === 1 && (await vis(A, '.segmented button', 'Năm').count()) === 1 && (await vis(A, '.st-act', 'Sao chép báo cáo').count()) === 1 && (await vis(A, '.st-act', 'Xuất ảnh').count()) === 1,
+  );
   check('Tổng quát theo nhóm bộ phận', (await vis(A, '.st-row', 'Nhân viên AIO').count()) === 1);
   await shot(A, 'admin-stats');
-  await vis(A, '.st-row', 'Nhân viên AIO').first().click();
-  await A.waitForTimeout(500);
   {
+    const kpi = async () => (await vis(A, '.st-sum .stat-value').first().innerText()).replace(/\s+/g, '');
+    const scopeTxt = async () => (await vis(A, '.st-scope').first().innerText()).replace(/\s+/g, ' ');
+    const need = (k) => Number(k.split('/')[1] || 0);
+    const allKpi = await kpi();
+    const allScope = await scopeTxt();
+    await vis(A, '.st-row', 'Nhân viên AIO').first().click();
+    await A.waitForTimeout(500);
+    const grpKpi = await kpi();
+    check(
+      'Chạm nhóm: lọc theo nhóm, các thẻ số liệu đổi theo nhóm đang lọc',
+      (await vis(A, '.chip.on', 'Nhân viên AIO').count()) === 1 && /^Nhân viên AIO · \d+ người/.test(await scopeTxt()) && /^Cả siêu thị/.test(allScope) && need(grpKpi) > 0 && need(grpKpi) <= need(allKpi),
+      `${allKpi} → ${grpKpi}`,
+    );
     const hoaRow = () => vis(A, '.st-row', 'Nguyễn Thị Hoa').first();
     const txt = await hoaRow().innerText().catch(() => '');
-    check('Chạm nhóm: xem từng người trong nhóm; Hoa 1 lần không đạt phải chụp lại', /\b1 không đạt/.test(txt) && /đã nộp/.test(txt), txt.replace(/\s+/g, ' '));
+    check('Xem từng người trong nhóm; Hoa 1 lần không đạt phải chụp lại', /\b1 không đạt/.test(txt) && /đã nộp/.test(txt), txt.replace(/\s+/g, ' '));
     await shot(A, 'admin-stats-people');
+    // Sao chép báo cáo đánh giá (theo nhóm đang lọc)
+    await tap(A, '.st-act', 'Sao chép báo cáo');
+    await A.waitForTimeout(400);
+    const clip = await A.evaluate(() => navigator.clipboard.readText()).catch(() => '');
+    check(
+      'Sao chép báo cáo đánh giá theo nhóm đang lọc',
+      clip.startsWith('ĐÁNH GIÁ BÁO CÁO 8NTTT\nTuần ') && clip.includes(' · Nhân viên AIO · ') && clip.includes('TỔNG QUAN') && clip.includes('Nguyễn Thị Hoa'),
+      clip.split('\n').slice(0, 3).join(' | '),
+    );
+    // Xuất ảnh bảng theo nhân viên
+    const [png] = await Promise.all([A.waitForEvent('download', { timeout: 15000 }).catch(() => null), tap(A, '.st-act', 'Xuất ảnh')]);
+    let pngInfo = 'không tải được';
+    let pngOk = false;
+    if (png) {
+      const f = path.join(process.env.SHOTS || require('os').tmpdir(), 'stats-export.png');
+      await png.saveAs(f);
+      const b = fs.readFileSync(f);
+      pngOk = b.slice(1, 4).toString() === 'PNG' && b.readUInt32BE(16) === 1600 && /^danh-gia-8nttt-\d{4}-\d\d-\d\d-tuan-Nhan-vien-AIO\.png$/.test(png.suggestedFilename());
+      pngInfo = `${png.suggestedFilename()} ${b.readUInt32BE(16)}×${b.readUInt32BE(20)}`;
+    }
+    check('Xuất ảnh danh sách đánh giá theo nhân viên (PNG)', pngOk, pngInfo);
+    // Gõ tìm rồi rời app khi bàn phím đang mở: tự đóng bàn phím (lỗi iPhone để trắng phần bàn phím)
+    const search = vis(A, '.search input').first();
+    await search.click();
+    await search.fill('Hoa');
+    const blurred = await A.evaluate(() => {
+      const before = document.activeElement && document.activeElement.tagName;
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      const after = document.activeElement && document.activeElement.tagName;
+      delete document.visibilityState;
+      document.dispatchEvent(new Event('visibilitychange'));
+      return `${before}>${after}`;
+    });
+    check('Rời app khi đang gõ: tự đóng bàn phím', blurred === 'INPUT>BODY', blurred);
+    // Khung app bị co (giả lập: đổi chiều cao cửa sổ) khi đang gõ thì không can thiệp; hết gõ mà còn co thì kéo lại đủ màn hình
+    await search.click();
+    await A.setViewportSize({ width: 430, height: 560 });
+    await A.waitForTimeout(500);
+    const vp = async () => A.evaluate(() => ({ stuck: document.documentElement.classList.contains('vp-stuck'), h: Math.round(document.querySelector('.app').getBoundingClientRect().height) }));
+    const typing = await vp();
+    await A.evaluate(() => document.activeElement && document.activeElement.blur());
+    await A.waitForTimeout(800);
+    const healed = await vp();
+    await A.setViewportSize({ width: 430, height: 932 });
+    await A.waitForTimeout(500);
+    const back2 = await vp();
+    check(
+      'Khung app bị co sau bàn phím: kéo lại đủ màn hình (hết vùng trắng), không ảnh hưởng lúc đang gõ',
+      !typing.stuck && healed.stuck && healed.h === 932 && !back2.stuck && back2.h === 932,
+      JSON.stringify({ typing, healed, back2 }),
+    );
+    await search.fill('');
+    await A.waitForTimeout(300);
+    // Theo ngày
     const vn = new Date(Date.now() + 7 * 3600000);
-    await tap(A, '.segmented button', 'Theo tháng');
-    check('Đổi sang thống kê theo tháng', await has(A, `Tháng ${vn.getUTCMonth() + 1}/${vn.getUTCFullYear()}`));
+    const y = vn.getUTCFullYear();
+    const m = vn.getUTCMonth() + 1;
+    await tap(A, '.segmented button', 'Ngày');
+    check('Xem theo ngày: hôm nay', await has(A, 'Hôm nay ·'));
+    await vis(A, '.glass-btn[aria-label="Kỳ trước"]').first().click();
+    check('Lùi một ngày: hôm qua', await has(A, 'Hôm qua ·'));
+    await tap(A, '.segmented button', 'Tháng');
+    check('Đổi sang thống kê theo tháng', await has(A, `Tháng ${m}/${y}`));
     await hoaRow().click();
     await A.waitForTimeout(700);
     check('Mở từng người: số lần không đạt, lịch cả tháng', (await has(A, 'Không đạt, làm lại')) && (await A.locator('.cal-d:not(.screen[aria-hidden="true"] *)').count()) >= 28);
     await back(A);
-    await tap(A, '.segmented button', 'Theo tuần');
+    // Theo năm: các tháng trước lấy số máy chủ tổng hợp sẵn (giả lập), cộng tháng này tính trực tiếp
+    const hoaId = (await fsQuery('users', 'email', 'hoa@test.vn'))[0].name.split('/').pop();
+    const pm = m === 1 ? 0 : m - 1;
+    if (pm) {
+      const ym = `${y}-${String(pm).padStart(2, '0')}`;
+      const I = (n) => ({ integerValue: String(n) });
+      const S = (v) => ({ stringValue: v });
+      const put = (p, fields) => fetch(`${FS}/${p}`, { method: 'PATCH', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }) });
+      const c = { required: 12, ontime: 9, late: 1, missing: 2, missingDays: 2, leave: 0, failed: 0, fails: 1, unfixed: 0, passed: 9, unreviewed: 1 };
+      await put(`reportMonths/910_${ym}`, { id: S(`910_${ym}`), storeCode: S('910'), ym: S(ym), upTo: S(`${ym}-28`), final: { booleanValue: true }, at: I(Date.now()), people: { mapValue: { fields: { [hoaId]: { mapValue: { fields: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, I(v)])) } } } } } });
+      await put('reportMonths/910_meta', { id: S('910_meta'), storeCode: S('910'), first: S(ym), at: I(Date.now()) });
+    }
+    await tap(A, '.segmented button', 'Năm');
+    check('Xem theo năm', await has(A, `Năm ${y}`));
+    await A.waitForTimeout(600);
+    await shot(A, 'admin-stats-year');
+    if (pm) {
+      check('Năm: không báo thiếu số liệu tháng trước', await hasNot(A, 'đang được máy chủ tổng hợp', 300));
+      await hoaRow().click();
+      await A.waitForTimeout(700);
+      const mrow = await vis(A, '.st-row', `Tháng ${pm}`).first().innerText().catch(() => '');
+      check('Năm: từng tháng của một người, tháng trước lấy số máy chủ tổng hợp', mrow.replace(/\s+/g, ' ').includes('10/12 đã nộp') && (await vis(A, '.st-row', `Tháng ${m}`).count()) === 1, mrow.replace(/\s+/g, ' '));
+      await shot(A, 'admin-stats-year-person');
+      await vis(A, '.st-row', `Tháng ${pm}`).first().click();
+      await A.waitForTimeout(700);
+      check('Chạm một tháng: lịch báo cáo tháng đó', (await has(A, `Tháng ${pm}/${y}`)) && (await A.locator('.cal-d:not(.screen[aria-hidden="true"] *)').count()) >= 28);
+      await back(A);
+      await back(A);
+    }
+    await tap(A, '.segmented button', 'Tuần');
+    await tap(A, '.chip', 'Tất cả');
   }
   await tap(A, '.segmented button', 'Của tôi');
   check('Quản lý có mục "Của tôi" trong Báo cáo, thấy khu vực mình phụ trách', (await has(A, 'Bãi xe')) && (await has(A, 'Chụp báo cáo')));

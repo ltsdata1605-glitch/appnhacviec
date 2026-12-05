@@ -241,6 +241,13 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // Thống kê 8NTTT cả tháng do máy chủ tổng hợp (chỉ đọc). Mã tài liệu: {kho}_{yyyy-mm} hoặc {kho}_meta,
+    // nên kiểm tra quyền theo mã kho trong tên tài liệu (đọc được cả khi tháng đó chưa có).
+    match /reportMonths/{id} {
+      allow read: if can(id.split('_')[0], 'review');
+      allow write: if false;
+    }
+
     // ---------- Thư viện ----------
     match /posts/{id} {
       allow read: if inStore(resource.data.storeCode);

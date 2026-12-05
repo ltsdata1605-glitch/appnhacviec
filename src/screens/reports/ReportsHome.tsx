@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSession, useStoreData, useWatch } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
@@ -6,14 +6,18 @@ import { useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Empty, Group, Img, Pill, Ring, SearchBar, Section, Segmented, SkeletonList } from '../../ui/controls';
 import { matches } from '../../lib/text';
 import { Icon } from '../../ui/Icon';
-import { addDays, dm, longDate, monthRange, vnAt, vnDate, vnTime, weekRange } from '../../lib/time';
-import { STATUS_META, todayBoard, personStats, ontimeRate, isDoneToday, isRedo, leftFor, failReason, failCount, sumStats, groupStats, byIssues, submittedOf, type AreaToday, type PersonStats, type StatTotals } from '../../lib/reports';
+import { addDays, dm, dmy, longDate, monthRange, vnAt, vnDate, vnTime, weekRange, weekdayName } from '../../lib/time';
+import { STATUS_META, todayBoard, personStats, ontimeRate, isDoneToday, isRedo, leftFor, failReason, failCount, sumStats, groupStats, byIssues, submittedOf, monthPeople, mergePersonStats, type AreaToday, type PersonStats, type StatTotals, type ReportMonth, type ReportMonthsMeta } from '../../lib/reports';
+import { reportStatsImage, reportStatsText, type StatsReport } from '../../lib/statsExport';
+import { shareImage, shareText } from '../../lib/cashExport';
+import { slug } from '../../lib/marks';
+import { api, type Where } from '../../lib/backend';
 import { personGroup } from '../../lib/constants';
 import { notify } from '../../lib/actions';
 import { useActor } from '../shared';
 import { AreaCard } from './AreaCard';
 import { ReportDetailScreen } from './ReportDetail';
-import { PersonReportsScreen, MonthCalendar } from './PersonReports';
+import { PersonReportsScreen, PersonYearScreen, MonthCalendar } from './PersonReports';
 import { AreasScreen } from '../people/Areas';
 import type { Leave, Report } from '../../lib/types';
 
@@ -419,59 +423,182 @@ function Mini({ label, value, color }: { label: string; value: number; color: st
   );
 }
 
-type Period = 'week' | 'month';
+type Period = 'day' | 'week' | 'month' | 'year';
 
 function periodOf(kind: Period, anchor: string): { from: string; to: string } {
-  return kind === 'week' ? weekRange(anchor) : monthRange(anchor.slice(0, 7));
+  if (kind === 'day') return { from: anchor, to: anchor };
+  if (kind === 'week') return weekRange(anchor);
+  if (kind === 'month') return monthRange(anchor.slice(0, 7));
+  const y = anchor.slice(0, 4);
+  return { from: `${y}-01-01`, to: `${y}-12-31` };
 }
 
-function periodTitle(kind: Period, from: string, to: string): string {
+/** Tiêu đề trên màn hình */
+function periodTitle(kind: Period, from: string, to: string, today: string): string {
+  if (kind === 'day') {
+    if (from === today) return `Hôm nay · ${weekdayName(from)} ${dm(from)}`;
+    if (from === addDays(today, -1)) return `Hôm qua · ${weekdayName(from)} ${dm(from)}`;
+    return `${weekdayName(from)}, ${dmy(from)}`;
+  }
+  if (kind === 'week') return weekRange(today).from === from ? `Tuần này · ${dm(from)} – ${dm(to)}` : `Tuần ${dm(from)} – ${dm(to)}`;
   if (kind === 'month') return `Tháng ${Number(from.slice(5, 7))}/${from.slice(0, 4)}`;
-  return weekRange(vnDate()).from === from ? `Tuần này · ${dm(from)} – ${dm(to)}` : `Tuần ${dm(from)} – ${dm(to)}`;
+  return `Năm ${from.slice(0, 4)}`;
 }
 
-/** Thống kê báo cáo 8NTTT cho Quản lý: theo tuần, tháng; tổng quát theo nhóm bộ phận và từng người */
+/** Tên kỳ trong báo cáo gửi đi (đủ ngày tháng năm) */
+function periodName(kind: Period, from: string, to: string): string {
+  if (kind === 'day') return `Ngày ${dmy(from)} (${weekdayName(from)})`;
+  if (kind === 'week') return `Tuần ${dm(from)} – ${dmy(to)}`;
+  if (kind === 'month') return `Tháng ${Number(from.slice(5, 7))}/${from.slice(0, 4)}`;
+  return `Năm ${from.slice(0, 4)}`;
+}
+
+const ymList = (year: string) => Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+
+/** Thống kê các tháng đã qua của một năm, máy chủ tổng hợp sẵn (reportMonths) */
+function useReportMonths(storeCode: string | null | undefined, year: string | null, today: string) {
+  const cur = today.slice(0, 7);
+  const yms = year ? ymList(year).filter((ym) => ym < cur) : [];
+  const key = storeCode && year ? `${storeCode}|${yms.join(',')}` : '';
+  const [st, setSt] = useState<{ key: string; months: ReportMonth[]; meta: ReportMonthsMeta | null; failed: boolean }>({ key: '', months: [], meta: null, failed: false });
+  useEffect(() => {
+    if (!key) return;
+    let dead = false;
+    Promise.all([api().get<ReportMonthsMeta>('reportMonths', `${storeCode}_meta`), ...yms.map((ym) => api().get<ReportMonth>('reportMonths', `${storeCode}_${ym}`))])
+      .then(([meta, ...ms]) => {
+        if (!dead) setSt({ key, meta: meta as ReportMonthsMeta | null, months: (ms as (ReportMonth | null)[]).filter((m): m is ReportMonth => !!m), failed: false });
+      })
+      .catch((e) => {
+        console.warn('reportMonths', e);
+        if (!dead) setSt({ key, meta: null, months: [], failed: true });
+      });
+    return () => {
+      dead = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const ready = st.key === key;
+  const have = new Set(ready ? st.months.map((m) => m.ym) : []);
+  // Tháng đã có báo cáo mà máy chủ chưa tổng hợp xong (vd. ngay sau khi cập nhật app)
+  const pending = ready && !st.failed ? yms.filter((ym) => !have.has(ym) && (!st.meta || (st.meta.first !== null && ym >= st.meta.first))) : [];
+  return { months: ready ? st.months : [], loading: !!key && !ready, failed: ready && st.failed, pending };
+}
+
+/** Thống kê báo cáo 8NTTT cho Quản lý: theo ngày, tuần, tháng, năm; theo nhóm bộ phận và từng người */
 function StatsBoard() {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
+  const ui = useUI();
   const today = vnDate();
   const [kind, setKind] = useState<Period>('week');
   const [anchor, setAnchor] = useState(today);
   const [view, setView] = useState<'group' | 'person'>('group');
   const [group, setGroup] = useState<string | null>(null);
   const [q, setQ] = useState('');
+  const [busy, setBusy] = useState(false);
   const { from, to } = periodOf(kind, anchor);
   const isCurrent = from <= today && today <= to;
-  const reps = useWatch<Report>('reports', s.storeCode ? [['storeCode', '==', s.storeCode], ['date', '>=', from], ['date', '<=', to]] : null);
-  const lv = useWatch<Leave>('leaves', s.storeCode ? [['storeCode', '==', s.storeCode], ['date', '>=', from], ['date', '<=', to]] : null);
+  const year = kind === 'year' ? from.slice(0, 4) : null;
+  // Tính trực tiếp từ báo cáo: cả kỳ; riêng năm thì chỉ tháng hiện tại (các tháng trước lấy số máy chủ tổng hợp sẵn)
+  const live = kind !== 'year' ? { from, to } : year === today.slice(0, 4) ? monthRange(today.slice(0, 7)) : null;
+  const liveWhere: Where[] | null = s.storeCode && live ? [['storeCode', '==', s.storeCode], ['date', '>=', live.from], ['date', '<=', live.to]] : null;
+  const reps = useWatch<Report>('reports', liveWhere);
+  const lv = useWatch<Leave>('leaves', liveWhere);
+  const months = useReportMonths(s.storeCode, year, today);
+  const liveFrom = live?.from;
+  const liveTo = live?.to;
+  const liveStats = useMemo(
+    () => (s.store && liveFrom && liveTo ? personStats(d.active, d.areas, reps.data, s.store, lv.data, liveFrom, liveTo) : []),
+    [d.active, d.areas, reps.data, lv.data, s.store, liveFrom, liveTo],
+  );
+  const monthParts = useMemo(() => months.months.map((m) => ({ ym: m.ym, list: monthPeople(m) })), [months.months]);
   const stats = useMemo(
-    () => (s.store ? personStats(d.active, d.areas, reps.data, s.store, lv.data, from, to).filter((x) => x.required > 0 || x.leave > 0) : []),
-    [d.active, d.areas, reps.data, lv.data, s.store, from, to],
+    () => (kind === 'year' ? mergePersonStats([...monthParts.map((p) => p.list), liveStats]) : liveStats).filter((x) => x.required > 0 || x.leave > 0),
+    [kind, monthParts, liveStats],
   );
   const groupOf = (uid: string) => {
     const p = d.byUid(uid);
     return p ? personGroup(p) : 'Khác';
   };
-  const tot = sumStats(stats);
   const groups = groupStats(stats, groupOf);
-  const people = stats
-    .filter((x) => (!group || groupOf(x.uid) === group) && (!q.trim() || matches(`${d.nameOf(x.uid)} ${groupOf(x.uid)}`, q)))
-    .sort(byIssues);
+  // Các thẻ số liệu đi theo nhóm đang lọc
+  const scoped = group ? stats.filter((x) => groupOf(x.uid) === group) : stats;
+  const tot = sumStats(scoped);
+  const people = scoped.filter((x) => !q.trim() || matches(`${d.nameOf(x.uid)} ${groupOf(x.uid)}`, q)).sort(byIssues);
+  const loading = reps.loading || months.loading;
 
   const shift = (n: number) => {
-    if (kind === 'week') setAnchor(addDays(from, n * 7));
+    if (kind === 'day') setAnchor(addDays(anchor, n));
+    else if (kind === 'week') setAnchor(addDays(from, n * 7));
+    else if (kind === 'year') setAnchor(`${Number(from.slice(0, 4)) + n}-01-01`);
     else {
       const [y, m] = from.split('-').map(Number);
       const dt = new Date(Date.UTC(y, m - 1 + n, 1));
       setAnchor(`${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-01`);
     }
   };
-  const openGroup = (g: string) => {
-    setGroup(g);
-    setView('person');
+  const title = periodTitle(kind, from, to, today);
+  const sub =
+    kind === 'day'
+      ? isCurrent
+        ? `Hạn nộp ${s.store?.deadline || ''} · tính đến ${vnTime(Date.now())}`
+        : 'Cả ngày'
+      : isCurrent
+        ? `Tính đến hôm nay ${dm(today)}`
+        : `${dm(from)} – ${dmy(to)}`;
+  const curYear = Number(today.slice(0, 4));
+  const years = Array.from({ length: 3 }, (_, i) => String(curYear - 2 + i));
+
+  const report = (): StatsReport => ({
+    storeName: s.store?.name || `Kho ${s.storeCode}`,
+    period: periodName(kind, from, to),
+    note: kind === 'day' ? (isCurrent ? `Tính đến ${vnTime(Date.now())}` : 'Cả ngày') : isCurrent ? `Tính đến ${dmy(today)}` : `${dmy(from)} – ${dmy(to)}`,
+    scope: group || 'Cả siêu thị',
+    total: tot,
+    groups: group ? [] : groups,
+    rows: [...scoped].sort(byIssues).map((x) => ({ name: d.nameOf(x.uid), group: groupOf(x.uid), s: x })),
+    by: s.profile?.fullName || '',
+    at: Date.now(),
+  });
+  const fileTag = `${kind === 'year' ? from.slice(0, 4) : kind === 'month' ? from.slice(0, 7) : from}${kind === 'week' ? '-tuan' : ''}`;
+  const copyReport = async () => {
+    const text = reportStatsText(report());
+    try {
+      await navigator.clipboard.writeText(text);
+      ui.toast({ text: 'Đã chép báo cáo đánh giá, dán vào Zalo để gửi', icon: 'check', color: 'green' });
+    } catch {
+      const r = await shareText(text);
+      if (r === 'copied') ui.toast({ text: 'Đã chép báo cáo đánh giá', icon: 'check', color: 'green' });
+      else if (r === 'failed') ui.toast({ text: 'Không chép được báo cáo', icon: 'warning', color: 'red' });
+    }
   };
-  const title = periodTitle(kind, from, to);
+  const exportImage = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const blob = await reportStatsImage(report());
+      await shareImage(blob, `danh-gia-8nttt-${fileTag}${group ? `-${slug(group)}` : ''}.png`);
+    } catch (e) {
+      console.error('Xuất ảnh thống kê', e);
+      ui.toast({ text: 'Không tạo được ảnh, thử lại', icon: 'warning', color: 'red' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const openPerson = (uid: string) => {
+    if (kind !== 'year') {
+      nav.push(<PersonReportsScreen uid={uid} from={from} to={to} title={title} />);
+      return;
+    }
+    const parts = [...monthParts, ...(live ? [{ ym: live.from.slice(0, 7), list: liveStats }] : [])];
+    const list: { ym: string; s: PersonStats }[] = [];
+    for (const p of parts) {
+      const x = p.list.find((y) => y.uid === uid);
+      if (x && (x.required > 0 || x.leave > 0)) list.push({ ym: p.ym, s: x });
+    }
+    nav.push(<PersonYearScreen uid={uid} year={from.slice(0, 4)} months={list} />);
+  };
 
   return (
     <>
@@ -484,22 +611,67 @@ function StatsBoard() {
             setAnchor(today);
           }}
           options={[
-            { value: 'week', label: 'Theo tuần' },
-            { value: 'month', label: 'Theo tháng' },
+            { value: 'day', label: 'Ngày' },
+            { value: 'week', label: 'Tuần' },
+            { value: 'month', label: 'Tháng' },
+            { value: 'year', label: 'Năm' },
           ]}
         />
-        <div className="row" style={{ justifyContent: 'space-between', padding: '12px 4px 10px' }}>
-          <button className="glass-btn icon" onClick={() => shift(-1)} aria-label={kind === 'week' ? 'Tuần trước' : 'Tháng trước'}>
+        <div className="row" style={{ justifyContent: 'space-between', padding: '12px 4px 6px' }}>
+          <button className="glass-btn icon" onClick={() => shift(-1)} aria-label="Kỳ trước">
             <Icon name="chevronLeft" size={20} stroke={2.3} />
           </button>
-          <div className="center">
-            <div className="t-headline">{title}</div>
-            <div className="t-foot c2">{isCurrent ? `Tính đến hôm nay ${dm(today)}` : `${dm(from)} – ${dm(to)}`}</div>
-          </div>
-          <button className="glass-btn icon" onClick={() => shift(1)} disabled={isCurrent} aria-label={kind === 'week' ? 'Tuần sau' : 'Tháng sau'}>
+          <label className="st-title">
+            <span className="t-headline st-title-main">
+              {title}
+              <Icon name="chevronDown" size={14} stroke={2.6} className="c2" />
+            </span>
+            <span className="t-foot c2">{sub}</span>
+            {kind === 'year' ? (
+              <select className="st-pick" value={from.slice(0, 4)} onChange={(e) => setAnchor(`${e.target.value}-01-01`)} aria-label="Chọn năm">
+                {years.map((y) => (
+                  <option key={y} value={y}>
+                    Năm {y}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                className="st-pick"
+                type="date"
+                value={anchor}
+                max={today}
+                aria-label={kind === 'day' ? 'Chọn ngày' : kind === 'week' ? 'Chọn một ngày trong tuần' : 'Chọn một ngày trong tháng'}
+                onChange={(e) => e.target.value && setAnchor(e.target.value > today ? today : e.target.value)}
+                onClick={(e) => {
+                  try {
+                    (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+                  } catch {
+                    /* trình duyệt tự mở bảng chọn ngày */
+                  }
+                }}
+              />
+            )}
+          </label>
+          <button className="glass-btn icon" onClick={() => shift(1)} disabled={isCurrent} aria-label="Kỳ sau">
             <Icon name="chevronRight" size={20} stroke={2.3} />
           </button>
         </div>
+      </Section>
+
+      <div className="chip-row st-chips">
+        <button className={`chip${!group ? ' on' : ''}`} onClick={() => setGroup(null)}>
+          Tất cả {stats.length}
+        </button>
+        {groups.map((g) => (
+          <button key={g.label} className={`chip${group === g.label ? ' on' : ''}`} onClick={() => setGroup(g.label)}>
+            {g.label} {g.people}
+          </button>
+        ))}
+        {group && !groups.some((g) => g.label === group) && <button className="chip on">{group} 0</button>}
+      </div>
+
+      <Section style={{ paddingTop: 10 }}>
         <div className="stat-grid st-sum">
           <SumBox icon="camera" color="c-green" label="Đã báo cáo" value={submittedOf(tot)} unit={`/${tot.required}`} />
           <SumBox icon="clock" color="c-orange" label="Nộp trễ" value={tot.late} />
@@ -512,26 +684,55 @@ function StatsBoard() {
             <span className="t-headline tnum">{ontimeRate(tot)}%</span>
           </div>
           <RateBar rate={ontimeRate(tot)} />
-          <div className="t-foot c2" style={{ marginTop: 8 }}>
-            {tot.people} người phụ trách khu vực{tot.leave ? ` · ${tot.leave} lượt nghỉ` : ''}
+          <div className="st-nums">
+            <span className={tot.passed ? 'c-green' : 'c3'}>
+              <b>{tot.passed}</b> chấm Đạt
+            </span>
+            <span className={tot.unreviewed ? 'c-purple' : 'c3'}>
+              <b>{tot.unreviewed}</b> chờ chấm
+            </span>
+            <span className={tot.leave ? '' : 'c3'}>
+              <b>{tot.leave}</b> lượt nghỉ
+            </span>
+          </div>
+          <div className="t-foot c2 st-scope">
+            {group || 'Cả siêu thị'} · {tot.people} người phụ trách khu vực
             {tot.unfixed ? ` · ${tot.unfixed} báo cáo Không đạt không chụp lại` : ''}
           </div>
         </div>
+        {months.pending.length > 0 && (
+          <p className="t-foot c-orange st-note">
+            Số liệu {months.pending.map((ym) => `tháng ${Number(ym.slice(5))}`).join(', ')} đang được máy chủ tổng hợp, xem lại sau ít phút.
+          </p>
+        )}
+        {months.failed && <p className="t-foot c-red st-note">Chưa tải được số liệu các tháng trước. Kiểm tra mạng rồi mở lại.</p>}
+        <div className="row gap8 mt12">
+          <button className="btn gray st-act" disabled={loading || !stats.length} onClick={copyReport}>
+            <Icon name="copy" size={18} />
+            Sao chép báo cáo
+          </button>
+          <button className="btn gray st-act" disabled={loading || !stats.length || busy} onClick={exportImage}>
+            <Icon name="photo" size={18} />
+            {busy ? 'Đang tạo ảnh…' : 'Xuất ảnh'}
+          </button>
+        </div>
       </Section>
 
-      <div style={{ padding: '18px 16px 0' }}>
-        <Segmented
-          fill
-          value={view}
-          onChange={setView}
-          options={[
-            { value: 'group', label: 'Theo nhóm' },
-            { value: 'person', label: 'Theo nhân viên' },
-          ]}
-        />
-      </div>
+      {!group && (
+        <div style={{ padding: '18px 16px 0' }}>
+          <Segmented
+            fill
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'group', label: 'Theo nhóm' },
+              { value: 'person', label: 'Theo nhân viên' },
+            ]}
+          />
+        </div>
+      )}
 
-      {reps.loading ? (
+      {loading ? (
         <Section>
           <div className="card center">
             <span className="spinner" />
@@ -539,13 +740,13 @@ function StatsBoard() {
         </Section>
       ) : !stats.length ? (
         <Section>
-          <Empty icon="chart" title="Chưa có dữ liệu" text="Thống kê xuất hiện khi khu vực đã được phân công." />
+          <Empty icon="chart" title="Chưa có dữ liệu" text={kind === 'day' && isCurrent ? 'Chưa có báo cáo nào phải nộp hôm nay.' : 'Thống kê xuất hiện khi khu vực đã được phân công.'} />
         </Section>
-      ) : view === 'group' ? (
-        <Section footer="Chạm vào một nhóm để xem từng người trong nhóm. Đã báo cáo tính theo lượt khu vực × ngày; Không đạt là số lần bị chấm Không đạt phải chụp lại.">
+      ) : !group && view === 'group' ? (
+        <Section footer="Chạm vào một nhóm để lọc: các thẻ số liệu phía trên đổi theo nhóm đó. Đã báo cáo tính theo lượt khu vực × ngày; Không đạt là số lần bị chấm Không đạt phải chụp lại.">
           <Group>
             {groups.map((g) => (
-              <button key={g.label} className="cell st-row" onClick={() => openGroup(g.label)}>
+              <button key={g.label} className="cell st-row" onClick={() => setGroup(g.label)}>
                 <span className="cell-icon bg-indigo">
                   <Icon name="people" size={19} />
                 </span>
@@ -567,21 +768,11 @@ function StatsBoard() {
           <div style={{ padding: '14px 16px 0' }}>
             <SearchBar value={q} onChange={setQ} placeholder="Tìm nhân viên" />
           </div>
-          <div className="chip-row" style={{ marginTop: 12 }}>
-            <button className={`chip${!group ? ' on' : ''}`} onClick={() => setGroup(null)}>
-              Tất cả {stats.length}
-            </button>
-            {groups.map((g) => (
-              <button key={g.label} className={`chip${group === g.label ? ' on' : ''}`} onClick={() => setGroup(g.label)}>
-                {g.label} {g.people}
-              </button>
-            ))}
-          </div>
-          <Section style={{ paddingTop: 12 }} footer="Người nhiều lỗi nhất lên đầu (không báo cáo, rồi không đạt, rồi trễ). Chạm để xem lịch báo cáo từng ngày.">
+          <Section style={{ paddingTop: 12 }} footer={`Người nhiều lỗi nhất lên đầu (không báo cáo, rồi không đạt, rồi trễ). ${kind === 'year' ? 'Chạm để xem từng tháng.' : 'Chạm để xem báo cáo từng ngày.'}`}>
             {people.length ? (
               <Group>
                 {people.map((x) => (
-                  <PersonStatRow key={x.uid} x={x} group={groupOf(x.uid)} onClick={() => nav.push(<PersonReportsScreen uid={x.uid} from={from} to={to} title={title} />)} />
+                  <PersonStatRow key={x.uid} x={x} group={groupOf(x.uid)} onClick={() => openPerson(x.uid)} />
                 ))}
               </Group>
             ) : (
@@ -609,7 +800,7 @@ function SumBox({ icon, color, label, value, unit }: { icon: string; color: stri
   );
 }
 
-function RateBar({ rate }: { rate: number }) {
+export function RateBar({ rate }: { rate: number }) {
   return (
     <div className="bar" style={{ marginTop: 8 }}>
       <i style={{ width: `${rate}%`, background: rate >= 90 ? 'var(--green)' : rate >= 70 ? 'var(--orange)' : 'var(--red)' }} />
@@ -618,7 +809,7 @@ function RateBar({ rate }: { rate: number }) {
 }
 
 /** Các con số của một người / một nhóm: đã nộp, trễ, không báo cáo, không đạt (số 0 hiện mờ) */
-function StatNums({ x }: { x: Pick<StatTotals, 'required' | 'ontime' | 'late' | 'missing' | 'fails'> }) {
+export function StatNums({ x }: { x: Pick<StatTotals, 'required' | 'ontime' | 'late' | 'missing' | 'fails'> }) {
   return (
     <div className="st-nums">
       <span>

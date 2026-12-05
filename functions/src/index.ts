@@ -15,6 +15,7 @@ import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { getAuth } from 'firebase-admin/auth';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { setGlobalOptions, logger } from 'firebase-functions/v2';
+import { pastCounts, responsibleFor, type StatReport } from './reportStats';
 
 initializeApp();
 setGlobalOptions({ region: 'asia-southeast1', maxInstances: 5 });
@@ -378,19 +379,6 @@ export const onReportWritten = onDocumentWritten('reports/{id}', async (event) =
 // ======================================================================
 // 4. Mỗi 5 phút: nhắc việc, nhắc báo cáo, tóm tắt đầu ngày
 // ======================================================================
-function responsibleFor(area: Area, date: string, leaves: Leave[]): string | null {
-  const off = (uid?: string | null) => !!uid && leaves.some((l) => l.uid === uid && l.date === date && l.status === 'approved');
-  if (area.createdDate && date < area.createdDate) return null;
-  const owner = area.ownerUid && (!area.ownerSince || date >= area.ownerSince) ? area.ownerUid : null;
-  if (!owner) return null;
-  if (!off(owner)) return owner;
-  // Người làm thay đã chọn khi báo nghỉ, rồi mới tới người dự phòng của khu vực
-  const sub = leaves.find((l) => l.uid === owner && l.date === date && l.status === 'approved')?.substituteUid;
-  if (sub && sub !== owner && !off(sub)) return sub;
-  if (area.backupUid && area.backupUid !== owner && !off(area.backupUid)) return area.backupUid;
-  return null;
-}
-
 async function taskReminders(now: number) {
   const snap = await db
     .collection('tasks')
@@ -1059,6 +1047,7 @@ export const every5Minutes = onSchedule({ schedule: 'every 5 minutes', timeZone:
     rollcallRepeats(now).catch((e) => logger.error('rollcallRepeats', e)),
     storeRoutines(now).catch((e) => logger.error('storeRoutines', e)),
     cleanupPrinting(now).catch((e) => logger.error('cleanupPrinting', e)),
+    ensureReportMonths(now).catch((e) => logger.error('ensureReportMonths', e)),
   ]);
 });
 
@@ -1196,10 +1185,87 @@ async function purgeOldPhotos(today: string) {
   }
 }
 
+// ======================================================================
+// Thống kê 8NTTT cả tháng (cho mục Thống kê theo năm): tổng hợp sẵn mỗi tháng đã qua vào reportMonths/{kho}_{yyyy-mm}.
+// Tháng đã hết 3 ngày thì chốt (final); trước đó vẫn tính lại hằng ngày vì người chấm có thể chấm muộn.
+// ======================================================================
+const ymOf = (date: string) => date.slice(0, 7);
+function nextYm(ym: string): string {
+  const [y, m] = ym.split('-').map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${p2(m + 1)}`;
+}
+function lastDayOf(ym: string): string {
+  const [y, m] = ym.split('-').map(Number);
+  return `${ym}-${p2(new Date(Date.UTC(y, m, 0)).getUTCDate())}`;
+}
+const MONTHS_BACK = 24;
+
+async function computeReportMonth(code: string, deadline: string, ym: string, today: string) {
+  const from = `${ym}-01`;
+  const end = lastDayOf(ym);
+  const upTo = end < today ? end : addDays(today, -1);
+  const [reps, lvs, areas, people] = await Promise.all([
+    db.collection('reports').where('storeCode', '==', code).where('date', '>=', from).where('date', '<=', upTo).select('uid', 'date', 'areaId', 'submittedAt', 'attempt', 'review').get(),
+    db.collection('leaves').where('storeCode', '==', code).where('date', '>=', from).where('date', '<=', upTo).get(),
+    db.collection('areas').where('storeCode', '==', code).get(),
+    members(code),
+  ]);
+  const counts = pastCounts(
+    people.map((u) => ({ uid: u.uid, joined: vnDate(u.approvedAt || u.createdAt) })),
+    areas.docs.map((d) => ({ ...(d.data() as Area), id: d.id })),
+    reps.docs.map((d) => d.data() as StatReport),
+    lvs.docs.map((d) => d.data() as Leave),
+    deadline,
+    from,
+    upTo,
+  );
+  // Bỏ người không có gì để tính trong tháng cho tài liệu gọn
+  const people2 = Object.fromEntries(Object.entries(counts).filter(([, c]) => c.required > 0 || c.leave > 0));
+  await db.doc(`reportMonths/${code}_${ym}`).set({ id: `${code}_${ym}`, storeCode: code, ym, from, upTo, final: today > addDays(end, 3), at: Date.now(), people: people2 });
+}
+
+/** all = true: tính lại cả các tháng chưa chốt (chạy hằng ngày); false: chỉ tính tháng còn thiếu */
+async function refreshReportMonths(today: string, all: boolean) {
+  const stores = await db.collection('stores').get();
+  const cur = ymOf(today);
+  let oldest = cur;
+  for (let i = 0; i < MONTHS_BACK; i++) {
+    const [y, m] = oldest.split('-').map(Number);
+    oldest = m === 1 ? `${y - 1}-12` : `${y}-${p2(m - 1)}`;
+  }
+  for (const sd of stores.docs) {
+    const code = sd.id;
+    const first = await db.collection('reports').where('storeCode', '==', code).orderBy('date').limit(1).select('date').get();
+    const firstYm = first.empty ? null : ymOf(first.docs[0].get('date'));
+    await db.doc(`reportMonths/${code}_meta`).set({ id: `${code}_meta`, storeCode: code, first: firstYm, at: Date.now() });
+    if (!firstYm) continue;
+    const have = await db.collection('reportMonths').where('storeCode', '==', code).select('ym', 'final').get();
+    const state = new Map(have.docs.filter((d) => d.get('ym')).map((d) => [d.get('ym') as string, !!d.get('final')]));
+    const deadline = (sd.get('deadline') as string) || '21:00';
+    for (let ym = firstYm > oldest ? firstYm : oldest; ym < cur; ym = nextYm(ym)) {
+      const final = state.get(ym);
+      if (final === true || (final === false && !all)) continue;
+      await computeReportMonth(code, deadline, ym, today);
+    }
+  }
+}
+
+/** Mỗi lần máy chủ khởi động: tính các tháng còn thiếu (vd. ngay sau khi cập nhật) */
+let monthsChecked = false;
+async function ensureReportMonths(now: number) {
+  if (monthsChecked) return;
+  monthsChecked = true;
+  await refreshReportMonths(vnDate(now), false).catch((e) => {
+    monthsChecked = false;
+    throw e;
+  });
+}
+
 export const daily = onSchedule({ schedule: '5 0 * * *', timeZone: 'Asia/Ho_Chi_Minh', retryCount: 1 }, async () => {
   const today = vnDate();
   await generateRecurring(today).catch((e) => logger.error('recurring', e));
   await purgeOldPhotos(today).catch((e) => logger.error('purge', e));
+  await refreshReportMonths(today, true).catch((e) => logger.error('reportMonths', e));
   // Dọn thông báo cũ hơn 30 ngày
   const old = await db.collection('notifications').where('createdAt', '<', Date.now() - 30 * 86400000).limit(400).get();
   if (!old.empty) {

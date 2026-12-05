@@ -3470,3 +3470,55 @@ body,
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
+
+/* iPhone: khung app bị co sau khi rời app lúc đang gõ (lib/viewportHeal) — kéo lại đủ chiều cao màn hình */
+html.vp-stuck:not(.kb-fit) .app {
+  bottom: auto;
+  height: var(--vp-full, 100%);
+}
+
+/* Thống kê 8NTTT: chọn kỳ (bấm tiêu đề để chọn ngày), lọc nhóm, nút xuất */
+.st-title {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  min-width: 0;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.st-title-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.st-pick {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  border: 0;
+  margin: 0;
+  font-size: 16px;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+.st-chips {
+  margin-top: 4px;
+}
+.st-scope {
+  margin-top: 6px;
+}
+.st-note {
+  margin: 10px 4px 0;
+}
+.st-act {
+  flex: 1;
+  min-width: 0;
+}
+.st-act svg {
+  flex: none;
+}

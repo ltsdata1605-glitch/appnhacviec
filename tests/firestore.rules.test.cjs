@@ -177,6 +177,17 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('NV không chỉnh danh mục khai thác', assertFails(updateDoc(doc(kho, 'stores/1234'), { salesCatalog: [] })));
   await t('NV tự xoá báo cáo trong ngày', assertSucceeds(deleteDoc(doc(kho, 'salesReports/s1'))));
 
+  console.log('Thống kê 8NTTT cả tháng (máy chủ tổng hợp)');
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'reportMonths/1234_2026-10'), { storeCode: '1234', ym: '2026-10', people: { kho: { required: 1 } } });
+  });
+  await t('QL đọc thống kê tháng của kho', assertSucceeds(getDoc(doc(mgr, 'reportMonths/1234_2026-10'))));
+  await t('Người có quyền chấm đọc thống kê tháng', assertSucceeds(getDoc(doc(lead, 'reportMonths/1234_2026-10'))));
+  await t('Tháng chưa tổng hợp: QL vẫn đọc được (trống)', assertSucceeds(getDoc(doc(mgr, 'reportMonths/1234_2026-09'))));
+  await t('NV không đọc thống kê tháng', assertFails(getDoc(doc(kho, 'reportMonths/1234_2026-10'))));
+  await t('QL kho khác không đọc thống kê tháng', assertFails(getDoc(doc(mgr2, 'reportMonths/1234_2026-10'))));
+  await t('Không ai tự ghi thống kê tháng', assertFails(setDoc(doc(mgr, 'reportMonths/1234_2026-11'), { storeCode: '1234', ym: '2026-11', people: {} })));
+
   console.log('Điểm danh: tiến độ từng người');
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();

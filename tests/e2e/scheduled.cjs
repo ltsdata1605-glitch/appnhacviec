@@ -224,6 +224,14 @@ async function trigger(fn) {
   check('Xoá ảnh xác nhận công việc vừa quá 15 ngày', (await get('tasks/oldPhotoTask'))?.photosPurged === true);
   check('Giữ ảnh xác nhận công việc còn trong hạn', !(await get('tasks/newPhotoTask'))?.photosPurged);
   check('Việc tạo đã lâu nhưng ảnh mới chụp: vẫn giữ ảnh', !(await get('tasks/lateShotTask'))?.photosPurged);
+  // Thống kê 8NTTT cả tháng cho mục xem theo năm
+  const oldYm = oldDate.slice(0, 7);
+  const meta = await get('reportMonths/930_meta');
+  check('Tổng hợp thống kê tháng: ghi nhận tháng đầu tiên có báo cáo', meta?.first === oldYm && meta?.storeCode === '930', JSON.stringify(meta));
+  const mOld = await get(`reportMonths/930_${oldYm}`);
+  const sOld = mOld?.people?.s930;
+  check('Tổng hợp tháng đã qua theo từng người, tháng cũ được chốt', !!sOld && sOld.required >= 1 && sOld.ontime + sOld.late >= 1 && mOld.final === true && mOld.storeCode === '930', JSON.stringify(mOld?.people));
+  check('Không tổng hợp tháng đang chạy (app tự tính trực tiếp)', !(await get(`reportMonths/930_${today.slice(0, 7)}`)));
 
   const pass = results.filter(Boolean).length;
   console.log(`\n==== KẾT QUẢ HÀM THEO GIỜ: ${pass}/${results.length} đạt ====`);

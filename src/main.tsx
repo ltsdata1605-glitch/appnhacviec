@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './styles/app.css';
 import './styles/glass.css';
 import { App } from './App';
+import { installViewportHeal } from './lib/viewportHeal';
 
 // Luôn mở app trên cùng tên miền với trang đăng nhập Google (authDomain).
 // iPhone chặn cookie giữa hai tên miền khác nhau, nên mở bằng *.web.app sẽ tự chuyển sang *.firebaseapp.com.
@@ -10,6 +11,8 @@ const authDomain = import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefin
 if (import.meta.env.PROD && authDomain && location.hostname.endsWith('.web.app') && location.hostname !== authDomain) {
   location.replace(`https://${authDomain}${location.pathname}${location.search}${location.hash}`);
 }
+
+installViewportHeal();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

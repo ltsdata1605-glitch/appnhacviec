@@ -4,7 +4,7 @@ const path = require('path');
 const out = buildSync({ entryPoints: [path.join(__dirname, 'print.unit.entry.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent' });
 const m = { exports: {} };
 new Function('module', 'exports', 'require', out.outputFiles[0].text)(m, m.exports, require);
-const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt, collapseBatches, batchStats, mediaLabel, fmtDur, videoExt, videoMime, deviceFileProblem, lensStops, zoomLabel, ultraWideOf, tinyShape, roundShape, arrowHead, wrapText, markedPhotos, failNoteFromMarks, slug, markFileName, failCount, personStats, sumStats, groupStats, byIssues, submittedOf, weekRange, addDays, vnAt, personGroup } = m.exports;
+const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt, collapseBatches, batchStats, mediaLabel, fmtDur, videoExt, videoMime, deviceFileProblem, lensStops, zoomLabel, ultraWideOf, tinyShape, roundShape, arrowHead, wrapText, markedPhotos, failNoteFromMarks, slug, markFileName, failCount, personStats, sumStats, groupStats, byIssues, submittedOf, weekRange, addDays, vnAt, personGroup, mergePersonStats, monthPeople, COUNT_KEYS, reportStatsText, imageLines, pastCounts, weekdayName } = m.exports;
 
 let pass = 0, fail = 0;
 const t = async (name, fn) => {
@@ -243,6 +243,41 @@ const throws = async (p) => {
       gs.length === 2 && gs[0].label === 'Nhân viên AIO' && gs[0].people === 2 && gs[0].required === 14 && gs[0].missing === 2 && gs[0].fails === 2 && gs[1].label === 'PG Samsung' && gs[1].ontime === 7,
     );
     await t('Xếp nhân viên: không báo cáo, rồi không đạt, rồi trễ', () => [...ps].sort(byIssues).map((x) => x.uid).join() === 'u2,u1,u3');
+    await t('Đếm số báo cáo chấm Đạt và chờ chấm', () => by.u1.passed === 6 && by.u1.failed === 1 && by.u2.passed === 5 && tot.passed === 18 && tot.unreviewed === 0);
+    // Máy chủ tổng hợp tháng (functions/src/reportStats) phải ra cùng số với app, kể cả người nghỉ có người làm thay
+    {
+      const leaves = [{ uid: 'u3', date: '2026-11-08', status: 'approved', substituteUid: 'u2' }];
+      const reps2 = reps.filter((r) => !(r.areaId === 'A3' && r.date === '2026-11-08')).concat([{ id: 'x', storeCode: '910', date: '2026-11-08', areaId: 'A3', areaName: 'A3', uid: 'u2', photos: [], checks: [], submittedAt: vnAt('2026-11-08', '10:00'), attempt: 1, review: null }]);
+      const app = personStats(people, areas, reps2, st, leaves, days[0], days[6]);
+      const srv = pastCounts(people.map((p) => ({ uid: p.uid, joined: '2026-01-01' })), areas, reps2, leaves, st.deadline, days[0], days[6]);
+      await t('Máy chủ tổng hợp tháng ra cùng số liệu với app', () => app.every((x) => COUNT_KEYS.every((k) => srv[x.uid][k] === x[k])) && srv.u3.leave === 0 && srv.u2.unreviewed === 1 && srv.u2.required === 8);
+      const leaves2 = [{ uid: 'u2', date: '2026-11-06', status: 'approved' }];
+      const app2 = personStats(people, areas, reps, st, leaves2, days[0], days[6]);
+      const srv2 = pastCounts(people.map((p) => ({ uid: p.uid, joined: '2026-01-01' })), areas, reps, leaves2, st.deadline, days[0], days[6]);
+      await t('Nghỉ không người thay: tính lượt nghỉ, không tính thiếu (app = máy chủ)', () => app2.every((x) => COUNT_KEYS.every((k) => srv2[x.uid][k] === x[k])) && srv2.u2.leave === 1 && srv2.u2.missing === 1);
+    }
+    {
+      const m1 = monthPeople({ people: { u1: { required: 20, ontime: 18, late: 2, missing: 0, missingDays: 0, leave: 1, failed: 1, fails: 2, unfixed: 1, passed: 19, unreviewed: 0 } } });
+      const merged = mergePersonStats([m1, ps]);
+      const u1 = merged.find((x) => x.uid === 'u1');
+      await t('Cộng các tháng thành cả năm theo người', () => merged.length === 3 && u1.required === 27 && u1.late === 3 && u1.fails === 4 && u1.passed === 25 && u1.leave === 1 && merged.find((x) => x.uid === 'u2').missing === 2);
+    }
+    {
+      const rows = [...ps].sort(byIssues).map((x) => ({ name: pmap[x.uid].fullName, group: personGroup(pmap[x.uid]), s: x }));
+      const rpt = { storeName: 'ĐMX Test', period: 'Tuần 02/11 – 08/11/2026', note: '02/11/2026 – 08/11/2026', scope: 'Cả siêu thị', total: tot, groups: gs, rows, by: 'Quản lý', at: vnAt('2026-11-09', '08:00') };
+      const txt = reportStatsText(rpt);
+      await t('Nội dung chép gửi Zalo: tổng quan, theo nhóm, cần khắc phục, làm tốt', () =>
+        txt.startsWith('ĐÁNH GIÁ BÁO CÁO 8NTTT\nTuần 02/11 – 08/11/2026') &&
+        txt.includes('• Đã nộp: 19/21 lượt (đúng giờ 18, trễ 1)') && txt.includes('• Không báo cáo: 2 lượt') && txt.includes('• Chấm Đạt: 18 · Không đạt phải làm lại: 2 lần') &&
+        txt.includes('THEO NHÓM\n• Nhân viên AIO (2 người)') && txt.includes('CẦN KHẮC PHỤC (2 người)\n1. Bình · Nhân viên AIO: không báo cáo 2 lượt\n2. An · Nhân viên AIO: trễ 1, không đạt 2 lần') &&
+        txt.includes('LÀM TỐT (1 người): đủ báo cáo, đúng giờ, không lỗi\nChi'),
+      );
+      const lines = imageLines(rpt);
+      await t('Ảnh bảng: chia theo nhóm, đánh số liên tục', () => lines.map((l) => (l.kind === 'group' ? `[${l.g.label}]` : `${l.n}.${l.x.name}`)).join(' ') === '[Nhân viên AIO] 1.Bình 2.An [PG Samsung] 3.Chi');
+      const one = imageLines({ ...rpt, groups: [], scope: 'PG Samsung', rows: rows.filter((r) => r.group === 'PG Samsung') });
+      await t('Ảnh bảng một nhóm: không có dòng nhóm', () => one.length === 1 && one[0].kind === 'row' && one[0].n === 1);
+    }
+    await t('Tên thứ trong tuần', () => weekdayName('2026-12-05') === 'Thứ Bảy' && weekdayName('2026-12-06') === 'Chủ Nhật' && weekdayName('2026-11-30') === 'Thứ Hai');
   }
   console.log(`\n${pass} đạt, ${fail} lỗi`);
   process.exit(fail ? 1 : 0);
