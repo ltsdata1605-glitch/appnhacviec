@@ -18,6 +18,8 @@ import type {
   CompletionMode,
   CashCount,
   Leave,
+  MarkShape,
+  PhotoMark,
   NotifyLevel,
   Rollcall,
   RollcallProgress,
@@ -530,7 +532,11 @@ export async function submitReport(params: {
     review: null,
     suspect: null,
   };
-  if (params.existing) data.previousPhotos = params.existing.photos;
+  if (params.existing) {
+    data.previousPhotos = params.existing.photos;
+    // Ảnh lỗi người chấm đã khoanh ở lần trước: giữ lại để xem cùng "Ảnh lần trước"
+    if (params.existing.marks && Object.keys(params.existing.marks).length) data.previousMarks = params.existing.marks;
+  }
   const note = params.note.trim();
   await batchAll(
     [
@@ -553,6 +559,35 @@ export async function reviewReport(rep: Report, by: Actor, result: 'pass' | 'fai
       level: 'high',
     });
   }
+}
+
+/** Lưu ảnh lỗi người chấm đã đánh dấu cho ảnh thứ index của báo cáo (thay ảnh lỗi cũ nếu có) */
+export async function saveReportMark(
+  rep: Report,
+  index: number,
+  img: { blob: Blob; thumb: Blob; w: number; h: number },
+  shapes: MarkShape[],
+  note: string,
+  by: Actor,
+) {
+  const at = now();
+  const base = `marks/${rep.storeCode}/${rep.date}/${rep.uid}/${rep.areaId}_${index}_${at}`;
+  const [url, thumbUrl] = await Promise.all([api().upload(`${base}.jpg`, img.blob, 'image/jpeg'), api().upload(`${base}_t.jpg`, img.thumb, 'image/jpeg')]);
+  const mark: PhotoMark = { url, thumbUrl, path: `${base}.jpg`, thumbPath: `${base}_t.jpg`, w: img.w, h: img.h, note: note.trim(), shapes, by: by.uid, byName: by.name, at };
+  const old = rep.marks?.[String(index)];
+  await api().update('reports', rep.id, { marks: { ...(rep.marks || {}), [String(index)]: mark } });
+  if (old) for (const p of [old.path, old.thumbPath]) void api().removeFile(p).catch(() => {});
+  return mark;
+}
+
+/** Bỏ ảnh lỗi của ảnh thứ index (hiện lại ảnh gốc) */
+export async function removeReportMark(rep: Report, index: number) {
+  const old = rep.marks?.[String(index)];
+  if (!old) return;
+  const marks = { ...(rep.marks || {}) };
+  delete marks[String(index)];
+  await api().update('reports', rep.id, { marks });
+  for (const p of [old.path, old.thumbPath]) void api().removeFile(p).catch(() => {});
 }
 
 // ---------------- Khu vực ----------------

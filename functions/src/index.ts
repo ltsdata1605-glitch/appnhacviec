@@ -1054,11 +1054,17 @@ async function purgeOldPhotos(today: string) {
     const snap = await db.collection('reports').where('storeCode', '==', sd.id).where('date', '>=', from).where('date', '<', cutoff).get();
     for (const doc of snap.docs) {
       if (doc.get('photosPurged')) continue;
-      const photos = [...(doc.get('photos') || []), ...(doc.get('previousPhotos') || [])] as { path?: string; thumbPath?: string }[];
+      // Ảnh báo cáo, ảnh lần trước và ảnh lỗi người chấm đã khoanh
+      const photos = [
+        ...(doc.get('photos') || []),
+        ...(doc.get('previousPhotos') || []),
+        ...Object.values(doc.get('marks') || {}),
+        ...Object.values(doc.get('previousMarks') || {}),
+      ] as { path?: string; thumbPath?: string }[];
       for (const p of photos) {
         for (const path of [p.path, p.thumbPath]) if (path) await bucket.file(path).delete({ ignoreNotFound: true }).catch(() => {});
       }
-      await doc.ref.update({ photosPurged: true, previousPhotos: FieldValue.delete() });
+      await doc.ref.update({ photosPurged: true, previousPhotos: FieldValue.delete(), previousMarks: FieldValue.delete() });
     }
     // Ảnh xác nhận hoàn tất công việc: cùng thời hạn lưu, tính theo lúc chụp từng ảnh
     // (việc tạo đã lâu nhưng mới chụp ảnh hoàn tất thì ảnh vẫn được giữ đủ thời hạn).

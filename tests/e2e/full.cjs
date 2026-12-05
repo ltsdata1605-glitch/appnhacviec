@@ -742,13 +742,56 @@ async function main() {
   await A.waitForTimeout(500);
   const zt = await A.evaluate(() => document.querySelector('.pv-box.current')?.style.transform || '');
   check('Chạm 2 lần để phóng to ảnh', /scale\(2\.5\)/.test(zt), zt);
+  // Khoanh lỗi trên ảnh đang xem: ô vuông, mũi tên, ghi chú; lưu chồng lên ảnh báo cáo và tải về máy
+  {
+    await A.locator('.pv .pv-mark').click();
+    await A.locator('.mark-canvas').waitFor({ timeout: 10000 });
+    await A.waitForTimeout(300);
+    const cb = await A.locator('.mark-canvas').boundingBox();
+    const drag = async (x1, y1, x2, y2) => {
+      await A.mouse.move(cb.x + cb.width * x1, cb.y + cb.height * y1);
+      await A.mouse.down();
+      await A.mouse.move(cb.x + cb.width * x2, cb.y + cb.height * y2, { steps: 6 });
+      await A.mouse.up();
+    };
+    await drag(0.15, 0.2, 0.55, 0.45);
+    await A.locator('.mark-seg button[aria-label="Mũi tên"]').click();
+    await drag(0.85, 0.85, 0.62, 0.6);
+    await A.locator('.mark-seg button[aria-label="Tròn"]').click();
+    await drag(0.5, 0.5, 0.503, 0.504); // chạm nhầm: không tính
+    await A.locator('.mark-note').fill('1. Còn bụi kệ tivi. 2. Thiếu bảng giá');
+    await shot(A, 'mark-editor');
+    const dl = A.waitForEvent('download', { timeout: 20000 }).catch(() => null);
+    await A.locator('.mark-save').click();
+    const file = await dl;
+    if (file && process.env.SHOTS) await file.saveAs(require('path').join(process.env.SHOTS, 'mark-file.jpg')).catch(() => {});
+    check('Lưu ảnh lỗi: tải về máy, tên tệp có khu vực, nhân viên, ngày', !!file && /^Loi-8NTTT_Tivi_Nguyen-Thi-Hoa_\d\d-\d\d-\d{4}_anh-1\.jpg$/.test(file.suggestedFilename()), file ? file.suggestedFilename() : 'không tải');
+    await A.locator('.mark-ed').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {});
+    await A.waitForTimeout(800);
+    const rm = (await fsQuery('reports', 'areaName', 'Tivi'))[0];
+    const m0 = rm && rm.fields.marks && rm.fields.marks.mapValue.fields['0'] && rm.fields.marks.mapValue.fields['0'].mapValue.fields;
+    const p0 = rm && rm.fields.photos.arrayValue.values[0].mapValue.fields;
+    check(
+      'Báo cáo lưu ảnh lỗi: 2 hình khoanh (bỏ chạm nhầm), ghi chú, ảnh có thêm khung ghi chú',
+      !!m0 && m0.shapes.arrayValue.values.length === 2 && m0.note.stringValue.includes('Thiếu bảng giá') && /marks%2F/.test(m0.url.stringValue) && Number(m0.h.integerValue) > Number(p0.h.integerValue),
+      m0 ? `${m0.shapes.arrayValue.values.length} hình, cao ${m0.h.integerValue} / ${p0.h.integerValue}` : 'không có',
+    );
+    check('Khung xem ảnh hiện ảnh lỗi thay ảnh gốc', (await A.locator('.pv-sub', { hasText: 'Đã khoanh lỗi' }).count()) === 1 && /marks%2F/.test((await A.locator('.pv-box.current .pv-full').getAttribute('src')) || ''));
+    await A.waitForTimeout(500);
+    const pvT = await A.locator('.pv-box.current').evaluate((el) => el.style.transform);
+    check('Ảnh lỗi hiện vừa màn hình (bỏ phóng to cũ)', /scale\(1\)/.test(pvT), pvT);
+    await shot(A, 'mark-saved');
+  }
   await A.locator('.pv .glass-btn[aria-label="Đóng"]').click();
   await A.waitForTimeout(400);
   check('Đóng khung xem ảnh', (await A.locator('.pv').count()) === 0);
+  check('Ô ảnh đã khoanh có nhãn Lỗi', (await vis(A, '.photo-grid .mark-tag').count()) === 1);
   await tap(A, '.btn', 'Không đạt');
+  check('Nhận xét Không đạt gợi ý sẵn từ ghi chú ảnh lỗi', (await sheet(A).locator('textarea').inputValue()).startsWith('Ảnh 1: 1. Còn bụi kệ tivi'));
   await sheet(A).locator('textarea').fill('Còn bụi kệ tivi, lau lại');
   await sheetDone(A, 'Gửi');
   check('Quản lý chấm Không đạt', await has(A, 'Không đạt'));
+  check('Đã Không đạt: ẩn nút Đạt, chỉ còn Sửa nhận xét, báo chờ nhân viên chụp lại', (await vis(A, '.btn', /^Đạt$/).count()) === 0 && (await has(A, 'Sửa nhận xét Không đạt')) && (await has(A, 'khi có ảnh mới nút')));
   await back(A);
   await A.waitForTimeout(600);
   // Không đạt = phải chụp lại: chưa tính là hoàn thành, có chỉ số riêng và lý do
@@ -769,6 +812,9 @@ async function main() {
   await C.waitForTimeout(1500);
   check('Hoa thấy yêu cầu chụp lại', await has(C, 'Chụp lại báo cáo'));
   check('Hoa thấy lý do không đạt', await has(C, 'Lý do: Còn bụi kệ tivi'));
+  await vis(C, 'button', 'Xem báo cáo').first().click();
+  check('Hoa mở báo cáo: thấy ảnh quản lý khoanh lỗi', await vis(C, '.photo-grid .mark-tag').first().waitFor({ timeout: 8000 }).then(() => true, () => false));
+  await back(C);
   {
   // Chụp lại: chọn ống kính góc rộng 0,5×, quay video trong app, chụp/quay bằng camera của điện thoại
   await C.evaluate(() => {
@@ -876,6 +922,7 @@ async function main() {
   // Quản lý xem video trong báo cáo
   await cell(A, 'Tivi');
   check('Báo cáo ghi "2 ảnh · 2 video"', await has(A, '2 ảnh · 2 video'));
+  check('Nhân viên đã chụp lại: nút Đạt hiện lại, ảnh lỗi lần trước vẫn xem được', (await vis(A, '.btn', /^Đạt$/).count()) === 1 && (await vis(A, '.thumb .mark-tag').count()) === 1);
   await A.locator('.photo-grid .ph[aria-label="Xem video 3"]').filter({ visible: true }).first().click();
   await A.locator('.pv-box.current .pv-play').click();
   const vidOk = await A.waitForFunction(() => {

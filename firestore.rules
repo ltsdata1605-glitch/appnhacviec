@@ -180,12 +180,22 @@ service cloud.firestore {
           && d.get('review', null) == null
           && get(/databases/$(database)/documents/areas/$(d.areaId)).data.storeCode == d.storeCode;
       }
+      // Đã chấm Không đạt thì chỉ chấm Đạt được sau khi nhân viên gửi ảnh chụp lại (gửi lại sẽ xoá kết quả chấm)
+      function notPassAfterFail() {
+        let before = resource.data.get('review', null);
+        let after = request.resource.data.get('review', null);
+        return before == null || before.result != 'fail' || after == null || after.result != 'pass';
+      }
       allow read: if can(resource.data.storeCode, 'review')
         || (inStore(resource.data.storeCode) && resource.data.uid == request.auth.uid);
       allow create: if validSubmit();
+      // Nhân viên gửi lại: không tự sửa, xoá ảnh lỗi người chấm đã khoanh (trừ khi gửi bộ ảnh mới)
       allow update: if (validSubmit() && resource.data.uid == request.auth.uid
-          && (resource.data.get('review', null) == null || resource.data.review.result == 'fail'))
-        || (can(resource.data.storeCode, 'review') && resource.data.uid != request.auth.uid && changedOnly(['review']));
+          && (resource.data.get('review', null) == null || resource.data.review.result == 'fail')
+          && (request.resource.data.get('marks', null) == resource.data.get('marks', null)
+              || request.resource.data.submittedAt != resource.data.submittedAt))
+        || (can(resource.data.storeCode, 'review') && resource.data.uid != request.auth.uid && changedOnly(['review', 'marks'])
+            && notPassAfterFail());
       allow delete: if isAdmin();
     }
 

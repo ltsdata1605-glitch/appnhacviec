@@ -86,8 +86,16 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('Không gửi báo cáo với giờ cũ', assertFails(setDoc(doc(kho, `reports/1234_${today}_a1`), { storeCode: '1234', date: today, areaId: 'a1', uid: 'kho', photos: [{ url: 'x' }], submittedAt: now - 3600000, review: null })));
   await t('NV không xem báo cáo người khác', assertFails(getDoc(doc(thungan, `reports/1234_${today}_a1`))));
   await t('QL xem báo cáo', assertSucceeds(getDoc(doc(mgr, `reports/1234_${today}_a1`))));
+  const mark0 = { url: 'm', thumbUrl: 'mt', path: 'marks/1234/x/kho/a1_0_1.jpg', thumbPath: 'marks/1234/x/kho/a1_0_1_t.jpg', w: 10, h: 12, note: 'bụi', shapes: [{ t: 'rect', x1: 0.1, y1: 0.1, x2: 0.4, y2: 0.4, c: '#ff3b30' }], by: 'mgr', byName: 'mgr', at: now };
+  await t('QL khoanh lỗi trên ảnh báo cáo', assertSucceeds(updateDoc(doc(mgr, `reports/1234_${today}_a1`), { marks: { 0: mark0 } })));
+  await t('NV không tự sửa ảnh lỗi trên báo cáo của mình', assertFails(updateDoc(doc(kho, `reports/1234_${today}_a1`), { marks: {} })));
   await t('QL chấm báo cáo', assertSucceeds(updateDoc(doc(mgr, `reports/1234_${today}_a1`), { review: { result: 'fail', failed: [0], note: 'lau lại', by: 'mgr', byName: 'mgr', at: now } })));
-  await t('NV gửi lại sau khi Không đạt', assertSucceeds(setDoc(doc(kho, `reports/1234_${today}_a1`), { storeCode: '1234', date: today, areaId: 'a1', uid: 'kho', photos: [{ url: 'y' }], submittedAt: now, review: null, attempt: 2 })));
+  await t('QL sửa nhận xét Không đạt', assertSucceeds(updateDoc(doc(mgr, `reports/1234_${today}_a1`), { review: { result: 'fail', failed: [0, 1], note: 'lau lại kính', by: 'mgr', byName: 'mgr', at: now } })));
+  await t('Đã Không đạt: chưa chụp lại thì không chấm Đạt được', assertFails(updateDoc(doc(mgr, `reports/1234_${today}_a1`), { review: { result: 'pass', failed: [], note: '', by: 'mgr', byName: 'mgr', at: now } })));
+  await t('NV gửi lại sau khi Không đạt', assertSucceeds(setDoc(doc(kho, `reports/1234_${today}_a1`), { storeCode: '1234', date: today, areaId: 'a1', uid: 'kho', photos: [{ url: 'y' }], submittedAt: now + 1000, review: null, attempt: 2, previousPhotos: [{ url: 'x' }], previousMarks: { 0: mark0 } })));
+  await t('Gửi ảnh chụp lại xong: chấm Đạt được', assertSucceeds(updateDoc(doc(mgr, `reports/1234_${today}_a1`), { review: { result: 'pass', failed: [], note: '', by: 'mgr', byName: 'mgr', at: now } })));
+  await t('Đạt rồi vẫn đổi sang Không đạt được', assertSucceeds(updateDoc(doc(mgr, `reports/1234_${today}_a1`), { review: { result: 'fail', failed: [0], note: 'sót', by: 'mgr', byName: 'mgr', at: now } })));
+  await t('NV gửi lại lần 3', assertSucceeds(setDoc(doc(kho, `reports/1234_${today}_a1`), { storeCode: '1234', date: today, areaId: 'a1', uid: 'kho', photos: [{ url: 'z' }], submittedAt: now + 2000, review: null, attempt: 3 })));
   await t('NV không tự chấm Đạt', assertFails(updateDoc(doc(kho, `reports/1234_${today}_a1`), { review: { result: 'pass' } })));
   await t('QL kho B không xem ảnh kho A', assertFails(getDoc(doc(mgr2, `reports/1234_${today}_a1`))));
 

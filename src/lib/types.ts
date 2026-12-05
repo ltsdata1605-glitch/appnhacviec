@@ -130,6 +130,35 @@ export interface Report {
   } | null;
   suspect?: string | null; // cảnh báo nghi vấn (do máy chủ gắn)
   photosPurged?: boolean;
+  /** Ảnh người chấm đánh dấu lỗi, theo số thứ tự ảnh ("0", "1"…) */
+  marks?: Record<string, PhotoMark> | null;
+  /** Ảnh đánh dấu lỗi của lần gửi trước (theo previousPhotos) */
+  previousMarks?: Record<string, PhotoMark> | null;
+}
+
+/** Hình đánh dấu trên ảnh; toạ độ theo tỉ lệ khung ảnh (0..1) để vẽ lại đúng ở mọi cỡ */
+export interface MarkShape {
+  t: 'rect' | 'ellipse' | 'arrow';
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  c: string; // màu nét
+}
+
+/** Ảnh lỗi: ảnh báo cáo + hình đánh dấu + khung ghi chú (nhân viên, khu vực, giờ), lưu thành ảnh riêng */
+export interface PhotoMark {
+  url: string;
+  thumbUrl: string;
+  path: string;
+  thumbPath: string;
+  w: number;
+  h: number;
+  note: string;
+  shapes: MarkShape[];
+  by: string;
+  byName: string;
+  at: number;
 }
 
 // 'role': giao cho cả nhóm (Quản lý / Nhân viên AIO / PG). 'department': dữ liệu cũ, nay chỉ là nhãn, cả kho nhận.

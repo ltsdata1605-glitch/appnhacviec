@@ -4,7 +4,7 @@ const path = require('path');
 const out = buildSync({ entryPoints: [path.join(__dirname, 'print.unit.entry.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent' });
 const m = { exports: {} };
 new Function('module', 'exports', 'require', out.outputFiles[0].text)(m, m.exports, require);
-const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt, collapseBatches, batchStats, mediaLabel, fmtDur, videoExt, videoMime, deviceFileProblem, lensStops, zoomLabel, ultraWideOf } = m.exports;
+const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt, collapseBatches, batchStats, mediaLabel, fmtDur, videoExt, videoMime, deviceFileProblem, lensStops, zoomLabel, ultraWideOf, tinyShape, roundShape, arrowHead, wrapText, markedPhotos, failNoteFromMarks, slug, markFileName } = m.exports;
 
 let pass = 0, fail = 0;
 const t = async (name, fn) => {
@@ -171,6 +171,33 @@ const throws = async (p) => {
     ultraWideOf([dev('Front Camera'), dev('Back Camera'), dev('Back Dual Wide Camera'), dev('Back Ultra Wide Camera')])?.label === 'Back Ultra Wide Camera' &&
     ultraWideOf([dev('Camera mặt sau'), dev('Camera Siêu rộng Mặt sau')])?.label === 'Camera Siêu rộng Mặt sau' &&
     ultraWideOf([dev('camera2 0, facing back'), dev('camera2 1, facing front')]) === undefined);
+  // ---------------- Khoanh lỗi trên ảnh báo cáo ----------------
+  await t('Khoanh lỗi: chạm nhầm (hình quá nhỏ) thì bỏ', () => tinyShape({ x1: 0.5, y1: 0.5, x2: 0.505, y2: 0.51 }) && !tinyShape({ x1: 0.1, y1: 0.1, x2: 0.3, y2: 0.12 }));
+  await t('Khoanh lỗi: toạ độ gọn, không ra ngoài ảnh', () => {
+    const r = roundShape({ t: 'rect', x1: -0.2, y1: 0.123456, x2: 1.4, y2: 0.5, c: '#ff3b30' });
+    return r.x1 === 0 && r.y1 === 0.1235 && r.x2 === 1 && r.c === '#ff3b30';
+  });
+  await t('Mũi tên: hai cánh đối xứng hai bên thân', () => {
+    const [ax, ay, bx, by] = arrowHead(0, 0, 100, 0, 20);
+    return ax < 100 && bx < 100 && Math.abs(ay + by) < 1e-9 && ay !== 0;
+  });
+  const W8 = (s) => s.length * 8;
+  await t('Ghi chú lỗi: ngắt dòng theo bề rộng, giữ xuống dòng', () => {
+    const l = wrapText('Còn bụi mặt kính tủ\nThiếu bảng giá', 80, W8);
+    return l.join('|') === 'Còn bụi|mặt kính|tủ|Thiếu bảng|giá' && l.every((x) => W8(x) <= 80);
+  });
+  await t('Ghi chú lỗi quá dài: cắt và thêm …', () => {
+    const l = wrapText('a '.repeat(200), 40, W8, 3);
+    return l.length === 3 && l[2].endsWith('…') && W8(l[2]) <= 40;
+  });
+  const PH = [{ url: 'u0', thumbUrl: 't0', capturedAt: 1, w: 3, h: 4 }, { url: 'u1', thumbUrl: 't1', capturedAt: 2 }];
+  const MK = { 1: { url: 'm1', thumbUrl: 'mt1', path: 'p', thumbPath: 'tp', w: 30, h: 50, note: 'Còn bụi kệ', shapes: [], by: 'a', byName: 'A', at: 3 } };
+  await t('Báo cáo hiện ảnh đã khoanh lỗi thay ảnh gốc', () => {
+    const s = markedPhotos(PH, MK);
+    return s[0].url === 'u0' && !s[0].marked && s[1].url === 'm1' && s[1].thumbUrl === 'mt1' && s[1].h === 50 && s[1].marked === true && s[1].capturedAt === 2;
+  });
+  await t('Nhận xét Không đạt gợi ý từ ghi chú ảnh lỗi', () => failNoteFromMarks(MK) === 'Ảnh 2: Còn bụi kệ' && failNoteFromMarks(null) === '');
+  await t('Tên tệp ảnh lỗi không dấu', () => slug('Đinh Thị Mỹ Hương') === 'Dinh-Thi-My-Huong' && markFileName('Wearable', 'Đinh Thị Mỹ Hương', '2026-12-04', 3) === 'Loi-8NTTT_Wearable_Dinh-Thi-My-Huong_04-12-2026_anh-4.jpg');
   console.log(`\n${pass} đạt, ${fail} lỗi`);
   process.exit(fail ? 1 : 0);
 })();

@@ -34,9 +34,24 @@ function fit(w: number, h: number, W: number, H: number) {
   return { w: Math.round(w * k), h: Math.round(h * k) };
 }
 
-type ViewerPhoto = Photo & { label?: string };
+type ViewerPhoto = Photo & { label?: string; marked?: boolean };
 
-export function PhotoViewer({ photos, index, title, onClose, onSave }: { photos: ViewerPhoto[]; index: number; title: string; onClose: () => void; onSave?: (i: number) => void }) {
+export function PhotoViewer({
+  photos,
+  index,
+  title,
+  onClose,
+  onSave,
+  onMark,
+}: {
+  photos: ViewerPhoto[];
+  index: number;
+  title: string;
+  onClose: () => void;
+  onSave?: (i: number) => void;
+  /** Người chấm: nút vẽ khoanh lỗi trên ảnh đang xem */
+  onMark?: (i: number) => void;
+}) {
   const n = photos.length;
   const [i, setI] = useState(Math.min(Math.max(0, index), n - 1));
   const [chrome, setChrome] = useState(true);
@@ -102,6 +117,27 @@ export function PhotoViewer({ photos, index, title, onClose, onSave }: { photos:
     const z = v.s > 1.01;
     setZoomed((cur) => (cur === z ? cur : z));
   }, []);
+
+  // Ảnh đổi sang bản khác (vừa lưu ảnh lỗi): đo lại kích thước, ảnh đang xem về cỡ vừa màn hình
+  const urlKey = photos.map((p) => p.url).join('\n');
+  const prevUrls = useRef(photos.map((p) => p.url));
+  useEffect(() => {
+    const next = photos.map((p) => p.url);
+    const changed = next.map((u, k) => (prevUrls.current[k] !== u ? k : -1)).filter((k) => k >= 0);
+    prevUrls.current = next;
+    if (!changed.length) return;
+    const drop = <T,>(o: Record<number, T>) => {
+      const c = { ...o };
+      changed.forEach((k) => delete c[k]);
+      return c;
+    };
+    setDims(drop);
+    setLoaded(drop);
+    if (changed.includes(iRef.current)) {
+      view.current = { s: 1, x: 0, y: 0 };
+      applyView(true);
+    }
+  }, [urlKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setStrip = useCallback((dx: number, anim: boolean) => {
     const el = stripRef.current;
@@ -390,7 +426,7 @@ export function PhotoViewer({ photos, index, title, onClose, onSave }: { photos:
   };
 
   const cur = photos[i];
-  const note = [cur?.capturedAt ? stamp(cur.capturedAt) : cur?.label || '', isVideo(cur) ? `Video ${fmtDur(cur.dur)}` : ''].filter(Boolean).join(' · ');
+  const note = [cur?.capturedAt ? stamp(cur.capturedAt) : cur?.label || '', isVideo(cur) ? `Video ${fmtDur(cur.dur)}` : '', cur?.marked ? 'Đã khoanh lỗi' : ''].filter(Boolean).join(' · ');
 
   return createPortal(
     <div className={`pv${chrome ? '' : ' no-chrome'}${closing ? ' closing' : ''}${opening ? ' opening' : ''}`} role="dialog" aria-modal="true" aria-label="Xem ảnh">
@@ -473,6 +509,12 @@ export function PhotoViewer({ photos, index, title, onClose, onSave }: { photos:
             {[n > 1 ? `${i + 1} / ${n}` : '', note].filter(Boolean).join(' · ')}
           </div>
         </div>
+        {onMark && cur && !isVideo(cur) && (
+          <button className="glass-btn pv-mark" aria-label="Đánh dấu lỗi" onClick={() => onMark(i)}>
+            <Icon name="pencil" size={17} stroke={2.2} />
+            {cur.marked ? 'Sửa lỗi' : 'Khoanh lỗi'}
+          </button>
+        )}
         {onSave && (
           <button className="glass-btn icon" aria-label="Tải ảnh về máy" onClick={() => onSave(i)}>
             <Icon name="download" size={19} stroke={2.2} />
