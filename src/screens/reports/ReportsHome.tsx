@@ -6,8 +6,9 @@ import { useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Empty, Group, Img, Pill, Ring, SearchBar, Section, Segmented, SkeletonList } from '../../ui/controls';
 import { matches } from '../../lib/text';
 import { Icon } from '../../ui/Icon';
-import { dm, longDate, monthRange, vnAt, vnDate, vnTime } from '../../lib/time';
-import { STATUS_META, todayBoard, personStats, ontimeRate, isDoneToday, isRedo, leftFor, failReason, type AreaToday, type PersonStats } from '../../lib/reports';
+import { addDays, dm, longDate, monthRange, vnAt, vnDate, vnTime, weekRange } from '../../lib/time';
+import { STATUS_META, todayBoard, personStats, ontimeRate, isDoneToday, isRedo, leftFor, failReason, failCount, sumStats, groupStats, byIssues, submittedOf, type AreaToday, type PersonStats, type StatTotals } from '../../lib/reports';
+import { personGroup } from '../../lib/constants';
 import { notify } from '../../lib/actions';
 import { useActor } from '../shared';
 import { AreaCard } from './AreaCard';
@@ -135,7 +136,7 @@ function ReportRow({ r, onClick, showUser }: { r: Report; onClick: () => void; s
       }
       sepInset={72}
       title={showUser ? r.userName : r.areaName}
-      sub={`${showUser ? r.areaName + ' · ' : ''}${dm(r.date)} ${vnTime(r.submittedAt)}${late ? ' · Trễ' : ''}`}
+      sub={`${showUser ? r.areaName + ' · ' : ''}${dm(r.date)} ${vnTime(r.submittedAt)}${late ? ' · Trễ' : ''}${failCount(r) ? ` · Không đạt ${failCount(r)} lần` : ''}`}
       trailing={rv ? <Pill sm color={rv === 'pass' ? 'green' : 'red'}>{rv === 'pass' ? 'Đạt' : 'Không đạt'}</Pill> : <Pill sm color="purple">Chờ chấm</Pill>}
       onClick={onClick}
     />
@@ -418,105 +419,242 @@ function Mini({ label, value, color }: { label: string; value: number; color: st
   );
 }
 
+type Period = 'week' | 'month';
+
+function periodOf(kind: Period, anchor: string): { from: string; to: string } {
+  return kind === 'week' ? weekRange(anchor) : monthRange(anchor.slice(0, 7));
+}
+
+function periodTitle(kind: Period, from: string, to: string): string {
+  if (kind === 'month') return `Tháng ${Number(from.slice(5, 7))}/${from.slice(0, 4)}`;
+  return weekRange(vnDate()).from === from ? `Tuần này · ${dm(from)} – ${dm(to)}` : `Tuần ${dm(from)} – ${dm(to)}`;
+}
+
+/** Thống kê báo cáo 8NTTT cho Quản lý: theo tuần, tháng; tổng quát theo nhóm bộ phận và từng người */
 function StatsBoard() {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
-  const [ym, setYm] = useState(vnDate().slice(0, 7));
-  const { from, to } = monthRange(ym);
+  const today = vnDate();
+  const [kind, setKind] = useState<Period>('week');
+  const [anchor, setAnchor] = useState(today);
+  const [view, setView] = useState<'group' | 'person'>('group');
+  const [group, setGroup] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+  const { from, to } = periodOf(kind, anchor);
+  const isCurrent = from <= today && today <= to;
   const reps = useWatch<Report>('reports', s.storeCode ? [['storeCode', '==', s.storeCode], ['date', '>=', from], ['date', '<=', to]] : null);
   const lv = useWatch<Leave>('leaves', s.storeCode ? [['storeCode', '==', s.storeCode], ['date', '>=', from], ['date', '<=', to]] : null);
-  const people = d.active;
   const stats = useMemo(
-    () => (s.store ? personStats(people, d.areas, reps.data, s.store, lv.data, from, to).filter((x) => x.required > 0 || x.leave > 0) : []),
-    [people, d.areas, reps.data, lv.data, s.store, from, to],
+    () => (s.store ? personStats(d.active, d.areas, reps.data, s.store, lv.data, from, to).filter((x) => x.required > 0 || x.leave > 0) : []),
+    [d.active, d.areas, reps.data, lv.data, s.store, from, to],
   );
-  const sorted = [...stats].sort((a, b) => b.missingDays - a.missingDays || b.missing - a.missing || b.late - a.late || a.uid.localeCompare(b.uid));
-  const tot = stats.reduce((acc, x) => ({ req: acc.req + x.required, on: acc.on + x.ontime, late: acc.late + x.late, miss: acc.miss + x.missing }), { req: 0, on: 0, late: 0, miss: 0 });
-  const missingPeople = stats.filter((x) => x.missingDays > 0).length;
-  const shift = (n: number) => {
-    const [y, m] = ym.split('-').map(Number);
-    const dt = new Date(Date.UTC(y, m - 1 + n, 1));
-    setYm(`${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`);
+  const groupOf = (uid: string) => {
+    const p = d.byUid(uid);
+    return p ? personGroup(p) : 'Khác';
   };
-  const isCurrent = ym === vnDate().slice(0, 7);
+  const tot = sumStats(stats);
+  const groups = groupStats(stats, groupOf);
+  const people = stats
+    .filter((x) => (!group || groupOf(x.uid) === group) && (!q.trim() || matches(`${d.nameOf(x.uid)} ${groupOf(x.uid)}`, q)))
+    .sort(byIssues);
+
+  const shift = (n: number) => {
+    if (kind === 'week') setAnchor(addDays(from, n * 7));
+    else {
+      const [y, m] = from.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1 + n, 1));
+      setAnchor(`${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-01`);
+    }
+  };
+  const openGroup = (g: string) => {
+    setGroup(g);
+    setView('person');
+  };
+  const title = periodTitle(kind, from, to);
 
   return (
     <>
       <Section>
-        <div className="row" style={{ justifyContent: 'space-between', padding: '0 4px 10px' }}>
-          <button className="glass-btn icon" onClick={() => shift(-1)} aria-label="Tháng trước">
+        <Segmented
+          fill
+          value={kind}
+          onChange={(k) => {
+            setKind(k);
+            setAnchor(today);
+          }}
+          options={[
+            { value: 'week', label: 'Theo tuần' },
+            { value: 'month', label: 'Theo tháng' },
+          ]}
+        />
+        <div className="row" style={{ justifyContent: 'space-between', padding: '12px 4px 10px' }}>
+          <button className="glass-btn icon" onClick={() => shift(-1)} aria-label={kind === 'week' ? 'Tuần trước' : 'Tháng trước'}>
             <Icon name="chevronLeft" size={20} stroke={2.3} />
           </button>
           <div className="center">
-            <div className="t-headline">Tháng {Number(ym.slice(5))}/{ym.slice(0, 4)}</div>
-            <div className="t-foot c2">{isCurrent ? `Đến hôm nay ${dm(vnDate())}` : `${dm(from)} – ${dm(to)}`}</div>
+            <div className="t-headline">{title}</div>
+            <div className="t-foot c2">{isCurrent ? `Tính đến hôm nay ${dm(today)}` : `${dm(from)} – ${dm(to)}`}</div>
           </div>
-          <button className="glass-btn icon" onClick={() => shift(1)} disabled={isCurrent} aria-label="Tháng sau">
+          <button className="glass-btn icon" onClick={() => shift(1)} disabled={isCurrent} aria-label={kind === 'week' ? 'Tuần sau' : 'Tháng sau'}>
             <Icon name="chevronRight" size={20} stroke={2.3} />
           </button>
         </div>
-        <div className="stat-grid">
-          <div className="stat">
-            <div className="stat-label">
-              <Icon name="check" size={17} className="c-green" stroke={2.4} />
-              Tỷ lệ đúng giờ
-            </div>
-            <div className="stat-value">
-              {ontimeRate({ required: tot.req, ontime: tot.on })}
-              <span className="stat-unit">%</span>
-            </div>
+        <div className="stat-grid st-sum">
+          <SumBox icon="camera" color="c-green" label="Đã báo cáo" value={submittedOf(tot)} unit={`/${tot.required}`} />
+          <SumBox icon="clock" color="c-orange" label="Nộp trễ" value={tot.late} />
+          <SumBox icon="warning" color="c-red" label="Không báo cáo" value={tot.missing} />
+          <SumBox icon="retake" color="c-red" label="Không đạt, làm lại" value={tot.fails} />
+        </div>
+        <div className="card st-rate">
+          <div className="row gap8">
+            <span className="t-sub grow">Tỷ lệ báo cáo đúng giờ</span>
+            <span className="t-headline tnum">{ontimeRate(tot)}%</span>
           </div>
-          <div className="stat">
-            <div className="stat-label">
-              <Icon name="warning" size={17} className="c-red" stroke={2.2} />
-              Lượt không báo cáo
-            </div>
-            <div className="stat-value c-red">{tot.miss}</div>
+          <RateBar rate={ontimeRate(tot)} />
+          <div className="t-foot c2" style={{ marginTop: 8 }}>
+            {tot.people} người phụ trách khu vực{tot.leave ? ` · ${tot.leave} lượt nghỉ` : ''}
+            {tot.unfixed ? ` · ${tot.unfixed} báo cáo Không đạt không chụp lại` : ''}
           </div>
         </div>
       </Section>
 
-      <Section title="Theo nhân viên" small footer={missingPeople ? `${missingPeople} người có ngày không báo cáo trong tháng. Chạm để xem lịch chi tiết.` : 'Chạm vào từng người để xem lịch báo cáo chi tiết.'}>
-        {reps.loading ? (
+      <div style={{ padding: '18px 16px 0' }}>
+        <Segmented
+          fill
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'group', label: 'Theo nhóm' },
+            { value: 'person', label: 'Theo nhân viên' },
+          ]}
+        />
+      </div>
+
+      {reps.loading ? (
+        <Section>
           <div className="card center">
             <span className="spinner" />
           </div>
-        ) : sorted.length ? (
+        </Section>
+      ) : !stats.length ? (
+        <Section>
+          <Empty icon="chart" title="Chưa có dữ liệu" text="Thống kê xuất hiện khi khu vực đã được phân công." />
+        </Section>
+      ) : view === 'group' ? (
+        <Section footer="Chạm vào một nhóm để xem từng người trong nhóm. Đã báo cáo tính theo lượt khu vực × ngày; Không đạt là số lần bị chấm Không đạt phải chụp lại.">
           <Group>
-            {sorted.map((x) => (
-              <PersonStatRow key={x.uid} x={x} onClick={() => nav.push(<PersonReportsScreen uid={x.uid} ym={ym} />)} />
+            {groups.map((g) => (
+              <button key={g.label} className="cell st-row" onClick={() => openGroup(g.label)}>
+                <span className="cell-icon bg-indigo">
+                  <Icon name="people" size={19} />
+                </span>
+                <div className="cell-body">
+                  <div className="row gap8">
+                    <span className="cell-title grow ellipsis">{g.label}</span>
+                    <span className="t-foot c2">{g.people} người</span>
+                  </div>
+                  <StatNums x={g} />
+                  <RateBar rate={ontimeRate(g)} />
+                </div>
+                <Icon name="chevronRight" size={17} stroke={2.4} className="chev" />
+              </button>
             ))}
           </Group>
-        ) : (
-          <Empty icon="chart" title="Chưa có dữ liệu" text="Thống kê xuất hiện khi khu vực đã được phân công." />
-        )}
-      </Section>
+        </Section>
+      ) : (
+        <>
+          <div style={{ padding: '14px 16px 0' }}>
+            <SearchBar value={q} onChange={setQ} placeholder="Tìm nhân viên" />
+          </div>
+          <div className="chip-row" style={{ marginTop: 12 }}>
+            <button className={`chip${!group ? ' on' : ''}`} onClick={() => setGroup(null)}>
+              Tất cả {stats.length}
+            </button>
+            {groups.map((g) => (
+              <button key={g.label} className={`chip${group === g.label ? ' on' : ''}`} onClick={() => setGroup(g.label)}>
+                {g.label} {g.people}
+              </button>
+            ))}
+          </div>
+          <Section style={{ paddingTop: 12 }} footer="Người nhiều lỗi nhất lên đầu (không báo cáo, rồi không đạt, rồi trễ). Chạm để xem lịch báo cáo từng ngày.">
+            {people.length ? (
+              <Group>
+                {people.map((x) => (
+                  <PersonStatRow key={x.uid} x={x} group={groupOf(x.uid)} onClick={() => nav.push(<PersonReportsScreen uid={x.uid} from={from} to={to} title={title} />)} />
+                ))}
+              </Group>
+            ) : (
+              <Empty icon="search" title="Không tìm thấy" />
+            )}
+          </Section>
+        </>
+      )}
     </>
   );
 }
 
-function PersonStatRow({ x, onClick }: { x: PersonStats; onClick: () => void }) {
+function SumBox({ icon, color, label, value, unit }: { icon: string; color: string; label: string; value: number; unit?: string }) {
+  return (
+    <div className="stat">
+      <div className="stat-label">
+        <Icon name={icon} size={17} className={color} stroke={2.2} />
+        {label}
+      </div>
+      <div className={`stat-value tnum${value && color !== 'c-green' ? ` ${color}` : ''}`}>
+        {value}
+        {unit && <span className="stat-unit">{unit}</span>}
+      </div>
+    </div>
+  );
+}
+
+function RateBar({ rate }: { rate: number }) {
+  return (
+    <div className="bar" style={{ marginTop: 8 }}>
+      <i style={{ width: `${rate}%`, background: rate >= 90 ? 'var(--green)' : rate >= 70 ? 'var(--orange)' : 'var(--red)' }} />
+    </div>
+  );
+}
+
+/** Các con số của một người / một nhóm: đã nộp, trễ, không báo cáo, không đạt (số 0 hiện mờ) */
+function StatNums({ x }: { x: Pick<StatTotals, 'required' | 'ontime' | 'late' | 'missing' | 'fails'> }) {
+  return (
+    <div className="st-nums">
+      <span>
+        <b>{submittedOf(x)}</b>/{x.required} đã nộp
+      </span>
+      <span className={x.late ? 'c-orange' : 'c3'}>
+        <b>{x.late}</b> trễ
+      </span>
+      <span className={x.missing ? 'c-red' : 'c3'}>
+        <b>{x.missing}</b> không báo cáo
+      </span>
+      <span className={x.fails ? 'c-red' : 'c3'}>
+        <b>{x.fails}</b> không đạt
+      </span>
+    </div>
+  );
+}
+
+function PersonStatRow({ x, group, onClick }: { x: PersonStats; group: string; onClick: () => void }) {
   const d = useStoreData();
   const p = d.byUid(x.uid);
-  const rate = ontimeRate(x);
   return (
-    <button className="cell" style={{ ['--sep-inset' as string]: '66px', alignItems: 'center' }} onClick={onClick}>
+    <button className="cell st-row" style={{ ['--sep-inset' as string]: '66px' }} onClick={onClick}>
       <Avatar name={p?.fullName || '?'} src={p?.photoURL} size={38} />
       <div className="cell-body">
         <div className="row gap8">
           <span className="cell-title grow ellipsis">{p?.fullName || 'Không rõ'}</span>
-          {x.missingDays > 0 ? <Pill sm color="red">Thiếu {x.missingDays} ngày</Pill> : <Pill sm color="green">Đủ</Pill>}
+          {x.missing > 0 ? <Pill sm color="red">Thiếu {x.missingDays} ngày</Pill> : x.fails > 0 ? <Pill sm color="orange">Có lỗi</Pill> : <Pill sm color="green">Đủ</Pill>}
         </div>
-        <div className="t-foot c2" style={{ marginTop: 3 }}>
-          Đúng giờ {x.ontime} · Trễ {x.late}
-          {x.leave ? ` · Nghỉ ${x.leave}` : ''}
-          {x.failed ? ` · Không đạt ${x.failed}` : ''}
-          {x.streak > 1 ? ` · ${x.streak} ngày liên tiếp` : ''}
+        <div className="t-foot c2" style={{ marginTop: 1 }}>
+          {group}
+          {x.leave ? ` · Nghỉ ${x.leave} lượt` : ''}
+          {x.streak > 1 ? ` · Đang thiếu ${x.streak} ngày liên tiếp` : ''}
         </div>
-        <div className="bar" style={{ marginTop: 6 }}>
-          <i style={{ width: `${rate}%`, background: rate >= 90 ? 'var(--green)' : rate >= 70 ? 'var(--orange)' : 'var(--red)' }} />
-        </div>
+        <StatNums x={x} />
+        <RateBar rate={ontimeRate(x)} />
       </div>
       <Icon name="chevronRight" size={17} stroke={2.4} className="chev" />
     </button>

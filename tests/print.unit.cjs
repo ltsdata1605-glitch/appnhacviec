@@ -4,7 +4,7 @@ const path = require('path');
 const out = buildSync({ entryPoints: [path.join(__dirname, 'print.unit.entry.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent' });
 const m = { exports: {} };
 new Function('module', 'exports', 'require', out.outputFiles[0].text)(m, m.exports, require);
-const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt, collapseBatches, batchStats, mediaLabel, fmtDur, videoExt, videoMime, deviceFileProblem, lensStops, zoomLabel, ultraWideOf, tinyShape, roundShape, arrowHead, wrapText, markedPhotos, failNoteFromMarks, slug, markFileName } = m.exports;
+const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt, collapseBatches, batchStats, mediaLabel, fmtDur, videoExt, videoMime, deviceFileProblem, lensStops, zoomLabel, ultraWideOf, tinyShape, roundShape, arrowHead, wrapText, markedPhotos, failNoteFromMarks, slug, markFileName, failCount, personStats, sumStats, groupStats, byIssues, submittedOf, weekRange, addDays, vnAt, personGroup } = m.exports;
 
 let pass = 0, fail = 0;
 const t = async (name, fn) => {
@@ -198,6 +198,52 @@ const throws = async (p) => {
   });
   await t('Nhận xét Không đạt gợi ý từ ghi chú ảnh lỗi', () => failNoteFromMarks(MK) === 'Ảnh 2: Còn bụi kệ' && failNoteFromMarks(null) === '');
   await t('Tên tệp ảnh lỗi không dấu', () => slug('Đinh Thị Mỹ Hương') === 'Dinh-Thi-My-Huong' && markFileName('Wearable', 'Đinh Thị Mỹ Hương', '2026-12-04', 3) === 'Loi-8NTTT_Wearable_Dinh-Thi-My-Huong_04-12-2026_anh-4.jpg');
+  // ---------- Thống kê 8NTTT theo tuần, tháng, nhóm ----------
+  await t('Tuần tính từ Thứ Hai đến Chủ Nhật', () => {
+    const a = weekRange('2026-12-05'); // Thứ Bảy
+    const b = weekRange('2026-11-30'); // Thứ Hai
+    const c = weekRange('2026-12-06'); // Chủ Nhật
+    return a.from === '2026-11-30' && a.to === '2026-12-06' && b.from === a.from && c.to === a.to;
+  });
+  await t('Số lần Không đạt của một báo cáo: mỗi lần gửi lại + lần đang chờ chụp lại', () =>
+    failCount({ attempt: 3, review: { result: 'fail' } }) === 3 && failCount({ attempt: 2, review: { result: 'pass' } }) === 1 && failCount({ attempt: 1, review: null }) === 0 && failCount({}) === 0,
+  );
+  {
+    const st = { code: '910', deadline: '17:00' };
+    const t0 = Date.UTC(2026, 0, 1);
+    const people = [
+      { uid: 'u1', role: 'staff', fullName: 'An', status: 'active', createdAt: t0 },
+      { uid: 'u2', role: 'staff', fullName: 'Bình', status: 'active', createdAt: t0 },
+      { uid: 'u3', role: 'pg', brand: 'Samsung', fullName: 'Chi', status: 'active', createdAt: t0 },
+    ];
+    const areas = ['A1', 'A2', 'A3'].map((id, i) => ({ id, name: id, ownerUid: `u${i + 1}`, active: true, order: i, criteria: [], createdDate: '2026-01-01' }));
+    const days = ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07', '2026-11-08'];
+    const reps = [];
+    const rep = (areaId, uid, date, extra = {}) => reps.push({ id: `910_${date}_${areaId}`, storeCode: '910', date, areaId, areaName: areaId, uid, photos: [], checks: [], submittedAt: vnAt(date, '09:00'), attempt: 1, review: { result: 'pass' }, ...extra });
+    days.forEach((dt) => {
+      if (dt === '2026-11-03') rep('A1', 'u1', dt, { submittedAt: vnAt(dt, '18:30') });
+      else if (dt === '2026-11-04') rep('A1', 'u1', dt, { attempt: 2 });
+      else if (dt === '2026-11-05') rep('A1', 'u1', dt, { review: { result: 'fail', failed: [], note: 'x' } });
+      else rep('A1', 'u1', dt);
+      if (dt !== '2026-11-06' && dt !== '2026-11-07') rep('A2', 'u2', dt);
+      rep('A3', 'u3', dt);
+    });
+    const ps = personStats(people, areas, reps, st, [], days[0], days[6]);
+    const by = Object.fromEntries(ps.map((x) => [x.uid, x]));
+    await t('Thống kê từng người: đã nộp, trễ, không báo cáo, số lần không đạt, không chụp lại', () =>
+      by.u1.required === 7 && submittedOf(by.u1) === 7 && by.u1.late === 1 && by.u1.missing === 0 && by.u1.fails === 2 && by.u1.unfixed === 1 &&
+      by.u2.required === 7 && submittedOf(by.u2) === 5 && by.u2.missing === 2 && by.u2.missingDays === 2 && by.u2.fails === 0 &&
+      by.u3.required === 7 && by.u3.ontime === 7,
+    );
+    const tot = sumStats(ps);
+    await t('Tổng cả kho trong tuần', () => tot.people === 3 && tot.required === 21 && tot.ontime === 18 && tot.late === 1 && tot.missing === 2 && tot.fails === 2 && tot.unfixed === 1);
+    const pmap = Object.fromEntries(people.map((p) => [p.uid, p]));
+    const gs = groupStats(ps, (uid) => personGroup(pmap[uid]));
+    await t('Gộp theo nhóm bộ phận (PG tách theo hãng), nhóm nhiều lỗi lên trước', () =>
+      gs.length === 2 && gs[0].label === 'Nhân viên AIO' && gs[0].people === 2 && gs[0].required === 14 && gs[0].missing === 2 && gs[0].fails === 2 && gs[1].label === 'PG Samsung' && gs[1].ontime === 7,
+    );
+    await t('Xếp nhân viên: không báo cáo, rồi không đạt, rồi trễ', () => [...ps].sort(byIssues).map((x) => x.uid).join() === 'u2,u1,u3');
+  }
   console.log(`\n${pass} đạt, ${fail} lỗi`);
   process.exit(fail ? 1 : 0);
 })();

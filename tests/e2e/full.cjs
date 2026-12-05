@@ -923,8 +923,25 @@ async function main() {
   check('Quản lý chấm Đạt', await has(A, 'Đã chấm Đạt'));
   await back(A);
   await tap(A, '.segmented button', 'Thống kê');
-  check('Thống kê tháng hiển thị theo nhân viên', (await has(A, 'Theo nhân viên')) && (await has(A, 'Nguyễn Thị Hoa')));
+  check('Thống kê mở theo tuần này, có tổng: đã báo cáo, trễ, không báo cáo, không đạt', (await has(A, 'Tuần này')) && (await has(A, 'Đã báo cáo')) && (await has(A, 'Không đạt, làm lại')));
+  check('Tổng quát theo nhóm bộ phận', (await vis(A, '.st-row', 'Nhân viên AIO').count()) === 1);
   await shot(A, 'admin-stats');
+  await vis(A, '.st-row', 'Nhân viên AIO').first().click();
+  await A.waitForTimeout(500);
+  {
+    const hoaRow = () => vis(A, '.st-row', 'Nguyễn Thị Hoa').first();
+    const txt = await hoaRow().innerText().catch(() => '');
+    check('Chạm nhóm: xem từng người trong nhóm; Hoa 1 lần không đạt phải chụp lại', /\b1 không đạt/.test(txt) && /đã nộp/.test(txt), txt.replace(/\s+/g, ' '));
+    await shot(A, 'admin-stats-people');
+    const vn = new Date(Date.now() + 7 * 3600000);
+    await tap(A, '.segmented button', 'Theo tháng');
+    check('Đổi sang thống kê theo tháng', await has(A, `Tháng ${vn.getUTCMonth() + 1}/${vn.getUTCFullYear()}`));
+    await hoaRow().click();
+    await A.waitForTimeout(700);
+    check('Mở từng người: số lần không đạt, lịch cả tháng', (await has(A, 'Không đạt, làm lại')) && (await A.locator('.cal-d:not(.screen[aria-hidden="true"] *)').count()) >= 28);
+    await back(A);
+    await tap(A, '.segmented button', 'Theo tuần');
+  }
   await tap(A, '.segmented button', 'Của tôi');
   check('Quản lý có mục "Của tôi" trong Báo cáo, thấy khu vực mình phụ trách', (await has(A, 'Bãi xe')) && (await has(A, 'Chụp báo cáo')));
   await tap(A, '.btn', 'Chụp báo cáo');

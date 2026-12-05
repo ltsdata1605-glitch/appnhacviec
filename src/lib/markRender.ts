@@ -58,13 +58,11 @@ export function drawShapes(ctx: CanvasRenderingContext2D, shapes: MarkShape[], W
   ctx.restore();
 }
 
+/** Nhân viên, kho, giờ chụp đã có trong dấu giờ trên ảnh: khung ghi chú không ghi lại */
 export interface MarkInfo {
   area: string;
-  user: string;
-  store: string;
-  captured: string; // "04/12/2026 20:49:26"
   reviewer: string;
-  reviewed: string;
+  reviewed: string; // "04/12/2026 20:49:26"
   note: string;
 }
 
@@ -73,8 +71,9 @@ const THUMB_EDGE = 480;
 const FONT = '-apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif';
 
 /**
- * Ảnh lỗi: ảnh báo cáo (giữ nguyên dấu giờ gốc) + các vùng khoanh, nối thêm khung bên dưới ghi
- * khu vực, nhân viên, giờ chụp, người chấm, giờ chấm và ghi chú lỗi. Không che mất phần nào của ảnh.
+ * Ảnh lỗi: ảnh báo cáo (giữ nguyên dấu giờ gốc: giờ chụp, nhân viên, khu vực, kho) + các vùng khoanh,
+ * nối thêm khung bên dưới ghi "LỖI CẦN KHẮC PHỤC · khu vực", người chấm, giờ chấm và ghi chú lỗi.
+ * Không che mất phần nào của ảnh.
  */
 export async function renderMarked(src: CanvasImageSource, sw: number, sh: number, shapes: MarkShape[], info: MarkInfo): Promise<{ blob: Blob; thumb: Blob; w: number; h: number }> {
   const { w: W, h: H } = scaled(sw, sh, MAX_EDGE);
@@ -85,7 +84,7 @@ export async function renderMarked(src: CanvasImageSource, sw: number, sh: numbe
   measureCtx.font = `500 ${base}px ${FONT}`;
   const noteText = info.note.trim() || (shapes.length ? 'Xem các vùng được khoanh trên ảnh.' : '');
   const noteLines = noteText ? wrapText(`Ghi chú lỗi: ${noteText}`, W - pad * 2.6, (s) => measureCtx.measureText(s).width, 8) : [];
-  const meta = [`Nhân viên: ${info.user} · Kho ${info.store}`, `Chụp: ${info.captured}`, `Chấm: ${info.reviewer} · ${info.reviewed}`];
+  const meta = [`Chấm: ${info.reviewer} · ${info.reviewed}`];
   const titleH = Math.round(base * 1.9);
   const panelH = pad * 2 + titleH + Math.round(base * 0.5) + lh * (meta.length + noteLines.length) + (noteLines.length ? Math.round(base * 0.4) : 0);
 

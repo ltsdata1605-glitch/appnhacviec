@@ -3438,3 +3438,35 @@ body,
   gap: 5px;
   padding: 0 12px;
 }
+
+/* ---------- Thống kê 8NTTT theo tuần, tháng ---------- */
+.st-sum {
+  margin-top: 2px;
+}
+.st-sum .stat-label {
+  font-size: 13px;
+}
+.st-rate {
+  margin-top: 12px;
+  padding: 14px 16px;
+}
+.st-row {
+  align-items: center;
+}
+.st-row .cell-body {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.st-nums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 5px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--label-2);
+}
+.st-nums b {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}

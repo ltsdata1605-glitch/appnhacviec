@@ -9,6 +9,11 @@ export const ROLE_LABEL: Record<Role, string> = {
   pg: 'PG',
 };
 
+/** Nhóm bộ phận của một người để thống kê, điểm danh: theo chức vụ, PG tách theo hãng */
+export function personGroup(u: { role: Role; brand?: string | null }): string {
+  return u.role === 'pg' ? `PG ${u.brand || ''}`.trim() : ROLE_LABEL[u.role];
+}
+
 /** Nhãn phân loại công việc mặc định (lưu trong store.departments để giữ tương thích dữ liệu cũ) */
 export const DEFAULT_DEPARTMENTS = ['Kho', 'Thu ngân', 'Trưng bày', 'Bán hàng', 'Giao lắp'];
 

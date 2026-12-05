@@ -142,9 +142,6 @@ export function MarkEditor({ report, index, onClose }: { report: Report; index: 
     try {
       const out = await renderMarked(img, img.width, img.height, shapes, {
         area: report.areaName,
-        user: report.userName,
-        store: report.storeCode,
-        captured: stamp(photo.capturedAt),
         reviewer: actor.name,
         reviewed: stamp(now()),
         note,

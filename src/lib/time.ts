@@ -87,6 +87,12 @@ export function monthRange(ym: string): { from: string; to: string } {
   return { from: `${y}-${p2(m)}-01`, to: `${y}-${p2(m)}-${p2(last)}` };
 }
 
+/** Tuần (Thứ Hai → Chủ Nhật) chứa ngày date */
+export function weekRange(date: string): { from: string; to: string } {
+  const from = addDays(date, 1 - weekdayOf(date));
+  return { from, to: addDays(from, 6) };
+}
+
 export function weekdayOf(date: string): number {
   // 1 = Thứ Hai … 7 = Chủ Nhật
   const wd = new Date(vnAt(date, '12:00') + VN_OFFSET).getUTCDay();

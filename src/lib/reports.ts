@@ -109,15 +109,25 @@ export function todayBoard(areas: Area[], reports: Report[], store: Store, leave
     });
 }
 
+/**
+ * Số lần báo cáo bị chấm Không đạt phải chụp lại. App chỉ cho chụp lại sau khi bị chấm Không đạt,
+ * nên mỗi lần gửi lại (attempt > 1) là một lần Không đạt trước đó, cộng lần Không đạt đang chờ chụp lại.
+ */
+export function failCount(r: Pick<Report, 'attempt' | 'review'>): number {
+  return Math.max(0, (r.attempt || 1) - 1) + (r.review?.result === 'fail' ? 1 : 0);
+}
+
 export interface PersonStats {
   uid: string;
-  required: number;
+  required: number; // số lượt (khu vực × ngày) phải báo cáo
   ontime: number;
   late: number;
   missing: number; // số lượt (khu vực × ngày) không báo cáo
   missingDays: number; // số ngày có ít nhất một khu vực không báo cáo
   leave: number;
-  failed: number;
+  failed: number; // số báo cáo đang bị chấm Không đạt
+  fails: number; // tổng số lần bị chấm Không đạt phải chụp lại
+  unfixed: number; // báo cáo các ngày đã qua bị Không đạt mà không chụp lại
   streak: number; // số ngày thiếu liên tiếp gần nhất
   days: Record<string, DayStatus>;
 }
@@ -140,7 +150,7 @@ export function personStats(
   const get = (uid: string) => {
     let s = map.get(uid);
     if (!s) {
-      s = { uid, required: 0, ontime: 0, late: 0, missing: 0, missingDays: 0, leave: 0, failed: 0, streak: 0, days: {} };
+      s = { uid, required: 0, ontime: 0, late: 0, missing: 0, missingDays: 0, leave: 0, failed: 0, fails: 0, unfixed: 0, streak: 0, days: {} };
       map.set(uid, s);
     }
     return s;
@@ -158,7 +168,11 @@ export function personStats(
         s.required++;
         if (isLate(rep, store.deadline)) s.late++;
         else s.ontime++;
-        if (rep.review?.result === 'fail') s.failed++;
+        if (rep.review?.result === 'fail') {
+          s.failed++;
+          if (date < today) s.unfixed++;
+        }
+        s.fails += failCount(rep);
         const st: DayStatus = isLate(rep, store.deadline) ? 'late' : 'ontime';
         if (!s.days[date] || rank[st] > rank[s.days[date]]) s.days[date] = st;
         continue;
@@ -202,6 +216,62 @@ export function personStats(
 
 export function ontimeRate(s: Pick<PersonStats, 'required' | 'ontime'>): number {
   return s.required ? Math.round((s.ontime / s.required) * 100) : 100;
+}
+
+/** Số báo cáo đã nộp (đúng giờ + trễ) */
+export const submittedOf = (s: Pick<PersonStats, 'ontime' | 'late'>) => s.ontime + s.late;
+
+export interface StatTotals {
+  people: number;
+  required: number;
+  ontime: number;
+  late: number;
+  missing: number;
+  leave: number;
+  fails: number;
+  unfixed: number;
+}
+
+export function sumStats(list: PersonStats[]): StatTotals {
+  const t: StatTotals = { people: 0, required: 0, ontime: 0, late: 0, missing: 0, leave: 0, fails: 0, unfixed: 0 };
+  for (const x of list) {
+    t.people++;
+    t.required += x.required;
+    t.ontime += x.ontime;
+    t.late += x.late;
+    t.missing += x.missing;
+    t.leave += x.leave;
+    t.fails += x.fails;
+    t.unfixed += x.unfixed;
+  }
+  return t;
+}
+
+export interface GroupStats extends StatTotals {
+  label: string;
+  uids: string[];
+}
+
+/** Gộp thống kê theo nhóm bộ phận; nhóm nhiều lỗi (không báo cáo, không đạt, trễ) lên trước */
+export function groupStats(list: PersonStats[], groupOf: (uid: string) => string): GroupStats[] {
+  const m = new Map<string, PersonStats[]>();
+  for (const x of list) {
+    const g = groupOf(x.uid);
+    m.set(g, [...(m.get(g) || []), x]);
+  }
+  return [...m.entries()]
+    .map(([label, xs]) => ({ label, uids: xs.map((x) => x.uid), ...sumStats(xs) }))
+    .sort((a, b) => issueScore(b) - issueScore(a) || b.people - a.people || a.label.localeCompare(b.label, 'vi'));
+}
+
+/** Mức độ cần chú ý: không báo cáo nặng nhất, rồi không đạt, rồi trễ */
+export function issueScore(x: Pick<StatTotals, 'missing' | 'fails' | 'late'>): number {
+  return x.missing * 10000 + x.fails * 100 + x.late;
+}
+
+/** Nhân viên nhiều lỗi lên trước */
+export function byIssues(a: PersonStats, b: PersonStats): number {
+  return issueScore(b) - issueScore(a) || b.missingDays - a.missingDays || a.uid.localeCompare(b.uid);
 }
 
 export const nowMs = now;

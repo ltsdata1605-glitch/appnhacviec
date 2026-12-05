@@ -35,7 +35,7 @@ import { REMIND_OPTIONS } from '../../lib/constants';
 import { addDays, dueLabel, fromInputs, friendly, now, vnDate, vnTime } from '../../lib/time';
 import { PersonPicker, useActor } from '../shared';
 import { PhotoViewer } from '../../ui/PhotoViewer';
-import { ROLE_LABEL } from '../../lib/constants';
+import { personGroup } from '../../lib/constants';
 import type { Media, Rollcall, RollcallAudience, RollcallProgress, UserProfile } from '../../lib/types';
 
 export function audienceLabel(a: RollcallAudience, nameOf: (u: string) => string): string {
@@ -58,7 +58,7 @@ export function audienceLabel(a: RollcallAudience, nameOf: (u: string) => string
 const namesText = (uids: string[], nameOf: (u: string) => string) => (uids.length <= 2 ? uids.map(nameOf).join(', ') : `${nameOf(uids[0])} và ${uids.length - 1} người`);
 
 /** Nhóm hiển thị của một người: Quản lý / Nhân viên AIO / PG theo hãng */
-const groupOf = (u: UserProfile) => (u.role === 'pg' ? `PG ${u.brand || ''}`.trim() : ROLE_LABEL[u.role]);
+const groupOf = (u: UserProfile) => personGroup(u);
 
 const waitText = (ms: number) => `${Math.max(1, Math.ceil(ms / 60000))} phút`;
 

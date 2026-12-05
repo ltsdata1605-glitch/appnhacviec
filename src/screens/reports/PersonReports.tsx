@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useSession, useStoreData, useWatch } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { Avatar, Group, Section } from '../../ui/controls';
 import { WEEKDAY_SHORT, dm, monthRange, vnDate, weekdayOf, daysInRange } from '../../lib/time';
-import { personStats, ontimeRate, STATUS_META, type DayStatus } from '../../lib/reports';
+import { personStats, ontimeRate, submittedOf, STATUS_META, type DayStatus } from '../../lib/reports';
 import { roleLine } from '../shared';
 import { ReportDetailScreen } from './ReportDetail';
 import { ReportRow } from './ReportsHome';
@@ -12,6 +12,11 @@ import type { Leave, Report } from '../../lib/types';
 
 export function MonthCalendar({ ym, days, onDay }: { ym: string; days: Record<string, DayStatus>; onDay?: (date: string) => void }) {
   const { from, to } = monthRange(ym);
+  return <RangeCalendar from={from} to={to} days={days} onDay={onDay} />;
+}
+
+/** Lịch theo khoảng ngày (một tuần hoặc một tháng), tuần bắt đầu từ Thứ Hai */
+export function RangeCalendar({ from, to, days, onDay }: { from: string; to: string; days: Record<string, DayStatus>; onDay?: (date: string) => void }) {
   const list = daysInRange(from, to);
   const lead = weekdayOf(from) - 1;
   const today = vnDate();
@@ -54,12 +59,14 @@ export function MonthCalendar({ ym, days, onDay }: { ym: string; days: Record<st
   );
 }
 
-export function PersonReportsScreen({ uid, ym: initial }: { uid: string; ym: string }) {
+/** Báo cáo của một người trong một tháng (ym) hoặc một khoảng ngày (from–to, ví dụ một tuần) */
+export function PersonReportsScreen({ uid, ym, from: f, to: t, title }: { uid: string; ym?: string; from?: string; to?: string; title?: string }) {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
-  const [ym] = useState(initial);
-  const { from, to } = monthRange(ym);
+  const month = ym || vnDate().slice(0, 7);
+  const { from, to } = f && t ? { from: f, to: t } : monthRange(month);
+  const heading = title || `Tháng ${Number(month.slice(5))}/${month.slice(0, 4)}`;
   const person = d.byUid(uid);
   const reps = useWatch<Report>('reports', s.storeCode ? [['storeCode', '==', s.storeCode], ['date', '>=', from], ['date', '<=', to]] : null);
   const lv = useWatch<Leave>('leaves', s.storeCode ? [['storeCode', '==', s.storeCode], ['date', '>=', from], ['date', '<=', to]] : null);
@@ -82,16 +89,22 @@ export function PersonReportsScreen({ uid, ym: initial }: { uid: string; ym: str
       {st && (
         <>
           <Section>
-            <div className="stat-grid" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
-              <Box label="Đúng giờ" value={st.ontime} color="c-green" />
-              <Box label="Trễ" value={st.late} color="c-orange" />
-              <Box label="Ngày thiếu" value={st.missingDays} color="c-red" />
+            <div className="stat-grid">
+              <Box label="Đã báo cáo" value={submittedOf(st)} unit={`/${st.required}`} color="c-green" />
+              <Box label="Nộp trễ" value={st.late} color="c-orange" />
+              <Box label="Không báo cáo" value={st.missing} color="c-red" />
+              <Box label="Không đạt, làm lại" value={st.fails} color="c-red" />
             </div>
           </Section>
-          <Section title={`Tháng ${Number(ym.slice(5))}/${ym.slice(0, 4)}`} small footer={`Tỷ lệ đúng giờ ${ontimeRate(st)}%${st.failed ? ` · ${st.failed} lần không đạt` : ''}${st.streak > 1 ? ` · Đang thiếu ${st.streak} ngày liên tiếp` : ''}.`}>
+          <Section
+            title={heading}
+            small
+            footer={`Tỷ lệ đúng giờ ${ontimeRate(st)}%${st.unfixed ? ` · ${st.unfixed} báo cáo Không đạt không chụp lại` : ''}${st.leave ? ` · Nghỉ ${st.leave} lượt` : ''}${st.streak > 1 ? ` · Đang thiếu ${st.streak} ngày liên tiếp` : ''}.`}
+          >
             <div className="card">
-              <MonthCalendar
-                ym={ym}
+              <RangeCalendar
+                from={from}
+                to={to}
                 days={st.days}
                 onDay={(date) => {
                   const r = mine.find((x) => x.date === date);
@@ -120,12 +133,13 @@ export function PersonReportsScreen({ uid, ym: initial }: { uid: string; ym: str
   );
 }
 
-function Box({ label, value, color }: { label: string; value: number; color: string }) {
+function Box({ label, value, unit, color }: { label: string; value: number; unit?: string; color: string }) {
   return (
     <div className="stat" style={{ padding: '12px 12px 14px' }}>
       <div className="t-foot c2 semibold">{label}</div>
-      <div className={`stat-value ${color}`} style={{ fontSize: 30, lineHeight: '36px', marginTop: 2 }}>
+      <div className={`stat-value tnum ${value || color === 'c-green' ? color : 'c3'}`} style={{ fontSize: 30, lineHeight: '36px', marginTop: 2 }}>
         {value}
+        {unit && <span className="stat-unit">{unit}</span>}
       </div>
     </div>
   );

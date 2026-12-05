@@ -9,3 +9,6 @@ export { workload } from '../src/lib/workload';
 export { scheduleShowAt, collapseBatches, batchStats } from '../src/lib/tasks';
 export { mediaLabel, fmtDur, videoExt, videoMime, deviceFileProblem, lensStops, zoomLabel, ultraWideOf } from '../src/lib/media';
 export { tinyShape, roundShape, arrowHead, wrapText, markedPhotos, failNoteFromMarks, slug, markFileName } from '../src/lib/marks';
+export { failCount, personStats, sumStats, groupStats, byIssues, submittedOf } from '../src/lib/reports';
+export { weekRange, addDays, vnAt } from '../src/lib/time';
+export { personGroup } from '../src/lib/constants';
