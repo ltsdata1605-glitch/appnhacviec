@@ -1,5 +1,5 @@
 // Thành phần dùng chung giữa các màn hình.
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSession, useStoreData } from '../state/session';
 import { useUI, SheetHead } from '../ui/Overlay';
 import { Avatar, Check, Empty, Group, Pill, SearchBar, Section, Switch, Cell } from '../ui/controls';
@@ -366,29 +366,168 @@ export function InstallBanner() {
   );
 }
 
-/** Lần đầu mở app (đã cài trên Màn hình chính): mời bật thông báo ngay, không đợi người dùng tự tìm */
-export function PushFirstRun() {
+/** Rời app quá lâu rồi quay lại thì coi như mở lại app */
+const PUSH_AWAY_MS = 60_000;
+
+/** Cách bật lại thông báo đã bị chặn, theo loại máy */
+export function pushSettingsSteps(): string[] {
+  if (isIOS()) return ['Mở app Cài đặt của iPhone', 'Chọn Thông báo › Nhắc việc', 'Bật Cho phép thông báo, rồi quay lại app'];
+  if (/Android/i.test(navigator.userAgent)) {
+    return isStandalone()
+      ? ['Chạm giữ biểu tượng app Nhắc việc', 'Chọn Thông tin ứng dụng › Thông báo', 'Bật Cho phép thông báo, rồi quay lại app']
+      : ['Bấm biểu tượng bên trái địa chỉ trang', 'Chọn Quyền › Thông báo', 'Chọn Cho phép, rồi quay lại app'];
+  }
+  return ['Bấm biểu tượng bên trái địa chỉ trang', 'Chọn Thông báo › Cho phép', 'Tải lại trang'];
+}
+
+/** Đã cho phép thông báo: mỗi ngày đăng ký lại mã nhận thông báo của máy (mã có thể đổi khi cập nhật, cài lại app) */
+function syncPushToken(uid: string) {
+  const key = `${uid}:${new Date().toDateString()}`;
+  try {
+    if (localStorage.getItem('nv-push-sync') === key) return;
+  } catch {
+    return;
+  }
+  api()
+    .enablePush(uid)
+    .then((r) => {
+      if (r !== 'granted') return;
+      try {
+        localStorage.setItem('nv-push-sync', key);
+      } catch {
+        /* bỏ qua */
+      }
+    })
+    .catch(() => {});
+}
+
+/**
+ * Mỗi lần mở app (kể cả quay lại sau khi rời app quá 1 phút): chưa bật thông báo thì yêu cầu bật.
+ * Thông báo bị chặn thì chỉ cách bật lại trong Cài đặt. iPhone chưa cài app lên Màn hình chính thì để màn hình cài app lo.
+ */
+export function PushRequired() {
   const s = useSession();
   const ui = useUI();
+  const uiRef = useRef(ui);
+  uiRef.current = ui;
+  const uid = s.auth?.uid;
   useEffect(() => {
-    if (!s.auth || (isIOS() && !isStandalone()) || api().pushStatus() !== 'default') return;
-    try {
-      if (localStorage.getItem('nv-push-asked') === '1') return;
-      localStorage.setItem('nv-push-asked', '1');
-    } catch {
-      return;
-    }
-    const uid = s.auth.uid;
-    const t = window.setTimeout(() => ui.sheet((close) => <PushAsk uid={uid} close={close} />, { auto: true }), 1300);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.auth?.uid]);
+    if (!uid) return;
+    let open = false;
+    let timer = 0;
+    let hiddenAt = 0;
+    const check = (delay: number) => {
+      window.clearTimeout(timer);
+      if (open || (isIOS() && !isStandalone())) return;
+      const st = api().pushStatus();
+      if (st === 'unsupported') return;
+      if (st === 'granted') {
+        syncPushToken(uid);
+        return;
+      }
+      timer = window.setTimeout(() => {
+        if (open || api().pushStatus() === 'granted') return;
+        open = true;
+        uiRef.current.sheet((close) => <PushAsk uid={uid} close={close} onGone={() => (open = false)} />, { auto: true });
+      }, delay);
+    };
+    check(1300);
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+        return;
+      }
+      if (hiddenAt && Date.now() - hiddenAt >= PUSH_AWAY_MS) check(700);
+      hiddenAt = 0;
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [uid]);
   return null;
 }
 
-function PushAsk({ uid, close }: { uid: string; close: () => void }) {
+function PushAsk({ uid, close, onGone }: { uid: string; close: () => void; onGone: () => void }) {
   const ui = useUI();
   const [busy, setBusy] = useState(false);
+  const [denied, setDenied] = useState(() => api().pushStatus() === 'denied');
+  const goneRef = useRef(onGone);
+  goneRef.current = onGone;
+  useEffect(() => () => goneRef.current(), []);
+
+  const finish = async () => {
+    setBusy(true);
+    const r = await api().enablePush(uid);
+    setBusy(false);
+    if (r === 'granted') {
+      close();
+      ui.toast({ text: 'Đã bật thông báo', icon: 'bell', color: 'green' });
+    } else if (r === 'denied') setDenied(true);
+    else if (r === 'error') {
+      close();
+      ui.toast({ text: 'Chưa kết nối được thông báo, app sẽ thử lại lần mở sau', icon: 'warning', color: 'orange' });
+    } else close();
+  };
+
+  // Vào Cài đặt bật xong quay lại app: tự nhận ra, đăng ký nhận thông báo rồi đóng
+  useEffect(() => {
+    if (!denied) return;
+    const onVis = () => {
+      if (document.visibilityState === 'visible' && api().pushStatus() === 'granted') void finish();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onVis);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [denied]);
+
+  if (denied) {
+    return (
+      <div className="push-ask">
+        <div className="push-ask-icon">
+          <Icon name="bell" size={34} stroke={2} />
+        </div>
+        <div className="t-title2" style={{ marginTop: 14 }}>
+          Thông báo đang bị tắt
+        </div>
+        <div className="t-sub c2" style={{ marginTop: 6, maxWidth: 320 }}>
+          Bạn sẽ không nhận được việc mới, nhắc hạn, điểm danh và giờ báo cáo 8NTTT. Bật lại như sau:
+        </div>
+        <ol className="push-steps">
+          {pushSettingsSteps().map((t, i) => (
+            <li key={i}>
+              <span className="push-step-n">{i + 1}</span>
+              {t}
+            </li>
+          ))}
+        </ol>
+        <button
+          className="btn block"
+          style={{ marginTop: 18 }}
+          disabled={busy}
+          onClick={() => {
+            if (api().pushStatus() === 'granted') void finish();
+            else ui.toast({ text: 'Thông báo vẫn đang tắt, làm theo các bước trên', icon: 'warning', color: 'orange' });
+          }}
+        >
+          {busy ? <span className="spinner" style={{ borderTopColor: '#fff' }} /> : <Icon name="check" size={19} stroke={2.4} />}
+          Tôi đã bật
+        </button>
+        <button className="btn plain block" style={{ marginTop: 6 }} onClick={close}>
+          Để sau
+        </button>
+        <div className="t-foot c3" style={{ marginTop: 2 }}>
+          Chưa bật thì mỗi lần mở app sẽ nhắc lại.
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="push-ask">
       <div className="push-ask-icon">
@@ -398,28 +537,18 @@ function PushAsk({ uid, close }: { uid: string; close: () => void }) {
         Bật thông báo nhắc việc
       </div>
       <div className="t-sub c2" style={{ marginTop: 6, maxWidth: 320 }}>
-        Nhận ngay khi có việc mới, điểm danh, sắp đến hạn, giờ báo cáo 8NTTT. Ở hộp hỏi tiếp theo, chọn <b>Cho phép</b>.
+        Cần bật để nhận ngay khi có việc mới, điểm danh, sắp đến hạn, giờ báo cáo 8NTTT. Ở hộp hỏi tiếp theo, chọn <b>Cho phép</b>.
       </div>
-      <button
-        className="btn block"
-        style={{ marginTop: 22 }}
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          const r = await api().enablePush(uid);
-          setBusy(false);
-          close();
-          if (r === 'granted') ui.toast({ text: 'Đã bật thông báo', icon: 'bell', color: 'green' });
-          else if (r === 'denied') ui.alert({ title: 'Thông báo đang bị tắt', message: 'Vào Cài đặt › Thông báo › Nhắc việc để bật lại. Không bật thì bạn sẽ không nhận được nhắc việc.' });
-          else if (r === 'error') ui.toast({ text: 'Chưa bật được, thử lại ở Tài khoản › Thông báo', icon: 'warning', color: 'orange' });
-        }}
-      >
+      <button className="btn block" style={{ marginTop: 22 }} disabled={busy} onClick={finish}>
         {busy ? <span className="spinner" style={{ borderTopColor: '#fff' }} /> : <Icon name="bell" size={19} stroke={2} />}
         Bật thông báo
       </button>
       <button className="btn plain block" style={{ marginTop: 6 }} onClick={close}>
         Để sau
       </button>
+      <div className="t-foot c3" style={{ marginTop: 2 }}>
+        Chưa bật thì mỗi lần mở app sẽ nhắc lại.
+      </div>
     </div>
   );
 }
@@ -438,7 +567,7 @@ export function PushBanner() {
         <div className="grow">
           <div className="t-headline">Bật thông báo nhắc việc</div>
           <div className="t-sub c2" style={{ marginTop: 2 }}>
-            {status === 'denied' ? 'Thông báo đang bị tắt. Vào Cài đặt › Thông báo › Nhắc việc để bật lại.' : 'Nhận nhắc khi có việc mới, sắp đến hạn và giờ báo cáo 8NTTT.'}
+            {status === 'denied' ? `Thông báo đang bị tắt. ${pushSettingsSteps().join(' › ')}.` : 'Nhận nhắc khi có việc mới, sắp đến hạn và giờ báo cáo 8NTTT.'}
           </div>
           {status !== 'denied' && (
             <button

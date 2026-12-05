@@ -7,7 +7,7 @@ import { Icon, type IconName } from './ui/Icon';
 import { Launch } from './ui/Launch';
 import { InstallGate, needsInstall } from './ui/InstallGate';
 import { capturePendingOpen, quickOpen, takePendingOpen } from './lib/deepLink';
-import { PushFirstRun } from './screens/shared';
+import { PushRequired } from './screens/shared';
 import { LoginScreen } from './screens/auth/Login';
 import { OnboardingScreen, StatusScreen } from './screens/auth/Onboarding';
 import { TodayScreen } from './screens/home/Today';
@@ -222,7 +222,7 @@ function Main() {
   return (
     <LinkCtx.Provider value={openLink}>
       <NotificationCenter />
-      <PushFirstRun />
+      <PushRequired />
       <div className={`app${entering ? ' entering' : ''}`}>
         <div className="app-frame">
           {tabs.map((t) => (

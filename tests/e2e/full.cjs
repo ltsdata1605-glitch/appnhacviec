@@ -49,7 +49,8 @@ let rcLink = '';
 async function main() {
   const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
 
-  async function login(key, email, name) {
+  // push: quyền thông báo của máy giả lập ('granted' mặc định để không hiện yêu cầu bật thông báo)
+  async function login(key, email, name, push = 'granted') {
     const ctx = await browser.newContext({
       viewport: { width: 430, height: 932 },
       deviceScaleFactor: 1,
@@ -64,7 +65,6 @@ async function main() {
     await ctx.addInitScript(() => {
       if (location.protocol === 'about:') return; // trang trống (giả lập tắt app): không có localStorage
       localStorage.setItem('nv-install-dismissed', '1');
-      localStorage.setItem('nv-push-asked', '1');
       // Mở từ Màn hình chính (iPhone bắt buộc cài app trước khi dùng)
       Object.defineProperty(navigator, 'standalone', { get: () => true });
       window.__nvSoundLog = [];
@@ -82,6 +82,30 @@ async function main() {
         };
       }
     });
+    // Chromium không giao diện luôn báo quyền thông báo là "denied": giả lập quyền theo từng máy, giữ qua lần tải lại
+    await ctx.addInitScript((mode) => {
+      if (location.protocol === 'about:' || !window.Notification) return;
+      let v = mode;
+      try {
+        v = sessionStorage.getItem('nv-test-perm') || mode;
+      } catch {
+        /* bỏ qua */
+      }
+      window.__nvSetPerm = (x) => {
+        v = x;
+        try {
+          sessionStorage.setItem('nv-test-perm', x);
+        } catch {
+          /* bỏ qua */
+        }
+      };
+      Object.defineProperty(Notification, 'permission', { configurable: true, get: () => v });
+      // Hộp hỏi của máy: người dùng chọn theo window.__nvPermAnswer (không chọn gì thì vẫn "default")
+      Notification.requestPermission = async () => {
+        if (v === 'default' && window.__nvPermAnswer) window.__nvSetPerm(window.__nvPermAnswer);
+        return v;
+      };
+    }, push);
     const page = await ctx.newPage();
     page.on('pageerror', (e) => problems.push(`[${key}] lỗi trang: ${e.message}`));
     page.on('console', (m) => {
@@ -1821,6 +1845,62 @@ async function main() {
   await tab(B, 'Tổng quan');
   await B.waitForTimeout(1200);
   check('Quản lý khác thấy báo cáo của Nhân viên uỷ quyền cần chấm', await has(B, 'Chấm báo cáo 8NTTT'));
+
+  sec('16. Chưa bật thông báo: mỗi lần mở app đều yêu cầu bật');
+  {
+    const P = await login('Nhân viên 910 (chưa bật thông báo)', 'hoa@test.vn', 'Hoa', 'default');
+    const ask = () => P.locator('.push-ask');
+    const appears = (ms = 10000) => ask().waitFor({ timeout: ms }).then(() => true, () => false);
+    check('Mở app khi chưa bật: hiện yêu cầu bật thông báo', (await appears()) && (await ask().getByText('Bật thông báo nhắc việc').count()) === 1);
+    await P.waitForTimeout(800);
+    await shot(P, 'push-ask');
+    await ask().getByRole('button', { name: 'Để sau' }).click();
+    await ask().waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+    check('Bấm Để sau: đóng yêu cầu', (await ask().count()) === 0);
+    // Rời app hơn 1 phút rồi quay lại (iPhone thường mở lại app cũ, không tải lại trang)
+    await P.evaluate(() => {
+      let vs = 'hidden';
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => vs });
+      document.dispatchEvent(new Event('visibilitychange'));
+      const real = Date.now.bind(Date);
+      Date.now = () => real() + 61000;
+      vs = 'visible';
+      document.dispatchEvent(new Event('visibilitychange'));
+      Date.now = real;
+    });
+    check('Rời app hơn 1 phút rồi quay lại: nhắc lại', await appears(5000));
+    await ask().getByRole('button', { name: 'Để sau' }).click();
+    await ask().waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+    await P.reload();
+    check('Mở lại app: vẫn nhắc bật thông báo', await appears());
+    await P.evaluate(() => (window.__nvPermAnswer = 'granted'));
+    await ask().getByRole('button', { name: 'Bật thông báo' }).click();
+    await ask().waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
+    check('Chọn Cho phép: đóng yêu cầu', (await ask().count()) === 0);
+    await P.reload();
+    await P.locator('nav.tabbar').waitFor({ timeout: 10000 }).catch(() => {});
+    await P.waitForTimeout(2600);
+    check('Đã bật: mở lại app không nhắc nữa', (await ask().count()) === 0);
+    await P.context().close();
+  }
+  {
+    const P = await login('Nhân viên 910 (đã chặn thông báo)', 'hoa@test.vn', 'Hoa', 'denied');
+    const ask = () => P.locator('.push-ask');
+    await ask().waitFor({ timeout: 10000 }).catch(() => {});
+    check('Thông báo bị chặn: chỉ từng bước bật lại trong Cài đặt iPhone', (await ask().getByText('Thông báo đang bị tắt').count()) === 1 && (await ask().getByText('Chọn Thông báo › Nhắc việc').count()) === 1);
+    await P.waitForTimeout(800);
+    await shot(P, 'push-denied');
+    await ask().getByRole('button', { name: 'Tôi đã bật' }).click();
+    check('Chưa bật mà bấm Tôi đã bật: báo vẫn đang tắt, giữ hướng dẫn', (await has(P, 'Thông báo vẫn đang tắt')) && (await ask().count()) === 1);
+    // Vào Cài đặt bật xong, quay lại app
+    await P.evaluate(() => {
+      window.__nvSetPerm('granted');
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await ask().waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
+    check('Bật trong Cài đặt rồi quay lại app: tự nhận ra, đóng hướng dẫn', (await ask().count()) === 0);
+    await P.context().close();
+  }
 
   await browser.close();
 
