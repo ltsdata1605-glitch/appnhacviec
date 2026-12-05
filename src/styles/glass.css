@@ -3257,6 +3257,12 @@ body,
 .mark-sub {
   color: rgba(255, 255, 255, 0.65);
 }
+.mark-retry {
+  color: #fff;
+  background: var(--tint);
+  font-weight: 600;
+  padding: 0 22px;
+}
 .mark-stage {
   position: relative;
   flex: 1;

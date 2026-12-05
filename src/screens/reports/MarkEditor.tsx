@@ -31,6 +31,7 @@ export function MarkEditor({ report, index, onClose }: { report: Report; index: 
   const existing = report.marks?.[String(index)];
   const [img, setImg] = useState<ImageBitmap | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [shapes, setShapes] = useState<MarkShape[]>(() => existing?.shapes || []);
   const [note, setNote] = useState(existing?.note || '');
   const [tool, setTool] = useState<Tool>('rect');
@@ -46,14 +47,18 @@ export function MarkEditor({ report, index, onClose }: { report: Report; index: 
   // Nền là ảnh gốc bản nét (không phải ảnh lỗi cũ) để sửa lại không bị vẽ chồng hai lần
   useEffect(() => {
     let alive = true;
+    setLoadError(false);
     fetchBlob(resolveSrc(photo.url))
       .then((b) => createImageBitmap(b))
       .then((bmp) => (alive ? setImg(bmp) : bmp.close?.()))
-      .catch(() => alive && setLoadError(true));
+      .catch((e) => {
+        console.error('Không tải được ảnh gốc', e);
+        if (alive) setLoadError(true);
+      });
     return () => {
       alive = false;
     };
-  }, [photo.url]);
+  }, [photo.url, attempt]);
 
   useLayoutEffect(() => {
     const el = stage.current;
@@ -192,8 +197,11 @@ export function MarkEditor({ report, index, onClose }: { report: Report; index: 
             aria-label="Vùng ảnh: kéo để khoanh lỗi"
           />
         ) : loadError ? (
-          <div className="t-callout center" style={{ padding: 24 }}>
-            Chưa tải được ảnh gốc. Kiểm tra mạng rồi mở lại.
+          <div className="center" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center' }}>
+            <div className="t-callout">Chưa tải được ảnh gốc. Kiểm tra mạng rồi thử lại.</div>
+            <button className="glass-btn mark-retry" onClick={() => setAttempt((n) => n + 1)}>
+              Thử lại
+            </button>
           </div>
         ) : (
           <span className="spinner" style={{ borderColor: 'rgba(255,255,255,0.2)', borderTopColor: '#fff' }} />

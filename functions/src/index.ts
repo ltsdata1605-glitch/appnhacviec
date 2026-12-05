@@ -1026,9 +1026,32 @@ async function cleanupPrinting(now: number) {
   for (const d of pairs.docs) await d.ref.delete();
 }
 
+/**
+ * Cho trang app đọc nội dung ảnh trong kho (CORS): cần để khoanh lỗi trên ảnh, tải ảnh về máy.
+ * Kho ảnh mặc định không cho trang web đọc, chỉ cho hiện ảnh. Mỗi lần máy chủ khởi động kiểm tra một lần.
+ */
+let corsReady = false;
+async function ensureStorageCors() {
+  if (corsReady) return;
+  const project = process.env.GCLOUD_PROJECT || JSON.parse(process.env.FIREBASE_CONFIG || '{}').projectId;
+  if (!project) return;
+  const origin = [`https://${project}.web.app`, `https://${project}.firebaseapp.com`];
+  const bucket = getStorage().bucket();
+  const [meta] = await bucket.getMetadata();
+  const has = (meta.cors || []).some((c) => origin.every((o) => (c.origin || []).includes(o)) && (c.method || []).includes('GET'));
+  if (!has) {
+    await bucket.setMetadata({
+      cors: [{ origin, method: ['GET', 'HEAD'], responseHeader: ['Content-Type', 'Content-Length', 'Content-Disposition'], maxAgeSeconds: 3600 }],
+    });
+    logger.info('Đã mở CORS kho ảnh cho', origin);
+  }
+  corsReady = true;
+}
+
 export const every5Minutes = onSchedule({ schedule: 'every 5 minutes', timeZone: 'Asia/Ho_Chi_Minh', retryCount: 0 }, async () => {
   const now = Date.now();
   await Promise.all([
+    ensureStorageCors().catch((e) => logger.error('ensureStorageCors', e)),
     announceScheduled(now).catch((e) => logger.error('announceScheduled', e)),
     taskReminders(now).catch((e) => logger.error('taskReminders', e)),
     unseenRealerts(now).catch((e) => logger.error('unseenRealerts', e)),

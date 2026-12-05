@@ -1,14 +1,15 @@
 // Tải ảnh, tệp đính kèm về máy.
 // iPhone: mở bảng chia sẻ để chọn "Lưu hình ảnh" (vào Ảnh) hoặc "Lưu vào Tệp".
 // Laptop: tải thẳng về thư mục Tải về.
-// Firebase Storage cho phép tải từ trang web (CORS mở), nên không cần máy chủ trung gian.
+// Kho ảnh Firebase được máy chủ mở CORS cho địa chỉ app (functions: ensureStorageCors), nên không cần máy chủ trung gian.
 
 const cache = new Map<string, Promise<Blob>>();
 
 export function fetchBlob(url: string): Promise<Blob> {
   let p = cache.get(url);
   if (!p) {
-    p = fetch(url).then((r) => {
+    // Không lấy bản đã lưu tạm khi hiện ảnh (<img> tải không kèm CORS): Safari dùng lại bản đó thì bị chặn đọc
+    p = fetch(url, { cache: 'no-store' }).then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.blob();
     });
