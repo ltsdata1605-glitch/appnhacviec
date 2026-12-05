@@ -919,6 +919,11 @@ async function main() {
   await A.waitForTimeout(500);
   }
   await cell(A, 'Tủ phone');
+  {
+    const box = await vis(A, '.bottom-bar .btn', /^Đạt$/).first().boundingBox();
+    const vh = A.viewportSize().height;
+    check('Nút chấm Đạt / Không đạt nằm trọn trong màn hình', !!box && box.y + box.height <= vh - 12, box ? `đáy nút ${Math.round(box.y + box.height)} / màn hình ${vh}` : 'không thấy nút');
+  }
   await tap(A, '.btn', /^Đạt$/);
   check('Quản lý chấm Đạt', await has(A, 'Đã chấm Đạt'));
   await back(A);
@@ -983,7 +988,13 @@ async function main() {
       return `${before}>${after}`;
     });
     check('Rời app khi đang gõ: tự đóng bàn phím', blurred === 'INPUT>BODY', blurred);
-    // Khung app bị co (giả lập: đổi chiều cao cửa sổ) khi đang gõ thì không can thiệp; hết gõ mà còn co thì kéo lại đủ màn hình
+    // Khung app lệch màn hình (giả lập: đổi chiều cao cửa sổ, màn hình vẫn 430×932).
+    // Đang gõ thì không can thiệp; hết gõ mà khung còn co (vùng trắng) hoặc dài quá (che thanh nút dưới) thì đặt lại đúng màn hình.
+    // Trình duyệt kiểm thử đổi cả kích thước màn hình theo cửa sổ; iPhone thì màn hình cố định: giữ 430×932
+    await A.evaluate(() => {
+      Object.defineProperty(screen, 'width', { configurable: true, get: () => 430 });
+      Object.defineProperty(screen, 'height', { configurable: true, get: () => 932 });
+    });
     await search.click();
     await A.setViewportSize({ width: 430, height: 560 });
     await A.waitForTimeout(500);
@@ -991,14 +1002,21 @@ async function main() {
     const typing = await vp();
     await A.evaluate(() => document.activeElement && document.activeElement.blur());
     await A.waitForTimeout(800);
-    const healed = await vp();
+    const shrunk = await vp();
+    await A.setViewportSize({ width: 430, height: 990 });
+    await A.waitForTimeout(800);
+    const taller = await vp();
     await A.setViewportSize({ width: 430, height: 932 });
     await A.waitForTimeout(500);
-    const back2 = await vp();
+    const normal = await vp();
+    await A.evaluate(() => {
+      delete screen.width;
+      delete screen.height;
+    });
     check(
-      'Khung app bị co sau bàn phím: kéo lại đủ màn hình (hết vùng trắng), không ảnh hưởng lúc đang gõ',
-      !typing.stuck && healed.stuck && healed.h === 932 && !back2.stuck && back2.h === 932,
-      JSON.stringify({ typing, healed, back2 }),
+      'Khung app lệch màn hình sau bàn phím: co lại (vùng trắng) hay dài quá (che nút dưới) đều đặt lại đúng màn hình; không ảnh hưởng lúc đang gõ',
+      !typing.stuck && shrunk.stuck && shrunk.h === 932 && taller.stuck && taller.h === 932 && !normal.stuck && normal.h === 932,
+      JSON.stringify({ typing, shrunk, taller, normal }),
     );
     await search.fill('');
     await A.waitForTimeout(300);
