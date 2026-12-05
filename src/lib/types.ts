@@ -324,6 +324,9 @@ export interface Leave {
   userName: string;
   date: string;
   reason?: string;
+  /** Người làm báo cáo 8NTTT thay trong ngày nghỉ (bắt buộc chọn khi người nghỉ đang phụ trách khu vực) */
+  substituteUid?: string | null;
+  substituteName?: string | null;
   status: 'pending' | 'approved' | 'rejected';
   createdBy: string;
   createdAt: number;

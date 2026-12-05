@@ -1,5 +1,5 @@
-// Chụp báo cáo 8NTTT: camera trong app (chọn ống kính góc rộng, quay video) hoặc máy ảnh của điện thoại.
-// Ảnh, video đều đóng dấu giờ máy chủ; tệp từ máy ảnh điện thoại phải vừa chụp xong. Kiểm tra vị trí.
+// Chụp báo cáo 8NTTT: camera trong app (chọn ống kính góc rộng) hoặc máy ảnh của điện thoại. Báo cáo 8NTTT chỉ nhận ảnh,
+// không nhận video (CameraView vẫn hỗ trợ video qua allowVideo nếu nơi khác cần). Ảnh đóng dấu giờ máy chủ; tệp từ máy ảnh điện thoại phải vừa chụp xong. Kiểm tra vị trí.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSession, useStoreData } from '../../state/session';
@@ -100,7 +100,6 @@ function CaptureFlow({ area, existing, onClose }: { area: Area; existing?: Repor
         geo={geo}
         shots={shots}
         minPhotos={minPhotos}
-        allowVideo
         onShot={(sh) => setShots((x) => [...x, sh])}
         onClose={close}
         onNext={() => setMode('compose')}

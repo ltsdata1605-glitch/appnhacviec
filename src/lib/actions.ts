@@ -612,12 +612,25 @@ export async function deleteArea(id: string) {
 export async function addLeave(l: Omit<Leave, 'id' | 'createdAt'>, by: Actor, managers: string[]) {
   const id = `${l.storeCode}_${l.uid}_${l.date}`;
   await api().set('leaves', id, { ...l, createdAt: now() });
+  if (l.status === 'approved') await notifySubstitute(l, by);
   if (l.status === 'pending') await notify(managers, l.storeCode, by, { title: 'Xin nghỉ', body: `${l.userName} xin nghỉ ngày ${l.date.split('-').reverse().join('/')}${l.reason ? ` · ${l.reason}` : ''}`, link: `user:${l.uid}` });
 }
 
 export async function decideLeave(l: Leave, by: Actor, ok: boolean) {
   await api().update('leaves', l.id, { status: ok ? 'approved' : 'rejected' });
   await notify([l.uid], l.storeCode, by, { title: ok ? 'Đã duyệt nghỉ' : 'Không duyệt nghỉ', body: `Ngày ${l.date.split('-').reverse().join('/')}` });
+  if (ok) await notifySubstitute(l, by);
+}
+
+/** Báo người được chọn làm báo cáo 8NTTT thay trong ngày nghỉ */
+async function notifySubstitute(l: Omit<Leave, 'id' | 'createdAt'>, by: Actor) {
+  if (!l.substituteUid || l.substituteUid === l.uid) return;
+  await notify([l.substituteUid], l.storeCode, by, {
+    title: 'Báo cáo 8NTTT thay',
+    body: `Bạn làm báo cáo 8NTTT thay ${l.userName} ngày ${l.date.split('-').reverse().join('/')}.`,
+    link: 'reports',
+    level: 'high',
+  });
 }
 
 export async function removeLeave(l: Leave) {

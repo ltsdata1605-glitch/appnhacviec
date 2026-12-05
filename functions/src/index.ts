@@ -125,6 +125,7 @@ interface Leave {
   uid: string;
   date: string;
   status: string;
+  substituteUid?: string | null; // người làm báo cáo 8NTTT thay trong ngày nghỉ
 }
 
 const storeCache = new Map<string, { at: number; store: Store | null }>();
@@ -185,13 +186,50 @@ async function createNotes(uids: string[], storeCode: string, msg: { title: stri
   }
 }
 
+/**
+ * Thông báo do app của người dùng ghi:
+ * - Người nhận phải thuộc kho của thông báo (không thì xoá, không đẩy).
+ * - Mức Khẩn (đổ chuông cả giờ yên lặng) chỉ giữ khi người gửi là quản lý / phó quản lý / có quyền giao việc / Admin,
+ *   hoặc thông báo gắn với một việc Khẩn của kho mà chính người gửi giao. Còn lại hạ xuống Ưu tiên cao.
+ */
+async function checkUserNote(n: FirebaseFirestore.DocumentData): Promise<{ level: Level } | null> {
+  const level: Level = n.level || (n.urgent ? 'urgent' : 'normal');
+  const rcpt = await db.doc(`users/${n.uid}`).get();
+  if (!rcpt.exists || rcpt.get('storeCode') !== n.storeCode) return null;
+  if (level !== 'urgent') return { level };
+  const sender = await db.doc(`users/${n.fromUid}`).get();
+  const su = sender.exists ? (sender.data() as User) : null;
+  if (su && su.status === 'active' && su.storeCode === n.storeCode && (isMgr(su) || su.permissions?.assign)) return { level };
+  const email = su?.email?.toLowerCase();
+  if (email && (await db.doc(`admins/${email}`).get()).exists) return { level };
+  const link = String(n.link || '');
+  if (link.startsWith('task:')) {
+    const task = await db.doc(`tasks/${link.slice(5)}`).get();
+    if (task.exists && task.get('storeCode') === n.storeCode && task.get('priority') === 'urgent' && task.get('createdBy') === n.fromUid) return { level };
+  }
+  return { level: 'high' };
+}
+
 // ======================================================================
 // 1. Gửi thông báo đẩy
 // ======================================================================
 export const onNotificationCreated = onDocumentCreated('notifications/{id}', async (event) => {
   const n = event.data?.data();
   if (!n) return;
-  const level: Level = n.level || (n.urgent ? 'urgent' : 'normal');
+  let level: Level = n.level || (n.urgent ? 'urgent' : 'normal');
+  // Thông báo do người dùng tạo (không phải máy chủ): kiểm tra người nhận cùng kho, giới hạn mức Khẩn
+  if (n.fromUid && n.fromUid !== 'system') {
+    const checked = await checkUserNote(n);
+    if (!checked) {
+      await event.data!.ref.delete().catch(() => {});
+      return;
+    }
+    if (checked.level !== level) {
+      level = checked.level;
+      await event.data!.ref.update({ level, urgent: level === 'urgent' }).catch(() => {});
+    }
+    if (n.test && n.uid !== n.fromUid) n.test = false;
+  }
   const store = n.storeCode ? await getStore(n.storeCode) : null;
   // Giờ yên lặng: chỉ việc Khẩn và thông báo thử mới đổ chuông
   if (store && level !== 'urgent' && !n.test && isQuiet(vnMinutes(), store.quietStart || '22:00', store.quietEnd || '06:00')) return;
@@ -346,6 +384,9 @@ function responsibleFor(area: Area, date: string, leaves: Leave[]): string | nul
   const owner = area.ownerUid && (!area.ownerSince || date >= area.ownerSince) ? area.ownerUid : null;
   if (!owner) return null;
   if (!off(owner)) return owner;
+  // Người làm thay đã chọn khi báo nghỉ, rồi mới tới người dự phòng của khu vực
+  const sub = leaves.find((l) => l.uid === owner && l.date === date && l.status === 'approved')?.substituteUid;
+  if (sub && sub !== owner && !off(sub)) return sub;
   if (area.backupUid && area.backupUid !== owner && !off(area.backupUid)) return area.backupUid;
   return null;
 }
@@ -370,6 +411,11 @@ async function taskReminders(now: number) {
     const store = await getStore(t.storeCode);
     const list = await getMembers(t.storeCode);
     const actors = groupOf(t, list).filter((u) => !(t.completionMode === 'each' && t.scope !== 'personal' && t.completions?.[u.uid])).map((u) => u.uid);
+    // Việc "từng người xác nhận" mà mọi người đã xác nhận: đóng việc, không nhắc, không báo quá hạn
+    if (t.completionMode === 'each' && t.scope !== 'personal' && !actors.length) {
+      await closeEachTask(doc.ref, t, list).catch((e) => logger.error('closeEachTask', e));
+      continue;
+    }
     const time = new Date(t.dueAt + VN).toISOString().slice(11, 16);
     const patch: Record<string, boolean> = {};
     if (t.remindBefore && !r.before && now >= t.dueAt - t.remindBefore * 60000 && now < t.dueAt) {
@@ -452,6 +498,46 @@ async function unseenRealerts(now: number) {
     await doc.ref.update({ 'reminded.repeat': count + 1, 'reminded.lastRepeat': now });
   }
 }
+
+/**
+ * Việc giao nhóm ở chế độ "từng người xác nhận": khi mọi người trong nhóm đã xác nhận thì máy chủ chuyển sang Hoàn tất
+ * và báo người giao. Trả về true nếu đã đóng.
+ */
+async function closeEachTask(ref: FirebaseFirestore.DocumentReference, t: Task, list: User[]): Promise<boolean> {
+  const done = t.completions || {};
+  const group = groupOf(t, list);
+  if (!group.length || group.some((u) => !done[u.uid])) return false;
+  const closed = await db.runTransaction(async (tx) => {
+    const cur = await tx.get(ref);
+    if (!cur.exists || !['open', 'returned'].includes(cur.get('status'))) return false;
+    const at = Date.now();
+    tx.update(ref, {
+      status: 'done',
+      completedBy: null,
+      completedByName: `${group.length}/${group.length} người`,
+      completedAt: Math.max(...group.map((u) => done[u.uid] || 0)) || at,
+      updatedAt: at,
+      activity: FieldValue.arrayUnion({ type: 'done', uid: 'system', name: 'Nhắc việc', at, note: `Đủ ${group.length}/${group.length} người đã xác nhận` }),
+    });
+    return true;
+  });
+  if (closed && t.createdBy) {
+    await createNotes([t.createdBy], t.storeCode, { title: 'Mọi người đã xác nhận', body: `${t.title} · ${group.length}/${group.length} người`, link: `task:${t.id}` });
+  }
+  return closed;
+}
+
+export const onTaskWritten = onDocumentWritten('tasks/{id}', async (event) => {
+  const after = event.data?.after;
+  if (!after?.exists) return;
+  const t = { ...(after.data() as Task), id: after.id };
+  if (t.completionMode !== 'each' || t.scope === 'personal' || (t.status !== 'open' && t.status !== 'returned')) return;
+  const now = t.completions || {};
+  if (!Object.keys(now).length) return;
+  const before = event.data?.before?.exists ? ((event.data.before.data() as Task).completions || {}) : {};
+  if (Object.keys(now).length === Object.keys(before).length && Object.keys(now).every((k) => before[k] === now[k])) return;
+  await closeEachTask(after.ref, t, await members(t.storeCode));
+});
 
 // ---------------- Điểm danh ----------------
 interface RollcallDoc {
