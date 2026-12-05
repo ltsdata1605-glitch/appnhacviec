@@ -3225,3 +3225,178 @@ body,
 .batch-ring.done::before {
   display: none;
 }
+
+/* ---------- Đánh dấu lỗi trên ảnh báo cáo ---------- */
+.mark-ed {
+  position: fixed;
+  inset: 0;
+  z-index: 270;
+  display: flex;
+  flex-direction: column;
+  background: #000;
+  color: #fff;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.mark-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(var(--safe-top) + 6px) 14px 8px;
+}
+.mark-top .glass-btn {
+  color: #fff;
+  background: rgba(60, 60, 64, 0.6);
+}
+.mark-top .mark-save {
+  background: var(--tint);
+  font-weight: 600;
+  min-width: 64px;
+  justify-content: center;
+}
+.mark-sub {
+  color: rgba(255, 255, 255, 0.65);
+}
+.mark-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.mark-canvas {
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+  border-radius: 6px;
+}
+.mark-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  padding: 7px 14px;
+  border-radius: 16px;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
+  background: rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.mark-tools {
+  padding: 10px 14px calc(max(var(--safe-bottom), 12px) + 6px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: #111113;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.12);
+}
+.mark-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mark-seg {
+  flex: 1;
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.mark-seg button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 38px;
+  border-radius: 11px;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 13px;
+  font-weight: 600;
+}
+.mark-seg button.on {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+.mark-colors {
+  display: flex;
+  gap: 8px;
+}
+.mark-colors button {
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+.mark-colors button.on {
+  box-shadow: 0 0 0 2px #111113, 0 0 0 4px #fff;
+}
+.mark-note {
+  flex: 1;
+  min-height: 48px;
+  max-height: 96px;
+  resize: none;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 0;
+  font: inherit;
+  font-size: 15px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  -webkit-user-select: text;
+  user-select: text;
+}
+.mark-note::placeholder {
+  color: rgba(255, 255, 255, 0.45);
+}
+.mark-acts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mark-acts .glass-btn {
+  color: #fff;
+  background: rgba(60, 60, 64, 0.7);
+  width: 40px;
+  height: 40px;
+}
+.mark-err {
+  color: #ff6961;
+  font-size: 13px;
+  text-align: center;
+}
+@media (max-width: 360px) {
+  .mark-seg button span {
+    display: none;
+  }
+}
+/* Ô ảnh đã khoanh lỗi trong báo cáo */
+.mark-tag {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(255, 59, 48, 0.92);
+  pointer-events: none;
+}
+.pv-top .pv-mark {
+  color: #fff;
+  background: rgba(255, 59, 48, 0.88);
+  font-size: 14px;
+  font-weight: 600;
+  gap: 5px;
+  padding: 0 12px;
+}

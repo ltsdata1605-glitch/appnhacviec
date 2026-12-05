@@ -27,6 +27,13 @@ service firebase.storage {
       allow delete: if isAdmin();
     }
 
+    // Ảnh lỗi người chấm khoanh trên ảnh báo cáo: marks/{kho}/{ngày}/{uid người gửi báo cáo}/{tệp}
+    match /marks/{store}/{date}/{uid}/{file} {
+      allow read: if request.auth.uid == uid || can(store, 'review');
+      allow create: if can(store, 'review') && request.auth.uid != uid && jpeg(4);
+      allow delete: if can(store, 'review');
+    }
+
     // Ảnh xác nhận hoàn tất công việc
     match /tasks/{store}/{task}/{uid}/{file} {
       allow read: if inStore(store);

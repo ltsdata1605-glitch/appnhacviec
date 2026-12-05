@@ -15,6 +15,8 @@ import { MentionInput, MentionText } from '../../ui/Mention';
 import { useActor } from '../shared';
 import { MediaBadge, useCapture } from './Capture';
 import { isVideo, mediaLabel } from '../../lib/media';
+import { failNoteFromMarks, markedPhotos } from '../../lib/marks';
+import { MarkEditor } from './MarkEditor';
 import type { Photo, Report } from '../../lib/types';
 
 export function ReportDetailScreen({ id }: { id: string }) {
@@ -23,7 +25,9 @@ export function ReportDetailScreen({ id }: { id: string }) {
   const ui = useUI();
   const actor = useActor();
   const { data: r, loading } = useDoc<Report>('reports', id);
-  const [viewer, setViewer] = useState<{ photos: (Photo & { label?: string })[]; index: number; title: string } | null>(null);
+  // live: xem ảnh của báo cáo (luôn theo dữ liệu mới nhất, có nút khoanh lỗi); không live: ảnh chuẩn, ảnh lần trước
+  const [viewer, setViewer] = useState<{ photos: (Photo & { label?: string })[]; index: number; title: string; live?: boolean } | null>(null);
+  const [markAt, setMarkAt] = useState<number | null>(null);
   const { open, element } = useCapture();
 
   if (loading) return <Page title="Báo cáo" large={false}><Loading /></Page>;
@@ -37,13 +41,17 @@ export function ReportDetailScreen({ id }: { id: string }) {
   const rv = r.review;
   const user = d.byUid(r.uid);
   const isToday = r.date === vnDate();
+  const grader = canReview && !mine;
+  // Ảnh đã khoanh lỗi hiện thay ảnh gốc
+  const shown = markedPhotos(r.photos, r.marks);
+  const marksCount = Object.keys(r.marks || {}).length;
 
   const pass = async () => {
     await reviewReport(r, actor, 'pass', [], '');
     ui.toast({ text: 'Đã chấm Đạt', icon: 'check', color: 'green' });
   };
   const fail = () =>
-    ui.sheet((close) => <FailSheet criteria={criteria} checks={r.checks} close={close} onSubmit={async (failed, note) => {
+    ui.sheet((close) => <FailSheet criteria={criteria} checks={r.checks} initial={rv?.result === 'fail' ? { failed: rv.failed, note: rv.note || '' } : { note: failNoteFromMarks(r.marks) }} close={close} onSubmit={async (failed, note) => {
       await reviewReport(r, actor, 'fail', failed, note);
       const tagged = extractMentions(note, d.active).filter((u) => u !== actor.uid && u !== r.uid);
       if (tagged.length) await notifyMentions(tagged, r.storeCode, actor, `chấm báo cáo 8NTTT ${r.areaName}`, note.trim(), `report:${r.id}`);
@@ -55,7 +63,13 @@ export function ReportDetailScreen({ id }: { id: string }) {
       title={r.areaName}
       large={false}
       footer={
-        canReview && !mine ? (
+        grader && rv?.result === 'fail' ? (
+          // Đã chấm Không đạt: chỉ sửa nhận xét; nút Đạt hiện lại khi nhân viên gửi ảnh chụp lại
+          <button className="btn danger-tinted block" onClick={fail}>
+            <Icon name="pencil" size={18} stroke={2.2} />
+            Sửa nhận xét Không đạt
+          </button>
+        ) : grader ? (
           <>
             <button className="btn danger-tinted" style={{ flex: 1 }} onClick={fail}>
               <Icon name="xmark" size={19} stroke={2.4} />
@@ -96,6 +110,19 @@ export function ReportDetailScreen({ id }: { id: string }) {
         </Section>
       )}
 
+      {grader && rv?.result === 'fail' && (
+        <Section>
+          <div className="notice">
+            <span className="notice-icon bg-red">
+              <Icon name="retake" size={18} stroke={2.2} />
+            </span>
+            <div className="t-sub">
+              Đã chấm Không đạt. Chờ <b>{r.userName}</b> chụp lại, khi có ảnh mới nút <b>Đạt</b> mới hiện để chấm lại.
+            </div>
+          </div>
+        </Section>
+      )}
+
       {r.suspect && (
         <Section>
           <div className="notice">
@@ -107,15 +134,24 @@ export function ReportDetailScreen({ id }: { id: string }) {
         </Section>
       )}
 
-      <Section title={mediaLabel(r.photos)} small>
+      <Section
+        title={mediaLabel(r.photos)}
+        small
+        footer={grader && !r.photosPurged && r.photos.some((p) => !isVideo(p)) ? `Chạm ảnh rồi bấm Khoanh lỗi để vẽ ô vuông, tròn, mũi tên và ghi chú lỗi.${marksCount ? ` Đã khoanh ${marksCount} ảnh.` : ''}` : marksCount ? `Ảnh có nhãn đỏ: người chấm đã khoanh chỗ lỗi.` : undefined}
+      >
         {r.photosPurged ? (
           <div className="card t-sub c2">Ảnh đã được tự động xoá theo chính sách lưu trữ.</div>
         ) : (
           <div className="photo-grid" style={{ gridTemplateColumns: r.photos.length === 1 ? '1fr' : 'repeat(2, 1fr)' }}>
-            {r.photos.map((p, i) => (
-              <button key={i} className="ph" onClick={() => setViewer({ photos: r.photos, index: i, title: r.areaName })} aria-label={isVideo(p) ? `Xem video ${i + 1}` : `Xem ảnh ${i + 1}`}>
+            {shown.map((p, i) => (
+              <button key={i} className="ph" onClick={() => setViewer({ photos: shown, index: i, title: r.areaName, live: true })} aria-label={isVideo(p) ? `Xem video ${i + 1}` : `Xem ảnh ${i + 1}`}>
                 <Img src={p.thumbUrl || p.url} />
                 <MediaBadge item={p} />
+                {p.marked && (
+                  <span className="mark-tag">
+                    <Icon name="pencil" size={11} stroke={2.6} /> Lỗi
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -191,24 +227,47 @@ export function ReportDetailScreen({ id }: { id: string }) {
       {r.previousPhotos && r.previousPhotos.length > 0 && (
         <Section title="Ảnh lần trước" small>
           <div className="row gap6">
-            {r.previousPhotos.map((p, i) => (
-              <button key={i} className="thumb" style={{ width: 72, height: 72 }} onClick={() => setViewer({ photos: r.previousPhotos!, index: i, title: 'Ảnh lần trước' })}>
+            {markedPhotos(r.previousPhotos, r.previousMarks).map((p, i, all) => (
+              <button key={i} className="thumb" style={{ width: 72, height: 72 }} onClick={() => setViewer({ photos: all, index: i, title: 'Ảnh lần trước' })}>
                 <Img src={p.thumbUrl} />
+                {p.marked && <span className="mark-tag" style={{ top: 3, left: 3, padding: '1px 5px', fontSize: 10 }}>Lỗi</span>}
               </button>
             ))}
           </div>
         </Section>
       )}
 
-      {viewer && <PhotoViewer {...viewer} onClose={() => setViewer(null)} />}
+      {viewer && (
+        <PhotoViewer
+          photos={viewer.live ? shown : viewer.photos}
+          index={viewer.index}
+          title={viewer.title}
+          onClose={() => setViewer(null)}
+          onMark={viewer.live && grader && !r.photosPurged ? (i) => setMarkAt(i) : undefined}
+        />
+      )}
+      {markAt !== null && r.photos[markAt] && <MarkEditor key={markAt} report={r} index={markAt} onClose={() => setMarkAt(null)} />}
       {element}
     </Page>
   );
 }
 
-function FailSheet({ criteria, checks, close, onSubmit }: { criteria: string[]; checks: boolean[]; close: () => void; onSubmit: (failed: number[], note: string) => Promise<void> }) {
-  const [failed, setFailed] = useState<number[]>(() => criteria.map((_, i) => i).filter((i) => !checks[i]));
-  const [note, setNote] = useState('');
+function FailSheet({
+  criteria,
+  checks,
+  initial,
+  close,
+  onSubmit,
+}: {
+  criteria: string[];
+  checks: boolean[];
+  /** Sửa lần chấm Không đạt trước, hoặc gợi ý nhận xét từ ghi chú trên ảnh lỗi */
+  initial?: { failed?: number[]; note?: string };
+  close: () => void;
+  onSubmit: (failed: number[], note: string) => Promise<void>;
+}) {
+  const [failed, setFailed] = useState<number[]>(() => initial?.failed || criteria.map((_, i) => i).filter((i) => !checks[i]));
+  const [note, setNote] = useState(initial?.note || '');
   const [busy, setBusy] = useState(false);
   return (
     <>

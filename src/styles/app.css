@@ -1407,7 +1407,8 @@ button.cell:active,
 .alert-wrap {
   position: fixed;
   inset: 0;
-  z-index: 200;
+  /* trên cả camera (260), khung xem ảnh (250): hộp hỏi mở từ các màn đó phải hiện lên trên */
+  z-index: 320;
   display: grid;
   place-items: center;
   background: var(--dim);
@@ -1479,7 +1480,7 @@ button.cell:active,
 .action-wrap {
   position: fixed;
   inset: 0;
-  z-index: 200;
+  z-index: 320;
   background: var(--dim);
   display: flex;
   flex-direction: column;
