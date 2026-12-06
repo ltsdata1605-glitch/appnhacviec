@@ -1009,6 +1009,22 @@ async function main() {
     await A.setViewportSize({ width: 430, height: 932 });
     await A.waitForTimeout(500);
     const normal = await vp();
+    // iPhone không báo sự kiện đổi cỡ: chặn hết sự kiện resize, khung vẫn phải được tự đo lại sau vài giây
+    await A.evaluate(() => {
+      window.__muteResize = (e) => e.stopImmediatePropagation();
+      window.addEventListener('resize', window.__muteResize, true);
+      window.visualViewport && window.visualViewport.addEventListener('resize', window.__muteResize, true);
+    });
+    await A.setViewportSize({ width: 430, height: 992 });
+    await A.waitForTimeout(2600);
+    const silent = await vp();
+    await A.evaluate(() => {
+      window.removeEventListener('resize', window.__muteResize, true);
+      window.visualViewport && window.visualViewport.removeEventListener('resize', window.__muteResize, true);
+    });
+    await A.setViewportSize({ width: 430, height: 932 });
+    await A.waitForTimeout(500);
+    const restored = await vp();
     await A.evaluate(() => {
       delete screen.width;
       delete screen.height;
@@ -1017,6 +1033,11 @@ async function main() {
       'Khung app lệch màn hình sau bàn phím: co lại (vùng trắng) hay dài quá (che nút dưới) đều đặt lại đúng màn hình; không ảnh hưởng lúc đang gõ',
       !typing.stuck && shrunk.stuck && shrunk.h === 932 && taller.stuck && taller.h === 932 && !normal.stuck && normal.h === 932,
       JSON.stringify({ typing, shrunk, taller, normal }),
+    );
+    check(
+      'Khung app dài quá mà iPhone không báo đổi cỡ: tự phát hiện trong vài giây, đưa thanh nút dưới về đúng màn hình',
+      silent.stuck && silent.h === 932 && !restored.stuck && restored.h === 932,
+      JSON.stringify({ silent, restored }),
     );
     await search.fill('');
     await A.waitForTimeout(300);
@@ -2041,6 +2062,52 @@ async function main() {
     await ask().waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
     check('Bật trong Cài đặt rồi quay lại app: tự nhận ra, đóng hướng dẫn', (await ask().count()) === 0);
     await P.context().close();
+  }
+
+  sec('17. Tự lên bản mới khi quay lại app (iPhone không tắt hẳn app)');
+  {
+    const U = await login('Nhân viên 910 (tự lên bản mới)', 'hoa@test.vn', 'Hoa');
+    await U.locator('nav.tabbar').waitFor({ timeout: 10000 }).catch(() => {});
+    await U.waitForTimeout(1500);
+    let asked = 0;
+    // Máy chủ trả về trang có tệp mã khác: giả lập đã có bản mới
+    await U.route(/\/\?v=\d+$/, async (route) => {
+      asked++;
+      const res = await route.fetch();
+      const html = (await res.text()).replace(/\/assets\/index-[^"]+\.js/, '/assets/index-BANMOI.js');
+      await route.fulfill({ response: res, body: html });
+    });
+    const resume = (ms) =>
+      U.evaluate((away) => {
+        let vs = 'hidden';
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => vs });
+        document.dispatchEvent(new Event('visibilitychange'));
+        const real = Date.now.bind(Date);
+        Date.now = () => real() + away;
+        vs = 'visible';
+        document.dispatchEvent(new Event('visibilitychange'));
+        Date.now = real;
+      }, ms);
+    await U.evaluate(() => (window.__nvOld = 1));
+    await resume(5000);
+    await U.waitForTimeout(1200);
+    check('Quay lại ngay (dưới 1 phút): không hỏi bản mới', asked === 0 && (await U.evaluate(() => window.__nvOld === 1)));
+    await U.evaluate(() => {
+      const d = document.createElement('div');
+      d.className = 'sheet-backdrop e2e-fake';
+      document.body.appendChild(d);
+    });
+    await resume(61000);
+    await U.waitForTimeout(1500);
+    check('Có bản mới nhưng đang mở bảng (đang làm dở): chưa tải lại', asked === 1 && (await U.evaluate(() => window.__nvOld === 1)));
+    await U.evaluate(() => document.querySelector('.e2e-fake').remove());
+    const loaded = U.waitForEvent('load', { timeout: 10000 }).then(
+      () => true,
+      () => false,
+    );
+    await resume(3000);
+    check('Đóng bảng rồi quay lại app: tự tải lại lên bản mới', await loaded);
+    await U.context().close();
   }
 
   await browser.close();
