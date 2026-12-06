@@ -508,6 +508,75 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
     put('salesRanks', { id: `${STORE}_${ym}`, storeCode: STORE, ym, ranks: Object.fromEntries(sorted.map((m, i) => [m.uid as string, i + 1])), total: sorted.length, updatedAt: t } as unknown as Doc);
   });
 
+  // Kiểm kê mẫu (theo đợt, nhiều người phụ trách làm chung)
+  const invAreas = [
+    { id: 'ia-tivi', storeCode: STORE, name: 'Line Tivi', ownerUids: ['u-nam', 'u-khoa'], order: 0, active: true, createdAt: t - 20 * 86400000 },
+    { id: 'ia-phone', storeCode: STORE, name: 'Tủ Phone & Tablet', ownerUids: ['u-tram', 'u-mai'], order: 1, active: true, createdAt: t - 20 * 86400000 },
+    { id: 'ia-pk', storeCode: STORE, name: 'Vách Phụ kiện', ownerUids: ['u-vy', 'u-nam'], order: 2, active: true, createdAt: t - 20 * 86400000 },
+    { id: 'ia-kho', storeCode: STORE, name: 'Kho tổng', ownerUids: ['u-hung', 'u-bao'], order: 3, active: true, createdAt: t - 20 * 86400000 },
+  ];
+  invAreas.forEach((a) => put('inventoryAreas', a as unknown as Doc));
+  put('inventorySessions', {
+    id: 'inv-s1',
+    storeCode: STORE,
+    title: `Kiểm kê định kỳ ${today.slice(8)}/${today.slice(5, 7)}`,
+    note: 'Kiểm đếm toàn bộ hàng trưng bày và kho, đối chiếu số lượng dư/thiếu trước 21:00.',
+    dueAt: vnAt(today, '21:00'),
+    areas: invAreas.map(({ id, name, ownerUids }) => ({ id, name, ownerUids })),
+    status: 'open',
+    createdBy: 'u-quan',
+    createdByName: 'Trần Minh Quân',
+    createdAt: t - 5 * 3600000,
+    updatedAt: t - 5 * 3600000,
+  } as unknown as Doc);
+  put('inventoryReports', {
+    id: 'inv-s1_ia-phone',
+    storeCode: STORE,
+    sessionId: 'inv-s1',
+    areaId: 'ia-phone',
+    areaName: 'Tủ Phone & Tablet',
+    uid: 'u-mai',
+    userName: 'Võ Thị Mai',
+    contributors: [{ uid: 'u-mai', name: 'Võ Thị Mai', at: t - 2 * 3600000 }],
+    photos: [{ url: `demo:DMX:TU_PHONE:${today}:0:14h00`, thumbUrl: `demo:DMX:TU_PHONE:${today}:0:14h00`, capturedAt: t - 2 * 3600000 }],
+    surplus: 0,
+    shortage: 0,
+    note: '',
+    completed: true,
+    issuePhotos: [],
+    submittedAt: t - 2 * 3600000,
+    updatedAt: t - 2 * 3600000,
+    attempt: 1,
+    review: { result: 'pass', note: '', by: 'u-quan', byName: 'Trần Minh Quân', at: t - 3600000 },
+  } as unknown as Doc);
+  put('inventoryReports', {
+    id: 'inv-s1_ia-kho',
+    storeCode: STORE,
+    sessionId: 'inv-s1',
+    areaId: 'ia-kho',
+    areaName: 'Kho tổng',
+    uid: 'u-hung',
+    userName: 'Phạm Văn Hùng',
+    contributors: [{ uid: 'u-hung', name: 'Phạm Văn Hùng', at: t - 90 * 60000 }],
+    photos: [{ url: `demo:DMX:KHO:${today}:0:15h00`, thumbUrl: `demo:DMX:KHO:${today}:0:15h00`, capturedAt: t - 90 * 60000 }],
+    surplus: 1,
+    shortage: 2,
+    note: 'Thiếu 2 bộ dây HDMI 2m đang đối chiếu phiếu xuất; dư 1 thùng nồi cơm Sharp.',
+    completed: false,
+    issuePhotos: [
+      {
+        url: `demo:DMX:GIA_DUNG:${today}:0:15h05`,
+        thumbUrl: `demo:DMX:GIA_DUNG:${today}:0:15h05`,
+        capturedAt: t - 85 * 60000,
+        note: 'Thùng nồi cơm Sharp phát sinh ngoài kệ C2 chưa nhập mã',
+      },
+    ],
+    submittedAt: t - 90 * 60000,
+    updatedAt: t - 90 * 60000,
+    attempt: 1,
+    review: null,
+  } as unknown as Doc);
+
   void vnAt;
   return db;
 }

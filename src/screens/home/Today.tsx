@@ -8,11 +8,13 @@ import { dueLabel, greeting, longDate, vnDate, now } from '../../lib/time';
 import { forMe, isOpen, sortTasks, hiddenFor } from '../../lib/tasks';
 import { visibleTo } from '../library/Library';
 import { areasOfKind, isDoneToday, leftFor, todayBoard } from '../../lib/reports';
+import { isInventoryDone, isInventoryPending, sessionBoard } from '../../lib/inventory';
 import { shortName } from '../../lib/text';
 import { InstallBanner, NavActions, PushBanner, TaskRow } from '../shared';
 import { TaskDetailScreen } from '../tasks/TaskDetail';
 import { ReportDetailScreen } from '../reports/ReportDetail';
 import { ReportsScreen } from '../reports/ReportsHome';
+import { InventoryAreaCard, InventorySessionScreen } from '../inventory/InventoryHome';
 import { PostDetailScreen } from '../library/PostDetail';
 import { AreaCard } from '../reports/AreaCard';
 import { QuickActions } from './QuickActions';
@@ -28,6 +30,18 @@ function useMyDay() {
   const myAreas = useMemo(() => (s.store ? todayBoard(d.areas, d.reports, s.store, d.leaves, '8nttt').filter((x) => x.responsible === me.uid || x.report?.uid === me.uid) : []), [d, s.store, me.uid]);
   const myPriceAreas = useMemo(() => (s.store ? todayBoard(d.areas, d.reports, s.store, d.leaves, 'price').filter((x) => x.responsible === me.uid || x.report?.uid === me.uid) : []), [d, s.store, me.uid]);
   const hasPriceAreas = useMemo(() => areasOfKind(d.areas, 'price').some((a) => a.active), [d.areas]);
+  const myInvGroups = useMemo(
+    () =>
+      d.inventorySessions
+        .filter((ses) => ses.status === 'open')
+        .map((ses) => ({
+          ses,
+          rows: sessionBoard(ses, d.inventoryReports).filter((r) => r.area.ownerUids.includes(me.uid) || r.report?.uid === me.uid),
+        }))
+        .filter((g) => g.rows.length > 0),
+    [d.inventorySessions, d.inventoryReports, me.uid],
+  );
+  const invLeft = myInvGroups.reduce((acc, g) => acc + g.rows.filter((r) => isInventoryPending(r.report)).length, 0);
   const handovers = sortTasks(d.tasks.filter((t) => t.kind === 'handover' && forMe(t, me, d.active) && isOpen(t, me.uid)));
   const rollcalls = myPendingRollcalls(d.rollcalls, me, d.rcMine).sort((a, b) => (a.dueAt || Infinity) - (b.dueAt || Infinity));
   const mine = sortTasks(d.tasks.filter((t) => t.kind !== 'handover' && t.scope === 'personal' && t.assigneeUid === me.uid && isOpen(t, me.uid) && !hiddenFor(t, me.uid)));
@@ -36,7 +50,7 @@ function useMyDay() {
   const acks = d.posts.filter((p) => p.requireAck && (!p.acks?.[me.uid] || p.acks[me.uid].v < p.version) && visibleTo(p, me, false));
   const areasLeft = myAreas.filter((a) => leftFor(a, me.uid)).length;
   const priceLeft = myPriceAreas.filter((a) => leftFor(a, me.uid)).length;
-  return { me, myAreas, myPriceAreas, hasPriceAreas, handovers, rollcalls, mine, group, doneToday, acks, areasLeft, priceLeft, pending: areasLeft + priceLeft + handovers.length + rollcalls.length + mine.length + acks.length };
+  return { me, myAreas, myPriceAreas, hasPriceAreas, myInvGroups, handovers, rollcalls, mine, group, doneToday, acks, areasLeft, priceLeft, invLeft, pending: areasLeft + priceLeft + invLeft + handovers.length + rollcalls.length + mine.length + acks.length };
 }
 
 /** Số việc riêng còn chờ (hiện chấm nhắc trên mục "Của tôi") */
@@ -48,7 +62,7 @@ export function MyDaySections(_props: { goTab?: (k: string) => void }) {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
-  const { me, myAreas, myPriceAreas, hasPriceAreas, handovers, rollcalls, mine, group, doneToday, acks } = useMyDay();
+  const { me, myAreas, myPriceAreas, hasPriceAreas, myInvGroups, handovers, rollcalls, mine, group, doneToday, acks } = useMyDay();
   if (d.loading)
     return (
       <>
@@ -113,6 +127,16 @@ export function MyDaySections(_props: { goTab?: (k: string) => void }) {
         </Section>
       )}
 
+      {myInvGroups.map(({ ses, rows }) => (
+        <Section key={ses.id} title={`Kiểm kê · ${ses.title}`} action="Xem đợt" onAction={() => nav.push(<InventorySessionScreen id={ses.id} />)}>
+          <div style={{ display: 'grid', gap: 12 }}>
+            {rows.map((x) => (
+              <InventoryAreaCard key={x.area.id} session={ses} row={x} />
+            ))}
+          </div>
+        </Section>
+      ))}
+
       <Section title="Việc của tôi" action={mine.length ? `${mine.length}` : undefined}>
         {mine.length ? (
           <Group cards>
@@ -148,7 +172,7 @@ export function MyDaySections(_props: { goTab?: (k: string) => void }) {
         </Section>
       )}
 
-      {!mine.length && !group.length && !acks.length && !handovers.length && !rollcalls.length && myAreas.every(isDoneToday) && myPriceAreas.every(isDoneToday) && (
+      {!mine.length && !group.length && !acks.length && !handovers.length && !rollcalls.length && myAreas.every(isDoneToday) && myPriceAreas.every(isDoneToday) && myInvGroups.every((g) => g.rows.every((r) => isInventoryDone(r.report))) && (
         <Empty icon="sun" title="Bạn đã xong mọi việc" text="Việc mới được giao sẽ hiện ở đây và có thông báo nhắc." />
       )}
     </>

@@ -2820,6 +2820,87 @@ body,
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 
+/* ---------- Kiểm kê ---------- */
+.inv-diff-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.inv-diff-card {
+  background: var(--bg-2);
+  border-radius: 20px;
+  padding: 12px;
+  box-shadow: var(--shadow-card);
+  border: 1.5px solid transparent;
+}
+.inv-diff-card.orange {
+  border-color: color-mix(in srgb, var(--orange) 45%, transparent);
+}
+.inv-diff-card.red {
+  border-color: color-mix(in srgb, var(--red) 45%, transparent);
+}
+.inv-num-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.inv-step {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: var(--fill-3);
+  color: var(--label);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.inv-step:disabled {
+  opacity: 0.35;
+}
+.inv-num-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--fill-4);
+  text-align: center;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--label);
+}
+.inv-status-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.inv-status-btn {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  text-align: left;
+  padding: 12px;
+  border-radius: 18px;
+  background: var(--bg-2);
+  box-shadow: var(--shadow-card);
+  border: 2px solid transparent;
+  color: var(--label-2);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.inv-status-btn.on.orange {
+  border-color: var(--orange);
+  background: color-mix(in srgb, var(--orange) 10%, var(--bg-2));
+  color: var(--orange);
+}
+.inv-status-btn.on.green {
+  border-color: var(--green);
+  background: color-mix(in srgb, var(--green) 10%, var(--bg-2));
+  color: var(--green);
+}
+.inv-status-btn > div {
+  color: var(--label);
+}
+
 /* Nhãn công việc (Kho, Thu ngân…): chip nhỏ trên dòng việc, hàng chọn nhãn khi giao việc, hàng lọc theo nhãn */
 .task-label {
   display: inline-flex;

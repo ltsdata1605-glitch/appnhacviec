@@ -461,6 +461,43 @@ service cloud.firestore {
       allow read, write: if signedIn() && request.auth.uid == uid;
     }
 
+    // ---------- Kiểm kê (theo từng đợt) ----------
+    match /inventoryAreas/{id} {
+      allow read: if inStore(resource.data.storeCode);
+      allow create: if isManagerOf(request.resource.data.storeCode);
+      allow update: if isManagerOf(resource.data.storeCode) && request.resource.data.storeCode == resource.data.storeCode;
+      allow delete: if isManagerOf(resource.data.storeCode);
+    }
+
+    match /inventorySessions/{id} {
+      allow read: if inStore(resource.data.storeCode);
+      allow create: if isManagerOf(request.resource.data.storeCode) && request.resource.data.createdBy == request.auth.uid;
+      allow update: if isManagerOf(resource.data.storeCode) && request.resource.data.storeCode == resource.data.storeCode;
+      allow delete: if isManagerOf(resource.data.storeCode);
+    }
+
+    match /inventoryReports/{id} {
+      function validInvSubmit() {
+        let d = request.resource.data;
+        return inStore(d.storeCode) && d.uid == request.auth.uid
+          && id == d.sessionId + '_' + d.areaId
+          && d.surplus is int && d.surplus >= 0
+          && d.shortage is int && d.shortage >= 0
+          && d.completed is bool
+          && d.photos is list && d.photos.size() >= 1 && d.photos.size() <= 12
+          && d.issuePhotos is list && d.issuePhotos.size() <= 12
+          && d.get('review', null) == null
+          && get(/databases/$(database)/documents/inventorySessions/$(d.sessionId)).data.storeCode == d.storeCode
+          && get(/databases/$(database)/documents/inventorySessions/$(d.sessionId)).data.status == 'open';
+      }
+      allow read: if inStore(resource.data.storeCode);
+      allow create: if validInvSubmit();
+      allow update: if (validInvSubmit()
+          && (resource.data.get('review', null) == null || resource.data.review.result == 'fail' || isManagerOf(resource.data.storeCode)))
+        || (can(resource.data.storeCode, 'review') && changedOnly(['review']));
+      allow delete: if isManagerOf(resource.data.storeCode);
+    }
+
     // ---------- Nhật ký ----------
     match /audit/{id} {
       allow read: if isManagerOf(resource.data.storeCode);

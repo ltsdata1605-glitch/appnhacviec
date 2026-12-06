@@ -8,6 +8,7 @@ import { Icon } from '../../ui/Icon';
 import { dueLabel, longDate, monthRange, vnDate, now, duration, vnAt } from '../../lib/time';
 import { collapseBatches, isOpen, sortTasks, taskState } from '../../lib/tasks';
 import { deadlineOf, failReason, isDoneToday, isRedo, isRetaken, personStats, todayBoard } from '../../lib/reports';
+import { aggregateInventoryKpi, isInventoryToReview, sessionBoard } from '../../lib/inventory';
 import { notify } from '../../lib/actions';
 import { InstallBanner, NavActions, PushBanner, TaskRow, useActor } from '../shared';
 import { TaskDetailScreen } from '../tasks/TaskDetail';
@@ -16,6 +17,8 @@ import { PersonReportsScreen } from '../reports/PersonReports';
 import { ReportDetailScreen } from '../reports/ReportDetail';
 import { ReportsScreen } from '../reports/ReportsHome';
 import { AreasScreen } from '../people/Areas';
+import { InventoryHomeScreen, InventorySessionScreen } from '../inventory/InventoryHome';
+import { InventoryReportDetailScreen } from '../inventory/InventoryReportDetail';
 import { QuickActions } from './QuickActions';
 import { RollcallDetailScreen, RollcallListScreen } from '../rollcall/Rollcall';
 import { CashHistoryScreen } from '../cash/CashHistory';
@@ -82,6 +85,14 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
   const reviewTasks = d.tasks.filter((t) => t.status === 'pending_review');
   const openHandovers = sortTasks(d.tasks.filter((t) => t.kind === 'handover' && isOpen(t)));
   const openRollcalls = d.rollcalls.filter((r) => !r.closed).map((r) => ({ r, ...rollcallCount(r, d.active, d.leaves) }));
+
+  // Kiểm kê đang mở: KPI tiến độ, dư/thiếu, báo cáo chờ duyệt
+  const openInvSessions = d.inventorySessions.filter((x) => x.status === 'open');
+  const invKpi = useMemo(() => aggregateInventoryKpi(openInvSessions, d.inventoryReports), [openInvSessions, d.inventoryReports]);
+  const invToReview = useMemo(
+    () => openInvSessions.flatMap((ses) => sessionBoard(ses, d.inventoryReports).filter((r) => isInventoryToReview(r.report))),
+    [openInvSessions, d.inventoryReports],
+  );
 
   // Điểm danh: mỗi người phải xong mọi điểm danh đang mở của mình mới tính là xong
   const rcPeople = useMemo(() => {
@@ -273,10 +284,40 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
                   </div>
                 </div>
               </button>
+              <button
+                className="stat"
+                onClick={() => nav.push(openInvSessions.length === 1 ? <InventorySessionScreen id={openInvSessions[0].id} /> : <InventoryHomeScreen />)}
+                aria-label="Kiểm kê"
+              >
+                <div className="stat-label">
+                  <Icon name="box" size={17} className="c-orange" />
+                  Kiểm kê
+                </div>
+                <div className="row gap12" style={{ marginTop: 10 }}>
+                  <Ring value={invKpi.done} total={invKpi.total || 1} size={54} width={7} color={invKpi.shortage ? 'var(--red)' : 'var(--orange)'}>
+                    <span className="t-cap semibold tnum">{invKpi.progressPct}%</span>
+                  </Ring>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="t-title2 tnum">
+                      {invKpi.done}
+                      <span className="t-sub c2">/{invKpi.total}</span>
+                    </div>
+                    <div className={`t-foot ${invKpi.shortage ? 'c-red semibold' : invKpi.surplus ? 'c-orange semibold' : 'c2'} ellipsis`}>
+                      {!openInvSessions.length
+                        ? 'Chưa mở đợt'
+                        : invKpi.surplus || invKpi.shortage
+                          ? `Dư ${invKpi.surplus} · Thiếu ${invKpi.shortage}`
+                          : invKpi.incomplete
+                            ? `Còn ${invKpi.incomplete} chưa xong`
+                            : 'Đã hoàn tất'}
+                    </div>
+                  </div>
+                </div>
+              </button>
             </div>
           </Section>
 
-          {(pendingCount > 0 || toReview.length > 0 || priceToReview.length > 0 || reviewTasks.length > 0 || unassigned > 0 || priceUnassigned > 0) && (
+          {(pendingCount > 0 || toReview.length > 0 || priceToReview.length > 0 || invToReview.length > 0 || reviewTasks.length > 0 || unassigned > 0 || priceUnassigned > 0) && (
             <Section title="Chờ bạn xử lý">
               <Group cards>
                 {pendingCount > 0 && <Cell icon="personPlus" iconColor="blue" title="Duyệt nhân sự" sub="Đăng ký mới, chuyển kho, xin nghỉ" detail={pendingCount} chevron onClick={() => goTab('people')} />}
@@ -300,6 +341,17 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
                     detail={priceToReview.length}
                     chevron
                     onClick={() => nav.push(<ReportDetailScreen id={(priceRetaken[0] || priceToReview[0]).report!.id} />)}
+                  />
+                )}
+                {invToReview.length > 0 && (
+                  <Cell
+                    icon="box"
+                    iconColor="orange"
+                    title="Duyệt báo cáo Kiểm kê"
+                    sub={invKpi.retaken ? `${invKpi.retaken} khu vực đã cập nhật lại` : undefined}
+                    detail={invToReview.length}
+                    chevron
+                    onClick={() => nav.push(<InventoryReportDetailScreen id={invToReview[0].report!.id} />)}
                   />
                 )}
                 {reviewTasks.length > 0 && <Cell icon="shieldCheck" iconColor="indigo" title="Duyệt việc đã hoàn tất" detail={reviewTasks.length} chevron onClick={() => nav.push(<TaskDetailScreen id={reviewTasks[0].id} />)} />}

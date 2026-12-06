@@ -619,3 +619,78 @@ export interface PrintJob {
   printedAt?: number;
   enc?: Sealed;
 }
+
+// ---------------- Kiểm kê (theo từng đợt) ----------------
+/** Khu vực kiểm kê mẫu của kho (hỗ trợ nhiều người phụ trách làm chung) */
+export interface InventoryArea {
+  id: string;
+  storeCode: string;
+  name: string;
+  ownerUids: string[];
+  order: number;
+  active: boolean;
+  createdAt: number;
+}
+
+export interface InventorySessionArea {
+  id: string;
+  name: string;
+  ownerUids: string[];
+}
+
+/** Một đợt kiểm kê (quản lý mở khi có lịch kiểm kê định kỳ tuần/tháng/đột xuất) */
+export interface InventorySession {
+  id: string;
+  storeCode: string;
+  title: string;
+  note?: string;
+  dueAt?: number | null;
+  areas: InventorySessionArea[];
+  status: 'open' | 'closed';
+  createdBy: string;
+  createdByName: string;
+  createdAt: number;
+  updatedAt?: number;
+  closedAt?: number | null;
+  closedByName?: string | null;
+}
+
+/** Ảnh chụp sản phẩm phát sinh kèm ghi chú (đã in khung ghi chú lên ảnh để quản lý xem và tải về) */
+export interface InventoryIssuePhoto extends Photo {
+  note: string;
+}
+
+/** Báo cáo kiểm kê của 1 khu vực trong 1 đợt: inventoryReports/{sessionId}_{areaId} */
+export interface InventoryReport {
+  id: string; // `${sessionId}_${areaId}`
+  storeCode: string;
+  sessionId: string;
+  areaId: string;
+  areaName: string;
+  uid: string;
+  userName: string;
+  contributors?: { uid: string; name: string; at: number }[];
+  /** Ảnh báo cáo chọn từ bộ sưu tập (không chụp trực tiếp) */
+  photos: Photo[];
+  /** Số lượng sản phẩm dư */
+  surplus: number;
+  /** Số lượng sản phẩm thiếu */
+  shortage: number;
+  /** Nội dung chưa xử lý và danh sách sản phẩm cần xử lý */
+  note: string;
+  /** true = Hoàn tất (đã kiểm tra lại các SP dư, thiếu), false = Chưa hoàn tất */
+  completed: boolean;
+  /** Ảnh chụp sản phẩm phát sinh + note ghi chú in sẵn trên ảnh */
+  issuePhotos: InventoryIssuePhoto[];
+  submittedAt: number;
+  updatedAt: number;
+  attempt: number;
+  review?: {
+    result: ReviewResult;
+    note?: string;
+    by: string;
+    byName: string;
+    at: number;
+  } | null;
+  previousReview?: InventoryReport['review'];
+}

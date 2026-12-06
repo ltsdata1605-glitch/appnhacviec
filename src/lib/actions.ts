@@ -6,6 +6,7 @@ import { defaultStore, ROLE_LABEL } from './constants';
 import { groupOf } from './tasks';
 import { extractMentions } from './mentions';
 import { areaKind, REPORT_META, reportId, reportKindOf } from './reports';
+import { inventoryReportId } from './inventory';
 import { contribOf, sumAggs } from './sales';
 import { firstRepeatAt, isTarget, itemsOf, markNudged } from './rollcall';
 import { fmt } from './money';
@@ -36,6 +37,11 @@ import type {
   UserProfile,
   SalesReport,
   SalesAgg,
+  InventoryArea,
+  InventoryIssuePhoto,
+  InventoryReport,
+  InventorySession,
+  InventorySessionArea,
 } from './types';
 
 export interface Actor {
@@ -1029,4 +1035,162 @@ export async function aggregateSalesLocal(storeCode: string, uid: string, date: 
   const months = await api().query<SalesAgg>('salesMonthly', [['storeCode', '==', storeCode], ['ym', '==', ym]]);
   const sorted = [...months].sort((a, b) => b.rev100 - a.rev100);
   await api().set('salesRanks', `${storeCode}_${ym}`, { storeCode, ym, ranks: Object.fromEntries(sorted.map((m, i) => [m.uid!, i + 1])), total: sorted.length, updatedAt: t });
+}
+
+// ---------------- Kiểm kê (theo từng đợt) ----------------
+export async function saveInventoryArea(area: Partial<InventoryArea> & { storeCode: string }) {
+  if (area.id) {
+    const { id, ...patch } = area;
+    await api().update('inventoryAreas', id, patch as Record<string, unknown>);
+    return id;
+  }
+  const id = api().newId();
+  await api().set('inventoryAreas', id, { active: true, order: 999, ownerUids: [], createdAt: now(), ...area, id });
+  return id;
+}
+
+export async function deleteInventoryArea(id: string) {
+  await api().remove('inventoryAreas', id);
+}
+
+export async function createInventorySession(
+  input: { storeCode: string; title: string; note?: string; dueAt?: number | null; areas: InventorySessionArea[] },
+  by: Actor,
+) {
+  const id = api().newId();
+  const t = now();
+  const data: InventorySession = {
+    id,
+    storeCode: input.storeCode,
+    title: input.title.trim(),
+    note: input.note?.trim() || '',
+    dueAt: input.dueAt || null,
+    areas: input.areas,
+    status: 'open',
+    createdBy: by.uid,
+    createdByName: by.name,
+    createdAt: t,
+    updatedAt: t,
+  };
+  const targets = [...new Set(input.areas.flatMap((a) => a.ownerUids).filter(Boolean))];
+  const due = input.dueAt ? ` · Hạn ${dueText(input.dueAt)}` : '';
+  await batchAll([
+    { type: 'set', col: 'inventorySessions', id, data: data as unknown as Record<string, unknown> },
+    ...notifyOps(targets, input.storeCode, by, {
+      title: `Đợt kiểm kê mới · ${data.title}`,
+      body: `${by.name} vừa mở đợt kiểm kê (${input.areas.length} khu vực)${due}.`,
+      link: `inventory-session:${id}`,
+      level: 'high',
+    }),
+  ]);
+  return id;
+}
+
+export async function updateInventorySession(id: string, patch: Partial<InventorySession>) {
+  await api().update('inventorySessions', id, { ...patch, updatedAt: now() } as Record<string, unknown>);
+}
+
+export async function closeInventorySession(session: InventorySession, by: Actor, closed: boolean) {
+  await api().update('inventorySessions', session.id, {
+    status: closed ? 'closed' : 'open',
+    closedAt: closed ? now() : null,
+    closedByName: closed ? by.name : null,
+    updatedAt: now(),
+  });
+}
+
+export async function deleteInventorySession(id: string) {
+  await api().remove('inventorySessions', id);
+}
+
+export async function submitInventoryReport(params: {
+  storeCode: string;
+  session: InventorySession;
+  area: InventorySessionArea;
+  by: Actor;
+  photos: Photo[];
+  surplus: number;
+  shortage: number;
+  note: string;
+  completed: boolean;
+  issuePhotos: InventoryIssuePhoto[];
+  existing?: InventoryReport | null;
+  mentions?: string[];
+  reviewers?: string[];
+}) {
+  const id = inventoryReportId(params.session.id, params.area.id);
+  const t = now();
+  const prevContributors = params.existing?.contributors || [];
+  const contributors = [...prevContributors.filter((c) => c.uid !== params.by.uid), { uid: params.by.uid, name: params.by.name, at: t }].slice(-20);
+  const wasFailed = params.existing?.review?.result === 'fail';
+  const data: InventoryReport = {
+    id,
+    storeCode: params.storeCode,
+    sessionId: params.session.id,
+    areaId: params.area.id,
+    areaName: params.area.name,
+    uid: params.by.uid,
+    userName: params.by.name,
+    contributors,
+    photos: params.photos,
+    surplus: Math.max(0, Math.round(params.surplus || 0)),
+    shortage: Math.max(0, Math.round(params.shortage || 0)),
+    note: params.note.trim(),
+    completed: params.completed,
+    issuePhotos: params.issuePhotos,
+    submittedAt: params.existing?.submittedAt || t,
+    updatedAt: t,
+    attempt: (params.existing?.attempt || 0) + 1,
+    review: null,
+    ...(wasFailed && params.existing?.review ? { previousReview: params.existing.review } : params.existing?.previousReview ? { previousReview: params.existing.previousReview } : {}),
+  };
+
+  // Thông báo cho quản lý / người chấm khi: nhân viên hoàn tất hoặc cập nhật lại báo cáo bị yêu cầu làm lại
+  const notifyManagers = params.completed || wasFailed;
+  const managerTargets = notifyManagers
+    ? [...new Set([params.existing?.review?.by || '', ...(params.reviewers || [])].filter((u) => u && u !== params.by.uid))]
+    : [];
+  const mentionTargets = (params.mentions || []).filter((u) => !managerTargets.includes(u));
+  const diffTxt = [data.surplus ? `Dư ${data.surplus}` : '', data.shortage ? `Thiếu ${data.shortage}` : ''].filter(Boolean).join(' · ') || 'Không lệch';
+
+  await batchAll(
+    [
+      { type: 'set', col: 'inventoryReports', id, data: data as unknown as Record<string, unknown> },
+      ...(managerTargets.length
+        ? notifyOps(managerTargets, params.storeCode, params.by, {
+            title: wasFailed ? `Đã cập nhật Kiểm kê · ${params.area.name}` : `Kiểm kê hoàn tất · ${params.area.name}`,
+            body: `${params.by.name} (${params.session.title}) · ${diffTxt}. Chạm để kiểm tra và duyệt.`,
+            link: `inventory-report:${id}`,
+            level: 'high',
+          })
+        : []),
+      ...(mentionTargets.length && data.note
+        ? notifyOps(mentionTargets, params.storeCode, params.by, mentionMsg(params.by, `kiểm kê ${params.area.name}`, data.note, `inventory-report:${id}`))
+        : []),
+    ],
+    `inv:${id}:${data.attempt}:${sig([data.surplus, data.shortage, data.completed, data.note, data.photos.length, data.issuePhotos.length])}`,
+  );
+  return id;
+}
+
+export async function reviewInventoryReport(
+  rep: InventoryReport,
+  session: InventorySession | undefined,
+  by: Actor,
+  result: 'pass' | 'fail',
+  note: string,
+) {
+  await api().update('inventoryReports', rep.id, {
+    review: { result, note: note.trim(), by: by.uid, byName: by.name, at: now() },
+  });
+  const area = session?.areas.find((a) => a.id === rep.areaId);
+  const targets = [...new Set([rep.uid, ...(area?.ownerUids || [])].filter((u) => u && u !== by.uid))];
+  if (targets.length) {
+    await notify(targets, rep.storeCode, by, {
+      title: result === 'pass' ? `Đã duyệt Kiểm kê · ${rep.areaName}` : `Kiểm kê cần kiểm tra lại · ${rep.areaName}`,
+      body: result === 'pass' ? `${by.name} đã duyệt báo cáo kiểm kê khu vực ${rep.areaName}.` : `${by.name}: ${note.trim() || 'Vui lòng kiểm tra và cập nhật lại.'}`,
+      link: `inventory-report:${rep.id}`,
+      level: result === 'fail' ? 'high' : 'normal',
+    });
+  }
 }

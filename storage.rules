@@ -68,5 +68,12 @@ service firebase.storage {
       allow create: if isManagerOf(store) && jpeg(4);
       allow delete: if isManagerOf(store);
     }
+
+    // Ảnh kiểm kê (bộ sưu tập & sản phẩm phát sinh): inventory/{kho}/{đợt}/{khu vực}/{uid}/{tệp}
+    match /inventory/{store}/{session}/{area}/{uid}/{file} {
+      allow read: if inStore(store);
+      allow create: if request.auth.uid == uid && inStore(store) && jpeg(6);
+      allow delete: if isManagerOf(store) || request.auth.uid == uid;
+    }
   }
 }

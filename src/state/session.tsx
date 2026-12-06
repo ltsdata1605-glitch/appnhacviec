@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, type Where } from '../lib/backend';
 import { addDays, now, syncServerTime, vnDate } from '../lib/time';
-import type { AppNotification, Area, AuthUser, Leave, Permissions, Post, Report, Rollcall, RollcallProgress, Store, Task, UserProfile } from '../lib/types';
+import type { AppNotification, Area, AuthUser, InventoryArea, InventoryReport, InventorySession, Leave, Permissions, Post, Report, Rollcall, RollcallProgress, Store, Task, UserProfile } from '../lib/types';
 
 export interface Session {
   ready: boolean;
@@ -263,6 +263,9 @@ export interface StoreData {
   rollcalls: Rollcall[];
   /** Tiến độ điểm danh của chính mình, theo id điểm danh */
   rcMine: Record<string, RollcallProgress>;
+  inventoryAreas: InventoryArea[];
+  inventorySessions: InventorySession[];
+  inventoryReports: InventoryReport[];
   notifications: AppNotification[];
   loading: boolean;
   byUid: (uid?: string | null) => UserProfile | undefined;
@@ -300,6 +303,9 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
   const posts = useWatch<Post>('posts', code ? [['storeCode', '==', code]] : null);
   const rollcalls = useWatch<Rollcall>('rollcalls', code ? [['storeCode', '==', code], ['createdAt', '>=', since - 15 * 86400000]] : null);
   const rcMine = useWatch<RollcallProgress>('rollcallProgress', code && uid ? [['storeCode', '==', code], ['uid', '==', uid], ['rcCreatedAt', '>=', since - 15 * 86400000]] : null, [uid]);
+  const invAreas = useWatch<InventoryArea>('inventoryAreas', code ? [['storeCode', '==', code]] : null);
+  const invSessions = useWatch<InventorySession>('inventorySessions', code ? [['storeCode', '==', code], ['createdAt', '>=', since - 45 * 86400000]] : null);
+  const invReports = useWatch<InventoryReport>('inventoryReports', code ? [['storeCode', '==', code], ['updatedAt', '>=', since - 45 * 86400000]] : null);
   const notifications = useWatch<AppNotification>('notifications', uid ? [['uid', '==', uid], ['createdAt', '>=', notifSince]] : null, [uid]);
 
   const value = useMemo<StoreData>(() => {
@@ -319,6 +325,9 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
       posts: posts.data,
       rollcalls: rollcalls.data,
       rcMine: Object.fromEntries(rcMine.data.map((p) => [p.rollcallId, p])),
+      inventoryAreas: [...invAreas.data].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt),
+      inventorySessions: [...invSessions.data].sort((a, b) => b.createdAt - a.createdAt),
+      inventoryReports: invReports.data,
       notifications: notifications.data.sort((a, b) => b.createdAt - a.createdAt),
       // Đang tải lần đầu: hiện khung chờ thay cho "không có dữ liệu"
       loading:
@@ -331,7 +340,7 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
       byUid: (id) => (id ? map.get(id) : undefined),
       nameOf: (id) => (id ? map.get(id)?.fullName || 'Không rõ' : ''),
     };
-  }, [members, transfers, areas, leaves, allTasks, sharedTasks, myTasks, createdTasks, allReports, myReports, posts, rollcalls, rcMine, notifications, s.isManager, reviewer, code]);
+  }, [members, transfers, areas, leaves, allTasks, sharedTasks, myTasks, createdTasks, allReports, myReports, posts, rollcalls, rcMine, invAreas, invSessions, invReports, notifications, s.isManager, reviewer, code]);
 
   return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;
 }

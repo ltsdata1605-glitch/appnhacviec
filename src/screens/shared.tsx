@@ -11,6 +11,7 @@ import { TASK_STATE_META, taskState, targetLabel, myDone, isActor, isScheduled, 
 import { dm, dueLabel, vnTime } from '../lib/time';
 import { api } from '../lib/backend';
 import { leftFor, todayBoard } from '../lib/reports';
+import { isInventoryPending, isInventoryToReview, sessionBoard } from '../lib/inventory';
 import { actorOf, completeTask, reopenTask } from '../lib/actions';
 import type { ReportKind, Task, UserProfile } from '../lib/types';
 
@@ -39,6 +40,26 @@ export function useReportsBadge(kind: ReportKind = '8nttt'): number {
     const mine = board.filter((x) => leftFor(x, me.uid)).length;
     return s.isManager ? board.filter((x) => x.report && !x.report.review && x.report.uid !== me.uid).length + mine : mine;
   }, [d.areas, d.reports, d.leaves, s.store, s.isManager, me, kind]);
+}
+
+/** Số trên nút Kiểm kê: khu vực kiểm kê đang mở của tôi chưa hoàn tất; quản lý cộng thêm báo cáo chờ duyệt */
+export function useInventoryBadge(): number {
+  const s = useSession();
+  const d = useStoreData();
+  const me = s.profile;
+  return useMemo(() => {
+    if (!me) return 0;
+    let mine = 0;
+    let toReview = 0;
+    for (const ses of d.inventorySessions) {
+      if (ses.status !== 'open') continue;
+      for (const row of sessionBoard(ses, d.inventoryReports)) {
+        if (row.area.ownerUids.includes(me.uid) && isInventoryPending(row.report)) mine++;
+        if (s.can('review') && isInventoryToReview(row.report)) toReview++;
+      }
+    }
+    return s.isManager ? mine + toReview : mine;
+  }, [d.inventorySessions, d.inventoryReports, s, me]);
 }
 
 export function isStandalone(): boolean {

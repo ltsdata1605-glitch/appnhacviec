@@ -24,10 +24,13 @@ import { SalesDetailScreen, SalesScreen } from './screens/sales/Sales';
 import { PeopleScreen } from './screens/people/People';
 import { PersonDetailScreen } from './screens/people/PersonDetail';
 import { AreasScreen } from './screens/people/Areas';
+import { InventoryHomeScreen, InventorySessionScreen } from './screens/inventory/InventoryHome';
+import { InventoryReportDetailScreen } from './screens/inventory/InventoryReportDetail';
+import { InventoryAreasScreen } from './screens/inventory/InventoryAreas';
 import { isOpen, forMe } from './lib/tasks';
 import { vnDate } from './lib/time';
 import { myPendingRollcalls } from './lib/rollcall';
-import { LinkCtx, setLinkHandler, useReportsBadge } from './screens/shared';
+import { LinkCtx, setLinkHandler, useInventoryBadge, useReportsBadge } from './screens/shared';
 import { NotificationCenter } from './screens/notify/Notifications';
 
 type TabKey = 'home' | 'tasks' | 'sales' | 'library' | 'people';
@@ -141,27 +144,28 @@ function Main() {
 
   // Số đếm trên tab
   const me = s.profile;
-  // Báo cáo 8NTTT & Thay giá (nút nhanh ở trang chủ): báo cáo chờ chấm + khu vực của tôi chưa chụp
+  // Báo cáo 8NTTT, Thay giá & Kiểm kê (nút nhanh ở trang chủ)
   const reportsBadge = useReportsBadge('8nttt');
   const priceBadge = useReportsBadge('price');
+  const invBadge = useInventoryBadge();
   const badges = useMemo(() => {
     const b: Partial<Record<TabKey, number>> = {};
     if (!me) return b;
     const mine = d.tasks.filter((t) => forMe(t, me, d.active) && isOpen(t, me.uid) && (!t.dueAt || vnDate(t.dueAt) <= vnDate()));
     b.tasks = mine.length + (manager ? d.tasks.filter((t) => t.status === 'pending_review').length : 0);
     b.library = d.posts.filter((p) => p.requireAck && (!p.acks?.[me.uid] || p.acks[me.uid].v < p.version)).length;
-    // Trang chủ: điểm danh chưa làm + báo cáo 8NTTT & Thay giá cần làm
-    b.home = myPendingRollcalls(d.rollcalls, me, d.rcMine).length + reportsBadge + priceBadge || undefined;
+    // Trang chủ: điểm danh chưa làm + báo cáo 8NTTT, Thay giá & Kiểm kê cần làm
+    b.home = myPendingRollcalls(d.rollcalls, me, d.rcMine).length + reportsBadge + priceBadge + invBadge || undefined;
     if (manager) b.people = d.pending.length + d.transfersIn.length + d.leaves.filter((l) => l.status === 'pending').length;
     return b;
-  }, [d, me, manager, reportsBadge, priceBadge]);
+  }, [d, me, manager, reportsBadge, priceBadge, invBadge]);
 
   // Số trên icon app (iOS 16.4+ khi đã thêm vào MH chính)
   useEffect(() => {
-    const n = (badges.tasks || 0) + (manager ? 0 : reportsBadge + priceBadge);
+    const n = (badges.tasks || 0) + (manager ? 0 : reportsBadge + priceBadge + invBadge);
     const nav = navigator as Navigator & { setAppBadge?: (n: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
     if (nav.setAppBadge) (n ? nav.setAppBadge(n) : nav.clearAppBadge?.())?.catch(() => {});
-  }, [badges, manager, reportsBadge, priceBadge]);
+  }, [badges, manager, reportsBadge, priceBadge, invBadge]);
 
   const openLink = useCallback(
     (link: string) => {
@@ -189,6 +193,10 @@ function Main() {
       else if (kind === 'tasks') go('tasks');
       else if (kind === 'reports') go('home', <ReportsScreen kind="8nttt" />);
       else if (kind === 'price-reports') go('home', <ReportsScreen kind="price" />);
+      else if (kind === 'inventory-report' && id) go('home', <InventoryReportDetailScreen id={id} />);
+      else if (kind === 'inventory-session' && id) go('home', <InventorySessionScreen id={id} />);
+      else if (kind === 'inventory-areas' && manager) go('home', <InventoryAreasScreen />);
+      else if (kind === 'inventory') go('home', <InventoryHomeScreen />);
       else if (kind === 'sales') go('sales');
       else go('home');
     },
