@@ -5,6 +5,7 @@ import './styles/glass.css';
 import { App } from './App';
 import { installViewportHeal } from './lib/viewportHeal';
 import { installAutoUpdate } from './lib/autoUpdate';
+import { installDebugProbe } from './lib/debugProbe';
 
 // Luôn mở app trên cùng tên miền với trang đăng nhập Google (authDomain).
 // iPhone chặn cookie giữa hai tên miền khác nhau, nên mở bằng *.web.app sẽ tự chuyển sang *.firebaseapp.com.
@@ -14,6 +15,7 @@ if (import.meta.env.PROD && authDomain && location.hostname.endsWith('.web.app')
 }
 
 installViewportHeal();
+installDebugProbe();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
