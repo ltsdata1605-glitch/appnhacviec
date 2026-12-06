@@ -5,7 +5,7 @@ import { capitalizeCode, collapse, storeCodeOf, titleCase } from './text';
 import { defaultStore, ROLE_LABEL } from './constants';
 import { groupOf } from './tasks';
 import { extractMentions } from './mentions';
-import { reportId } from './reports';
+import { areaKind, REPORT_META, reportId, reportKindOf } from './reports';
 import { contribOf, sumAggs } from './sales';
 import { firstRepeatAt, isTarget, itemsOf, markNudged } from './rollcall';
 import { fmt } from './money';
@@ -500,7 +500,7 @@ export async function deleteTemplate(id: string) {
   await api().remove('taskTemplates', id);
 }
 
-// ---------------- Báo cáo 8NTTT ----------------
+// ---------------- Báo cáo 8NTTT & Thay giá ----------------
 export async function submitReport(params: {
   storeCode: string;
   area: Area;
@@ -516,8 +516,11 @@ export async function submitReport(params: {
   const date = vnDate();
   const id = reportId(params.storeCode, date, params.area.id);
   const t = now();
+  const kind = areaKind(params.area);
+  const meta = REPORT_META[kind];
   const data: Partial<Report> = {
     storeCode: params.storeCode,
+    kind,
     date,
     areaId: params.area.id,
     areaName: params.area.name,
@@ -541,7 +544,7 @@ export async function submitReport(params: {
   await batchAll(
     [
       { type: 'set', col: 'reports', id, data: data as Record<string, unknown> },
-      ...(params.mentions?.length && note ? notifyOps(params.mentions, params.storeCode, params.by, mentionMsg(params.by, `báo cáo 8NTTT ${params.area.name}`, note, 'reports')) : []),
+      ...(params.mentions?.length && note ? notifyOps(params.mentions, params.storeCode, params.by, mentionMsg(params.by, `báo cáo ${meta.name} ${params.area.name}`, note, meta.link)) : []),
     ],
     // bấm gửi lại khi mạng chậm: chờ tiếp lượt trước, không gửi trùng
     `report:${id}:${data.attempt}:${sig([params.photos, params.checks, note])}`,
@@ -549,11 +552,12 @@ export async function submitReport(params: {
   return id;
 }
 
-export async function reviewReport(rep: Report, by: Actor, result: 'pass' | 'fail', failed: number[], note: string) {
+export async function reviewReport(rep: Report, by: Actor, result: 'pass' | 'fail', failed: number[], note: string, areas?: Area[]) {
   await api().update('reports', rep.id, { review: { result, failed, note: note.trim(), by: by.uid, byName: by.name, at: now() } });
   if (result === 'fail') {
+    const meta = REPORT_META[reportKindOf(rep, areas)];
     await notify([rep.uid], rep.storeCode, by, {
-      title: 'Báo cáo 8NTTT chưa đạt',
+      title: `Báo cáo ${meta.name} chưa đạt`,
       body: `${rep.areaName}: ${note.trim() || 'Vui lòng chụp lại'}`,
       link: `report:${rep.id}`,
       level: 'high',
@@ -600,7 +604,7 @@ export async function saveArea(area: Partial<Area> & { storeCode: string }) {
   }
   const id = api().newId();
   const t = now();
-  await api().set('areas', id, { active: true, order: 999, criteria: [], ownerUid: null, ownerSince: null, backupUid: null, createdAt: t, createdDate: vnDate(t), ...area, id });
+  await api().set('areas', id, { kind: '8nttt', active: true, order: 999, criteria: [], ownerUid: null, ownerSince: null, backupUid: null, createdAt: t, createdDate: vnDate(t), ...area, id });
   return id;
 }
 
@@ -622,13 +626,13 @@ export async function decideLeave(l: Leave, by: Actor, ok: boolean) {
   if (ok) await notifySubstitute(l, by);
 }
 
-/** Báo người được chọn làm báo cáo 8NTTT thay trong ngày nghỉ */
+/** Báo người được chọn làm báo cáo thay trong ngày nghỉ */
 async function notifySubstitute(l: Omit<Leave, 'id' | 'createdAt'>, by: Actor) {
   if (!l.substituteUid || l.substituteUid === l.uid) return;
   await notify([l.substituteUid], l.storeCode, by, {
-    title: 'Báo cáo 8NTTT thay',
-    body: `Bạn làm báo cáo 8NTTT thay ${l.userName} ngày ${l.date.split('-').reverse().join('/')}.`,
-    link: 'reports',
+    title: 'Báo cáo thay trong ngày nghỉ',
+    body: `Bạn làm báo cáo thay ${l.userName} ngày ${l.date.split('-').reverse().join('/')}.`,
+    link: 'home',
     level: 'high',
   });
 }

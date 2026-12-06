@@ -1,6 +1,88 @@
-// Tính trạng thái báo cáo 8NTTT và thống kê chuyên cần.
+// Tính trạng thái báo cáo (8NTTT & Thay giá) và thống kê chuyên cần.
 import { hmToMinutes, now, vnAt, vnDate, vnMinutesOfDay, daysInRange } from './time';
-import type { Area, Leave, Report, Store, UserProfile } from './types';
+import type { Area, Leave, Report, ReportKind, Store, UserProfile } from './types';
+
+export const DEFAULT_PRICE_DEADLINE = '09:00';
+export const DEFAULT_PRICE_REMINDERS = ['08:00', '08:30'];
+
+export function areaKind(a?: Pick<Area, 'kind'> | null): ReportKind {
+  return a?.kind === 'price' ? 'price' : '8nttt';
+}
+
+export function reportKindOf(r?: Pick<Report, 'kind' | 'areaId'> | null, areas?: Area[]): ReportKind {
+  if (r?.kind === 'price' || r?.kind === '8nttt') return r.kind;
+  if (r?.areaId && areas) {
+    const a = areas.find((x) => x.id === r.areaId);
+    if (a) return areaKind(a);
+  }
+  return '8nttt';
+}
+
+export function areasOfKind(areas: Area[], kind: ReportKind): Area[] {
+  return areas.filter((a) => areaKind(a) === kind);
+}
+
+export function reportsOfKind(reports: Report[], areas: Area[], kind: ReportKind): Report[] {
+  return reports.filter((r) => reportKindOf(r, areas) === kind);
+}
+
+export function deadlineOf(store: Pick<Store, 'deadline' | 'priceDeadline'> | null | undefined, kind: ReportKind = '8nttt'): string {
+  return kind === 'price' ? store?.priceDeadline || DEFAULT_PRICE_DEADLINE : store?.deadline || '21:00';
+}
+
+export function reminderTimesOf(store: Pick<Store, 'reminderTimes' | 'priceReminderTimes'> | null | undefined, kind: ReportKind = '8nttt'): string[] {
+  return kind === 'price' ? store?.priceReminderTimes ?? DEFAULT_PRICE_REMINDERS : store?.reminderTimes ?? ['17:00', '20:00'];
+}
+
+export function minPhotosOf(store: Pick<Store, 'minPhotos' | 'priceMinPhotos'> | null | undefined, kind: ReportKind = '8nttt'): number {
+  return kind === 'price' ? store?.priceMinPhotos || store?.minPhotos || 2 : store?.minPhotos || 2;
+}
+
+export function reportMonthId(storeCode: string, ym: string, kind: ReportKind = '8nttt'): string {
+  return kind === 'price' ? `${storeCode}_price_${ym}` : `${storeCode}_${ym}`;
+}
+
+export function reportMonthMetaId(storeCode: string, kind: ReportKind = '8nttt'): string {
+  return kind === 'price' ? `${storeCode}_price_meta` : `${storeCode}_meta`;
+}
+
+export const REPORT_META: Record<
+  ReportKind,
+  {
+    name: string;
+    reportsTitle: string;
+    areasTitle: string;
+    link: string;
+    areasLink: string;
+    icon: 'camera' | 'tag';
+    color: string;
+    filePrefix: string;
+    reportHeader: string;
+  }
+> = {
+  '8nttt': {
+    name: '8NTTT',
+    reportsTitle: 'Báo cáo 8NTTT',
+    areasTitle: 'Khu vực 8NTTT',
+    link: 'reports',
+    areasLink: 'areas',
+    icon: 'camera',
+    color: 'red',
+    filePrefix: 'danh-gia-8nttt',
+    reportHeader: 'ĐÁNH GIÁ BÁO CÁO 8NTTT',
+  },
+  price: {
+    name: 'Thay giá',
+    reportsTitle: 'Báo cáo Thay giá',
+    areasTitle: 'Khu vực Thay giá',
+    link: 'price-reports',
+    areasLink: 'price-areas',
+    icon: 'tag',
+    color: 'teal',
+    filePrefix: 'danh-gia-thay-gia',
+    reportHeader: 'ĐÁNH GIÁ BÁO CÁO THAY GIÁ',
+  },
+};
 
 export type DayStatus =
   | 'ontime' // đã nộp đúng giờ
@@ -48,7 +130,8 @@ export function responsibleFor(area: Area, date: string, leaves: Leave[]): strin
 }
 
 export function dayStatus(area: Area, date: string, report: Report | undefined, store: Store, leaves: Leave[]): DayStatus {
-  if (report) return isLate(report, store.deadline) ? 'late' : 'ontime';
+  const deadline = deadlineOf(store, areaKind(area));
+  if (report) return isLate(report, deadline) ? 'late' : 'ontime';
   const today = vnDate();
   if (date > today) return 'none';
   const resp = responsibleFor(area, date, leaves);
@@ -56,12 +139,12 @@ export function dayStatus(area: Area, date: string, report: Report | undefined, 
     const ownerOff = area.ownerUid && onLeave(leaves, area.ownerUid, date);
     return ownerOff ? 'leave' : 'none';
   }
-  if (date === today) return vnMinutesOfDay() >= hmToMinutes(store.deadline) ? 'overdue' : 'pending';
+  if (date === today) return vnMinutesOfDay() >= hmToMinutes(deadline) ? 'overdue' : 'pending';
   return 'missing';
 }
 
-export function minutesToDeadline(store: Store): number {
-  return hmToMinutes(store.deadline) - vnMinutesOfDay();
+export function minutesToDeadline(store: Store, kind: ReportKind = '8nttt'): number {
+  return hmToMinutes(deadlineOf(store, kind)) - vnMinutesOfDay();
 }
 
 export function reportIndex(reports: Report[]): Map<string, Report> {
@@ -97,11 +180,11 @@ export function failReason(r: Report): string {
   return n ? `${n} tiêu chí chưa đạt` : 'Chụp lại theo yêu cầu';
 }
 
-export function todayBoard(areas: Area[], reports: Report[], store: Store, leaves: Leave[]): AreaToday[] {
+export function todayBoard(areas: Area[], reports: Report[], store: Store, leaves: Leave[], kind: ReportKind = '8nttt'): AreaToday[] {
   const today = vnDate();
   const idx = reportIndex(reports);
   return areas
-    .filter((a) => a.active)
+    .filter((a) => a.active && areaKind(a) === kind)
     .sort((a, b) => a.order - b.order)
     .map((area) => {
       const report = idx.get(`${today}|${area.id}`);
@@ -151,10 +234,13 @@ export function personStats(
   leaves: Leave[],
   from: string,
   to: string,
+  kind: ReportKind = '8nttt',
 ): PersonStats[] {
   const today = vnDate();
   const end = to > today ? today : to;
   const days = from <= end ? daysInRange(from, end) : [];
+  const deadline = deadlineOf(store, kind);
+  const kindAreas = areasOfKind(areas, kind);
   const idx = reportIndex(reports);
   const map = new Map<string, PersonStats>();
   const get = (uid: string) => {
@@ -170,13 +256,13 @@ export function personStats(
   const rank: Record<DayStatus, number> = { missing: 6, overdue: 5, late: 4, pending: 3, ontime: 2, leave: 1, none: 0 };
 
   for (const date of days) {
-    for (const area of areas) {
+    for (const area of kindAreas) {
       if (!area.active && !idx.has(`${date}|${area.id}`)) continue;
       const rep = idx.get(`${date}|${area.id}`);
       if (rep) {
         const s = get(rep.uid);
         s.required++;
-        if (isLate(rep, store.deadline)) s.late++;
+        if (isLate(rep, deadline)) s.late++;
         else s.ontime++;
         if (rep.review?.result === 'fail') {
           s.failed++;
@@ -185,7 +271,7 @@ export function personStats(
         s.fails += failCount(rep);
         if (rep.review?.result === 'pass') s.passed++;
         else if (!rep.review) s.unreviewed++;
-        const st: DayStatus = isLate(rep, store.deadline) ? 'late' : 'ontime';
+        const st: DayStatus = isLate(rep, deadline) ? 'late' : 'ontime';
         if (!s.days[date] || rank[st] > rank[s.days[date]]) s.days[date] = st;
         continue;
       }

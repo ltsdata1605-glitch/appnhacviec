@@ -4,6 +4,7 @@
 export type Role = 'manager' | 'staff' | 'pg';
 export type UserStatus = 'pending' | 'active' | 'rejected' | 'disabled';
 export type Chain = 'TGDD' | 'DMX' | 'TOPZONE';
+export type ReportKind = '8nttt' | 'price';
 
 export interface Permissions {
   deputy?: boolean; // Nhân viên uỷ quyền: toàn quyền như quản lý của kho (trừ duyệt / sửa tài khoản quản lý)
@@ -56,6 +57,10 @@ export interface Store {
   quietStart: string;
   quietEnd: string;
   minPhotos: number;
+  // Cài đặt riêng cho báo cáo Thay giá (trống = dùng mặc định 09:00, nhắc 08:00 & 08:30, 2 ảnh)
+  priceDeadline?: string;
+  priceReminderTimes?: string[];
+  priceMinPhotos?: number;
   retentionDays: number;
   escalateMinutes: number;
   departments: string[];
@@ -67,6 +72,7 @@ export interface Store {
 export interface Area {
   id: string;
   storeCode: string;
+  kind?: ReportKind; // '8nttt' (mặc định nếu trống) hoặc 'price' (Thay giá)
   name: string;
   templateKey?: string; // khóa mẫu 8NTTT, ví dụ 'DMX:TIVI'
   criteria: string[];
@@ -108,6 +114,7 @@ export type ReviewResult = 'pass' | 'fail';
 export interface Report {
   id: string; // `${storeCode}_${date}_${areaId}`
   storeCode: string;
+  kind?: ReportKind; // '8nttt' (mặc định nếu trống) hoặc 'price' (Thay giá)
   date: string;
   areaId: string;
   areaName: string;

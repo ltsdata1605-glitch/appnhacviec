@@ -7,14 +7,14 @@ import { Avatar, Cell, Empty, Group, Section, Switch } from '../../ui/controls';
 import { PERMISSION_LABEL, ROLE_LABEL } from '../../lib/constants';
 import { dm, dmy, monthRange, vnDate } from '../../lib/time';
 import { inGroup } from '../../lib/tasks';
-import { personStats } from '../../lib/reports';
+import { areasOfKind, personStats } from '../../lib/reports';
 import { addLeave, approveTransfer, approveUser, decideLeave, deleteUserForever, disableUser, enableUser, rejectTransfer, rejectUser, saveArea, updateUser } from '../../lib/actions';
 import { roleLine, useActor } from '../shared';
 import { TaskEditor } from '../tasks/TaskEditor';
 import { PersonTasksScreen } from '../tasks/Workload';
 import { PersonReportsScreen } from '../reports/PersonReports';
 import { LeaveSheet } from './Leaves';
-import type { Permissions, Role } from '../../lib/types';
+import type { Permissions, ReportKind, Role } from '../../lib/types';
 
 export function PersonDetailScreen({ uid }: { uid: string }) {
   const s = useSession();
@@ -28,7 +28,12 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
   const stats = useMemo(() => {
     if (!u || !store) return null;
     const { from, to } = monthRange(ym);
-    return personStats([u], d.areas, d.reports, store, d.leaves, from, to).find((x) => x.uid === uid);
+    return personStats([u], d.areas, d.reports, store, d.leaves, from, to, '8nttt').find((x) => x.uid === uid);
+  }, [u, store, d.areas, d.reports, d.leaves, ym, uid]);
+  const priceStats = useMemo(() => {
+    if (!u || !store) return null;
+    const { from, to } = monthRange(ym);
+    return personStats([u], d.areas, d.reports, store, d.leaves, from, to, 'price').find((x) => x.uid === uid);
   }, [u, store, d.areas, d.reports, d.leaves, ym, uid]);
 
   if (!u) return <Page title="Nhân viên" large={false}><Empty icon="person" title="Không tìm thấy" /></Page>;
@@ -38,7 +43,8 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
   // Việc của nhóm người này, cộng việc người này đã hoàn tất thay nhóm khác
   const tasks = d.tasks.filter((t) => (inGroup(t, u) || t.completedBy === u.uid || !!t.completions?.[u.uid]) && t.createdAt >= Date.now() - 30 * 86400000);
   const tasksDone = tasks.filter((t) => t.status === 'done' || t.completions?.[u.uid]).length;
-  const areas = d.areas.filter((a) => a.ownerUid === u.uid || a.backupUid === u.uid);
+  const areas = areasOfKind(d.areas, '8nttt').filter((a) => a.ownerUid === u.uid || a.backupUid === u.uid);
+  const priceAreas = areasOfKind(d.areas, 'price').filter((a) => a.ownerUid === u.uid || a.backupUid === u.uid);
   const edit = async (field: 'fullName' | 'userCode' | 'brand' | 'position', label: string) => {
     const v = await ui.prompt(label, undefined, label, 'Lưu', (u[field] as string) || '');
     if (v !== null) await updateUser(u, actor, { [field]: v.trim() }, `Sửa ${label.toLowerCase()}`);
@@ -56,10 +62,15 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
     if (v) await updateUser(u, actor, { brand: v }, `Đổi hãng ${v}`);
   };
 
-  const assignArea = async () => {
+  const assignArea = async (kind: ReportKind) => {
+    const list = areasOfKind(d.areas, kind).filter((a) => a.active);
+    if (!list.length) {
+      ui.toast({ text: kind === 'price' ? 'Chưa có khu vực Thay giá nào' : 'Chưa có khu vực 8NTTT nào', icon: 'warning', color: 'orange' });
+      return;
+    }
     const v = await ui.actions(
-      d.areas.filter((a) => a.active).map((a) => ({ label: `${a.name}${a.ownerUid ? ` · ${d.nameOf(a.ownerUid)}` : ''}`, value: a.id, icon: a.ownerUid === u.uid ? 'check' : undefined })),
-      `Giao khu vực cho ${u.fullName}`,
+      list.map((a) => ({ label: `${a.name}${a.ownerUid ? ` · ${d.nameOf(a.ownerUid)}` : ''}`, value: a.id, icon: a.ownerUid === u.uid ? 'check' : undefined })),
+      `Giao khu vực ${kind === 'price' ? 'Thay giá' : '8NTTT'} cho ${u.fullName}`,
     );
     if (!v) return;
     await saveArea({ id: v, storeCode: u.storeCode, ownerUid: u.uid, ownerSince: vnDate() });
@@ -168,12 +179,22 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
         </Group>
       </Section>
 
-      <Section title="Khu vực 8NTTT" small action={manager && u.status === 'active' ? 'Phân công' : undefined} onAction={assignArea}>
+      <Section title="Khu vực 8NTTT" small action={manager && u.status === 'active' ? 'Phân công' : undefined} onAction={() => assignArea('8nttt')}>
         <Group>
           {areas.length ? (
             areas.map((a) => <Cell key={a.id} icon="grid" iconColor="teal" title={a.name} detail={a.ownerUid === u.uid ? 'Phụ trách' : 'Dự phòng'} />)
           ) : (
-            <Cell title={<span className="c2">Chưa phụ trách khu vực nào</span>} />
+            <Cell title={<span className="c2">Chưa phụ trách khu vực 8NTTT nào</span>} />
+          )}
+        </Group>
+      </Section>
+
+      <Section title="Khu vực Thay giá" small action={manager && u.status === 'active' ? 'Phân công' : undefined} onAction={() => assignArea('price')}>
+        <Group>
+          {priceAreas.length ? (
+            priceAreas.map((a) => <Cell key={a.id} icon="tag" iconColor="orange" title={a.name} detail={a.ownerUid === u.uid ? 'Phụ trách' : 'Dự phòng'} />)
+          ) : (
+            <Cell title={<span className="c2">Chưa phụ trách khu vực Thay giá nào</span>} />
           )}
         </Group>
       </Section>
@@ -181,8 +202,14 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
       {stats && (
         <Section title="Tháng này" small>
           <Group>
-            <Cell icon="camera" iconColor="green" title="Báo cáo đúng giờ" detail={`${stats.ontime}/${stats.required}`} chevron onClick={() => nav.push(<PersonReportsScreen uid={u.uid} ym={ym} />)} />
-            <Cell icon="warning" iconColor="red" title="Ngày không báo cáo" detail={stats.missingDays} />
+            <Cell icon="camera" iconColor="green" title="8NTTT đúng giờ" detail={`${stats.ontime}/${stats.required}`} chevron onClick={() => nav.push(<PersonReportsScreen uid={u.uid} ym={ym} kind="8nttt" />)} />
+            <Cell icon="warning" iconColor="red" title="Ngày thiếu 8NTTT" detail={stats.missingDays} />
+            {priceStats && (priceStats.required > 0 || priceAreas.length > 0) && (
+              <>
+                <Cell icon="tag" iconColor="teal" title="Thay giá đúng giờ" detail={`${priceStats.ontime}/${priceStats.required}`} chevron onClick={() => nav.push(<PersonReportsScreen uid={u.uid} ym={ym} kind="price" />)} />
+                <Cell icon="warning" iconColor="orange" title="Ngày thiếu Thay giá" detail={priceStats.missingDays} />
+              </>
+            )}
             <Cell icon="checklist" iconColor="blue" title="Việc hoàn tất (30 ngày)" detail={`${tasksDone}/${tasks.length}`} chevron={s.isManager} onClick={s.isManager ? () => nav.push(<PersonTasksScreen uid={u.uid} />) : undefined} />
           </Group>
         </Section>

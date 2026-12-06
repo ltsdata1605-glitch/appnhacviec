@@ -312,3 +312,20 @@ export const CHAIN_SHORT: Record<Chain, string> = { TGDD: 'TGDĐ', DMX: 'ĐMX', 
 export function findGroup(chain: Chain, key: string): CriteriaGroup | undefined {
   return CRITERIA[chain].find((g) => g.key === key);
 }
+
+/** Bộ tiêu chí gợi ý mặc định cho báo cáo Thay giá */
+export const PRICE_CRITERIA_DEFAULT: string[] = [
+  '100% sản phẩm trong khu vực đã được thay đúng bảng giá / tem giá mới theo hệ thống.',
+  'Bảng giá, bảng cấu hình in rõ ràng, không mờ, không rách, không cong vênh.',
+  'Đặt đúng vị trí sản phẩm tương ứng, không lệch model hoặc che màn hình.',
+  'Đã gỡ bỏ toàn bộ bảng giá, POSM chương trình khuyến mãi cũ hết hạn.',
+  'Giá khuyến mãi, trả góp, quà tặng (nếu có) khớp đúng thông tin đang áp dụng.',
+];
+
+/** Danh sách khu vực Thay giá gợi ý theo từng chuỗi (lọc các khu có sản phẩm trưng bày) */
+const PRICE_SKIP = new Set(['BAI_XE', 'TRONG_ST', 'THU_NGAN', 'WC', 'KHO', 'KET_NOI']);
+export function priceTemplatesFor(chain: Chain): CriteriaGroup[] {
+  return CRITERIA[chain]
+    .filter((g) => !PRICE_SKIP.has(g.key))
+    .map((g) => ({ key: `PRICE_${g.key}`, name: g.name, items: [...PRICE_CRITERIA_DEFAULT] }));
+}

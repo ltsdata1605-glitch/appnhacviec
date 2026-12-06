@@ -13,6 +13,7 @@ export interface StatsGroup extends StatTotals {
 }
 
 export interface StatsReport {
+  title?: string; // mặc định 'ĐÁNH GIÁ BÁO CÁO 8NTTT'
   storeName: string;
   period: string; // "Tuần 30/11 – 06/12/2026"
   note: string; // "Tính đến 05/12/2026" hoặc khoảng ngày
@@ -40,7 +41,7 @@ function issueLine(s: StatCounts): string {
 export function reportStatsText(r: StatsReport): string {
   const t = r.total;
   const L: string[] = [];
-  L.push('ĐÁNH GIÁ BÁO CÁO 8NTTT');
+  L.push(r.title || 'ĐÁNH GIÁ BÁO CÁO 8NTTT');
   L.push(`${r.period} (${r.note.charAt(0).toLowerCase()}${r.note.slice(1)})`);
   L.push(`${r.storeName} · ${r.scope} · ${t.people} người`);
   L.push('');
@@ -149,7 +150,7 @@ export async function reportStatsImage(r: StatsReport): Promise<Blob> {
   let y = 84;
   g.fillStyle = '#2a83e9';
   g.font = font(700, 26);
-  g.fillText('NHẮC VIỆC · ĐÁNH GIÁ BÁO CÁO 8NTTT', pad, y);
+  g.fillText(`NHẮC VIỆC · ${r.title || 'ĐÁNH GIÁ BÁO CÁO 8NTTT'}`, pad, y);
   y += 62;
   g.fillStyle = '#000';
   g.font = font(800, 48);

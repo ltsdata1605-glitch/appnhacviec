@@ -7,6 +7,7 @@ import { Avatar, Cell, Empty, Group, Pill, SearchBar, Section, SkeletonList } fr
 import { ROLE_LABEL } from '../../lib/constants';
 import { matches } from '../../lib/text';
 import { dm, relative } from '../../lib/time';
+import { areasOfKind } from '../../lib/reports';
 import { approveTransfer, approveUser, decideLeave, rejectTransfer, rejectUser } from '../../lib/actions';
 import { NavActions, roleLine, useActor } from '../shared';
 import { PersonDetailScreen } from './PersonDetail';
@@ -144,7 +145,8 @@ export function PeopleScreen() {
       {!q && s.isManager && (
         <Section>
           <Group>
-            <Cell icon="grid" iconColor="teal" title="Khu vực 8NTTT" detail={d.areas.filter((a) => a.active).length || undefined} chevron onClick={() => nav.push(<AreasScreen />)} />
+            <Cell icon="grid" iconColor="teal" title="Khu vực 8NTTT" detail={areasOfKind(d.areas, '8nttt').filter((a) => a.active).length || undefined} chevron onClick={() => nav.push(<AreasScreen kind="8nttt" />)} />
+            <Cell icon="tag" iconColor="orange" title="Khu vực Thay giá" detail={areasOfKind(d.areas, 'price').filter((a) => a.active).length || undefined} chevron onClick={() => nav.push(<AreasScreen kind="price" />)} />
             <Cell icon="calendar" iconColor="orange" title="Lịch nghỉ" chevron onClick={() => nav.push(<LeavesScreen />)} />
             <Cell icon="store" iconColor="blue" title="Cài đặt siêu thị" chevron onClick={() => nav.push(<StoreSettingsScreen />)} />
             <Cell icon="printer" iconColor="gray" title="Máy in phiếu" sub="In phiếu tài khoản cho khách" chevron onClick={() => nav.push(<PrintersScreen />)} />

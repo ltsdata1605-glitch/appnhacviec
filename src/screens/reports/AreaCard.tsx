@@ -1,7 +1,7 @@
 import { Icon } from '../../ui/Icon';
 import { Img, Pill } from '../../ui/controls';
 import { duration, now, vnAt, vnDate } from '../../lib/time';
-import { STATUS_META, failReason, type AreaToday } from '../../lib/reports';
+import { STATUS_META, areaKind, deadlineOf, failReason, type AreaToday } from '../../lib/reports';
 import { isVideo, mediaLabel } from '../../lib/media';
 import { useCapture } from './Capture';
 import type { Store } from '../../lib/types';
@@ -10,15 +10,17 @@ export function AreaCard({ item, store, onOpenReport }: { item: AreaToday; store
   const { open, element } = useCapture();
   const { area, status, report } = item;
   const meta = STATUS_META[status];
-  const deadlineMs = vnAt(vnDate(), store.deadline);
+  const deadline = deadlineOf(store, areaKind(area));
+  const deadlineMs = vnAt(vnDate(), deadline);
   const left = deadlineMs - now();
   const failed = report?.review?.result === 'fail';
   const color = failed ? 'red' : meta.color;
+  const isPrice = areaKind(area) === 'price';
   return (
     <div className="card">
       <div className="row gap12">
         <span className={`bg-${color === 'blue' ? 'blue' : color}`} style={{ width: 42, height: 42, borderRadius: 13, display: 'grid', placeItems: 'center', color: '#fff', flex: 'none' }}>
-          <Icon name={report ? (failed ? 'retake' : 'check') : 'camera'} size={22} stroke={2.1} />
+          <Icon name={report ? (failed ? 'retake' : 'check') : isPrice ? 'tag' : 'camera'} size={22} stroke={2.1} />
         </span>
         <div className="grow">
           <div className="t-headline">{area.name}</div>
@@ -28,7 +30,7 @@ export function AreaCard({ item, store, onOpenReport }: { item: AreaToday; store
                 ? `${report.review?.byName || 'Quản lý'} chấm Không đạt · cần chụp lại`
                 : `${mediaLabel(report.photos)} · ${report.review?.result === 'pass' ? 'Đã chấm Đạt' : 'Chờ quản lý chấm'}`
               : status === 'pending'
-                ? `Hạn ${store.deadline} · còn ${duration(left)}`
+                ? `Hạn ${deadline} · còn ${duration(left)}`
                 : `Quá giờ ${duration(-left)} · vẫn nộp được, tính trễ`}
           </div>
         </div>

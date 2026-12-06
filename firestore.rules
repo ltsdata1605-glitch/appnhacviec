@@ -49,7 +49,8 @@ service cloud.firestore {
       allow create, delete: if isAdmin();
       allow update: if isAdmin() || (isManagerOf(code) && changedOnly([
         'name', 'address', 'location', 'radius', 'deadline', 'reminderTimes', 'digestTime',
-        'quietStart', 'quietEnd', 'minPhotos', 'retentionDays', 'escalateMinutes', 'departments', 'brands', 'chain',
+        'quietStart', 'quietEnd', 'minPhotos', 'priceDeadline', 'priceReminderTimes', 'priceMinPhotos',
+        'retentionDays', 'escalateMinutes', 'departments', 'brands', 'chain',
         'salesCatalog'
       ]));
     }

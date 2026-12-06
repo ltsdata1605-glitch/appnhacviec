@@ -7,7 +7,34 @@ import { Avatar, Cell, Empty, Group, Img, Pill, Ring, SearchBar, Section, Segmen
 import { matches } from '../../lib/text';
 import { Icon } from '../../ui/Icon';
 import { addDays, dm, dmy, longDate, monthRange, vnAt, vnDate, vnTime, weekRange, weekdayName } from '../../lib/time';
-import { STATUS_META, todayBoard, personStats, ontimeRate, isDoneToday, isRedo, leftFor, failReason, failCount, sumStats, groupStats, byIssues, submittedOf, monthPeople, mergePersonStats, type AreaToday, type PersonStats, type StatTotals, type ReportMonth, type ReportMonthsMeta } from '../../lib/reports';
+import {
+  STATUS_META,
+  REPORT_META,
+  areasOfKind,
+  deadlineOf,
+  reportKindOf,
+  reportMonthId,
+  reportMonthMetaId,
+  todayBoard,
+  personStats,
+  ontimeRate,
+  isDoneToday,
+  isRedo,
+  leftFor,
+  failReason,
+  failCount,
+  sumStats,
+  groupStats,
+  byIssues,
+  submittedOf,
+  monthPeople,
+  mergePersonStats,
+  type AreaToday,
+  type PersonStats,
+  type StatTotals,
+  type ReportMonth,
+  type ReportMonthsMeta,
+} from '../../lib/reports';
 import { reportStatsImage, reportStatsText, type StatsReport } from '../../lib/statsExport';
 import { shareImage, shareText } from '../../lib/cashExport';
 import { slug } from '../../lib/marks';
@@ -19,37 +46,41 @@ import { AreaCard } from './AreaCard';
 import { ReportDetailScreen } from './ReportDetail';
 import { PersonReportsScreen, PersonYearScreen, MonthCalendar } from './PersonReports';
 import { AreasScreen } from '../people/Areas';
-import type { Leave, Report } from '../../lib/types';
+import type { Leave, Report, ReportKind } from '../../lib/types';
 
-export function ReportsScreen() {
+export function ReportsScreen({ kind = '8nttt' }: { kind?: ReportKind }) {
   const s = useSession();
-  return s.can('review') ? <ManagerReports /> : <StaffReports />;
+  return s.can('review') ? <ManagerReports kind={kind} /> : <StaffReports kind={kind} />;
 }
 
 // ---------------- Nhân viên (và mục "Của tôi" của Quản lý) ----------------
-function StaffReports() {
+function StaffReports({ kind = '8nttt' }: { kind?: ReportKind }) {
   const s = useSession();
   const store = s.store;
+  const meta = REPORT_META[kind];
+  const deadline = deadlineOf(store, kind);
   return (
-    <Page title="Báo cáo 8NTTT" kicker={store ? `${longDate()} · Hạn ${store.deadline}` : undefined}>
-      <MyReports />
+    <Page title={meta.reportsTitle} kicker={store ? `${longDate()} · Hạn ${deadline}` : undefined}>
+      <MyReports kind={kind} />
     </Page>
   );
 }
 
-function MyReports() {
+function MyReports({ kind = '8nttt' }: { kind?: ReportKind }) {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
   const me = s.profile!;
   const store = s.store;
-  const board = useMemo(() => (store ? todayBoard(d.areas, d.reports, store, d.leaves) : []), [d, store]);
-  const mine = board.filter((x) => x.responsible === me.uid);
-  const owned = d.areas.filter((a) => a.ownerUid === me.uid || a.backupUid === me.uid);
+  const kindAreas = useMemo(() => areasOfKind(d.areas, kind), [d.areas, kind]);
+  const kindReports = useMemo(() => d.reports.filter((r) => reportKindOf(r, d.areas) === kind), [d.reports, d.areas, kind]);
+  const board = useMemo(() => (store ? todayBoard(d.areas, kindReports, store, d.leaves, kind) : []), [d.areas, kindReports, store, d.leaves, kind]);
+  const mine = board.filter((x) => x.responsible === me.uid || x.report?.uid === me.uid);
+  const owned = kindAreas.filter((a) => a.ownerUid === me.uid || a.backupUid === me.uid);
   const ym = vnDate().slice(0, 7);
   const { from, to } = monthRange(ym);
-  const stats = useMemo(() => (store ? personStats([me], d.areas, d.reports, store, d.leaves, from, to).find((x) => x.uid === me.uid) : undefined), [d, store, me, from, to]);
-  const recent = d.reports.filter((r) => r.uid === me.uid).sort((a, b) => b.submittedAt - a.submittedAt).slice(0, 10);
+  const stats = useMemo(() => (store ? personStats([me], d.areas, kindReports, store, d.leaves, from, to, kind).find((x) => x.uid === me.uid) : undefined), [d.areas, kindReports, store, d.leaves, me, from, to, kind]);
+  const recent = kindReports.filter((r) => r.uid === me.uid).sort((a, b) => b.submittedAt - a.submittedAt).slice(0, 10);
   if (d.loading)
     return (
       <>
@@ -68,7 +99,7 @@ function MyReports() {
             ))}
           </div>
         ) : (
-          <div className="card t-sub c2">Hôm nay bạn không phụ trách khu vực nào. Liên hệ quản lý nếu cần phân công.</div>
+          <div className="card t-sub c2">Hôm nay bạn không phụ trách khu vực {REPORT_META[kind].name} nào. Liên hệ quản lý nếu cần phân công.</div>
         )}
       </Section>
 
@@ -90,7 +121,7 @@ function MyReports() {
         <Section title="Khu vực phụ trách" small>
           <Group>
             {owned.map((a) => (
-              <Cell key={a.id} icon="grid" iconColor="teal" title={a.name} sub={a.ownerUid === me.uid ? `${a.criteria.length} tiêu chí` : 'Dự phòng khi người phụ trách nghỉ'} chevron onClick={() => nav.push(<CriteriaScreen areaId={a.id} />)} />
+              <Cell key={a.id} icon={kind === 'price' ? 'tag' : 'grid'} iconColor={kind === 'price' ? 'orange' : 'teal'} title={a.name} sub={a.ownerUid === me.uid ? `${a.criteria.length} tiêu chí` : 'Dự phòng khi người phụ trách nghỉ'} chevron onClick={() => nav.push(<CriteriaScreen areaId={a.id} />)} />
             ))}
           </Group>
         </Section>
@@ -122,7 +153,9 @@ function Metric({ value, label, color }: { value: number; label: string; color: 
 
 function ReportRow({ r, onClick, showUser }: { r: Report; onClick: () => void; showUser?: boolean }) {
   const s = useSession();
-  const late = s.store ? r.submittedAt > vnAt(r.date, s.store.deadline) : false;
+  const d = useStoreData();
+  const kind = reportKindOf(r, d.areas);
+  const late = s.store ? r.submittedAt > vnAt(r.date, deadlineOf(s.store, kind)) : false;
   const rv = r.review?.result;
   return (
     <Cell
@@ -174,24 +207,26 @@ export function CriteriaScreen({ areaId }: { areaId: string }) {
 // ---------------- Quản lý ----------------
 type Filter = 'all' | 'todo' | 'review' | 'fail';
 
-function ManagerReports() {
+function ManagerReports({ kind = '8nttt' }: { kind?: ReportKind }) {
   const s = useSession();
   const d = useStoreData();
   const [tab, setTab] = useState<'today' | 'mine' | 'stats'>('today');
   const nav = useNav();
+  const meta = REPORT_META[kind];
+  const deadline = deadlineOf(s.store, kind);
   const canMine = !!s.profile && s.profile.status === 'active' && s.profile.storeCode === s.storeCode;
   const myLeft = useMemo(
-    () => (canMine && s.store ? todayBoard(d.areas, d.reports, s.store, d.leaves).filter((x) => leftFor(x, s.profile!.uid)).length : 0),
-    [canMine, d, s.store, s.profile],
+    () => (canMine && s.store ? todayBoard(d.areas, d.reports, s.store, d.leaves, kind).filter((x) => leftFor(x, s.profile!.uid)).length : 0),
+    [canMine, d, s.store, s.profile, kind],
   );
   return (
     <Page
-      title="Báo cáo 8NTTT"
-      kicker={s.store ? `${longDate()} · Hạn ${s.store.deadline}` : undefined}
+      title={meta.reportsTitle}
+      kicker={s.store ? `${longDate()} · Hạn ${deadline}` : undefined}
       right={
         <>
           {s.isManager && (
-            <button className="glass-btn icon" aria-label="Khu vực" onClick={() => nav.push(<AreasScreen />)}>
+            <button className="glass-btn icon" aria-label={meta.areasTitle} onClick={() => nav.push(<AreasScreen kind={kind} />)}>
               <Icon name="sliders" size={21} />
             </button>
           )}
@@ -211,21 +246,23 @@ function ManagerReports() {
         </div>
       }
     >
-      {tab === 'today' ? <TodayBoard /> : tab === 'mine' && canMine ? <MyReports /> : <StatsBoard />}
+      {tab === 'today' ? <TodayBoard kind={kind} /> : tab === 'mine' && canMine ? <MyReports kind={kind} /> : <StatsBoard kind={kind} />}
     </Page>
   );
 }
 
-function TodayBoard() {
+function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
   const ui = useUI();
   const actor = useActor();
+  const meta = REPORT_META[kind];
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState(''); // tìm theo tên khu vực hoặc người phụ trách / người chụp
   const store = s.store;
-  const board = useMemo(() => (store ? todayBoard(d.areas, d.reports, store, d.leaves) : []), [d, store]);
+  const deadline = deadlineOf(store, kind);
+  const board = useMemo(() => (store ? todayBoard(d.areas, d.reports, store, d.leaves, kind) : []), [d, store, kind]);
   if (!store) return null;
   if (d.loading)
     return (
@@ -266,9 +303,9 @@ function TodayBoard() {
       'Gửi nhắc',
     );
     if (!ok) return;
-    if (uids.length) await notify(uids, store.code, actor, { title: 'Nhắc báo cáo 8NTTT', body: `${actor.name} nhắc bạn chụp báo cáo khu vực trước ${store.deadline}.`, link: 'reports', level: 'high' });
+    if (uids.length) await notify(uids, store.code, actor, { title: `Nhắc báo cáo ${meta.name}`, body: `${actor.name} nhắc bạn chụp báo cáo ${meta.name} trước ${deadline}.`, link: meta.link, level: 'high' });
     for (const x of failed)
-      await notify([x.report!.uid], store.code, actor, { title: 'Báo cáo 8NTTT chưa đạt', body: `Khu vực ${x.area.name} cần chụp lại: ${failReason(x.report!)}`, link: 'reports', level: 'high' });
+      await notify([x.report!.uid], store.code, actor, { title: `Báo cáo ${meta.name} chưa đạt`, body: `Khu vực ${x.area.name} cần chụp lại: ${failReason(x.report!)}`, link: meta.link, level: 'high' });
     ui.toast({ text: `Đã nhắc ${n} người`, icon: 'bell', color: 'orange' });
   };
 
@@ -283,7 +320,7 @@ function TodayBoard() {
       );
       if (v === 'open') nav.push(<ReportDetailScreen id={x.report.id} />);
       if (v === 'nudge') {
-        await notify([x.report.uid], store.code, actor, { title: 'Báo cáo 8NTTT chưa đạt', body: `Khu vực ${x.area.name} cần chụp lại: ${failReason(x.report)}`, link: 'reports', level: 'high' });
+        await notify([x.report.uid], store.code, actor, { title: `Báo cáo ${meta.name} chưa đạt`, body: `Khu vực ${x.area.name} cần chụp lại: ${failReason(x.report)}`, link: meta.link, level: 'high' });
         ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
       }
       return;
@@ -293,12 +330,12 @@ function TodayBoard() {
       return;
     }
     if (!x.responsible) {
-      nav.push(<AreasScreen />);
+      nav.push(<AreasScreen kind={kind} />);
       return;
     }
     const v = await ui.actions([{ label: `Nhắc ${d.nameOf(x.responsible)}`, value: 'nudge', icon: 'bell' }], `${x.area.name} · ${STATUS_META[x.status].label}`);
     if (v === 'nudge') {
-      await notify([x.responsible], store.code, actor, { title: 'Nhắc báo cáo 8NTTT', body: `Khu vực ${x.area.name} chưa có báo cáo hôm nay. Hạn ${store.deadline}.`, link: 'reports', level: 'high' });
+      await notify([x.responsible], store.code, actor, { title: `Nhắc báo cáo ${meta.name}`, body: `Khu vực ${x.area.name} chưa có báo cáo ${meta.name} hôm nay. Hạn ${deadline}.`, link: meta.link, level: 'high' });
       ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
     }
   };
@@ -405,7 +442,18 @@ function TodayBoard() {
           q.trim() ? (
             <Empty icon="search" title="Không tìm thấy" text={`Không có khu vực hoặc người phụ trách nào khớp “${q.trim()}”.`} />
           ) : (
-            <Empty icon={filter === 'all' ? 'grid' : 'check'} title={filter === 'all' ? 'Chưa có khu vực' : 'Không có mục nào'} text={filter === 'all' ? 'Tạo khu vực từ bộ tiêu chí 8NTTT trong phần cài đặt khu vực.' : undefined} />
+            <Empty
+              icon={filter === 'all' ? (kind === 'price' ? 'tag' : 'grid') : 'check'}
+              title={filter === 'all' ? `Chưa có ${meta.areasTitle.toLowerCase()}` : 'Không có mục nào'}
+              text={filter === 'all' ? (kind === 'price' ? 'Tạo và phân công khu vực Thay giá trong phần cài đặt khu vực (biểu tượng góc trên phải).' : 'Tạo khu vực từ bộ tiêu chí 8NTTT trong phần cài đặt khu vực.') : undefined}
+              action={
+                filter === 'all' && s.isManager ? (
+                  <button className="btn" onClick={() => nav.push(<AreasScreen kind={kind} />)}>
+                    Thiết lập {meta.areasTitle}
+                  </button>
+                ) : undefined
+              }
+            />
           )
         )}
       </Section>
@@ -456,15 +504,15 @@ function periodName(kind: Period, from: string, to: string): string {
 const ymList = (year: string) => Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
 
 /** Thống kê các tháng đã qua của một năm, máy chủ tổng hợp sẵn (reportMonths) */
-function useReportMonths(storeCode: string | null | undefined, year: string | null, today: string) {
+function useReportMonths(storeCode: string | null | undefined, year: string | null, today: string, kind: ReportKind = '8nttt') {
   const cur = today.slice(0, 7);
   const yms = year ? ymList(year).filter((ym) => ym < cur) : [];
-  const key = storeCode && year ? `${storeCode}|${yms.join(',')}` : '';
+  const key = storeCode && year ? `${storeCode}|${kind}|${yms.join(',')}` : '';
   const [st, setSt] = useState<{ key: string; months: ReportMonth[]; meta: ReportMonthsMeta | null; failed: boolean }>({ key: '', months: [], meta: null, failed: false });
   useEffect(() => {
-    if (!key) return;
+    if (!key || !storeCode) return;
     let dead = false;
-    Promise.all([api().get<ReportMonthsMeta>('reportMonths', `${storeCode}_meta`), ...yms.map((ym) => api().get<ReportMonth>('reportMonths', `${storeCode}_${ym}`))])
+    Promise.all([api().get<ReportMonthsMeta>('reportMonths', reportMonthMetaId(storeCode, kind)), ...yms.map((ym) => api().get<ReportMonth>('reportMonths', reportMonthId(storeCode, ym, kind)))])
       .then(([meta, ...ms]) => {
         if (!dead) setSt({ key, meta: meta as ReportMonthsMeta | null, months: (ms as (ReportMonth | null)[]).filter((m): m is ReportMonth => !!m), failed: false });
       })
@@ -484,12 +532,13 @@ function useReportMonths(storeCode: string | null | undefined, year: string | nu
   return { months: ready ? st.months : [], loading: !!key && !ready, failed: ready && st.failed, pending };
 }
 
-/** Thống kê báo cáo 8NTTT cho Quản lý: theo ngày, tuần, tháng, năm; theo nhóm bộ phận và từng người */
-function StatsBoard() {
+/** Thống kê báo cáo cho Quản lý: theo ngày, tuần, tháng, năm; theo nhóm bộ phận và từng người */
+function StatsBoard({ kind: repKind = '8nttt' }: { kind?: ReportKind }) {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
   const ui = useUI();
+  const meta = REPORT_META[repKind];
   const today = vnDate();
   const [kind, setKind] = useState<Period>('week');
   const [anchor, setAnchor] = useState(today);
@@ -505,12 +554,13 @@ function StatsBoard() {
   const liveWhere: Where[] | null = s.storeCode && live ? [['storeCode', '==', s.storeCode], ['date', '>=', live.from], ['date', '<=', live.to]] : null;
   const reps = useWatch<Report>('reports', liveWhere);
   const lv = useWatch<Leave>('leaves', liveWhere);
-  const months = useReportMonths(s.storeCode, year, today);
+  const months = useReportMonths(s.storeCode, year, today, repKind);
   const liveFrom = live?.from;
   const liveTo = live?.to;
+  const kindReps = useMemo(() => reps.data.filter((r) => reportKindOf(r, d.areas) === repKind), [reps.data, d.areas, repKind]);
   const liveStats = useMemo(
-    () => (s.store && liveFrom && liveTo ? personStats(d.active, d.areas, reps.data, s.store, lv.data, liveFrom, liveTo) : []),
-    [d.active, d.areas, reps.data, lv.data, s.store, liveFrom, liveTo],
+    () => (s.store && liveFrom && liveTo ? personStats(d.active, d.areas, kindReps, s.store, lv.data, liveFrom, liveTo, repKind) : []),
+    [d.active, d.areas, kindReps, lv.data, s.store, liveFrom, liveTo, repKind],
   );
   const monthParts = useMemo(() => months.months.map((m) => ({ ym: m.ym, list: monthPeople(m) })), [months.months]);
   const stats = useMemo(
@@ -542,7 +592,7 @@ function StatsBoard() {
   const sub =
     kind === 'day'
       ? isCurrent
-        ? `Hạn nộp ${s.store?.deadline || ''} · tính đến ${vnTime(Date.now())}`
+        ? `Hạn nộp ${deadlineOf(s.store, repKind)} · tính đến ${vnTime(Date.now())}`
         : 'Cả ngày'
       : isCurrent
         ? `Tính đến hôm nay ${dm(today)}`
@@ -551,6 +601,7 @@ function StatsBoard() {
   const years = Array.from({ length: 3 }, (_, i) => String(curYear - 2 + i));
 
   const report = (): StatsReport => ({
+    title: meta.reportHeader,
     storeName: s.store?.name || `Kho ${s.storeCode}`,
     period: periodName(kind, from, to),
     note: kind === 'day' ? (isCurrent ? `Tính đến ${vnTime(Date.now())}` : 'Cả ngày') : isCurrent ? `Tính đến ${dmy(today)}` : `${dmy(from)} – ${dmy(to)}`,
@@ -578,7 +629,7 @@ function StatsBoard() {
     setBusy(true);
     try {
       const blob = await reportStatsImage(report());
-      await shareImage(blob, `danh-gia-8nttt-${fileTag}${group ? `-${slug(group)}` : ''}.png`);
+      await shareImage(blob, `${meta.filePrefix}-${fileTag}${group ? `-${slug(group)}` : ''}.png`);
     } catch (e) {
       console.error('Xuất ảnh thống kê', e);
       ui.toast({ text: 'Không tạo được ảnh, thử lại', icon: 'warning', color: 'red' });
@@ -588,7 +639,7 @@ function StatsBoard() {
   };
   const openPerson = (uid: string) => {
     if (kind !== 'year') {
-      nav.push(<PersonReportsScreen uid={uid} from={from} to={to} title={title} />);
+      nav.push(<PersonReportsScreen uid={uid} from={from} to={to} title={title} kind={repKind} />);
       return;
     }
     const parts = [...monthParts, ...(live ? [{ ym: live.from.slice(0, 7), list: liveStats }] : [])];
@@ -597,7 +648,7 @@ function StatsBoard() {
       const x = p.list.find((y) => y.uid === uid);
       if (x && (x.required > 0 || x.leave > 0)) list.push({ ym: p.ym, s: x });
     }
-    nav.push(<PersonYearScreen uid={uid} year={from.slice(0, 4)} months={list} />);
+    nav.push(<PersonYearScreen uid={uid} year={from.slice(0, 4)} months={list} kind={repKind} />);
   };
 
   return (

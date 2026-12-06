@@ -4,12 +4,12 @@ import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { Avatar, Empty, Group, Section } from '../../ui/controls';
 import { WEEKDAY_SHORT, dm, monthRange, vnDate, weekdayOf, daysInRange } from '../../lib/time';
-import { personStats, ontimeRate, submittedOf, sumStats, STATUS_META, type DayStatus, type PersonStats } from '../../lib/reports';
+import { personStats, ontimeRate, submittedOf, sumStats, STATUS_META, reportKindOf, REPORT_META, type DayStatus, type PersonStats } from '../../lib/reports';
 import { Icon } from '../../ui/Icon';
 import { roleLine } from '../shared';
 import { ReportDetailScreen } from './ReportDetail';
 import { ReportRow, RateBar, StatNums } from './ReportsHome';
-import type { Leave, Report } from '../../lib/types';
+import type { Leave, Report, ReportKind } from '../../lib/types';
 
 export function MonthCalendar({ ym, days, onDay }: { ym: string; days: Record<string, DayStatus>; onDay?: (date: string) => void }) {
   const { from, to } = monthRange(ym);
@@ -61,7 +61,7 @@ export function RangeCalendar({ from, to, days, onDay }: { from: string; to: str
 }
 
 /** Báo cáo của một người trong một tháng (ym) hoặc một khoảng ngày (from–to, ví dụ một tuần) */
-export function PersonReportsScreen({ uid, ym, from: f, to: t, title }: { uid: string; ym?: string; from?: string; to?: string; title?: string }) {
+export function PersonReportsScreen({ uid, ym, from: f, to: t, title, kind = '8nttt' }: { uid: string; ym?: string; from?: string; to?: string; title?: string; kind?: ReportKind }) {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
@@ -71,15 +71,16 @@ export function PersonReportsScreen({ uid, ym, from: f, to: t, title }: { uid: s
   const person = d.byUid(uid);
   const reps = useWatch<Report>('reports', s.storeCode ? [['storeCode', '==', s.storeCode], ['date', '>=', from], ['date', '<=', to]] : null);
   const lv = useWatch<Leave>('leaves', s.storeCode ? [['storeCode', '==', s.storeCode], ['date', '>=', from], ['date', '<=', to]] : null);
+  const kindReps = useMemo(() => reps.data.filter((r) => reportKindOf(r, d.areas) === kind), [reps.data, d.areas, kind]);
   const st = useMemo(
-    () => (s.store && person ? personStats([person], d.areas, reps.data, s.store, lv.data, from, to).find((x) => x.uid === uid) : undefined),
-    [s.store, person, d.areas, reps.data, lv.data, from, to, uid],
+    () => (s.store && person ? personStats([person], d.areas, kindReps, s.store, lv.data, from, to, kind).find((x) => x.uid === uid) : undefined),
+    [s.store, person, d.areas, kindReps, lv.data, from, to, uid, kind],
   );
-  const mine = reps.data.filter((r) => r.uid === uid).sort((a, b) => b.submittedAt - a.submittedAt);
+  const mine = kindReps.filter((r) => r.uid === uid).sort((a, b) => b.submittedAt - a.submittedAt);
   const missingDays = st ? Object.entries(st.days).filter(([, v]) => v === 'missing' || v === 'overdue').map(([k]) => k).sort() : [];
 
   return (
-    <Page title={person?.fullName || 'Nhân viên'} large={false}>
+    <Page title={person?.fullName || 'Nhân viên'} kicker={kind === 'price' ? REPORT_META.price.reportsTitle : undefined} large={false}>
       <PersonHead uid={uid} />
       {st && (
         <>
@@ -168,12 +169,12 @@ function Boxes({ st }: { st: Pick<PersonStats, 'required' | 'ontime' | 'late' | 
 }
 
 /** Một người trong cả năm: tổng và từng tháng (số liệu đã tổng hợp sẵn) */
-export function PersonYearScreen({ uid, year, months }: { uid: string; year: string; months: { ym: string; s: PersonStats }[] }) {
+export function PersonYearScreen({ uid, year, months, kind = '8nttt' }: { uid: string; year: string; months: { ym: string; s: PersonStats }[]; kind?: ReportKind }) {
   const d = useStoreData();
   const nav = useNav();
   const tot = sumStats(months.map((m) => m.s));
   return (
-    <Page title={d.byUid(uid)?.fullName || d.nameOf(uid) || 'Nhân viên'} large={false}>
+    <Page title={d.byUid(uid)?.fullName || d.nameOf(uid) || 'Nhân viên'} kicker={kind === 'price' ? REPORT_META.price.reportsTitle : undefined} large={false}>
       <PersonHead uid={uid} />
       <Section>
         <Boxes st={tot} />
@@ -186,7 +187,7 @@ export function PersonYearScreen({ uid, year, months }: { uid: string; year: str
         {months.length ? (
           <Group>
             {[...months].reverse().map(({ ym, s }) => (
-              <button key={ym} className="cell st-row" onClick={() => nav.push(<PersonReportsScreen uid={uid} ym={ym} />)}>
+              <button key={ym} className="cell st-row" onClick={() => nav.push(<PersonReportsScreen uid={uid} ym={ym} kind={kind} />)}>
                 <span className="cell-icon bg-blue">
                   <Icon name="calendar" size={19} />
                 </span>

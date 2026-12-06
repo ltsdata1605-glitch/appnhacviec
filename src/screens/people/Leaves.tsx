@@ -47,7 +47,7 @@ export function LeaveSheet({ close, presetUid, onSave, self }: { close: () => vo
         }}
       />
       <div className="sheet-body">
-        <Section footer={self ? 'Quản lý sẽ duyệt. Ngày nghỉ được duyệt không tính thiếu báo cáo 8NTTT của bạn.' : 'Ngày nghỉ không tính thiếu báo cáo của người nghỉ.'}>
+        <Section footer={self ? 'Quản lý sẽ duyệt. Ngày nghỉ được duyệt không tính thiếu báo cáo 8NTTT và Thay giá của bạn.' : 'Ngày nghỉ không tính thiếu báo cáo của người nghỉ.'}>
           <Group>
             {!self && (
               <Cell
@@ -74,7 +74,7 @@ export function LeaveSheet({ close, presetUid, onSave, self }: { close: () => vo
         </Section>
         {needSub && (
           <Section
-            title="Báo cáo 8NTTT"
+            title="Báo cáo thay (8NTTT / Thay giá)"
             footer={`${person!.fullName} đang phụ trách ${myAreas.map((a) => a.name).join(', ')}. Chọn người chụp báo cáo thay trong ngày nghỉ; người này sẽ được nhắc báo cáo. Công việc được giao vẫn báo cho ${self ? 'bạn' : 'người nghỉ'} như bình thường.`}
           >
             <Group>
@@ -114,7 +114,7 @@ export function LeavesScreen() {
         leading={<Avatar name={l.userName} src={d.byUid(l.uid)?.photoURL} size={36} />}
         sepInset={64}
         title={l.userName}
-        sub={[l.reason, l.substituteName && `8NTTT thay: ${l.substituteName}`].filter(Boolean).join(' · ') || undefined}
+        sub={[l.reason, l.substituteName && `Báo cáo thay: ${l.substituteName}`].filter(Boolean).join(' · ') || undefined}
         trailing={l.status === 'pending' ? <Pill sm color="orange">Chờ duyệt</Pill> : undefined}
         onClick={
           l.status === 'pending'

@@ -12,7 +12,7 @@ import { dm, dueLabel, vnTime } from '../lib/time';
 import { api } from '../lib/backend';
 import { leftFor, todayBoard } from '../lib/reports';
 import { actorOf, completeTask, reopenTask } from '../lib/actions';
-import type { Task, UserProfile } from '../lib/types';
+import type { ReportKind, Task, UserProfile } from '../lib/types';
 
 // Mở một mục trong app theo link ("task:…", "user:…"). Danh sách thông báo và các khung nổi khác được vẽ
 // bên ngoài bộ điều hướng của app, nên mặc định gọi qua bộ điều hướng đã đăng ký (không im lặng bỏ qua).
@@ -28,17 +28,17 @@ export function useActor() {
   return actorOf(s.profile, s.auth);
 }
 
-/** Số trên nút Báo cáo 8NTTT: khu vực của tôi chưa chụp hoặc phải chụp lại; quản lý cộng thêm báo cáo chờ chấm */
-export function useReportsBadge(): number {
+/** Số trên nút Báo cáo (8NTTT hoặc Thay giá): khu vực của tôi chưa chụp hoặc phải chụp lại; quản lý cộng thêm báo cáo chờ chấm */
+export function useReportsBadge(kind: ReportKind = '8nttt'): number {
   const s = useSession();
   const d = useStoreData();
   const me = s.profile;
   return useMemo(() => {
     if (!me || !s.store) return 0;
-    const board = todayBoard(d.areas, d.reports, s.store, d.leaves);
+    const board = todayBoard(d.areas, d.reports, s.store, d.leaves, kind);
     const mine = board.filter((x) => leftFor(x, me.uid)).length;
     return s.isManager ? board.filter((x) => x.report && !x.report.review && x.report.uid !== me.uid).length + mine : mine;
-  }, [d.areas, d.reports, d.leaves, s.store, s.isManager, me]);
+  }, [d.areas, d.reports, d.leaves, s.store, s.isManager, me, kind]);
 }
 
 export function isStandalone(): boolean {

@@ -42,6 +42,9 @@ export function defaultStore(code: string, name: string, chain: Store['chain']):
     quietStart: '22:00',
     quietEnd: '06:00',
     minPhotos: 2,
+    priceDeadline: '09:00',
+    priceReminderTimes: ['08:00', '08:30'],
+    priceMinPhotos: 2,
     retentionDays: 15, // ảnh báo cáo, ảnh xác nhận công việc tự xoá cuốn chiếu sau 15 ngày
     escalateMinutes: 30,
     departments: DEFAULT_DEPARTMENTS,
@@ -85,12 +88,12 @@ export const PERMISSION_LABEL: { key: 'deputy' | 'assign' | 'library' | 'review'
   {
     key: 'deputy',
     label: 'Nhân viên uỷ quyền (quyền như quản lý)',
-    desc: 'Làm được mọi việc của quản lý: phân công 8NTTT, khu vực, cài đặt siêu thị, nhân sự, cấp quyền, giao việc, chấm báo cáo… Không duyệt, sửa tài khoản quản lý.',
+    desc: 'Làm được mọi việc của quản lý: phân công 8NTTT và Thay giá, khu vực, cài đặt siêu thị, nhân sự, cấp quyền, giao việc, chấm báo cáo… Không duyệt, sửa tài khoản quản lý.',
   },
   { key: 'assign', label: 'Giao việc nhóm, toàn siêu thị', desc: 'Giao việc cho nhóm, PG, toàn siêu thị, việc lặp lại và tạo điểm danh. Ai cũng giao được việc cá nhân.' },
   { key: 'cash', label: 'Xem kiểm quỹ toàn kho', desc: 'Xem lịch sử kiểm quỹ của mọi người trong kho' },
   { key: 'sales', label: 'Xem khai thác toàn kho', desc: 'Xem báo cáo khai thác, thống kê và xếp hạng của mọi người trong kho' },
-  { key: 'review', label: 'Chấm báo cáo ảnh', desc: 'Xem toàn bộ ảnh 8NTTT và chấm Đạt/Không đạt' },
+  { key: 'review', label: 'Chấm báo cáo ảnh', desc: 'Xem toàn bộ ảnh 8NTTT, Thay giá và chấm Đạt/Không đạt' },
   { key: 'library', label: 'Đăng thư viện', desc: 'Đăng, sửa quy định và nội dung triển khai' },
   { key: 'approve', label: 'Duyệt nhân viên', desc: 'Duyệt nhân viên và PG mới của kho' },
 ];

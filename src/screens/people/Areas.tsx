@@ -6,37 +6,52 @@ import { useUI, SheetHead } from '../../ui/Overlay';
 import { Avatar, Cell, Check, Empty, Group, Img, Pill, SearchBar, Section, Switch } from '../../ui/controls';
 import { matches } from '../../lib/text';
 import { Icon } from '../../ui/Icon';
-import { CHAIN_LABEL, CRITERIA } from '../../lib/criteria';
+import { CHAIN_LABEL, CRITERIA, PRICE_CRITERIA_DEFAULT, priceTemplatesFor } from '../../lib/criteria';
 import { api } from '../../lib/backend';
 import { compressImageFile } from '../../lib/image';
 import { deleteArea, saveArea, saveErrorText } from '../../lib/actions';
+import { areaKind, areasOfKind, minPhotosOf, REPORT_META } from '../../lib/reports';
 import { vnDate } from '../../lib/time';
 import { PersonPicker } from '../shared';
-import type { Area } from '../../lib/types';
+import type { Area, ReportKind } from '../../lib/types';
 
-export function AreasScreen() {
+export function AreasScreen({ kind = '8nttt' }: { kind?: ReportKind }) {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
   const ui = useUI();
   const store = s.store!;
-  const areas = d.areas;
+  const meta = REPORT_META[kind];
+  const isPrice = kind === 'price';
+  const areas = areasOfKind(d.areas, kind);
+  const base8nttt = isPrice ? areasOfKind(d.areas, '8nttt').filter((a) => a.active) : [];
   const [q, setQ] = useState(''); // tìm theo tên khu vực hoặc người phụ trách
   const shown = q.trim() ? areas.filter((a) => matches(`${a.name} ${d.nameOf(a.ownerUid)} ${d.nameOf(a.backupUid)}`, q)) : areas;
 
   const add = async () => {
-    const v = await ui.actions(
-      [
-        { label: `Thêm từ tiêu chí 8NTTT ${CHAIN_LABEL[store.chain]}`, value: 'tpl', icon: 'shieldCheck' },
-        { label: 'Khu vực tuỳ chỉnh', value: 'custom', icon: 'plus' },
-      ],
-      'Thêm khu vực',
-    );
-    if (v === 'tpl') ui.sheet((c) => <TemplatePicker close={c} />);
+    const opts = isPrice
+      ? [
+          ...(base8nttt.length ? [{ label: 'Sao chép khu vực từ 8NTTT', value: 'copy8', icon: 'copy' }] : []),
+          { label: `Thêm từ mẫu Thay giá ${CHAIN_LABEL[store.chain]}`, value: 'tpl', icon: 'tag' },
+          { label: 'Khu vực tuỳ chỉnh', value: 'custom', icon: 'plus' },
+        ]
+      : [
+          { label: `Thêm từ tiêu chí 8NTTT ${CHAIN_LABEL[store.chain]}`, value: 'tpl', icon: 'shieldCheck' },
+          { label: 'Khu vực tuỳ chỉnh', value: 'custom', icon: 'plus' },
+        ];
+    const v = await ui.actions(opts, `Thêm ${meta.areasTitle.toLowerCase()}`);
+    if (v === 'copy8') ui.sheet((c) => <CopyFrom8NtttPicker close={c} />);
+    if (v === 'tpl') ui.sheet((c) => <TemplatePicker kind={kind} close={c} />);
     if (v === 'custom') {
-      const name = await ui.prompt('Tên khu vực', 'Ví dụ: Line Tivi Samsung, Quầy sim số', 'Tên khu vực', 'Tạo');
+      const name = await ui.prompt('Tên khu vực', isPrice ? 'Ví dụ: Line Tivi, Tủ Phone, Quầy Phụ kiện' : 'Ví dụ: Line Tivi Samsung, Quầy sim số', 'Tên khu vực', 'Tạo');
       if (name?.trim()) {
-        const id = await saveArea({ storeCode: store.code, name: name.trim(), criteria: [], order: areas.length });
+        const id = await saveArea({
+          storeCode: store.code,
+          kind,
+          name: name.trim(),
+          criteria: isPrice ? [...PRICE_CRITERIA_DEFAULT] : [],
+          order: areas.length,
+        });
         nav.push(<AreaEditScreen id={id} />);
       }
     }
@@ -46,7 +61,7 @@ export function AreasScreen() {
 
   return (
     <Page
-      title="Khu vực 8NTTT"
+      title={meta.areasTitle}
       large={false}
       headerExtra={
         areas.length > 6 ? (
@@ -63,12 +78,16 @@ export function AreasScreen() {
     >
       {areas.length === 0 ? (
         <Empty
-          icon="grid"
-          title="Chưa có khu vực"
-          text={`Tạo nhanh các khu vực từ bộ tiêu chí ${CHAIN_LABEL[store.chain]}, sau đó giao mỗi khu vực cho một nhân viên.`}
+          icon={isPrice ? 'tag' : 'grid'}
+          title={`Chưa có ${meta.areasTitle.toLowerCase()}`}
+          text={
+            isPrice
+              ? 'Tạo nhanh các khu vực Thay giá từ danh sách 8NTTT hiện có hoặc mẫu gợi ý, sau đó phân công cho nhân viên báo cáo hằng ngày.'
+              : `Tạo nhanh các khu vực từ bộ tiêu chí ${CHAIN_LABEL[store.chain]}, sau đó giao mỗi khu vực cho một nhân viên.`
+          }
           action={
-            <button className="btn" onClick={() => ui.sheet((c) => <TemplatePicker close={c} />)}>
-              Thêm từ tiêu chí 8NTTT
+            <button className="btn" onClick={isPrice ? add : () => ui.sheet((c) => <TemplatePicker kind={kind} close={c} />)}>
+              {isPrice ? 'Thêm khu vực Thay giá' : 'Thêm từ tiêu chí 8NTTT'}
             </button>
           }
         />
@@ -103,28 +122,101 @@ export function AreasScreen() {
   );
 }
 
-function TemplatePicker({ close }: { close: () => void }) {
+function CopyFrom8NtttPicker({ close }: { close: () => void }) {
   const s = useSession();
   const d = useStoreData();
   const ui = useUI();
   const store = s.store!;
-  const existing = new Set(d.areas.map((a) => a.templateKey));
-  const groups = CRITERIA[store.chain];
+  const existingNames = new Set(areasOfKind(d.areas, 'price').map((a) => a.name.toLowerCase()));
+  const sources = areasOfKind(d.areas, '8nttt').filter((a) => a.active);
+  const [sel, setSel] = useState<string[]>(sources.filter((a) => !existingNames.has(a.name.toLowerCase())).map((a) => a.id));
+  const [keepOwners, setKeepOwners] = useState(true);
+  const [busy, setBusy] = useState(false);
+  return (
+    <>
+      <SheetHead
+        title="Sao chép từ 8NTTT"
+        onCancel={close}
+        doneLabel="Tạo"
+        doneDisabled={!sel.length}
+        busy={busy}
+        onDone={async () => {
+          setBusy(true);
+          let order = areasOfKind(d.areas, 'price').length;
+          for (const a of sources.filter((x) => sel.includes(x.id))) {
+            await saveArea({
+              storeCode: store.code,
+              kind: 'price',
+              name: a.name,
+              criteria: [...PRICE_CRITERIA_DEFAULT],
+              ownerUid: keepOwners ? a.ownerUid || null : null,
+              ownerSince: keepOwners && a.ownerUid ? vnDate() : null,
+              backupUid: keepOwners ? a.backupUid || null : null,
+              order: order++,
+            });
+          }
+          ui.toast({ text: `Đã tạo ${sel.length} khu vực Thay giá`, icon: 'check', color: 'green' });
+          close();
+        }}
+      />
+      <div className="sheet-body">
+        <Section>
+          <Group>
+            <Cell
+              title="Giữ nguyên người phụ trách"
+              sub="Sao chép cả người phụ trách và dự phòng từ 8NTTT"
+              trailing={<Switch checked={keepOwners} onChange={setKeepOwners} label="Giữ nguyên người phụ trách" />}
+            />
+          </Group>
+        </Section>
+        <Section title="Khu vực 8NTTT hiện có" small footer="Mỗi khu vực tạo mới sẽ được gắn sẵn bộ tiêu chí Thay giá mặc định (có thể sửa lại sau).">
+          <Group>
+            {sources.map((a) => {
+              const has = existingNames.has(a.name.toLowerCase());
+              return (
+                <button key={a.id} className="cell" onClick={() => setSel((x) => (x.includes(a.id) ? x.filter((k) => k !== a.id) : [...x, a.id]))} style={{ ['--sep-inset' as string]: '54px' }}>
+                  <Check on={sel.includes(a.id)} />
+                  <div className="cell-body">
+                    <div className="cell-title">{a.name}</div>
+                    <div className="cell-sub">
+                      {a.ownerUid ? d.nameOf(a.ownerUid) : 'Chưa phân công'}
+                      {has ? ' · đã có trong Thay giá' : ''}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </Group>
+        </Section>
+      </div>
+    </>
+  );
+}
+
+function TemplatePicker({ kind = '8nttt', close }: { kind?: ReportKind; close: () => void }) {
+  const s = useSession();
+  const d = useStoreData();
+  const ui = useUI();
+  const store = s.store!;
+  const isPrice = kind === 'price';
+  const curAreas = areasOfKind(d.areas, kind);
+  const existing = new Set(curAreas.map((a) => a.templateKey));
+  const groups = isPrice ? priceTemplatesFor(store.chain) : CRITERIA[store.chain];
   const [sel, setSel] = useState<string[]>(groups.filter((g) => !existing.has(`${store.chain}:${g.key}`)).map((g) => g.key));
   const [busy, setBusy] = useState(false);
   return (
     <>
       <SheetHead
-        title="Tiêu chí 8NTTT"
+        title={isPrice ? 'Mẫu khu vực Thay giá' : 'Tiêu chí 8NTTT'}
         onCancel={close}
         doneLabel="Thêm"
         doneDisabled={!sel.length}
         busy={busy}
         onDone={async () => {
           setBusy(true);
-          let order = d.areas.length;
+          let order = curAreas.length;
           for (const g of groups.filter((x) => sel.includes(x.key))) {
-            await saveArea({ storeCode: store.code, name: g.name, templateKey: `${store.chain}:${g.key}`, criteria: g.items, order: order++ });
+            await saveArea({ storeCode: store.code, kind, name: g.name, templateKey: `${store.chain}:${g.key}`, criteria: g.items, order: order++ });
           }
           ui.toast({ text: `Đã thêm ${sel.length} khu vực`, icon: 'check', color: 'green' });
           close();
@@ -181,6 +273,9 @@ export function AreaEditScreen({ id, pickOwner }: { id: string; pickOwner?: bool
   });
   if (!a) return <Page title="Khu vực" large={false}><Empty icon="grid" title="Không tìm thấy" /></Page>;
   const store = s.store!;
+  const kind = areaKind(a);
+  const sameKind = areasOfKind(d.areas, kind);
+  const storeMin = minPhotosOf(store, kind);
   const patch = (p: Partial<Area>) => saveArea({ id: a.id, storeCode: a.storeCode, ...p });
 
   const pick = (field: 'ownerUid' | 'backupUid') =>
@@ -204,17 +299,18 @@ export function AreaEditScreen({ id, pickOwner }: { id: string; pickOwner?: bool
         `Tạo khu vực mới giống “${a.name}”: cùng ${a.criteria.length} tiêu chí, số ảnh tối thiểu và ảnh chuẩn. Đặt tên rồi chọn người phụ trách.`,
         'Tên khu vực mới',
         'Tạo',
-        copyName(a.name, d.areas.map((x) => x.name)),
+        copyName(a.name, sameKind.map((x) => x.name)),
       )
     )?.trim();
     if (!name) return;
     // Xếp ngay sau khu vực gốc
-    const idx = d.areas.findIndex((x) => x.id === a.id);
-    const next = d.areas[idx + 1];
+    const idx = sameKind.findIndex((x) => x.id === a.id);
+    const next = sameKind[idx + 1];
     const order = next ? (a.order + next.order) / 2 : a.order + 1;
     try {
       const newId = await saveArea({
         storeCode: a.storeCode,
+        kind,
         name,
         criteria: [...a.criteria],
         order,
@@ -270,10 +366,10 @@ export function AreaEditScreen({ id, pickOwner }: { id: string; pickOwner?: bool
           <Cell title="Người dự phòng" detail={a.backupUid ? d.nameOf(a.backupUid) : 'Không'} chevron onClick={() => pick('backupUid')} />
           <Cell
             title="Số ảnh tối thiểu"
-            detail={a.minPhotos ? `${a.minPhotos} ảnh` : `Mặc định (${store.minPhotos})`}
+            detail={a.minPhotos ? `${a.minPhotos} ảnh` : `Mặc định (${storeMin})`}
             chevron
             onClick={async () => {
-              const v = await ui.actions([{ label: `Theo cài đặt kho (${store.minPhotos})`, value: '0' }, ...[1, 2, 3, 4, 5, 6].map((n) => ({ label: `${n} ảnh`, value: String(n) }))], 'Số ảnh tối thiểu');
+              const v = await ui.actions([{ label: `Theo cài đặt kho (${storeMin})`, value: '0' }, ...[1, 2, 3, 4, 5, 6].map((n) => ({ label: `${n} ảnh`, value: String(n) }))], 'Số ảnh tối thiểu');
               if (v !== null) patch({ minPhotos: Number(v) || null });
             }}
           />

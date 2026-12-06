@@ -13,6 +13,7 @@ import { distanceMeters, formatDistance, geoErrorText, getPosition, type Positio
 import { now, stamp, vnDate } from '../../lib/time';
 import { uploadShots } from '../../lib/photos';
 import { submitReport } from '../../lib/actions';
+import { areaKind, minPhotosOf } from '../../lib/reports';
 import { extractMentions } from '../../lib/mentions';
 import { MentionInput } from '../../ui/Mention';
 import { MAX_PHOTOS } from '../../lib/constants';
@@ -70,7 +71,7 @@ function CaptureFlow({ area, existing, onClose }: { area: Area; existing?: Repor
   const ui = useUI();
   const actor = useActor();
   const store = s.store!;
-  const minPhotos = area.minPhotos || store.minPhotos || 2;
+  const minPhotos = area.minPhotos || minPhotosOf(store, areaKind(area));
   const [shots, setShots] = useState<Shot[]>([]);
   const [mode, setMode] = useState<'camera' | 'compose'>('camera');
   const [geo, setGeo] = useState<GeoState>({ status: 'loading' });

@@ -6,7 +6,7 @@ import { Avatar, Cell, Check, Empty, Group, Img, Loading, Pill, Section } from '
 import { Icon } from '../../ui/Icon';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { dmy, stamp, vnDate, vnTime } from '../../lib/time';
-import { isLate } from '../../lib/reports';
+import { deadlineOf, isLate, REPORT_META, reportKindOf } from '../../lib/reports';
 import { formatDistance } from '../../lib/geo';
 import { notifyMentions, reviewReport } from '../../lib/actions';
 import { extractMentions } from '../../lib/mentions';
@@ -34,8 +34,10 @@ export function ReportDetailScreen({ id }: { id: string }) {
   if (!r) return <Page title="Báo cáo" large={false}><Empty icon="photo" title="Không tìm thấy báo cáo" text="Báo cáo có thể đã bị xoá hoặc bạn không có quyền xem." /></Page>;
 
   const area = d.areas.find((a) => a.id === r.areaId);
+  const kind = reportKindOf(r, d.areas);
+  const meta = REPORT_META[kind];
   const criteria = area?.criteria || [];
-  const late = s.store ? isLate(r, s.store.deadline) : false;
+  const late = s.store ? isLate(r, deadlineOf(s.store, kind)) : false;
   const canReview = s.can('review');
   const mine = r.uid === s.auth?.uid;
   const rv = r.review;
@@ -47,14 +49,14 @@ export function ReportDetailScreen({ id }: { id: string }) {
   const marksCount = Object.keys(r.marks || {}).length;
 
   const pass = async () => {
-    await reviewReport(r, actor, 'pass', [], '');
+    await reviewReport(r, actor, 'pass', [], '', d.areas);
     ui.toast({ text: 'Đã chấm Đạt', icon: 'check', color: 'green' });
   };
   const fail = () =>
     ui.sheet((close) => <FailSheet criteria={criteria} checks={r.checks} initial={rv?.result === 'fail' ? { failed: rv.failed, note: rv.note || '' } : { note: failNoteFromMarks(r.marks) }} close={close} onSubmit={async (failed, note) => {
-      await reviewReport(r, actor, 'fail', failed, note);
+      await reviewReport(r, actor, 'fail', failed, note, d.areas);
       const tagged = extractMentions(note, d.active).filter((u) => u !== actor.uid && u !== r.uid);
-      if (tagged.length) await notifyMentions(tagged, r.storeCode, actor, `chấm báo cáo 8NTTT ${r.areaName}`, note.trim(), `report:${r.id}`);
+      if (tagged.length) await notifyMentions(tagged, r.storeCode, actor, `chấm báo cáo ${meta.name} ${r.areaName}`, note.trim(), `report:${r.id}`);
       ui.toast({ text: 'Đã yêu cầu chụp lại', icon: 'retake', color: 'red' });
     }} />);
 

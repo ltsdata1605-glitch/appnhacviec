@@ -67,6 +67,8 @@ interface Store {
   name: string;
   deadline: string;
   reminderTimes: string[];
+  priceDeadline?: string;
+  priceReminderTimes?: string[];
   digestTime: string;
   quietStart: string;
   quietEnd: string;
@@ -112,9 +114,15 @@ interface Task {
   completions?: Record<string, number>;
   reminded?: { before?: boolean; due?: boolean; escalated?: boolean };
 }
+type ReportKind = '8nttt' | 'price';
+const areaKind = (a?: { kind?: string } | null): ReportKind => (a?.kind === 'price' ? 'price' : '8nttt');
+const DEFAULT_PRICE_DEADLINE = '09:00';
+const DEFAULT_PRICE_REMINDERS = ['08:00', '08:30'];
+
 interface Area {
   id: string;
   storeCode: string;
+  kind?: ReportKind;
   name: string;
   ownerUid?: string | null;
   ownerSince?: string | null;
@@ -319,10 +327,12 @@ export const onUserWritten = onDocumentWritten('users/{uid}', async (event) => {
     await batch.commit();
     if (own.size) {
       const mgr = await approversOf(store, 'staff');
+      const allPrice = own.docs.every((d) => d.get('kind') === 'price');
+      const labels = own.docs.map((d) => (d.get('kind') === 'price' ? `${d.get('name')} (Thay giá)` : d.get('name')));
       await createNotes(mgr, store, {
         title: 'Khu vực cần phân công lại',
-        body: `${after.fullName} ${moved ? 'đã chuyển kho' : 'đã bị vô hiệu hoá'}. ${own.docs.map((d) => d.get('name')).join(', ')} chưa có người phụ trách.`,
-        link: 'areas',
+        body: `${after.fullName} ${moved ? 'đã chuyển kho' : 'đã bị vô hiệu hoá'}. ${labels.join(', ')} chưa có người phụ trách.`,
+        link: allPrice ? 'price-areas' : 'areas',
       });
     }
   }
@@ -747,10 +757,17 @@ async function storeRoutines(now: number) {
   const today = vnDate(now);
   for (const sd of stores.docs) {
     const store = sd.data() as Store;
-    const reminderHit = (store.reminderTimes || []).some((t) => inWindow(t, now));
-    const deadlineHit = inWindow(store.deadline || '21:00', now);
+    const deadline8 = store.deadline || '21:00';
+    const reminders8 = store.reminderTimes || [];
+    const deadlinePrice = store.priceDeadline || DEFAULT_PRICE_DEADLINE;
+    const remindersPrice = store.priceReminderTimes ?? DEFAULT_PRICE_REMINDERS;
+
+    const reminder8Hit = reminders8.some((t) => inWindow(t, now));
+    const deadline8Hit = inWindow(deadline8, now);
+    const reminderPriceHit = remindersPrice.some((t) => inWindow(t, now));
+    const deadlinePriceHit = inWindow(deadlinePrice, now);
     const digestHit = inWindow(store.digestTime || '07:30', now);
-    if (!reminderHit && !deadlineHit && !digestHit) continue;
+    if (!reminder8Hit && !deadline8Hit && !reminderPriceHit && !deadlinePriceHit && !digestHit) continue;
 
     const [areasSnap, leavesSnap, repSnap, list] = await Promise.all([
       db.collection('areas').where('storeCode', '==', store.code).get(),
@@ -759,55 +776,74 @@ async function storeRoutines(now: number) {
       members(store.code),
     ]);
     const leaves = leavesSnap.docs.map((d) => d.data() as Leave);
+    const allAreas = areasSnap.docs.map((d) => ({ ...(d.data() as Area), id: d.id }));
+    const areaMap = new Map(allAreas.map((a) => [a.id, a]));
     const reported = new Set(repSnap.docs.map((d) => d.get('areaId')));
-    const missing = areasSnap.docs
-      .map((d) => ({ ...(d.data() as Area), id: d.id }))
-      .filter((a) => a.active && !reported.has(a.id))
-      .map((a) => ({ area: a, uid: responsibleFor(a, today, leaves) }))
-      .filter((x) => x.uid);
+    const managers = list.filter((u) => isMgr(u) || u.permissions?.review).map((u) => u.uid);
 
-    // Báo cáo bị chấm Không đạt mà chưa chụp lại: vẫn phải nhắc người chụp
-    const redo = repSnap.docs.filter((d) => d.get('review.result') === 'fail').map((d) => ({ uid: d.get('uid') as string, areaName: (d.get('areaName') as string) || '' }));
-    if (reminderHit && redo.length) {
-      for (const r of redo) {
-        await createNotes([r.uid], store.code, { title: 'Báo cáo 8NTTT chưa đạt', body: `Khu vực ${r.areaName} cần chụp lại. Hạn ${store.deadline}.`, link: 'reports', level: 'high' });
+    const runKind = async (kind: ReportKind, deadline: string, remHit: boolean, dlHit: boolean) => {
+      const label = kind === 'price' ? 'Thay giá' : '8NTTT';
+      const link = kind === 'price' ? 'price-reports' : 'reports';
+      const missing = allAreas
+        .filter((a) => areaKind(a) === kind && a.active && !reported.has(a.id))
+        .map((a) => ({ area: a, uid: responsibleFor(a, today, leaves) }))
+        .filter((x) => x.uid);
+      if (!remHit && !dlHit) return missing;
+
+      // Báo cáo bị chấm Không đạt mà chưa chụp lại: vẫn phải nhắc người chụp
+      const redo = repSnap.docs
+        .filter((d) => {
+          if (d.get('review.result') !== 'fail') return false;
+          const rk = (d.get('kind') as ReportKind | undefined) || areaKind(areaMap.get(d.get('areaId')));
+          return rk === kind;
+        })
+        .map((d) => ({ uid: d.get('uid') as string, areaName: (d.get('areaName') as string) || '' }));
+      if (remHit && redo.length) {
+        for (const r of redo) {
+          await createNotes([r.uid], store.code, { title: `Báo cáo ${label} chưa đạt`, body: `Khu vực ${r.areaName} cần chụp lại. Hạn ${deadline}.`, link, level: 'high' });
+        }
       }
-    }
-    if (deadlineHit && redo.length) {
-      const managers = list.filter((u) => isMgr(u) || u.permissions?.review).map((u) => u.uid);
-      await createNotes(managers, store.code, {
-        title: `${redo.length} khu vực không đạt chưa chụp lại`,
-        body: redo.map((r) => `${list.find((u) => u.uid === r.uid)?.fullName || '?'} (${r.areaName})`).slice(0, 8).join(', '),
-        link: 'reports',
-        level: 'high',
-      });
-    }
-    if (reminderHit && missing.length) {
-      for (const m of missing) {
-        await createNotes([m.uid!], store.code, { title: 'Nhắc báo cáo 8NTTT', body: `Khu vực ${m.area.name} chưa có báo cáo hôm nay. Hạn ${store.deadline}.`, link: 'reports', level: 'high' });
+      if (dlHit && redo.length) {
+        await createNotes(managers, store.code, {
+          title: `${redo.length} khu vực ${label} không đạt chưa chụp lại`,
+          body: redo.map((r) => `${list.find((u) => u.uid === r.uid)?.fullName || '?'} (${r.areaName})`).slice(0, 8).join(', '),
+          link,
+          level: 'high',
+        });
       }
-    }
-    if (deadlineHit && missing.length) {
-      const managers = list.filter((u) => isMgr(u) || u.permissions?.review).map((u) => u.uid);
-      const names = missing.map((m) => `${list.find((u) => u.uid === m.uid)?.fullName || '?'} (${m.area.name})`);
-      await createNotes(managers, store.code, {
-        title: `${missing.length} khu vực quá giờ chưa báo cáo`,
-        body: names.slice(0, 8).join(', ') + (names.length > 8 ? `… và ${names.length - 8} khu vực khác` : ''),
-        link: 'reports',
-        level: 'high',
-      });
-    }
+      if (remHit && missing.length) {
+        for (const m of missing) {
+          await createNotes([m.uid!], store.code, { title: `Nhắc báo cáo ${label}`, body: `Khu vực ${m.area.name} chưa có báo cáo ${label} hôm nay. Hạn ${deadline}.`, link, level: 'high' });
+        }
+      }
+      if (dlHit && missing.length) {
+        const names = missing.map((m) => `${list.find((u) => u.uid === m.uid)?.fullName || '?'} (${m.area.name})`);
+        await createNotes(managers, store.code, {
+          title: `${missing.length} khu vực ${label} quá giờ chưa báo cáo`,
+          body: names.slice(0, 8).join(', ') + (names.length > 8 ? `… và ${names.length - 8} khu vực khác` : ''),
+          link,
+          level: 'high',
+        });
+      }
+      return missing;
+    };
+
+    const missing8 = await runKind('8nttt', deadline8, reminder8Hit, deadline8Hit);
+    const missingPrice = await runKind('price', deadlinePrice, reminderPriceHit, deadlinePriceHit);
+
     if (digestHit) {
       const tasksSnap = await db.collection('tasks').where('storeCode', '==', store.code).where('createdAt', '>=', now - 45 * 86400000).get();
       const tasks = tasksSnap.docs.map((d) => ({ ...(d.data() as Task), id: d.id })).filter((t) => t.status === 'open' || t.status === 'returned');
       for (const u of list) {
         const mine = tasks.filter((t) => groupOf(t, list).some((x) => x.uid === u.uid) && !(t.completionMode === 'each' && t.completions?.[u.uid]) && (!t.dueAt || vnDate(t.dueAt) <= today));
         const overdue = mine.filter((t) => t.dueAt && t.dueAt < now).length;
-        const myAreas = missing.filter((m) => m.uid === u.uid).map((m) => m.area.name);
-        if (!mine.length && !myAreas.length) continue;
+        const myAreas8 = missing8.filter((m) => m.uid === u.uid).map((m) => m.area.name);
+        const myAreasPrice = missingPrice.filter((m) => m.uid === u.uid).map((m) => m.area.name);
+        if (!mine.length && !myAreas8.length && !myAreasPrice.length) continue;
         const parts = [];
         if (mine.length) parts.push(`${mine.length} việc cần làm${overdue ? ` (${overdue} quá hạn)` : ''}`);
-        if (myAreas.length) parts.push(`báo cáo 8NTTT ${myAreas.join(', ')} trước ${store.deadline}`);
+        if (myAreasPrice.length) parts.push(`báo cáo Thay giá ${myAreasPrice.join(', ')} trước ${deadlinePrice}`);
+        if (myAreas8.length) parts.push(`báo cáo 8NTTT ${myAreas8.join(', ')} trước ${deadline8}`);
         await createNotes([u.uid], store.code, { title: 'Hôm nay của bạn', body: parts.join(' · '), link: 'home' });
       }
     }
@@ -1200,20 +1236,25 @@ function lastDayOf(ym: string): string {
 }
 const MONTHS_BACK = 24;
 
-async function computeReportMonth(code: string, deadline: string, ym: string, today: string) {
+async function computeReportMonth(code: string, deadline: string, ym: string, today: string, kind: ReportKind = '8nttt') {
   const from = `${ym}-01`;
   const end = lastDayOf(ym);
   const upTo = end < today ? end : addDays(today, -1);
   const [reps, lvs, areas, people] = await Promise.all([
-    db.collection('reports').where('storeCode', '==', code).where('date', '>=', from).where('date', '<=', upTo).select('uid', 'date', 'areaId', 'submittedAt', 'attempt', 'review').get(),
+    db.collection('reports').where('storeCode', '==', code).where('date', '>=', from).where('date', '<=', upTo).select('uid', 'date', 'areaId', 'submittedAt', 'attempt', 'review', 'kind').get(),
     db.collection('leaves').where('storeCode', '==', code).where('date', '>=', from).where('date', '<=', upTo).get(),
     db.collection('areas').where('storeCode', '==', code).get(),
     members(code),
   ]);
+  const kindAreas = areas.docs.map((d) => ({ ...(d.data() as Area), id: d.id })).filter((a) => areaKind(a) === kind);
+  const kindAreaIds = new Set(kindAreas.map((a) => a.id));
+  const kindReps = reps.docs
+    .map((d) => d.data() as StatReport & { kind?: ReportKind })
+    .filter((r) => (r.kind ? r.kind === kind : kindAreaIds.has(r.areaId)));
   const counts = pastCounts(
     people.map((u) => ({ uid: u.uid, joined: vnDate(u.approvedAt || u.createdAt) })),
-    areas.docs.map((d) => ({ ...(d.data() as Area), id: d.id })),
-    reps.docs.map((d) => d.data() as StatReport),
+    kindAreas,
+    kindReps,
     lvs.docs.map((d) => d.data() as Leave),
     deadline,
     from,
@@ -1221,7 +1262,8 @@ async function computeReportMonth(code: string, deadline: string, ym: string, to
   );
   // Bỏ người không có gì để tính trong tháng cho tài liệu gọn
   const people2 = Object.fromEntries(Object.entries(counts).filter(([, c]) => c.required > 0 || c.leave > 0));
-  await db.doc(`reportMonths/${code}_${ym}`).set({ id: `${code}_${ym}`, storeCode: code, ym, from, upTo, final: today > addDays(end, 3), at: Date.now(), people: people2 });
+  const docId = kind === 'price' ? `${code}_price_${ym}` : `${code}_${ym}`;
+  await db.doc(`reportMonths/${docId}`).set({ id: docId, storeCode: code, kind, ym, from, upTo, final: today > addDays(end, 3), at: Date.now(), people: people2 });
 }
 
 /** all = true: tính lại cả các tháng chưa chốt (chạy hằng ngày); false: chỉ tính tháng còn thiếu */
@@ -1235,18 +1277,38 @@ async function refreshReportMonths(today: string, all: boolean) {
   }
   for (const sd of stores.docs) {
     const code = sd.id;
-    const first = await db.collection('reports').where('storeCode', '==', code).orderBy('date').limit(1).select('date').get();
-    const firstYm = first.empty ? null : ymOf(first.docs[0].get('date'));
-    await db.doc(`reportMonths/${code}_meta`).set({ id: `${code}_meta`, storeCode: code, first: firstYm, at: Date.now() });
-    if (!firstYm) continue;
-    const have = await db.collection('reportMonths').where('storeCode', '==', code).select('ym', 'final').get();
-    const state = new Map(have.docs.filter((d) => d.get('ym')).map((d) => [d.get('ym') as string, !!d.get('final')]));
-    const deadline = (sd.get('deadline') as string) || '21:00';
-    for (let ym = firstYm > oldest ? firstYm : oldest; ym < cur; ym = nextYm(ym)) {
-      const final = state.get(ym);
-      if (final === true || (final === false && !all)) continue;
-      await computeReportMonth(code, deadline, ym, today);
-    }
+    const [first, have, areasSnap] = await Promise.all([
+      db.collection('reports').where('storeCode', '==', code).orderBy('date').limit(1).select('date').get(),
+      db.collection('reportMonths').where('storeCode', '==', code).select('ym', 'final', 'kind').get(),
+      db.collection('areas').where('storeCode', '==', code).select('kind', 'createdDate').get(),
+    ]);
+    const firstYm8 = first.empty ? null : ymOf(first.docs[0].get('date'));
+    await db.doc(`reportMonths/${code}_meta`).set({ id: `${code}_meta`, storeCode: code, kind: '8nttt', first: firstYm8, at: Date.now() });
+
+    const priceDates = areasSnap.docs
+      .filter((d) => d.get('kind') === 'price')
+      .map((d) => d.get('createdDate') as string | undefined)
+      .filter((x): x is string => !!x)
+      .sort();
+    const firstYmPrice = priceDates.length ? ymOf(priceDates[0]) : null;
+    await db.doc(`reportMonths/${code}_price_meta`).set({ id: `${code}_price_meta`, storeCode: code, kind: 'price', first: firstYmPrice, at: Date.now() });
+
+    const refreshKind = async (kind: ReportKind, firstYm: string | null, deadline: string) => {
+      if (!firstYm) return;
+      const state = new Map(
+        have.docs
+          .filter((d) => d.get('ym') && ((d.get('kind') as ReportKind | undefined) || '8nttt') === kind)
+          .map((d) => [d.get('ym') as string, !!d.get('final')]),
+      );
+      for (let ym = firstYm > oldest ? firstYm : oldest; ym < cur; ym = nextYm(ym)) {
+        const final = state.get(ym);
+        if (final === true || (final === false && !all)) continue;
+        await computeReportMonth(code, deadline, ym, today, kind);
+      }
+    };
+
+    await refreshKind('8nttt', firstYm8, (sd.get('deadline') as string) || '21:00');
+    await refreshKind('price', firstYmPrice, (sd.get('priceDeadline') as string) || DEFAULT_PRICE_DEADLINE);
   }
 }
 

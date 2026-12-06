@@ -7,6 +7,7 @@ import { Icon } from '../../ui/Icon';
 import { CHAIN_LABEL } from '../../lib/criteria';
 import { getPosition, geoErrorText } from '../../lib/geo';
 import { updateStore } from '../../lib/actions';
+import { deadlineOf, minPhotosOf, reminderTimesOf } from '../../lib/reports';
 import { capitalizeCode, collapse } from '../../lib/text';
 import { taskLabels } from '../../lib/constants';
 import type { Chain, Store } from '../../lib/types';
@@ -51,6 +52,9 @@ export function StoreSettingsScreen() {
   };
 
   const reminders = [...st.reminderTimes].sort();
+  const priceDeadline = deadlineOf(st, 'price');
+  const priceMinPhotos = minPhotosOf(st, 'price');
+  const priceReminders = [...reminderTimesOf(st, 'price')].sort();
 
   return (
     <Page title="Cài đặt siêu thị" large={false}>
@@ -87,7 +91,7 @@ export function StoreSettingsScreen() {
         </Group>
       </Section>
 
-      <Section title="Vị trí kiểm tra GPS" small footer="Nhân viên chỉ gửi được báo cáo 8NTTT khi đang ở trong bán kính này.">
+      <Section title="Vị trí kiểm tra GPS" small footer="Nhân viên chỉ gửi được báo cáo 8NTTT và Thay giá khi đang ở trong bán kính này.">
         <Group>
           <Cell
             icon="location"
@@ -124,6 +128,31 @@ export function StoreSettingsScreen() {
             }}
           />
           <Cell title="Lưu ảnh" sub="Tự xoá cuốn chiếu lúc 0h05 mỗi ngày" detail={`${st.retentionDays} ngày`} chevron onClick={() => pickNum('Tự xoá ảnh sau', [7, 10, 15, 30, 45], 'ngày', st.retentionDays, 'retentionDays')} />
+        </Group>
+      </Section>
+
+      <Section title="Báo cáo Thay giá" small footer={`Mỗi ngày 1 lần. Nộp sau ${priceDeadline} tính trễ; hết ngày chưa nộp tính không báo cáo.`}>
+        <Group>
+          <div className="field">
+            <label>Hạn nộp</label>
+            <input type="time" value={priceDeadline} onChange={(e) => e.target.value && save({ priceDeadline: e.target.value })} />
+          </div>
+          <Cell title="Số ảnh tối thiểu" detail={`${priceMinPhotos} ảnh`} chevron onClick={() => pickNum('Số ảnh tối thiểu (Thay giá)', [1, 2, 3, 4, 5], 'ảnh', priceMinPhotos, 'priceMinPhotos')} />
+          <Cell
+            title="Nhắc người chưa nộp"
+            detail={priceReminders.join(', ') || 'Không'}
+            chevron
+            onClick={async () => {
+              const v = await ui.actions(
+                [{ label: 'Thêm giờ nhắc', value: '__add', icon: 'plus' }, ...priceReminders.map((t) => ({ label: `Bỏ nhắc lúc ${t}`, value: t, destructive: true }))],
+                'Giờ nhắc báo cáo Thay giá',
+              );
+              if (v === '__add') {
+                const t = await ui.prompt('Giờ nhắc', 'Nhập theo dạng 24 giờ, ví dụ 08:30', 'HH:mm', 'Thêm');
+                if (t && /^\d{1,2}:\d{2}$/.test(t.trim())) save({ priceReminderTimes: [...new Set([...priceReminders, t.trim().padStart(5, '0')])] });
+              } else if (v) save({ priceReminderTimes: priceReminders.filter((x) => x !== v) });
+            }}
+          />
         </Group>
       </Section>
 

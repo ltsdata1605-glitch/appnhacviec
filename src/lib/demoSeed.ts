@@ -1,5 +1,5 @@
 // Dữ liệu mẫu cho chế độ xem thử. Tên người và mã kho đều là giả lập.
-import { CRITERIA } from './criteria';
+import { CRITERIA, PRICE_CRITERIA_DEFAULT } from './criteria';
 import { defaultStore } from './constants';
 import { addDays, now, vnAt, vnDate, vnTime } from './time';
 import { contribOf, DEFAULT_CATALOG, emptyDraft, salesText, sumAggs, summarize } from './sales';
@@ -109,6 +109,32 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
     }));
   areas.forEach((a) => put('areas', a as unknown as Doc));
 
+  // Khu vực Thay giá mẫu
+  const priceAreas: Area[] = [
+    { key: 'TIVI', name: 'Tivi', owner: 'u-nam', backup: 'u-khoa' },
+    { key: 'TU_LANH', name: 'Tủ lạnh', owner: 'u-khoa', backup: 'u-nam' },
+    { key: 'MAY_GIAT', name: 'Máy giặt', owner: 'u-mai', backup: 'u-nam' },
+    { key: 'TU_PHONE', name: 'Tủ phone', owner: 'u-tram', backup: 'u-vy' },
+    { key: 'PHU_KIEN', name: 'Phụ kiện', owner: 'u-vy', backup: 'u-tram' },
+  ].map((g, i) => ({
+    id: `p-${g.key.toLowerCase()}`,
+    storeCode: STORE,
+    kind: 'price',
+    name: g.name,
+    templateKey: `DMX:PRICE_${g.key}`,
+    criteria: [...PRICE_CRITERIA_DEFAULT],
+    ownerUid: g.owner,
+    ownerSince: addDays(today, -30),
+    backupUid: g.backup,
+    minPhotos: null,
+    refPhotoUrl: null,
+    order: i,
+    active: true,
+    createdAt: t - 35 * 86400000,
+    createdDate: addDays(today, -35),
+  }));
+  priceAreas.forEach((a) => put('areas', a as unknown as Doc));
+
   const nameOf = (id: string) => people.find((p) => p[0] === id)?.[1] || '';
 
   // Nghỉ phép
@@ -155,6 +181,38 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
           back > 0 && r() > 0.3
             ? { result: fail ? 'fail' : 'pass', failed: fail ? [0] : [], note: fail ? 'Còn bụi trên mặt kệ, lau lại.' : '', by: 'u-quan', byName: 'Trần Minh Quân', at: at + 3600000 }
             : null,
+      };
+      put('reports', rep as unknown as Doc);
+    }
+    for (const a of priceAreas) {
+      if (back === 0 && ['p-tivi', 'p-phu_kien'].includes(a.id)) continue; // hôm nay chưa nộp
+      const roll = r();
+      if (back > 0 && roll < 0.06) continue;
+      if (leaves.some((l) => l.uid === a.ownerUid && l.date === date && l.status === 'approved')) continue;
+      const late = back > 0 && roll > 0.88;
+      const hm = late ? `09:${String(10 + Math.floor(r() * 40)).padStart(2, '0')}` : `08:${String(10 + Math.floor(r() * 45)).padStart(2, '0')}`;
+      const at = vnAt(date, hm);
+      if (at > t) continue;
+      const rep: Report = {
+        id: `${STORE}_${date}_${a.id}`,
+        storeCode: STORE,
+        kind: 'price',
+        date,
+        areaId: a.id,
+        areaName: a.name,
+        uid: a.ownerUid!,
+        userName: nameOf(a.ownerUid!),
+        photos: [0, 1].map((k) => ({
+          url: `demo:DMX:${a.id.slice(2).toUpperCase()}:${date}:${k}:${hm.replace(':', 'h')}`,
+          thumbUrl: `demo:DMX:${a.id.slice(2).toUpperCase()}:${date}:${k}:${hm.replace(':', 'h')}`,
+          capturedAt: at - (2 - k) * 30000,
+        })),
+        checks: a.criteria.map(() => r() > 0.05),
+        note: '',
+        geo: { lat: 10.7329, lng: 106.7219, accuracy: 18, distance: Math.round(5 + r() * 35) },
+        submittedAt: at,
+        attempt: 1,
+        review: back > 0 && r() > 0.35 ? { result: 'pass', failed: [], note: '', by: 'u-quan', byName: 'Trần Minh Quân', at: at + 3600000 } : null,
       };
       put('reports', rep as unknown as Doc);
     }

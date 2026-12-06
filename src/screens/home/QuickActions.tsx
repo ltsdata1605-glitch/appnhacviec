@@ -18,14 +18,16 @@ export function QuickActions() {
   const nav = useNav();
   const ui = useUI();
   const pending = myPendingRollcalls(d.rollcalls, s.profile, d.rcMine).length;
-  const reports = useReportsBadge();
+  const reports = useReportsBadge('8nttt');
+  const priceReports = useReportsBadge('price');
   // Nhóm PG không dùng kiểm quỹ, bàn giao ca, giao việc
   const pg = !s.isManager && s.profile?.role === 'pg';
   return (
     <Section>
       <div className="quick">
         {!pg && <QuickTile icon="banknote" color="green" label="Kiểm quỹ" onClick={() => nav.push(<CashCountScreen />)} />}
-        <QuickTile icon="camera" color="red" label="Báo cáo 8NTTT" badge={reports} onClick={() => nav.push(<ReportsScreen />)} />
+        <QuickTile icon="camera" color="red" label="Báo cáo 8NTTT" badge={reports} onClick={() => nav.push(<ReportsScreen kind="8nttt" />)} />
+        <QuickTile icon="tag" color="teal" label="Thay giá" badge={priceReports} onClick={() => nav.push(<ReportsScreen kind="price" />)} />
         {!pg && <QuickTile icon="handover" color="orange" label="Bàn giao ca" onClick={() => ui.sheet((c) => <HandoverSheet close={c} />)} />}
         <QuickTile icon="hand" color="indigo" label="Điểm danh" badge={pending} onClick={() => nav.push(<RollcallListScreen />)} />
         {!pg && <QuickTile icon="compose" color="blue" label="Giao việc" onClick={() => ui.sheet((c) => <TaskEditor close={c} />)} />}

@@ -7,7 +7,7 @@ import { Avatar, Cell, Group, Pill, Ring, Section, Segmented, SkeletonList, Skel
 import { Icon } from '../../ui/Icon';
 import { dueLabel, longDate, monthRange, vnDate, now, duration, vnAt } from '../../lib/time';
 import { collapseBatches, isOpen, sortTasks, taskState } from '../../lib/tasks';
-import { failReason, isDoneToday, isRedo, personStats, todayBoard } from '../../lib/reports';
+import { deadlineOf, failReason, isDoneToday, isRedo, personStats, todayBoard } from '../../lib/reports';
 import { notify } from '../../lib/actions';
 import { InstallBanner, NavActions, PushBanner, TaskRow, useActor } from '../shared';
 import { TaskDetailScreen } from '../tasks/TaskDetail';
@@ -53,7 +53,7 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
   const store = s.store;
   const today = vnDate();
 
-  const board = useMemo(() => (store ? todayBoard(d.areas, d.reports, store, d.leaves) : []), [d, store]);
+  const board = useMemo(() => (store ? todayBoard(d.areas, d.reports, store, d.leaves, '8nttt') : []), [d, store]);
   const required = board.filter((x) => x.status !== 'none' && x.status !== 'leave');
   const submitted = board.filter(isDoneToday); // Không đạt phải chụp lại mới tính là xong
   const redo = board.filter(isRedo);
@@ -62,6 +62,17 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
   // Báo cáo của chính mình không tự chấm được: để người khác chấm
   const toReview = board.filter((x) => x.report && !x.report.review && x.report.uid !== s.auth?.uid);
   const unassigned = board.filter((x) => x.status === 'none').length;
+
+  const priceBoard = useMemo(() => (store ? todayBoard(d.areas, d.reports, store, d.leaves, 'price') : []), [d, store]);
+  const priceRequired = priceBoard.filter((x) => x.status !== 'none' && x.status !== 'leave');
+  const priceSubmitted = priceBoard.filter(isDoneToday);
+  const priceRedo = priceBoard.filter(isRedo);
+  const priceWaiting = priceBoard.filter((x) => x.status === 'pending' || x.status === 'overdue');
+  const priceOverdue = priceBoard.filter((x) => x.status === 'overdue');
+  const priceToReview = priceBoard.filter((x) => x.report && !x.report.review && x.report.uid !== s.auth?.uid);
+  const priceUnassigned = priceBoard.filter((x) => x.status === 'none').length;
+  const priceDeadline = deadlineOf(store, 'price');
+  const priceDeadlineLeft = store ? vnAt(today, priceDeadline) - now() : 0;
 
   const todayTasks = d.tasks.filter((t) => (t.dueAt && vnDate(t.dueAt) === today) || (t.completedAt && vnDate(t.completedAt) === today));
   const todayDone = todayTasks.filter((t) => t.status === 'done' || t.status === 'pending_review').length;
@@ -101,8 +112,16 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
   const nudgeAll = async () => {
     if (!store) return;
     const uids = waiting.map((x) => x.responsible!).filter(Boolean);
-    if (!(await ui.confirm(`Nhắc ${uids.length} người chưa báo cáo?`, undefined, 'Gửi nhắc'))) return;
+    if (!(await ui.confirm(`Nhắc ${uids.length} người chưa báo cáo 8NTTT?`, undefined, 'Gửi nhắc'))) return;
     await notify(uids, store.code, actor, { title: 'Nhắc báo cáo 8NTTT', body: `${actor.name} nhắc bạn chụp báo cáo khu vực trước ${store.deadline}.`, link: 'reports', level: 'high' });
+    ui.toast({ text: `Đã nhắc ${uids.length} người`, icon: 'bell', color: 'orange' });
+  };
+
+  const nudgePriceAll = async () => {
+    if (!store) return;
+    const uids = priceWaiting.map((x) => x.responsible!).filter(Boolean);
+    if (!(await ui.confirm(`Nhắc ${uids.length} người chưa báo cáo Thay giá?`, undefined, 'Gửi nhắc'))) return;
+    await notify(uids, store.code, actor, { title: 'Nhắc báo cáo Thay giá', body: `${actor.name} nhắc bạn chụp báo cáo Thay giá trước ${priceDeadline}.`, link: 'price-reports', level: 'high' });
     ui.toast({ text: `Đã nhắc ${uids.length} người`, icon: 'bell', color: 'orange' });
   };
 
@@ -139,7 +158,7 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
         <>
           <Section>
             <div className="stat-grid">
-              <button className="stat" onClick={() => nav.push(<ReportsScreen />)}>
+              <button className="stat" onClick={() => nav.push(<ReportsScreen kind="8nttt" />)}>
                 <div className="stat-label">
                   <Icon name="camera" size={17} className="c-green" />
                   8NTTT hôm nay
@@ -155,6 +174,36 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
                     </div>
                     <div className={`t-foot ${overdueReports.length || redo.length ? 'c-red semibold' : 'c2'}`}>
                       {overdueReports.length ? `${overdueReports.length} quá giờ` : redo.length ? `${redo.length} không đạt` : deadlineLeft > 3600000 ? `Hạn ${store?.deadline}` : deadlineLeft > 0 ? `Còn ${duration(deadlineLeft)}` : 'Đã qua hạn'}
+                    </div>
+                  </div>
+                </div>
+              </button>
+              <button className="stat" onClick={() => nav.push(<ReportsScreen kind="price" />)}>
+                <div className="stat-label">
+                  <Icon name="tag" size={17} className="c-teal" />
+                  Thay giá hôm nay
+                </div>
+                <div className="row gap12" style={{ marginTop: 10 }}>
+                  <Ring value={priceSubmitted.length} total={priceRequired.length || 1} size={54} width={7} color="var(--teal)">
+                    <span className="t-cap semibold tnum">{priceRequired.length ? Math.round((priceSubmitted.length / priceRequired.length) * 100) : 0}%</span>
+                  </Ring>
+                  <div>
+                    <div className="t-title2 tnum">
+                      {priceSubmitted.length}
+                      <span className="t-sub c2">/{priceRequired.length}</span>
+                    </div>
+                    <div className={`t-foot ${priceOverdue.length || priceRedo.length ? 'c-red semibold' : 'c2'}`}>
+                      {!priceBoard.length
+                        ? 'Chưa phân khu'
+                        : priceOverdue.length
+                          ? `${priceOverdue.length} quá giờ`
+                          : priceRedo.length
+                            ? `${priceRedo.length} không đạt`
+                            : priceDeadlineLeft > 3600000
+                              ? `Hạn ${priceDeadline}`
+                              : priceDeadlineLeft > 0
+                                ? `Còn ${duration(priceDeadlineLeft)}`
+                                : 'Đã qua hạn'}
                     </div>
                   </div>
                 </div>
@@ -223,13 +272,76 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
             </div>
           </Section>
 
-          {(pendingCount > 0 || toReview.length > 0 || reviewTasks.length > 0 || unassigned > 0) && (
+          {(pendingCount > 0 || toReview.length > 0 || priceToReview.length > 0 || reviewTasks.length > 0 || unassigned > 0 || priceUnassigned > 0) && (
             <Section title="Chờ bạn xử lý">
               <Group cards>
                 {pendingCount > 0 && <Cell icon="personPlus" iconColor="blue" title="Duyệt nhân sự" sub="Đăng ký mới, chuyển kho, xin nghỉ" detail={pendingCount} chevron onClick={() => goTab('people')} />}
                 {toReview.length > 0 && <Cell icon="photo" iconColor="purple" title="Chấm báo cáo 8NTTT" detail={toReview.length} chevron onClick={() => nav.push(<ReportDetailScreen id={toReview[0].report!.id} />)} />}
+                {priceToReview.length > 0 && <Cell icon="tag" iconColor="teal" title="Chấm báo cáo Thay giá" detail={priceToReview.length} chevron onClick={() => nav.push(<ReportDetailScreen id={priceToReview[0].report!.id} />)} />}
                 {reviewTasks.length > 0 && <Cell icon="shieldCheck" iconColor="indigo" title="Duyệt việc đã hoàn tất" detail={reviewTasks.length} chevron onClick={() => nav.push(<TaskDetailScreen id={reviewTasks[0].id} />)} />}
-                {unassigned > 0 && <Cell icon="grid" iconColor="orange" title="Khu vực chưa phân công" detail={unassigned} chevron onClick={() => nav.push(<AreasScreen />)} />}
+                {unassigned > 0 && <Cell icon="grid" iconColor="orange" title="Khu vực 8NTTT chưa phân công" detail={unassigned} chevron onClick={() => nav.push(<AreasScreen kind="8nttt" />)} />}
+                {priceUnassigned > 0 && <Cell icon="tag" iconColor="orange" title="Khu vực Thay giá chưa phân công" detail={priceUnassigned} chevron onClick={() => nav.push(<AreasScreen kind="price" />)} />}
+              </Group>
+            </Section>
+          )}
+
+          {priceWaiting.length > 0 && (
+            <Section title={priceOverdue.length ? 'Thay giá · Quá giờ chưa báo cáo' : 'Thay giá · Chưa báo cáo'} action="Nhắc tất cả" onAction={nudgePriceAll}>
+              <Group cards>
+                {priceWaiting.map((x) => {
+                  const p = d.byUid(x.responsible);
+                  return (
+                    <Cell
+                      key={x.area.id}
+                      leading={<Avatar name={p?.fullName || '?'} src={p?.photoURL} size={38} />}
+                      sepInset={66}
+                      title={p?.fullName || 'Chưa rõ'}
+                      sub={x.area.name}
+                      trailing={<Pill sm color={x.status === 'overdue' ? 'red' : 'blue'}>{x.status === 'overdue' ? 'Quá giờ' : 'Chưa nộp'}</Pill>}
+                      onClick={async () => {
+                        const v = await ui.actions([{ label: `Nhắc ${p?.fullName}`, value: 'n', icon: 'bell' }], `${x.area.name} · Thay giá`);
+                        if (v && store) {
+                          await notify([x.responsible!], store.code, actor, { title: 'Nhắc báo cáo Thay giá', body: `Khu vực ${x.area.name} chưa có báo cáo Thay giá hôm nay. Hạn ${priceDeadline}.`, link: 'price-reports', level: 'high' });
+                          ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
+                        }
+                      }}
+                    />
+                  );
+                })}
+              </Group>
+            </Section>
+          )}
+
+          {priceRedo.length > 0 && (
+            <Section title="Thay giá · Không đạt, cần chụp lại">
+              <Group cards>
+                {priceRedo.map((x) => {
+                  const p = d.byUid(x.report!.uid);
+                  return (
+                    <Cell
+                      key={x.area.id}
+                      leading={<Avatar name={p?.fullName || x.report!.userName} src={p?.photoURL} size={38} />}
+                      sepInset={66}
+                      title={p?.fullName || x.report!.userName}
+                      sub={`${x.area.name} · ${failReason(x.report!)}`}
+                      trailing={<Pill sm color="red">Chụp lại</Pill>}
+                      onClick={async () => {
+                        const v = await ui.actions(
+                          [
+                            { label: 'Xem báo cáo', value: 'open', icon: 'photo' },
+                            { label: `Nhắc ${p?.fullName || x.report!.userName} chụp lại`, value: 'n', icon: 'bell' },
+                          ],
+                          `${x.area.name} · Thay giá`,
+                        );
+                        if (v === 'open') nav.push(<ReportDetailScreen id={x.report!.id} />);
+                        if (v === 'n' && store) {
+                          await notify([x.report!.uid], store.code, actor, { title: 'Báo cáo Thay giá chưa đạt', body: `Khu vực ${x.area.name} cần chụp lại: ${failReason(x.report!)}`, link: 'price-reports', level: 'high' });
+                          ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
+                        }
+                      }}
+                    />
+                  );
+                })}
               </Group>
             </Section>
           )}
