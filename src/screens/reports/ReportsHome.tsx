@@ -20,6 +20,7 @@ import {
   ontimeRate,
   isDoneToday,
   isRedo,
+  isRetaken,
   leftFor,
   failReason,
   failCount,
@@ -173,8 +174,16 @@ function ReportRow({ r, onClick, showUser }: { r: Report; onClick: () => void; s
       }
       sepInset={72}
       title={showUser ? r.userName : r.areaName}
-      sub={`${showUser ? r.areaName + ' · ' : ''}${dm(r.date)} ${vnTime(r.submittedAt)}${late ? ' · Trễ' : ''}${failCount(r) ? ` · Không đạt ${failCount(r)} lần` : ''}`}
-      trailing={rv ? <Pill sm color={rv === 'pass' ? 'green' : 'red'}>{rv === 'pass' ? 'Đạt' : 'Không đạt'}</Pill> : <Pill sm color="purple">Chờ chấm</Pill>}
+      sub={`${showUser ? r.areaName + ' · ' : ''}${dm(r.date)} ${vnTime(r.submittedAt)}${late ? ' · Trễ' : ''}${!rv && (r.attempt || 1) > 1 ? ` · Đã chụp lại lần ${r.attempt}` : failCount(r) ? ` · Không đạt ${failCount(r)} lần` : ''}`}
+      trailing={
+        rv ? (
+          <Pill sm color={rv === 'pass' ? 'green' : 'red'}>{rv === 'pass' ? 'Đạt' : 'Không đạt'}</Pill>
+        ) : (r.attempt || 1) > 1 ? (
+          <Pill sm color="blue" icon="retake">Đã chụp lại</Pill>
+        ) : (
+          <Pill sm color="purple">Chờ chấm</Pill>
+        )
+      }
       onClick={onClick}
     />
   );
@@ -205,7 +214,7 @@ export function CriteriaScreen({ areaId }: { areaId: string }) {
 }
 
 // ---------------- Quản lý ----------------
-type Filter = 'all' | 'todo' | 'review' | 'fail';
+type Filter = 'all' | 'todo' | 'review' | 'retaken' | 'fail';
 
 function ManagerReports({ kind = '8nttt' }: { kind?: ReportKind }) {
   const s = useSession();
@@ -282,15 +291,26 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
   // Báo cáo của chính mình không tự chấm được: để người khác chấm
   const canGrade = (x: (typeof board)[number]) => !!x.report && !x.report.review && x.report.uid !== s.auth?.uid;
   const toReview = board.filter(canGrade);
+  const retaken = board.filter((x) => isRetaken(x));
   const passed = board.filter((x) => x.report?.review?.result === 'pass');
   const failed = board.filter(isRedo);
   const toNudge = waiting.length + failed.length;
 
-  const list = board.filter(
-    (x) =>
-      (filter === 'all' ? true : filter === 'todo' ? x.status === 'pending' || x.status === 'overdue' : filter === 'review' ? canGrade(x) : x.report?.review?.result === 'fail') &&
-      (!q.trim() || matches(`${x.area.name} ${d.nameOf(x.responsible)} ${d.nameOf(x.area.ownerUid)} ${d.nameOf(x.area.backupUid)} ${x.report ? d.nameOf(x.report.uid) : ''}`, q)),
-  );
+  const list = board
+    .filter(
+      (x) =>
+        (filter === 'all'
+          ? true
+          : filter === 'todo'
+            ? x.status === 'pending' || x.status === 'overdue'
+            : filter === 'review'
+              ? canGrade(x)
+              : filter === 'retaken'
+                ? isRetaken(x)
+                : x.report?.review?.result === 'fail') &&
+        (!q.trim() || matches(`${x.area.name} ${d.nameOf(x.responsible)} ${d.nameOf(x.area.ownerUid)} ${d.nameOf(x.area.backupUid)} ${x.report ? d.nameOf(x.report.uid) : ''}`, q)),
+    )
+    .sort((a, b) => (filter === 'review' ? Number(isRetaken(b)) - Number(isRetaken(a)) : 0));
 
   const nudgeAll = async () => {
     const uids = waiting.map((x) => x.responsible!).filter(Boolean);
@@ -360,6 +380,13 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
               <Mini label="Không đạt" value={failed.length} color="red" />
             </div>
           </div>
+          {retaken.length > 0 && (
+            <button type="button" className="rep-retaken-note" onClick={() => setFilter('retaken')}>
+              <Icon name="retake" size={15} stroke={2.4} />
+              <span className="grow">{retaken.length} khu vực đã chụp lại — chờ chấm lại</span>
+              <Icon name="chevronRight" size={15} stroke={2.4} />
+            </button>
+          )}
           {failed.length > 0 && (
             <p className="rep-redo-note">
               <Icon name="retake" size={15} />
@@ -384,6 +411,7 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
             ['all', `Tất cả ${board.length}`],
             ['todo', `Chưa báo cáo ${waiting.length}`],
             ['review', `Chờ chấm ${toReview.length}`],
+            ['retaken', `Đã chụp lại ${retaken.length}`],
             ['fail', `Không đạt ${failed.length}`],
           ] as [Filter, string][]
         ).map(([k, l]) => (
@@ -397,15 +425,17 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
         {list.length ? (
           <Group cards>
             {list.map((x) => {
-              const meta = STATUS_META[x.status];
+              const stMeta = STATUS_META[x.status];
               const rv = x.report?.review?.result;
+              const ret = isRetaken(x);
               return (
                 <Cell
                   key={x.area.id}
                   leading={
                     x.report ? (
-                      <div className="thumb" style={{ width: 52, height: 52 }}>
+                      <div className="thumb" style={{ width: 52, height: 52, position: 'relative' }}>
                         <Img src={x.report.photos[0]?.thumbUrl} />
+                        {ret && <span className="rep-retaken-tag">Lần {x.report.attempt}</span>}
                       </div>
                     ) : (
                       <div className="thumb" style={{ width: 52, height: 52, display: 'grid', placeItems: 'center', color: 'var(--label-3)' }}>
@@ -418,18 +448,22 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
                   sub={
                     x.report && rv === 'fail'
                       ? `${d.nameOf(x.report.uid)} · Chụp lại: ${failReason(x.report)}`
-                      : x.responsible || x.report
-                      ? `${d.nameOf(x.report?.uid || x.responsible)}${x.report ? ` · ${vnTime(x.report.submittedAt)}` : ''}${(x.report?.attempt || 1) > 1 ? ` · Lần ${x.report!.attempt}` : ''}${x.report?.suspect ? ' · Cần kiểm tra' : ''}`
-                      : x.status === 'leave'
-                        ? `${d.nameOf(x.area.ownerUid)} nghỉ`
-                        : 'Chưa phân công'
+                      : x.report && ret
+                        ? `${d.nameOf(x.report.uid)} · Đã chụp lại lần ${x.report.attempt} · ${vnTime(x.report.submittedAt)}${x.status === 'late' ? ' · Trễ' : ''}${x.report.suspect ? ' · Cần kiểm tra' : ''}`
+                        : x.responsible || x.report
+                          ? `${d.nameOf(x.report?.uid || x.responsible)}${x.report ? ` · ${vnTime(x.report.submittedAt)}` : ''}${(x.report?.attempt || 1) > 1 ? ` · Lần ${x.report!.attempt}` : ''}${x.report?.suspect ? ' · Cần kiểm tra' : ''}`
+                          : x.status === 'leave'
+                            ? `${d.nameOf(x.area.ownerUid)} nghỉ`
+                            : 'Chưa phân công'
                   }
                   trailing={
                     rv ? (
                       <Pill sm color={rv === 'pass' ? 'green' : 'red'}>{rv === 'pass' ? 'Đạt' : 'Chụp lại'}</Pill>
+                    ) : ret ? (
+                      <Pill sm color="blue" icon="retake">Đã chụp lại</Pill>
                     ) : (
-                      <Pill sm color={x.report ? (x.status === 'late' ? 'orange' : 'purple') : meta.color}>
-                        {x.report ? (x.status === 'late' ? 'Trễ · chờ chấm' : 'Chờ chấm') : meta.label}
+                      <Pill sm color={x.report ? (x.status === 'late' ? 'orange' : 'purple') : stMeta.color}>
+                        {x.report ? (x.status === 'late' ? 'Trễ · chờ chấm' : 'Chờ chấm') : stMeta.label}
                       </Pill>
                     )
                   }

@@ -127,6 +127,8 @@ export interface Report {
   submittedAt: number;
   attempt: number;
   previousPhotos?: Photo[];
+  /** Kết quả chấm lần trước (để người chấm thấy lại lý do đã yêu cầu chụp lại) */
+  previousReview?: Report['review'];
   review?: {
     result: ReviewResult;
     failed: number[]; // chỉ số tiêu chí không đạt

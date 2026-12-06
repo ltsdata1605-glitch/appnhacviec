@@ -96,10 +96,34 @@ export function ReportDetailScreen({ id }: { id: string }) {
           <Pill color={late ? 'orange' : 'green'} icon="clock">
             {late ? 'Nộp trễ' : 'Đúng giờ'} · {vnTime(r.submittedAt)}
           </Pill>
-          {rv ? <Pill color={rv.result === 'pass' ? 'green' : 'red'}>{rv.result === 'pass' ? 'Đạt' : 'Không đạt'}</Pill> : <Pill color="purple">Chờ chấm</Pill>}
-          {r.attempt > 1 && <Pill color="gray">Lần {r.attempt}</Pill>}
+          {rv ? (
+            <Pill color={rv.result === 'pass' ? 'green' : 'red'}>{rv.result === 'pass' ? 'Đạt' : 'Không đạt'}</Pill>
+          ) : r.attempt > 1 ? (
+            <Pill color="blue" icon="retake">Đã chụp lại · Lần {r.attempt}</Pill>
+          ) : (
+            <Pill color="purple">Chờ chấm</Pill>
+          )}
+          {rv && r.attempt > 1 && <Pill color="gray">Lần {r.attempt}</Pill>}
         </div>
       </div>
+
+      {!rv && r.attempt > 1 && (
+        <Section>
+          <div className="notice">
+            <span className="notice-icon bg-blue">
+              <Icon name="retake" size={18} stroke={2.2} />
+            </span>
+            <div className="t-sub">
+              <b>{r.userName}</b> đã chụp lại (lần {r.attempt}) lúc {vnTime(r.submittedAt)}, đang chờ chấm lại.
+              {r.previousReview && (
+                <div className="c2 mt4">
+                  Lỗi lần trước ({r.previousReview.byName}): {r.previousReview.note?.trim() || (r.previousReview.failed?.length ? `${r.previousReview.failed.length} tiêu chí chưa đạt` : 'Yêu cầu chụp lại')}
+                </div>
+              )}
+            </div>
+          </div>
+        </Section>
+      )}
 
       {canReview && mine && !rv && (
         <Section>

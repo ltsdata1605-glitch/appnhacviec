@@ -603,6 +603,9 @@ function Compose({
     try {
       const date = vnDate();
       const photos = await uploadShots(shots, (sh, i) => `reports/${store.code}/${date}/${area.id}/${actor.uid}/${sh.capturedAt}_${i}`, setProgress);
+      const reviewers = d.active
+        .filter((m) => m.role === 'manager' || m.permissions?.deputy || m.permissions?.review)
+        .map((m) => m.uid);
       await submitReport({
         storeCode: store.code,
         area,
@@ -613,6 +616,7 @@ function Compose({
         geo: geo.status === 'ok' ? { lat: geo.pos.lat, lng: geo.pos.lng, accuracy: geo.pos.accuracy, distance: geo.distance } : null,
         existing,
         mentions: extractMentions(note, d.active).filter((u) => u !== actor.uid),
+        reviewers,
       });
       ui.toast({ text: 'Đã gửi báo cáo', icon: 'check', color: 'green' });
       onDone();

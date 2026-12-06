@@ -7,7 +7,7 @@ import { Avatar, Cell, Group, Pill, Ring, Section, Segmented, SkeletonList, Skel
 import { Icon } from '../../ui/Icon';
 import { dueLabel, longDate, monthRange, vnDate, now, duration, vnAt } from '../../lib/time';
 import { collapseBatches, isOpen, sortTasks, taskState } from '../../lib/tasks';
-import { deadlineOf, failReason, isDoneToday, isRedo, personStats, todayBoard } from '../../lib/reports';
+import { deadlineOf, failReason, isDoneToday, isRedo, isRetaken, personStats, todayBoard } from '../../lib/reports';
 import { notify } from '../../lib/actions';
 import { InstallBanner, NavActions, PushBanner, TaskRow, useActor } from '../shared';
 import { TaskDetailScreen } from '../tasks/TaskDetail';
@@ -61,6 +61,7 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
   const overdueReports = board.filter((x) => x.status === 'overdue');
   // Báo cáo của chính mình không tự chấm được: để người khác chấm
   const toReview = board.filter((x) => x.report && !x.report.review && x.report.uid !== s.auth?.uid);
+  const retaken = toReview.filter(isRetaken);
   const unassigned = board.filter((x) => x.status === 'none').length;
 
   const priceBoard = useMemo(() => (store ? todayBoard(d.areas, d.reports, store, d.leaves, 'price') : []), [d, store]);
@@ -70,6 +71,7 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
   const priceWaiting = priceBoard.filter((x) => x.status === 'pending' || x.status === 'overdue');
   const priceOverdue = priceBoard.filter((x) => x.status === 'overdue');
   const priceToReview = priceBoard.filter((x) => x.report && !x.report.review && x.report.uid !== s.auth?.uid);
+  const priceRetaken = priceToReview.filter(isRetaken);
   const priceUnassigned = priceBoard.filter((x) => x.status === 'none').length;
   const priceDeadline = deadlineOf(store, 'price');
   const priceDeadlineLeft = store ? vnAt(today, priceDeadline) - now() : 0;
@@ -172,8 +174,8 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
                       {submitted.length}
                       <span className="t-sub c2">/{required.length}</span>
                     </div>
-                    <div className={`t-foot ${overdueReports.length || redo.length ? 'c-red semibold' : 'c2'}`}>
-                      {overdueReports.length ? `${overdueReports.length} quá giờ` : redo.length ? `${redo.length} không đạt` : deadlineLeft > 3600000 ? `Hạn ${store?.deadline}` : deadlineLeft > 0 ? `Còn ${duration(deadlineLeft)}` : 'Đã qua hạn'}
+                    <div className={`t-foot ${overdueReports.length || redo.length ? 'c-red semibold' : retaken.length ? 'tint semibold' : 'c2'}`}>
+                      {overdueReports.length ? `${overdueReports.length} quá giờ` : redo.length ? `${redo.length} không đạt` : retaken.length ? `${retaken.length} đã chụp lại` : deadlineLeft > 3600000 ? `Hạn ${store?.deadline}` : deadlineLeft > 0 ? `Còn ${duration(deadlineLeft)}` : 'Đã qua hạn'}
                     </div>
                   </div>
                 </div>
@@ -192,14 +194,16 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
                       {priceSubmitted.length}
                       <span className="t-sub c2">/{priceRequired.length}</span>
                     </div>
-                    <div className={`t-foot ${priceOverdue.length || priceRedo.length ? 'c-red semibold' : 'c2'}`}>
+                    <div className={`t-foot ${priceOverdue.length || priceRedo.length ? 'c-red semibold' : priceRetaken.length ? 'tint semibold' : 'c2'}`}>
                       {!priceBoard.length
                         ? 'Chưa phân khu'
                         : priceOverdue.length
                           ? `${priceOverdue.length} quá giờ`
                           : priceRedo.length
                             ? `${priceRedo.length} không đạt`
-                            : priceDeadlineLeft > 3600000
+                            : priceRetaken.length
+                              ? `${priceRetaken.length} đã chụp lại`
+                              : priceDeadlineLeft > 3600000
                               ? `Hạn ${priceDeadline}`
                               : priceDeadlineLeft > 0
                                 ? `Còn ${duration(priceDeadlineLeft)}`
@@ -276,8 +280,28 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
             <Section title="Chờ bạn xử lý">
               <Group cards>
                 {pendingCount > 0 && <Cell icon="personPlus" iconColor="blue" title="Duyệt nhân sự" sub="Đăng ký mới, chuyển kho, xin nghỉ" detail={pendingCount} chevron onClick={() => goTab('people')} />}
-                {toReview.length > 0 && <Cell icon="photo" iconColor="purple" title="Chấm báo cáo 8NTTT" detail={toReview.length} chevron onClick={() => nav.push(<ReportDetailScreen id={toReview[0].report!.id} />)} />}
-                {priceToReview.length > 0 && <Cell icon="tag" iconColor="teal" title="Chấm báo cáo Thay giá" detail={priceToReview.length} chevron onClick={() => nav.push(<ReportDetailScreen id={priceToReview[0].report!.id} />)} />}
+                {toReview.length > 0 && (
+                  <Cell
+                    icon="photo"
+                    iconColor="purple"
+                    title="Chấm báo cáo 8NTTT"
+                    sub={retaken.length ? `${retaken.length} khu vực đã chụp lại` : undefined}
+                    detail={toReview.length}
+                    chevron
+                    onClick={() => nav.push(<ReportDetailScreen id={(retaken[0] || toReview[0]).report!.id} />)}
+                  />
+                )}
+                {priceToReview.length > 0 && (
+                  <Cell
+                    icon="tag"
+                    iconColor="teal"
+                    title="Chấm báo cáo Thay giá"
+                    sub={priceRetaken.length ? `${priceRetaken.length} khu vực đã chụp lại` : undefined}
+                    detail={priceToReview.length}
+                    chevron
+                    onClick={() => nav.push(<ReportDetailScreen id={(priceRetaken[0] || priceToReview[0]).report!.id} />)}
+                  />
+                )}
                 {reviewTasks.length > 0 && <Cell icon="shieldCheck" iconColor="indigo" title="Duyệt việc đã hoàn tất" detail={reviewTasks.length} chevron onClick={() => nav.push(<TaskDetailScreen id={reviewTasks[0].id} />)} />}
                 {unassigned > 0 && <Cell icon="grid" iconColor="orange" title="Khu vực 8NTTT chưa phân công" detail={unassigned} chevron onClick={() => nav.push(<AreasScreen kind="8nttt" />)} />}
                 {priceUnassigned > 0 && <Cell icon="tag" iconColor="orange" title="Khu vực Thay giá chưa phân công" detail={priceUnassigned} chevron onClick={() => nav.push(<AreasScreen kind="price" />)} />}

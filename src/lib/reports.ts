@@ -163,6 +163,9 @@ export interface AreaToday {
 /** Báo cáo bị chấm Không đạt: người chụp phải chụp lại, chưa tính là xong */
 export const isRedo = (x: Pick<AreaToday, 'report'>) => x.report?.review?.result === 'fail';
 
+/** Báo cáo đã được nhân viên chụp lại sau khi bị chấm Không đạt, đang chờ chấm lại */
+export const isRetaken = (x: Pick<AreaToday, 'report'>) => !!x.report && !x.report.review && (x.report.attempt || 1) > 1;
+
 /** Khu vực đã xong trong ngày: đã nộp và không bị chấm Không đạt */
 export const isDoneToday = (x: Pick<AreaToday, 'report'>) => !!x.report && !isRedo(x);
 

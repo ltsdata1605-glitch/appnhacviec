@@ -512,12 +512,15 @@ export async function submitReport(params: {
   existing?: Report | null;
   /** người được gắn tên trong ghi chú: báo cùng một lượt lưu */
   mentions?: string[];
+  /** quản lý / người chấm để báo ngay khi nhân viên chụp lại báo cáo bị Không đạt */
+  reviewers?: string[];
 }) {
   const date = vnDate();
   const id = reportId(params.storeCode, date, params.area.id);
   const t = now();
   const kind = areaKind(params.area);
   const meta = REPORT_META[kind];
+  const isRetake = !!params.existing;
   const data: Partial<Report> = {
     storeCode: params.storeCode,
     kind,
@@ -539,12 +542,26 @@ export async function submitReport(params: {
     data.previousPhotos = params.existing.photos;
     // Ảnh lỗi người chấm đã khoanh ở lần trước: giữ lại để xem cùng "Ảnh lần trước"
     if (params.existing.marks && Object.keys(params.existing.marks).length) data.previousMarks = params.existing.marks;
+    // Kết quả chấm Không đạt lần trước: giữ lại để người chấm thấy rõ lý do cần kiểm tra lại
+    if (params.existing.review) data.previousReview = params.existing.review;
   }
   const note = params.note.trim();
+  const retakeTargets = isRetake
+    ? [...new Set([params.existing?.review?.by || '', ...(params.reviewers || [])].filter((u) => u && u !== params.by.uid))]
+    : [];
+  const mentionTargets = (params.mentions || []).filter((u) => !retakeTargets.includes(u));
   await batchAll(
     [
       { type: 'set', col: 'reports', id, data: data as Record<string, unknown> },
-      ...(params.mentions?.length && note ? notifyOps(params.mentions, params.storeCode, params.by, mentionMsg(params.by, `báo cáo ${meta.name} ${params.area.name}`, note, meta.link)) : []),
+      ...(retakeTargets.length
+        ? notifyOps(retakeTargets, params.storeCode, params.by, {
+            title: `Đã chụp lại ${meta.name} · ${params.area.name}`,
+            body: `${params.by.name} vừa gửi lại báo cáo (lần ${data.attempt}). Chạm để chấm lại.`,
+            link: `report:${id}`,
+            level: 'high',
+          })
+        : []),
+      ...(mentionTargets.length && note ? notifyOps(mentionTargets, params.storeCode, params.by, mentionMsg(params.by, `báo cáo ${meta.name} ${params.area.name}`, note, `report:${id}`)) : []),
     ],
     // bấm gửi lại khi mạng chậm: chờ tiếp lượt trước, không gửi trùng
     `report:${id}:${data.attempt}:${sig([params.photos, params.checks, note])}`,

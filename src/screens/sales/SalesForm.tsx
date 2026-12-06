@@ -212,14 +212,11 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
 
   return (
     <div className="sales">
-      <div className="sales-who">
-        <span className="sales-who-pill">
-          <Icon name="person" size={15} stroke={2.2} />
-          {(report ? report.userCode : s.profile?.userCode) ? `${report ? report.userCode : s.profile?.userCode} · ` : ''}
-          {report?.userName || actor.name}
-        </span>
-        {editing && <span className="pill orange sm">Đang sửa · {vnTime(report!.createdAt)}</span>}
-      </div>
+      {editing && (
+        <div className="sales-who">
+          <span className="pill orange sm">Đang sửa · {vnTime(report!.createdAt)}</span>
+        </div>
+      )}
 
       <section className="sales-card">
         <div className="sales-card-head">
