@@ -14,3 +14,5 @@ export { reportStatsText, imageLines } from '../src/lib/statsExport';
 export { pastCounts } from '../functions/src/reportStats';
 export { weekRange, addDays, vnAt, weekdayName } from '../src/lib/time';
 export { personGroup } from '../src/lib/constants';
+export { healTarget, KEYBOARD_MIN } from '../src/lib/viewportHeal';
+export { buildOf } from '../src/lib/autoUpdate';

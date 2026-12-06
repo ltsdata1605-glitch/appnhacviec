@@ -923,6 +923,26 @@ async function main() {
     const box = await vis(A, '.bottom-bar .btn', /^Đạt$/).first().boundingBox();
     const vh = A.viewportSize().height;
     check('Nút chấm Đạt / Không đạt nằm trọn trong màn hình', !!box && box.y + box.height <= vh - 12, box ? `đáy nút ${Math.round(box.y + box.height)} / màn hình ${vh}` : 'không thấy nút');
+    // Như iPhone thật: khung app nằm dưới thanh trạng thái, ngắn hơn màn hình 430×932 (khung 430×873).
+    // Sau vài giây (app tự đo khung đều đặn) nút vẫn phải nằm trọn trong khung, không bị kéo dài bằng màn hình.
+    await A.evaluate(() => {
+      Object.defineProperty(screen, 'width', { configurable: true, get: () => 430 });
+      Object.defineProperty(screen, 'height', { configurable: true, get: () => 932 });
+    });
+    await A.setViewportSize({ width: 430, height: 873 });
+    await A.waitForTimeout(3600);
+    const box2 = await vis(A, '.bottom-bar .btn', /^Đạt$/).first().boundingBox();
+    await A.setViewportSize({ width: 430, height: 932 });
+    await A.evaluate(() => {
+      delete screen.width;
+      delete screen.height;
+    });
+    await A.waitForTimeout(300);
+    check(
+      'Khung app dưới thanh trạng thái (ngắn hơn màn hình): nút chấm vẫn nằm trọn trong màn hình',
+      !!box2 && box2.y + box2.height <= 873 - 12,
+      box2 ? `đáy nút ${Math.round(box2.y + box2.height)} / khung 873` : 'không thấy nút',
+    );
   }
   await tap(A, '.btn', /^Đạt$/);
   check('Quản lý chấm Đạt', await has(A, 'Đã chấm Đạt'));
@@ -988,56 +1008,66 @@ async function main() {
       return `${before}>${after}`;
     });
     check('Rời app khi đang gõ: tự đóng bàn phím', blurred === 'INPUT>BODY', blurred);
-    // Khung app lệch màn hình (giả lập: đổi chiều cao cửa sổ, màn hình vẫn 430×932).
-    // Đang gõ thì không can thiệp; hết gõ mà khung còn co (vùng trắng) hoặc dài quá (che thanh nút dưới) thì đặt lại đúng màn hình.
+    // Khung app trên iPhone thật (thanh trạng thái kiểu "default"): khung nằm dưới thanh trạng thái, ngắn hơn
+    // màn hình đúng bằng thanh trạng thái (giả lập: màn hình 430×932, khung 430×873). Không được kéo khung ra
+    // bằng màn hình (đẩy thanh nút dưới ra ngoài). Chỉ sửa khi khung bị co cỡ bàn phím sau khi hết gõ,
+    // và kéo ra đúng chiều cao khung trước khi gõ.
     // Trình duyệt kiểm thử đổi cả kích thước màn hình theo cửa sổ; iPhone thì màn hình cố định: giữ 430×932
     await A.evaluate(() => {
       Object.defineProperty(screen, 'width', { configurable: true, get: () => 430 });
       Object.defineProperty(screen, 'height', { configurable: true, get: () => 932 });
     });
+    const vp = async () => A.evaluate(() => ({ stuck: document.documentElement.classList.contains('vp-stuck'), h: Math.round(document.querySelector('.app').getBoundingClientRect().height) }));
+    await A.setViewportSize({ width: 430, height: 873 });
+    await A.waitForTimeout(3600);
+    const statusBar = await vp();
     await search.click();
     await A.setViewportSize({ width: 430, height: 560 });
     await A.waitForTimeout(500);
-    const vp = async () => A.evaluate(() => ({ stuck: document.documentElement.classList.contains('vp-stuck'), h: Math.round(document.querySelector('.app').getBoundingClientRect().height) }));
     const typing = await vp();
     await A.evaluate(() => document.activeElement && document.activeElement.blur());
     await A.waitForTimeout(800);
     const shrunk = await vp();
-    await A.setViewportSize({ width: 430, height: 990 });
-    await A.waitForTimeout(800);
-    const taller = await vp();
-    await A.setViewportSize({ width: 430, height: 932 });
+    await A.setViewportSize({ width: 430, height: 873 });
     await A.waitForTimeout(500);
     const normal = await vp();
-    // iPhone không báo sự kiện đổi cỡ: chặn hết sự kiện resize, khung vẫn phải được tự đo lại sau vài giây
+    // Quay lại app mà khung vẫn co, iPhone không báo sự kiện đổi cỡ: chặn hết sự kiện resize, vẫn phải tự phát hiện
     await A.evaluate(() => {
       window.__muteResize = (e) => e.stopImmediatePropagation();
       window.addEventListener('resize', window.__muteResize, true);
       window.visualViewport && window.visualViewport.addEventListener('resize', window.__muteResize, true);
     });
-    await A.setViewportSize({ width: 430, height: 992 });
+    await A.setViewportSize({ width: 430, height: 560 });
     await A.waitForTimeout(2600);
     const silent = await vp();
     await A.evaluate(() => {
       window.removeEventListener('resize', window.__muteResize, true);
       window.visualViewport && window.visualViewport.removeEventListener('resize', window.__muteResize, true);
     });
-    await A.setViewportSize({ width: 430, height: 932 });
+    await A.setViewportSize({ width: 430, height: 873 });
     await A.waitForTimeout(500);
     const restored = await vp();
+    await A.setViewportSize({ width: 430, height: 932 });
+    await A.waitForTimeout(500);
+    const full = await vp();
     await A.evaluate(() => {
       delete screen.width;
       delete screen.height;
     });
     check(
-      'Khung app lệch màn hình sau bàn phím: co lại (vùng trắng) hay dài quá (che nút dưới) đều đặt lại đúng màn hình; không ảnh hưởng lúc đang gõ',
-      !typing.stuck && shrunk.stuck && shrunk.h === 932 && taller.stuck && taller.h === 932 && !normal.stuck && normal.h === 932,
-      JSON.stringify({ typing, shrunk, taller, normal }),
+      'Khung app ngắn hơn màn hình (nằm dưới thanh trạng thái): giữ nguyên, không kéo dài bằng màn hình',
+      !statusBar.stuck && statusBar.h === 873,
+      JSON.stringify(statusBar),
     );
     check(
-      'Khung app dài quá mà iPhone không báo đổi cỡ: tự phát hiện trong vài giây, đưa thanh nút dưới về đúng màn hình',
-      silent.stuck && silent.h === 932 && !restored.stuck && restored.h === 932,
-      JSON.stringify({ silent, restored }),
+      'Hết gõ mà khung còn co (vùng trắng chỗ bàn phím): kéo ra đúng chiều cao trước khi gõ, không dài hơn; không ảnh hưởng lúc đang gõ',
+      !typing.stuck && typing.h === 560 && shrunk.stuck && shrunk.h === 873 && !normal.stuck && normal.h === 873,
+      JSON.stringify({ typing, shrunk, normal }),
+    );
+    check(
+      'Khung còn co mà iPhone không báo đổi cỡ: tự phát hiện trong vài giây; khung tự trở lại thì bỏ kéo dài',
+      silent.stuck && silent.h === 873 && !restored.stuck && restored.h === 873 && !full.stuck && full.h === 932,
+      JSON.stringify({ silent, restored, full }),
     );
     await search.fill('');
     await A.waitForTimeout(300);

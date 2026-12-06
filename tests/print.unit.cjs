@@ -4,7 +4,7 @@ const path = require('path');
 const out = buildSync({ entryPoints: [path.join(__dirname, 'print.unit.entry.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent' });
 const m = { exports: {} };
 new Function('module', 'exports', 'require', out.outputFiles[0].text)(m, m.exports, require);
-const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt, collapseBatches, batchStats, mediaLabel, fmtDur, videoExt, videoMime, deviceFileProblem, lensStops, zoomLabel, ultraWideOf, tinyShape, roundShape, arrowHead, wrapText, markedPhotos, failNoteFromMarks, slug, markFileName, failCount, personStats, sumStats, groupStats, byIssues, submittedOf, weekRange, addDays, vnAt, personGroup, mergePersonStats, monthPeople, COUNT_KEYS, reportStatsText, imageLines, pastCounts, weekdayName } = m.exports;
+const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt, collapseBatches, batchStats, mediaLabel, fmtDur, videoExt, videoMime, deviceFileProblem, lensStops, zoomLabel, ultraWideOf, tinyShape, roundShape, arrowHead, wrapText, markedPhotos, failNoteFromMarks, slug, markFileName, failCount, personStats, sumStats, groupStats, byIssues, submittedOf, weekRange, addDays, vnAt, personGroup, mergePersonStats, monthPeople, COUNT_KEYS, reportStatsText, imageLines, pastCounts, weekdayName, healTarget, KEYBOARD_MIN, buildOf } = m.exports;
 
 let pass = 0, fail = 0;
 const t = async (name, fn) => {
@@ -278,6 +278,9 @@ const throws = async (p) => {
       await t('Ảnh bảng một nhóm: không có dòng nhóm', () => one.length === 1 && one[0].kind === 'row' && one[0].n === 1);
     }
     await t('Tên thứ trong tuần', () => weekdayName('2026-12-05') === 'Thứ Bảy' && weekdayName('2026-12-06') === 'Chủ Nhật' && weekdayName('2026-11-30') === 'Thứ Hai');
+    await t('Khung app: không kéo dài khi khung ngắn hơn màn hình vì thanh trạng thái (956 − 62)', () => healTarget(894, 894, 894) === null && healTarget(894, 956, undefined) === null && healTarget(894 - KEYBOARD_MIN + 1, 894, 894) === null);
+    await t('Khung app: co cỡ bàn phím sau khi hết gõ thì kéo ra đúng chiều cao trước khi gõ, không bao giờ cao hơn', () => healTarget(560, 894, 894) === 894 && healTarget(560, 956, 894) === 894 && healTarget(560, 894, undefined) === 894 && healTarget(560, undefined, undefined) === null);
+    await t('Tự lên bản mới: đọc đúng tệp mã chính trong trang', () => buildOf('<script type="module" crossorigin src="/assets/index-CsRGyLoF.js"></script>') === '/assets/index-CsRGyLoF.js' && buildOf('<html></html>') === null);
   }
   console.log(`\n${pass} đạt, ${fail} lỗi`);
   process.exit(fail ? 1 : 0);
