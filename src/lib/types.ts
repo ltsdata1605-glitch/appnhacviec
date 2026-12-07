@@ -66,6 +66,7 @@ export interface Store {
   departments: string[];
   brands: string[];
   salesCatalog?: SalesGroup[]; // danh mục mặt hàng báo cáo khai thác (trống = mặc định)
+  inventoryTemplates?: InventoryTemplate[]; // các kỳ kiểm kê mẫu (trống = 4 kỳ định kỳ tuần 1..4 mặc định)
   createdAt: number;
 }
 
@@ -638,13 +639,26 @@ export interface InventorySessionArea {
   ownerUids: string[];
 }
 
+/** Kỳ kiểm kê mẫu (dùng lại mỗi tháng; có thể thêm/bớt nhóm hàng, đổi thời gian) */
+export interface InventoryTemplate {
+  id: string;
+  title: string; // vd: "KK ĐỊNH KỲ TUẦN 1"
+  weekOfMonth: number; // 1..4 (tuần thứ mấy trong tháng; 0 = không cố định)
+  weekday: number; // 1 = Thứ 2, 2 = Thứ 3 (mặc định), ..., 7 = Chủ Nhật
+  startTime: string; // 'HH:mm', mặc định '06:30'
+  areas: string[]; // tên các nhóm hàng trong kỳ
+}
+
 /** Một đợt kiểm kê (quản lý mở khi có lịch kiểm kê định kỳ tuần/tháng/đột xuất) */
 export interface InventorySession {
   id: string;
   storeCode: string;
   title: string;
   note?: string;
+  /** Thời gian bắt đầu đợt kiểm kê (vd: Thứ 3 lúc 06:30) */
+  startAt?: number | null;
   dueAt?: number | null;
+  templateId?: string | null;
   areas: InventorySessionArea[];
   status: 'open' | 'closed';
   createdBy: string;

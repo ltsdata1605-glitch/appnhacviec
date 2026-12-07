@@ -51,7 +51,7 @@ service cloud.firestore {
         'name', 'address', 'location', 'radius', 'deadline', 'reminderTimes', 'digestTime',
         'quietStart', 'quietEnd', 'minPhotos', 'priceDeadline', 'priceReminderTimes', 'priceMinPhotos',
         'retentionDays', 'escalateMinutes', 'departments', 'brands', 'chain',
-        'salesCatalog'
+        'salesCatalog', 'inventoryTemplates'
       ]));
     }
 

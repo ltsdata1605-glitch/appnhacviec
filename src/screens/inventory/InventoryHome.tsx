@@ -1,4 +1,4 @@
-// Kiểm kê theo từng đợt: danh sách đợt, khu vực của tôi, KPI tiến độ hoàn tất/chưa hoàn tất/dư/thiếu, nhắc nhở chưa hoàn tất.
+// Kiểm kê theo từng đợt: 4 kỳ kiểm kê mẫu định kỳ (Tuần 1..4), danh sách đợt, khu vực của tôi, KPI tiến độ/dư/thiếu, nhắc nhở chưa hoàn tất.
 import { useMemo, useState } from 'react';
 import { useDoc, useSession, useStoreData, useWatch } from '../../state/session';
 import { useNav } from '../../ui/Nav';
@@ -9,14 +9,19 @@ import { Icon } from '../../ui/Icon';
 import { matches } from '../../lib/text';
 import { dm, dueLabel, stamp, vnAt, vnDate, vnTime } from '../../lib/time';
 import {
+  DEFAULT_INVENTORY_TEMPLATES,
   INV_STATE_META,
+  INV_WEEKDAY_LABEL,
   aggregateInventoryKpi,
   incompleteTargets,
   inventorySummaryText,
+  inventoryTemplatesOf,
   isInventoryPending,
   isInventoryToReview,
   sessionBoard,
   sessionKpi,
+  suggestedTemplateDate,
+  templateSessionTitle,
   type InventoryKpi,
   type InventoryRow,
 } from '../../lib/inventory';
@@ -28,13 +33,14 @@ import {
   saveErrorText,
   saveInventoryArea,
   updateInventorySession,
+  updateStore,
 } from '../../lib/actions';
 import { shareText } from '../../lib/cashExport';
 import { PersonPicker, useActor } from '../shared';
-import { InventoryAreasScreen } from './InventoryAreas';
+import { InventoryAreasScreen, InventoryNamePicker } from './InventoryAreas';
 import { InventoryReportFormScreen } from './InventoryReportForm';
 import { InventoryReportDetailScreen } from './InventoryReportDetail';
-import type { InventoryReport, InventorySession, InventorySessionArea } from '../../lib/types';
+import type { InventoryReport, InventorySession, InventorySessionArea, InventoryTemplate } from '../../lib/types';
 
 export function InventoryHomeScreen() {
   const s = useSession();
@@ -56,7 +62,8 @@ export function InventoryHomeScreen() {
     return n;
   }, [d.inventorySessions, d.inventoryReports, me]);
 
-  const openNew = () => ui.sheet((c) => <NewSessionSheet close={c} onCreated={(id) => nav.push(<InventorySessionScreen id={id} />)} />);
+  const openNew = (template?: InventoryTemplate) =>
+    ui.sheet((c) => <NewSessionSheet template={template} close={c} onCreated={(id) => nav.push(<InventorySessionScreen id={id} />)} />);
 
   return (
     <Page
@@ -68,7 +75,7 @@ export function InventoryHomeScreen() {
             <button className="glass-btn icon" aria-label="Khu vực Kiểm kê" onClick={() => nav.push(<InventoryAreasScreen />)}>
               <Icon name="sliders" size={20} />
             </button>
-            <button className="glass-btn icon prominent" aria-label="Mở đợt kiểm kê mới" onClick={openNew}>
+            <button className="glass-btn icon prominent" aria-label="Mở đợt kiểm kê mới" onClick={() => openNew()}>
               <Icon name="plus" size={22} stroke={2.4} />
             </button>
           </>
@@ -106,35 +113,49 @@ export function InventoryHomeScreen() {
   );
 }
 
-// ---------------- Danh sách các đợt kiểm kê ----------------
-function SessionsList({ onNew }: { onNew: () => void }) {
+// ---------------- Danh sách các đợt kiểm kê + 4 kỳ kiểm kê mẫu ----------------
+function SessionsList({ onNew }: { onNew: (template?: InventoryTemplate) => void }) {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
+  const ui = useUI();
   if (d.loading) return <SkeletonList rows={3} />;
   const open = d.inventorySessions.filter((x) => x.status === 'open');
   const closed = d.inventorySessions.filter((x) => x.status === 'closed');
+  const templates = inventoryTemplatesOf(s.store?.inventoryTemplates);
 
-  if (!d.inventorySessions.length) {
-    return (
-      <Empty
-        icon="box"
-        title="Chưa có đợt kiểm kê"
-        text={
-          s.isManager
-            ? 'Mở đợt kiểm kê mới để phân khu (có thể giao nhiều người làm chung) và theo dõi tiến độ hoàn tất, dư, thiếu.'
-            : 'Khi quản lý mở đợt kiểm kê mới, danh sách khu vực cần báo cáo sẽ hiện ở đây.'
-        }
-        action={
-          s.isManager ? (
-            <button className="btn" onClick={onNew}>
-              Mở đợt kiểm kê mới
-            </button>
-          ) : undefined
-        }
+  const editTemplate = (tpl?: InventoryTemplate) => {
+    if (!s.storeCode) return;
+    ui.sheet((c) => (
+      <TemplateEditorSheet
+        template={tpl}
+        all={templates}
+        close={c}
+        onSave={async (next) => {
+          await updateStore(s.storeCode!, { inventoryTemplates: next });
+          ui.toast({ text: 'Đã lưu kỳ kiểm kê mẫu', icon: 'check', color: 'green' });
+        }}
       />
+    ));
+  };
+
+  const templateMenu = async () => {
+    if (!s.storeCode) return;
+    const v = await ui.actions(
+      [
+        { label: 'Thêm kỳ kiểm kê mẫu mới', value: 'add', icon: 'plus' },
+        ...(s.store?.inventoryTemplates?.length ? [{ label: 'Khôi phục 4 kỳ mẫu mặc định', value: 'reset', icon: 'retake', destructive: true }] : []),
+      ],
+      'Kỳ kiểm kê mẫu',
     );
-  }
+    if (v === 'add') editTemplate();
+    if (v === 'reset') {
+      if (await ui.confirm('Khôi phục 4 kỳ mẫu mặc định?', 'Các chỉnh sửa trên 4 kỳ mẫu sẽ quay về danh sách Tuần 1–4 ban đầu.', 'Khôi phục', true)) {
+        await updateStore(s.storeCode, { inventoryTemplates: DEFAULT_INVENTORY_TEMPLATES });
+        ui.toast({ text: 'Đã khôi phục 4 kỳ mẫu mặc định', icon: 'check', color: 'green' });
+      }
+    }
+  };
 
   const row = (ses: InventorySession) => {
     const k = sessionKpi(ses, d.inventoryReports);
@@ -153,7 +174,7 @@ function SessionsList({ onNew }: { onNew: () => void }) {
             Hoàn tất {k.done}/{k.total}
             {k.surplus > 0 ? ` · Dư ${k.surplus}` : ''}
             {k.shortage > 0 ? ` · Thiếu ${k.shortage}` : ''}
-            {ses.dueAt && ses.status === 'open' ? ` · Hạn ${dueLabel(ses.dueAt)}` : ` · ${dm(ses.createdAt)}`}
+            {ses.startAt ? ` · Bắt đầu ${vnTime(ses.startAt)} ${dm(ses.startAt)}` : ses.dueAt && ses.status === 'open' ? ` · Hạn ${dueLabel(ses.dueAt)}` : ` · ${dm(ses.createdAt)}`}
           </>
         }
         trailing={
@@ -177,6 +198,55 @@ function SessionsList({ onNew }: { onNew: () => void }) {
 
   return (
     <>
+      {s.isManager && (
+        <Section
+          title="Kỳ kiểm kê mẫu"
+          small
+          action="Tuỳ chỉnh"
+          onAction={() => void templateMenu()}
+          footer="Chạm vào kỳ mẫu để tạo đợt kiểm kê mới (có thể thêm/bớt nhóm hàng, đổi ngày giờ). Kỳ mẫu vẫn giữ nguyên để áp dụng lại các tháng sau."
+        >
+          <Group cards>
+            {templates.map((tpl) => {
+              const nextDate = suggestedTemplateDate(tpl);
+              const wd = INV_WEEKDAY_LABEL[tpl.weekday] || 'Thứ 3';
+              return (
+                <div key={tpl.id} className="cell" style={{ ['--sep-inset' as string]: '66px' }}>
+                  <button
+                    type="button"
+                    className="row gap12 grow"
+                    style={{ textAlign: 'left', minWidth: 0 }}
+                    onClick={() => onNew(tpl)}
+                  >
+                    <span className="cell-icon bg-orange" style={{ flex: 'none' }}>
+                      <Icon name="calendar" size={19} />
+                    </span>
+                    <div className="cell-body">
+                      <div className="cell-title ellipsis">{tpl.title}</div>
+                      <div className="cell-sub">
+                        {wd} {dm(nextDate)} · Bắt đầu {tpl.startTime} · {tpl.areas.length} nhóm hàng
+                      </div>
+                      <div className="t-cap c3 ellipsis" style={{ marginTop: 2 }}>
+                        {tpl.areas.join(', ')}
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    className="glass-btn icon"
+                    style={{ width: 34, height: 34, flex: 'none' }}
+                    aria-label={`Chỉnh sửa ${tpl.title}`}
+                    onClick={() => editTemplate(tpl)}
+                  >
+                    <Icon name="pencil" size={16} />
+                  </button>
+                </div>
+              );
+            })}
+          </Group>
+        </Section>
+      )}
+
       {open.length > 0 && (
         <Section title="Đang mở" small action={`${open.length}`}>
           <Group cards>{open.map(row)}</Group>
@@ -186,6 +256,25 @@ function SessionsList({ onNew }: { onNew: () => void }) {
         <Section title="Đã đóng" small>
           <Group>{closed.map(row)}</Group>
         </Section>
+      )}
+
+      {!open.length && !closed.length && (
+        <Empty
+          icon="box"
+          title="Chưa có đợt kiểm kê nào"
+          text={
+            s.isManager
+              ? 'Chạm vào một trong 4 kỳ kiểm kê mẫu ở trên hoặc bấm nút + để mở đợt kiểm kê mới.'
+              : 'Khi quản lý mở đợt kiểm kê mới, danh sách khu vực cần báo cáo sẽ hiện ở đây.'
+          }
+          action={
+            s.isManager ? (
+              <button className="btn" onClick={() => onNew()}>
+                Mở đợt kiểm kê tuỳ chỉnh
+              </button>
+            ) : undefined
+          }
+        />
       )}
     </>
   );
@@ -225,7 +314,7 @@ function MyInventory() {
           title={ses.title}
           action="Xem đợt"
           onAction={() => nav.push(<InventorySessionScreen id={ses.id} />)}
-          footer={ses.dueAt ? `Hạn hoàn tất: ${dueLabel(ses.dueAt)}` : undefined}
+          footer={[ses.startAt ? `Bắt đầu: ${vnTime(ses.startAt)} ${dm(ses.startAt)}` : '', ses.dueAt ? `Hạn: ${dueLabel(ses.dueAt)}` : ''].filter(Boolean).join(' · ') || undefined}
         >
           <div style={{ display: 'grid', gap: 12 }}>
             {rows.map((x) => (
@@ -470,7 +559,7 @@ export function InventorySessionScreen({ id }: { id: string }) {
     const v = await ui.actions(
       [
         { label: 'Chép báo cáo KPI gửi Zalo', value: 'copy', icon: 'copy' },
-        ...(s.isManager && session.status === 'open' ? [{ label: 'Thêm khu vực vào đợt này', value: 'addArea', icon: 'plus' }] : []),
+        ...(s.isManager && session.status === 'open' ? [{ label: 'Thêm nhóm hàng vào đợt này', value: 'addArea', icon: 'plus' }] : []),
         ...(s.isManager
           ? [
               {
@@ -486,20 +575,27 @@ export function InventorySessionScreen({ id }: { id: string }) {
     );
     if (v === 'copy') void copyKpi();
     if (v === 'addArea') {
-      const name = (await ui.prompt('Thêm khu vực kiểm kê', 'Nhập tên khu vực mới cho đợt này', 'Tên khu vực', 'Tiếp'))?.trim();
-      if (!name) return;
       ui.sheet((c) => (
-        <PersonPicker
-          title={`Chọn nhóm phụ trách · ${name}`}
-          people={d.active}
-          selected={[]}
-          multi
-          allowNone
+        <InventoryNamePicker
+          title="Thêm nhóm hàng vào đợt"
+          taken={session.areas.map((a) => a.name)}
+          doneLabel="Thêm"
           close={c}
-          onDone={async (uids) => {
-            const newArea: InventorySessionArea = { id: `ia-${Date.now().toString(36)}`, name, ownerUids: uids };
-            await updateInventorySession(session.id, { areas: [...session.areas, newArea] });
-            ui.toast({ text: `Đã thêm khu vực “${name}”`, icon: 'check', color: 'green' });
+          onDone={async (names) => {
+            const exist = new Set(session.areas.map((a) => a.name.trim().toLowerCase()));
+            const added: InventorySessionArea[] = [];
+            for (const name of names) {
+              if (exist.has(name.trim().toLowerCase())) continue;
+              const matched = d.inventoryAreas.find((a) => a.name.trim().toLowerCase() === name.trim().toLowerCase());
+              added.push({
+                id: matched?.id || `ia-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                name,
+                ownerUids: matched ? [...matched.ownerUids] : [],
+              });
+            }
+            if (!added.length) return;
+            await updateInventorySession(session.id, { areas: [...session.areas, ...added] });
+            ui.toast({ text: `Đã thêm ${added.length} nhóm hàng`, icon: 'check', color: 'green' });
           }}
         />
       ));
@@ -532,7 +628,12 @@ export function InventorySessionScreen({ id }: { id: string }) {
     const acts = [
       ...(session.status === 'open' && (isOwner || s.isManager) ? [{ label: 'Gửi báo cáo kiểm kê', value: 'submit', icon: 'photo' }] : []),
       ...(canReview && x.area.ownerUids.length ? [{ label: `Nhắc nhóm phụ trách (${x.area.ownerUids.length} người)`, value: 'nudge', icon: 'bell' }] : []),
-      ...(s.isManager && session.status === 'open' ? [{ label: 'Đổi nhóm người phụ trách', value: 'owners', icon: 'people' }] : []),
+      ...(s.isManager && session.status === 'open'
+        ? [
+            { label: 'Đổi nhóm người phụ trách', value: 'owners', icon: 'people' },
+            { label: 'Bỏ nhóm hàng khỏi đợt này', value: 'remove', icon: 'trash', destructive: true },
+          ]
+        : []),
     ];
     if (!acts.length) return;
     const v = await ui.actions(acts, `${x.area.name} · Chưa báo cáo`);
@@ -564,18 +665,24 @@ export function InventorySessionScreen({ id }: { id: string }) {
         />
       ));
     }
+    if (v === 'remove') {
+      if (await ui.confirm(`Bỏ “${x.area.name}” khỏi đợt này?`, undefined, 'Bỏ', true)) {
+        await updateInventorySession(session.id, { areas: session.areas.filter((a) => a.id !== x.area.id) });
+        ui.toast({ text: `Đã bỏ ${x.area.name}`, icon: 'trash' });
+      }
+    }
   };
+
+  const kickerParts = [
+    session.status === 'closed' ? `Đã đóng · ${stamp(session.closedAt || session.createdAt).slice(0, 10)}` : 'Đang mở',
+    session.startAt ? `Bắt đầu ${vnTime(session.startAt)} ${dm(session.startAt)}` : '',
+    session.dueAt && session.status === 'open' ? `Hạn ${dueLabel(session.dueAt)}` : '',
+  ].filter(Boolean);
 
   return (
     <Page
       title={session.title}
-      kicker={
-        session.status === 'closed'
-          ? `Đã đóng · ${stamp(session.closedAt || session.createdAt).slice(0, 10)}`
-          : session.dueAt
-            ? `Đang mở · Hạn ${dueLabel(session.dueAt)}`
-            : `Đang mở · Tạo ${dm(session.createdAt)}`
-      }
+      kicker={kickerParts.join(' · ')}
       large={false}
       right={
         <button className="glass-btn icon" aria-label="Tuỳ chọn đợt kiểm kê" onClick={menu}>
@@ -745,32 +852,83 @@ function InventoryStatsTab() {
   );
 }
 
-// ---------------- Tạo đợt kiểm kê mới ----------------
-function NewSessionSheet({ close, onCreated }: { close: () => void; onCreated: (id: string) => void }) {
+// ---------------- Tạo đợt kiểm kê mới (từ kỳ mẫu hoặc tuỳ chỉnh) ----------------
+function NewSessionSheet({
+  template,
+  close,
+  onCreated,
+}: {
+  template?: InventoryTemplate;
+  close: () => void;
+  onCreated: (id: string) => void;
+}) {
   const s = useSession();
   const d = useStoreData();
   const ui = useUI();
   const actor = useActor();
   const today = vnDate();
-  const [title, setTitle] = useState(`Kiểm kê ${dm(today)}`);
+  const initialStartDate = template ? suggestedTemplateDate(template, today) : today;
+  const [startDate, setStartDate] = useState(initialStartDate);
+  const [startTime, setStartTime] = useState(template?.startTime || '06:30');
+  const [title, setTitle] = useState(() => (template ? templateSessionTitle(template, initialStartDate) : `Kiểm kê ${dm(today)}`));
+  const [titleTouched, setTitleTouched] = useState(false);
   const [note, setNote] = useState('');
-  const [dueDate, setDueDate] = useState(today);
+  const [dueDate, setDueDate] = useState(initialStartDate);
   const [dueTime, setDueTime] = useState('21:00');
   const [useDue, setUseDue] = useState(true);
-  const [items, setItems] = useState<(InventorySessionArea & { picked: boolean })[]>(() =>
-    d.inventoryAreas
+  const [items, setItems] = useState<(InventorySessionArea & { picked: boolean })[]>(() => {
+    const byName = new Map(d.inventoryAreas.map((a) => [a.name.trim().toLowerCase(), a]));
+    if (template) {
+      return template.areas.map((name, i) => {
+        const matched = byName.get(name.trim().toLowerCase());
+        return {
+          id: matched?.id || `tpl-${template.id}-${i}-${Date.now().toString(36)}`,
+          name,
+          ownerUids: matched ? [...matched.ownerUids] : [],
+          picked: true,
+        };
+      });
+    }
+    return d.inventoryAreas
       .filter((a) => a.active)
-      .map((a) => ({ id: a.id, name: a.name, ownerUids: [...a.ownerUids], picked: true })),
-  );
+      .map((a) => ({ id: a.id, name: a.name, ownerUids: [...a.ownerUids], picked: true }));
+  });
   const [busy, setBusy] = useState(false);
 
   const selected = items.filter((x) => x.picked);
 
-  const addInlineArea = async () => {
-    const name = (await ui.prompt('Tên khu vực kiểm kê', 'Ví dụ: Line Tivi, Tủ Phone, Kho', 'Tên khu vực', 'Thêm'))?.trim();
-    if (!name || !s.storeCode) return;
-    const id = await saveInventoryArea({ storeCode: s.storeCode, name, ownerUids: [], order: d.inventoryAreas.length + items.length });
-    setItems((x) => [...x, { id, name, ownerUids: [], picked: true }]);
+  const onStartDateChange = (next: string) => {
+    if (!next) return;
+    setStartDate(next);
+    if (dueDate < next || dueDate === startDate) setDueDate(next);
+    if (template && !titleTouched) setTitle(templateSessionTitle(template, next));
+  };
+
+  const addAreas = () => {
+    const byName = new Map(d.inventoryAreas.map((a) => [a.name.trim().toLowerCase(), a]));
+    ui.sheet((c) => (
+      <InventoryNamePicker
+        title="Thêm nhóm hàng kiểm kê"
+        taken={items.map((x) => x.name)}
+        doneLabel="Thêm"
+        close={c}
+        onDone={(names) => {
+          const curNames = new Set(items.map((x) => x.name.trim().toLowerCase()));
+          const added: (InventorySessionArea & { picked: boolean })[] = [];
+          for (const name of names) {
+            if (curNames.has(name.trim().toLowerCase())) continue;
+            const matched = byName.get(name.trim().toLowerCase());
+            added.push({
+              id: matched?.id || `ia-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+              name,
+              ownerUids: matched ? [...matched.ownerUids] : [],
+              picked: true,
+            });
+          }
+          if (added.length) setItems((x) => [...x, ...added]);
+        }}
+      />
+    ));
   };
 
   const editOwners = (idx: number) => {
@@ -792,14 +950,39 @@ function NewSessionSheet({ close, onCreated }: { close: () => void; onCreated: (
     if (!title.trim() || !selected.length || !s.storeCode || busy) return;
     setBusy(true);
     try {
+      // Đồng bộ các nhóm hàng mới (nếu có phân công) vào danh mục khu vực kiểm kê của kho để lần sau tự nhớ người phụ trách
+      const byName = new Map(d.inventoryAreas.map((a) => [a.name.trim().toLowerCase(), a]));
+      const finalAreas: InventorySessionArea[] = [];
+      let order = d.inventoryAreas.length;
+      for (const it of selected) {
+        const matched = byName.get(it.name.trim().toLowerCase());
+        if (matched) {
+          finalAreas.push({ id: matched.id, name: it.name, ownerUids: it.ownerUids });
+          if (it.ownerUids.length && !matched.ownerUids.length) {
+            void saveInventoryArea({ id: matched.id, storeCode: s.storeCode, ownerUids: it.ownerUids }).catch(() => {});
+          }
+        } else {
+          const newId = await saveInventoryArea({
+            storeCode: s.storeCode,
+            name: it.name,
+            ownerUids: it.ownerUids,
+            order: order++,
+          });
+          finalAreas.push({ id: newId, name: it.name, ownerUids: it.ownerUids });
+        }
+      }
+
+      const startAt = startDate ? vnAt(startDate, startTime || '06:30') : null;
       const dueAt = useDue && dueDate ? vnAt(dueDate, dueTime || '21:00') : null;
       const id = await createInventorySession(
         {
           storeCode: s.storeCode,
           title,
           note,
+          startAt,
           dueAt,
-          areas: selected.map(({ id: aid, name, ownerUids }) => ({ id: aid, name, ownerUids })),
+          templateId: template?.id || null,
+          areas: finalAreas,
         },
         actor,
       );
@@ -816,7 +999,7 @@ function NewSessionSheet({ close, onCreated }: { close: () => void; onCreated: (
   return (
     <>
       <SheetHead
-        title="Mở đợt kiểm kê mới"
+        title={template ? 'Tạo từ kỳ kiểm kê mẫu' : 'Mở đợt kiểm kê mới'}
         onCancel={close}
         doneLabel="Mở đợt"
         doneDisabled={!title.trim() || !selected.length}
@@ -824,26 +1007,41 @@ function NewSessionSheet({ close, onCreated }: { close: () => void; onCreated: (
         onDone={save}
       />
       <div className="sheet-body">
-        <Section title="Thông tin đợt kiểm kê" small>
+        <Section
+          title="Thông tin đợt kiểm kê"
+          small
+          footer={template ? 'Kỳ kiểm kê mẫu vẫn được giữ nguyên để áp dụng lại cho các tháng sau.' : undefined}
+        >
           <Group>
             <div className="field">
               <label>Tên đợt</label>
-              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="VD: Kiểm kê định kỳ tuần 1" />
+              <input
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  setTitleTouched(true);
+                }}
+                placeholder="VD: KK ĐỊNH KỲ TUẦN 1 · 08/12"
+              />
+            </div>
+            <div className="field">
+              <label>Ngày bắt đầu</label>
+              <input type="date" value={startDate} onChange={(e) => onStartDateChange(e.target.value)} />
+            </div>
+            <div className="field">
+              <label>Giờ bắt đầu</label>
+              <input type="time" value={startTime} onChange={(e) => e.target.value && setStartTime(e.target.value)} />
             </div>
             <div className="field">
               <label>Ghi chú</label>
               <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Hướng dẫn chung (tuỳ chọn)" />
             </div>
-            <Cell
-              title="Đặt hạn hoàn tất"
-              trailing={<Check on={useDue} />}
-              onClick={() => setUseDue((v) => !v)}
-            />
+            <Cell title="Đặt hạn hoàn tất" trailing={<Check on={useDue} />} onClick={() => setUseDue((v) => !v)} />
             {useDue && (
               <>
                 <div className="field">
                   <label>Ngày hạn</label>
-                  <input type="date" value={dueDate} min={today} onChange={(e) => setDueDate(e.target.value)} />
+                  <input type="date" value={dueDate} min={startDate} onChange={(e) => setDueDate(e.target.value)} />
                 </div>
                 <div className="field">
                   <label>Giờ hạn</label>
@@ -855,11 +1053,11 @@ function NewSessionSheet({ close, onCreated }: { close: () => void; onCreated: (
         </Section>
 
         <Section
-          title={`Khu vực kiểm kê (${selected.length}/${items.length})`}
+          title={`Nhóm hàng kiểm kê (${selected.length}/${items.length})`}
           small
-          action="+ Thêm khu vực"
-          onAction={() => void addInlineArea()}
-          footer="Chạm vào nút chọn người bên phải từng khu vực để phân công nhiều người làm chung."
+          action="+ Thêm nhóm"
+          onAction={addAreas}
+          footer="Có thể bỏ chọn để bớt nhóm hàng, bấm + Thêm nhóm để bổ sung, hoặc bấm nút chọn người bên phải để phân công nhiều người làm chung."
         >
           {items.length ? (
             <Group>
@@ -888,13 +1086,177 @@ function NewSessionSheet({ close, onCreated }: { close: () => void; onCreated: (
             </Group>
           ) : (
             <div className="card center">
-              <div className="t-sub c2">Chưa có khu vực kiểm kê nào.</div>
-              <button type="button" className="btn sm tinted mt12" onClick={() => void addInlineArea()}>
-                Thêm khu vực đầu tiên
+              <div className="t-sub c2">Chưa có nhóm hàng nào được chọn.</div>
+              <button type="button" className="btn sm tinted mt12" onClick={addAreas}>
+                Chọn từ danh mục mặc định
               </button>
             </div>
           )}
         </Section>
+      </div>
+    </>
+  );
+}
+
+// ---------------- Chỉnh sửa kỳ kiểm kê mẫu ----------------
+function TemplateEditorSheet({
+  template,
+  all,
+  close,
+  onSave,
+}: {
+  template?: InventoryTemplate;
+  all: InventoryTemplate[];
+  close: () => void;
+  onSave: (next: InventoryTemplate[]) => Promise<void>;
+}) {
+  const ui = useUI();
+  const isNew = !template;
+  const [title, setTitle] = useState(template?.title || `KK ĐỊNH KỲ TUẦN ${all.length + 1}`);
+  const [weekOfMonth, setWeekOfMonth] = useState(template?.weekOfMonth ?? 0);
+  const [weekday, setWeekday] = useState(template?.weekday ?? 2);
+  const [startTime, setStartTime] = useState(template?.startTime || '06:30');
+  const [areas, setAreas] = useState<string[]>(() => [...(template?.areas || [])]);
+  const [busy, setBusy] = useState(false);
+
+  const addGroups = () => {
+    ui.sheet((c) => (
+      <InventoryNamePicker
+        title="Thêm nhóm hàng vào kỳ mẫu"
+        taken={areas}
+        doneLabel="Thêm"
+        close={c}
+        onDone={(names) => {
+          const cur = new Set(areas.map((x) => x.trim().toLowerCase()));
+          const added = names.filter((n) => !cur.has(n.trim().toLowerCase()));
+          if (added.length) setAreas((x) => [...x, ...added]);
+        }}
+      />
+    ));
+  };
+
+  const save = async () => {
+    if (!title.trim() || !areas.length || busy) return;
+    setBusy(true);
+    try {
+      const entry: InventoryTemplate = {
+        id: template?.id || `kk-${Date.now().toString(36)}`,
+        title: title.trim(),
+        weekOfMonth,
+        weekday,
+        startTime: startTime || '06:30',
+        areas,
+      };
+      const next = isNew ? [...all, entry] : all.map((t) => (t.id === entry.id ? entry : t));
+      await onSave(next);
+      close();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const del = async () => {
+    if (!template) return;
+    if (!(await ui.confirm(`Xoá kỳ mẫu “${template.title}”?`, 'Các đợt kiểm kê đã tạo trước đây không bị ảnh hưởng.', 'Xoá', true))) return;
+    setBusy(true);
+    try {
+      await onSave(all.filter((t) => t.id !== template.id));
+      close();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <SheetHead
+        title={isNew ? 'Thêm kỳ kiểm kê mẫu' : 'Sửa kỳ kiểm kê mẫu'}
+        onCancel={close}
+        doneLabel="Lưu"
+        doneDisabled={!title.trim() || !areas.length}
+        busy={busy}
+        onDone={save}
+      />
+      <div className="sheet-body">
+        <Section title="Lịch & thời gian mặc định" small>
+          <Group>
+            <div className="field">
+              <label>Tên kỳ mẫu</label>
+              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="VD: KK ĐỊNH KỲ TUẦN 1" />
+            </div>
+            <Cell
+              title="Tuần trong tháng"
+              detail={weekOfMonth ? `Tuần ${weekOfMonth}` : 'Không cố định'}
+              chevron
+              onClick={async () => {
+                const v = await ui.actions(
+                  [
+                    { label: 'Tuần 1 của tháng', value: '1', icon: weekOfMonth === 1 ? 'check' : undefined },
+                    { label: 'Tuần 2 của tháng', value: '2', icon: weekOfMonth === 2 ? 'check' : undefined },
+                    { label: 'Tuần 3 của tháng', value: '3', icon: weekOfMonth === 3 ? 'check' : undefined },
+                    { label: 'Tuần 4 của tháng', value: '4', icon: weekOfMonth === 4 ? 'check' : undefined },
+                    { label: 'Không cố định tuần', value: '0', icon: weekOfMonth === 0 ? 'check' : undefined },
+                  ],
+                  'Tuần áp dụng trong tháng',
+                );
+                if (v !== null) setWeekOfMonth(Number(v));
+              }}
+            />
+            <Cell
+              title="Ngày bắt đầu mặc định"
+              detail={INV_WEEKDAY_LABEL[weekday] || 'Thứ 3'}
+              chevron
+              onClick={async () => {
+                const v = await ui.actions(
+                  [1, 2, 3, 4, 5, 6, 7].map((d) => ({ label: INV_WEEKDAY_LABEL[d], value: String(d), icon: weekday === d ? 'check' : undefined })),
+                  'Chọn thứ bắt đầu',
+                );
+                if (v) setWeekday(Number(v));
+              }}
+            />
+            <div className="field">
+              <label>Giờ bắt đầu</label>
+              <input type="time" value={startTime} onChange={(e) => e.target.value && setStartTime(e.target.value)} />
+            </div>
+          </Group>
+        </Section>
+
+        <Section
+          title={`Nhóm hàng trong kỳ (${areas.length})`}
+          small
+          action="+ Thêm nhóm"
+          onAction={addGroups}
+          footer="Có thể thêm nhóm hàng từ danh mục 31 nhóm mặc định, tạo nhóm mới hoặc bỏ bớt nhóm không cần."
+        >
+          <Group>
+            {areas.map((name, i) => (
+              <Cell
+                key={`${name}-${i}`}
+                leading={<span className="t-sub c2 tnum" style={{ width: 22 }}>{i + 1}.</span>}
+                sepInset={50}
+                title={name}
+                trailing={
+                  <button
+                    type="button"
+                    className="btn sm gray"
+                    onClick={() => setAreas((x) => x.filter((_, k) => k !== i))}
+                  >
+                    Bỏ
+                  </button>
+                }
+              />
+            ))}
+            {!areas.length && <Cell title={<span className="c2">Chưa có nhóm hàng nào</span>} />}
+          </Group>
+        </Section>
+
+        {!isNew && all.length > 1 && (
+          <Section>
+            <Group>
+              <Cell destructive centered title="Xoá kỳ mẫu này" onClick={() => void del()} />
+            </Group>
+          </Section>
+        )}
       </div>
     </>
   );

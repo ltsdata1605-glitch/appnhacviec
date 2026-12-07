@@ -1054,7 +1054,7 @@ export async function deleteInventoryArea(id: string) {
 }
 
 export async function createInventorySession(
-  input: { storeCode: string; title: string; note?: string; dueAt?: number | null; areas: InventorySessionArea[] },
+  input: { storeCode: string; title: string; note?: string; startAt?: number | null; dueAt?: number | null; templateId?: string | null; areas: InventorySessionArea[] },
   by: Actor,
 ) {
   const id = api().newId();
@@ -1064,7 +1064,9 @@ export async function createInventorySession(
     storeCode: input.storeCode,
     title: input.title.trim(),
     note: input.note?.trim() || '',
+    startAt: input.startAt || null,
     dueAt: input.dueAt || null,
+    templateId: input.templateId || null,
     areas: input.areas,
     status: 'open',
     createdBy: by.uid,
@@ -1073,12 +1075,13 @@ export async function createInventorySession(
     updatedAt: t,
   };
   const targets = [...new Set(input.areas.flatMap((a) => a.ownerUids).filter(Boolean))];
+  const start = input.startAt ? ` · Bắt đầu ${dueText(input.startAt)}` : '';
   const due = input.dueAt ? ` · Hạn ${dueText(input.dueAt)}` : '';
   await batchAll([
     { type: 'set', col: 'inventorySessions', id, data: data as unknown as Record<string, unknown> },
     ...notifyOps(targets, input.storeCode, by, {
       title: `Đợt kiểm kê mới · ${data.title}`,
-      body: `${by.name} vừa mở đợt kiểm kê (${input.areas.length} khu vực)${due}.`,
+      body: `${by.name} vừa mở đợt kiểm kê (${input.areas.length} nhóm hàng)${start}${due}.`,
       link: `inventory-session:${id}`,
       level: 'high',
     }),

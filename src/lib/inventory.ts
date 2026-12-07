@@ -1,8 +1,135 @@
 // Nghiệp vụ Kiểm kê: tính KPI tiến độ hoàn tất/chưa hoàn tất, dư/thiếu, vẽ khung ghi chú lên ảnh sản phẩm phát sinh.
 import { encodeSmart, resample, scaled } from './image';
 import { wrapText } from './marks';
-import { stamp } from './time';
-import type { InventoryReport, InventorySession, InventorySessionArea } from './types';
+import { addDays, dm, stamp, vnDate } from './time';
+import type { InventoryReport, InventorySession, InventorySessionArea, InventoryTemplate } from './types';
+
+/** 4 kỳ kiểm kê định kỳ mẫu mặc định (mỗi tháng, bắt đầu Thứ 3 lúc 06:30) */
+export const DEFAULT_INVENTORY_TEMPLATES: InventoryTemplate[] = [
+  {
+    id: 'kk-tuan-1',
+    title: 'KK ĐỊNH KỲ TUẦN 1',
+    weekOfMonth: 1,
+    weekday: 2, // Thứ 3
+    startTime: '06:30',
+    areas: [
+      'Điện thoại',
+      'Laptop',
+      'Wearable',
+      'Tablet',
+      'Thiết bị làm đẹp',
+      'Hàng không kinh doanh',
+      'Vật tư BHX',
+      'IT, Phụ kiện IT',
+      'VAS',
+      'Linh kiện ICT',
+    ],
+  },
+  {
+    id: 'kk-tuan-2',
+    title: 'KK ĐỊNH KỲ TUẦN 2',
+    weekOfMonth: 2,
+    weekday: 2,
+    startTime: '06:30',
+    areas: [
+      'Vật tư lắp đặt',
+      'Điện gia dụng',
+      'Gia dụng lắp đặt',
+      'Xe đạp, dụng cụ thể thao',
+      'Phụ kiện thể thao',
+    ],
+  },
+  {
+    id: 'kk-tuan-3',
+    title: 'KK ĐỊNH KỲ TUẦN 3',
+    weekOfMonth: 3,
+    weekday: 2,
+    startTime: '06:30',
+    areas: [
+      'Phụ kiện tiện ích, trang trí',
+      'Khuyến mãi giữ hộ',
+      'Sim trắng, sim online',
+      'Phụ kiện lắp đặt',
+      'Khuyến mãi - PK kèm theo',
+      'Loa vi tính',
+      'Khuyến mãi mua',
+    ],
+  },
+  {
+    id: 'kk-tuan-4',
+    title: 'KK ĐỊNH KỲ TUẦN 4',
+    weekOfMonth: 4,
+    weekday: 2,
+    startTime: '06:30',
+    areas: [
+      'Điện tử',
+      'Điện lạnh',
+      'Máy lọc nước',
+      'Máy lạnh, nước nóng',
+      'Tủ lạnh, đông, mát',
+      'Máy giặt, sấy',
+      'Đồng hồ thời trang',
+      'Dụng cụ nhà bếp',
+      'Dụng cụ gia đình',
+    ],
+  },
+];
+
+/** Danh sách 31 khu vực kiểm kê mặc định của ứng dụng (giữ đúng thứ tự Tuần 1 → Tuần 4) */
+export const DEFAULT_INVENTORY_AREAS: string[] = DEFAULT_INVENTORY_TEMPLATES.flatMap((t) => t.areas);
+
+export function inventoryTemplatesOf(custom?: InventoryTemplate[] | null): InventoryTemplate[] {
+  return custom && custom.length ? custom : DEFAULT_INVENTORY_TEMPLATES;
+}
+
+const p2 = (n: number) => String(n).padStart(2, '0');
+
+/** Ngày thứ `weekday` (1=T2..7=CN) của tuần thứ `weekOfMonth` (1..4) trong tháng (y, m) */
+export function nthWeekdayOfMonth(year: number, month: number, weekday: number, weekOfMonth: number): string {
+  const jsTarget = weekday % 7; // 1..6 -> 1..6, 7 -> 0 (CN)
+  const firstDow = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+  const offset = (jsTarget - firstDow + 7) % 7;
+  const day = 1 + offset + (Math.max(1, weekOfMonth) - 1) * 7;
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const clamped = Math.min(day, daysInMonth);
+  return `${year}-${p2(month)}-${p2(clamped)}`;
+}
+
+/**
+ * Gợi ý ngày bắt đầu cho kỳ kiểm kê mẫu (mặc định Thứ 3 của tuần 1..4 trong tháng hiện tại;
+ * nếu đã qua hơn 6 ngày thì chuyển sang Thứ 3 tuần tương ứng của tháng kế tiếp).
+ */
+export function suggestedTemplateDate(tpl: Pick<InventoryTemplate, 'weekOfMonth' | 'weekday'>, today = vnDate()): string {
+  const y = Number(today.slice(0, 4));
+  const m = Number(today.slice(5, 7));
+  if (!tpl.weekOfMonth) {
+    // Không cố định tuần trong tháng: tìm ngày thứ `weekday` gần nhất từ hôm nay trở đi
+    const jsTarget = (tpl.weekday || 2) % 7;
+    const curDow = new Date(Date.UTC(y, m - 1, Number(today.slice(8, 10)))).getUTCDay();
+    const diff = (jsTarget - curDow + 7) % 7;
+    return addDays(today, diff);
+  }
+  const cur = nthWeekdayOfMonth(y, m, tpl.weekday || 2, tpl.weekOfMonth);
+  if (cur >= addDays(today, -6)) return cur;
+  const nextY = m === 12 ? y + 1 : y;
+  const nextM = m === 12 ? 1 : m + 1;
+  return nthWeekdayOfMonth(nextY, nextM, tpl.weekday || 2, tpl.weekOfMonth);
+}
+
+/** Tên đợt kiểm kê gợi ý từ kỳ mẫu + ngày bắt đầu, vd: "KK ĐỊNH KỲ TUẦN 1 · 08/12" */
+export function templateSessionTitle(tpl: Pick<InventoryTemplate, 'title'>, startDate: string): string {
+  return `${tpl.title} · ${dm(startDate)}`;
+}
+
+export const INV_WEEKDAY_LABEL: Record<number, string> = {
+  1: 'Thứ 2',
+  2: 'Thứ 3',
+  3: 'Thứ 4',
+  4: 'Thứ 5',
+  5: 'Thứ 6',
+  6: 'Thứ 7',
+  7: 'Chủ Nhật',
+};
 
 export function inventoryReportId(sessionId: string, areaId: string): string {
   return `${sessionId}_${areaId}`;

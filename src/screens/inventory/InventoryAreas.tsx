@@ -1,4 +1,4 @@
-// Quản lý danh sách khu vực Kiểm kê của kho (cho phép chọn nhiều người phụ trách làm chung).
+// Quản lý danh sách khu vực Kiểm kê của kho (31 khu vực mặc định + tuỳ chỉnh, hỗ trợ nhiều người phụ trách làm chung).
 import { useState } from 'react';
 import { useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
@@ -8,6 +8,7 @@ import { Avatar, Cell, Check, Empty, Group, Pill, SearchBar, Section, Switch } f
 import { Icon } from '../../ui/Icon';
 import { matches } from '../../lib/text';
 import { areasOfKind } from '../../lib/reports';
+import { DEFAULT_INVENTORY_AREAS, DEFAULT_INVENTORY_TEMPLATES } from '../../lib/inventory';
 import { deleteInventoryArea, saveInventoryArea } from '../../lib/actions';
 import { PersonPicker } from '../shared';
 import type { InventoryArea } from '../../lib/types';
@@ -28,15 +29,17 @@ export function InventoryAreasScreen() {
 
   const add = async () => {
     const opts = [
+      { label: `Chọn từ danh mục mặc định (${DEFAULT_INVENTORY_AREAS.length} nhóm)`, value: 'default', icon: 'box' },
+      { label: 'Tạo khu vực mới (tuỳ chỉnh)', value: 'custom', icon: 'plus' },
       ...(base8.length ? [{ label: 'Sao chép khu vực từ 8NTTT', value: 'copy8', icon: 'copy' }] : []),
       ...(basePrice.length ? [{ label: 'Sao chép khu vực từ Thay giá', value: 'copyP', icon: 'tag' }] : []),
-      { label: 'Tạo khu vực mới', value: 'custom', icon: 'plus' },
     ];
     const v = await ui.actions(opts, 'Thêm khu vực Kiểm kê');
+    if (v === 'default') ui.sheet((c) => <DefaultInventoryAreasPicker close={c} />);
     if (v === 'copy8') ui.sheet((c) => <CopyAreasPicker source="8nttt" close={c} />);
     if (v === 'copyP') ui.sheet((c) => <CopyAreasPicker source="price" close={c} />);
     if (v === 'custom') {
-      const name = await ui.prompt('Tên khu vực kiểm kê', 'Ví dụ: Line Tivi, Kho tổng, Phụ kiện, Tủ Phone', 'Tên khu vực', 'Tạo');
+      const name = await ui.prompt('Tên khu vực kiểm kê', 'Ví dụ: Điện thoại, Laptop, Kho tổng…', 'Tên khu vực', 'Tạo');
       if (name?.trim()) {
         const id = await saveInventoryArea({ storeCode: store.code, name: name.trim(), ownerUids: [], order: areas.length });
         nav.push(<InventoryAreaEditScreen id={id} />);
@@ -67,10 +70,10 @@ export function InventoryAreasScreen() {
         <Empty
           icon="box"
           title="Chưa có khu vực kiểm kê"
-          text="Tạo danh sách khu vực và chọn nhiều người phụ trách làm chung. Danh sách này sẽ được dùng nhanh khi mở đợt kiểm kê."
+          text={`Chọn nhanh từ danh mục ${DEFAULT_INVENTORY_AREAS.length} khu vực kiểm kê mặc định (chia sẵn theo Tuần 1–4) hoặc tạo mới, sau đó phân công nhiều người phụ trách làm chung.`}
           action={
-            <button className="btn" onClick={add}>
-              Thêm khu vực Kiểm kê
+            <button className="btn" onClick={() => ui.sheet((c) => <DefaultInventoryAreasPicker close={c} />)}>
+              Chọn từ danh mục mặc định ({DEFAULT_INVENTORY_AREAS.length})
             </button>
           }
         />
@@ -102,6 +105,158 @@ export function InventoryAreasScreen() {
         </Section>
       )}
     </Page>
+  );
+}
+
+/** Chọn nhanh nhiều nhóm hàng từ danh mục Kiểm kê mặc định (31 nhóm, chia theo Tuần 1–4) hoặc tạo nhóm mới */
+export function InventoryNamePicker({
+  title = 'Chọn nhóm hàng kiểm kê',
+  taken = [],
+  doneLabel = 'Thêm',
+  allowCustom = true,
+  close,
+  onDone,
+}: {
+  title?: string;
+  taken?: string[];
+  doneLabel?: string;
+  allowCustom?: boolean;
+  close: () => void;
+  onDone: (names: string[]) => void | Promise<void>;
+}) {
+  const ui = useUI();
+  const takenSet = new Set(taken.map((x) => x.trim().toLowerCase()));
+  const [sel, setSel] = useState<string[]>(() => DEFAULT_INVENTORY_AREAS.filter((n) => !takenSet.has(n.toLowerCase())));
+  const [customs, setCustoms] = useState<string[]>([]);
+  const [q, setQ] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const toggle = (name: string) => setSel((x) => (x.includes(name) ? x.filter((k) => k !== name) : [...x, name]));
+  const toggleMany = (names: string[]) =>
+    setSel((x) => (names.every((n) => x.includes(n)) ? x.filter((k) => !names.includes(k)) : [...new Set([...x, ...names])]));
+
+  const addCustom = async () => {
+    const v = (await ui.prompt('Tên nhóm hàng mới', 'Nhập tên khu vực/nhóm hàng muốn thêm', 'Tên nhóm hàng', 'Thêm'))?.trim();
+    if (!v) return;
+    if (!DEFAULT_INVENTORY_AREAS.includes(v) && !customs.includes(v)) setCustoms((x) => [...x, v]);
+    if (!sel.includes(v)) setSel((x) => [...x, v]);
+  };
+
+  const allDefaults = DEFAULT_INVENTORY_AREAS;
+  const allOn = allDefaults.every((n) => sel.includes(n));
+
+  return (
+    <>
+      <SheetHead
+        title={title}
+        onCancel={close}
+        doneLabel={`${doneLabel}${sel.length ? ` (${sel.length})` : ''}`}
+        doneDisabled={!sel.length}
+        busy={busy}
+        onDone={async () => {
+          setBusy(true);
+          try {
+            await onDone(sel);
+            close();
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
+      <div className="sheet-body">
+        <div style={{ padding: '4px 16px 0' }}>
+          <SearchBar value={q} onChange={setQ} placeholder="Tìm nhóm hàng kiểm kê" />
+        </div>
+        <div className="pick-groups">
+          <button type="button" className={`chip${allOn ? ' on' : ''}`} onClick={() => toggleMany(allDefaults)}>
+            {allOn ? 'Bỏ chọn tất cả' : `Chọn tất cả (${allDefaults.length})`}
+          </button>
+          {allowCustom && (
+            <button type="button" className="chip" onClick={() => void addCustom()}>
+              + Tạo mới
+            </button>
+          )}
+        </div>
+
+        {customs.length > 0 && (
+          <Section title="Nhóm hàng vừa tạo" small>
+            <Group>
+              {customs
+                .filter((n) => !q.trim() || matches(n, q))
+                .map((name) => (
+                  <button key={name} type="button" className="cell" onClick={() => toggle(name)} style={{ ['--sep-inset' as string]: '54px' }}>
+                    <Check on={sel.includes(name)} />
+                    <div className="cell-body">
+                      <div className="cell-title">{name}</div>
+                      <div className="cell-sub">Tuỳ chỉnh</div>
+                    </div>
+                  </button>
+                ))}
+            </Group>
+          </Section>
+        )}
+
+        {DEFAULT_INVENTORY_TEMPLATES.map((tpl) => {
+          const items = tpl.areas.filter((n) => !q.trim() || matches(n, q));
+          if (!items.length) return null;
+          const groupOn = items.every((n) => sel.includes(n));
+          return (
+            <Section
+              key={tpl.id}
+              title={tpl.title}
+              small
+              action={groupOn ? 'Bỏ tuần' : 'Chọn tuần'}
+              onAction={() => toggleMany(items)}
+            >
+              <Group>
+                {items.map((name) => {
+                  const has = takenSet.has(name.toLowerCase());
+                  return (
+                    <button key={name} type="button" className="cell" onClick={() => toggle(name)} style={{ ['--sep-inset' as string]: '54px' }}>
+                      <Check on={sel.includes(name)} />
+                      <div className="cell-body">
+                        <div className="cell-title">{name}</div>
+                        {has && <div className="cell-sub">Đã có</div>}
+                      </div>
+                    </button>
+                  );
+                })}
+              </Group>
+            </Section>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function DefaultInventoryAreasPicker({ close }: { close: () => void }) {
+  const s = useSession();
+  const d = useStoreData();
+  const ui = useUI();
+  const store = s.store!;
+  const existing = d.inventoryAreas.map((a) => a.name);
+  const existingSet = new Set(existing.map((x) => x.trim().toLowerCase()));
+
+  return (
+    <InventoryNamePicker
+      title="Danh mục Kiểm kê mặc định"
+      taken={existing}
+      doneLabel="Thêm"
+      close={close}
+      onDone={async (names) => {
+        const toAdd = names.filter((n) => !existingSet.has(n.trim().toLowerCase()));
+        let order = d.inventoryAreas.length;
+        for (const name of toAdd) {
+          await saveInventoryArea({ storeCode: store.code, name, ownerUids: [], order: order++ });
+        }
+        ui.toast({
+          text: toAdd.length ? `Đã thêm ${toAdd.length} khu vực Kiểm kê` : 'Các khu vực đã chọn đều đã tồn tại',
+          icon: 'check',
+          color: 'green',
+        });
+      }}
+    />
   );
 }
 
