@@ -27,8 +27,8 @@ function useMyDay() {
   const d = useStoreData();
   const me = s.profile!;
   const today = vnDate();
-  const myAreas = useMemo(() => (s.store ? todayBoard(d.areas, d.reports, s.store, d.leaves, '8nttt').filter((x) => x.responsible === me.uid || x.report?.uid === me.uid) : []), [d, s.store, me.uid]);
-  const myPriceAreas = useMemo(() => (s.store ? todayBoard(d.areas, d.reports, s.store, d.leaves, 'price').filter((x) => x.responsible === me.uid || x.report?.uid === me.uid) : []), [d, s.store, me.uid]);
+  const myAreas = useMemo(() => (s.store ? todayBoard(d.areas, d.reports, s.store, d.leaves, '8nttt').filter((x) => x.responsibles.includes(me.uid) || x.report?.uid === me.uid) : []), [d, s.store, me.uid]);
+  const myPriceAreas = useMemo(() => (s.store ? todayBoard(d.areas, d.reports, s.store, d.leaves, 'price').filter((x) => x.responsibles.includes(me.uid) || x.report?.uid === me.uid) : []), [d, s.store, me.uid]);
   const hasPriceAreas = useMemo(() => areasOfKind(d.areas, 'price').some((a) => a.active), [d.areas]);
   const myInvGroups = useMemo(
     () =>

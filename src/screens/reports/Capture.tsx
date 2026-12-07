@@ -72,6 +72,7 @@ function CaptureFlow({ area, existing, onClose }: { area: Area; existing?: Repor
   const actor = useActor();
   const store = s.store!;
   const minPhotos = area.minPhotos || minPhotosOf(store, areaKind(area));
+  const userCode = s.profile?.role === 'pg' ? (s.profile.brand ? `PG ${s.profile.brand}` : 'PG') : s.profile?.userCode || undefined;
   const [shots, setShots] = useState<Shot[]>([]);
   const [mode, setMode] = useState<'camera' | 'compose'>('camera');
   const [geo, setGeo] = useState<GeoState>({ status: 'loading' });
@@ -98,6 +99,7 @@ function CaptureFlow({ area, existing, onClose }: { area: Area; existing?: Repor
         area={area}
         storeCode={store.code}
         name={actor.name}
+        userCode={userCode}
         geo={geo}
         shots={shots}
         minPhotos={minPhotos}
@@ -130,6 +132,7 @@ function CameraView({
   area,
   storeCode,
   name,
+  userCode,
   geo,
   shots,
   minPhotos,
@@ -141,6 +144,7 @@ function CameraView({
   area: Area;
   storeCode: string;
   name: string;
+  userCode?: string;
   geo: GeoState;
   shots: Shot[];
   minPhotos: number;
@@ -268,7 +272,18 @@ function CameraView({
   useEffect(() => () => recRef.current?.cancel(), []);
 
   const geoText = geo.status === 'ok' && geo.distance !== null ? `Cách siêu thị ${formatDistance(geo.distance)}` : undefined;
-  const info = (ms: number, tag?: string): StampInfo => ({ time: stamp(ms), name, area: area.name, store: storeCode, geo: geoText, tag });
+  const isPrice = areaKind(area) === 'price';
+  const whoLabel = userCode ? `${name} (${userCode})` : name;
+  const defaultTag = isPrice ? `Thay giá · ${whoLabel}` : undefined;
+  const info = (ms: number, tag?: string): StampInfo => ({
+    time: stamp(ms),
+    name,
+    userCode,
+    area: area.name,
+    store: storeCode,
+    geo: geoText,
+    tag: tag || defaultTag,
+  });
 
   const shoot = async () => {
     if (!video.current || busy || shots.length >= MAX_PHOTOS) return;
@@ -375,7 +390,7 @@ function CameraView({
       const at = now() - Math.max(0, Date.now() - f.lastModified);
       const shot = asVideo
         ? await shotFromVideoFile(f, info(at, 'Nhắc việc · Video máy ảnh điện thoại'), at)
-        : { ...(await shotFromImageFile(f, info(at, 'Nhắc việc · Máy ảnh điện thoại'), at)), device: true };
+        : { ...(await shotFromImageFile(f, info(at, isPrice ? `Thay giá · Camera ĐT · ${whoLabel}` : 'Nhắc việc · Máy ảnh điện thoại'), at)), device: true };
       onShot(shot);
     } catch (err) {
       setMsg((err as Error).message);

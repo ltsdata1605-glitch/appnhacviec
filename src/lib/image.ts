@@ -18,6 +18,7 @@ export interface Shot {
 export interface StampInfo {
   time: string; // "25/11/2026 08:42:15"
   name: string;
+  userCode?: string; // Mã User (hoặc PG Hãng) để nhận biết rõ người chụp
   area: string;
   store: string;
   geo?: string; // "Cách siêu thị 35 m"
@@ -148,29 +149,30 @@ export function hamming(a: string, b: string): number {
 export function drawStamp(ctx: CanvasRenderingContext2D, w: number, h: number, s: StampInfo) {
   const base = Math.max(14, Math.round(w / 38));
   const pad = Math.round(base * 0.8);
-  const lines = [s.time, `${s.name} · ${s.area}`, `Kho ${s.store}${s.geo ? ` · ${s.geo}` : ''}`];
+  const who = s.userCode ? `${s.name} (${s.userCode})` : s.name;
+  const lines = [s.time, `Người chụp: ${who} · ${s.area}`, `Kho ${s.store}${s.geo ? ` · ${s.geo}` : ''}`];
   const lh = Math.round(base * 1.35);
   const boxH = pad * 2 + lh * lines.length;
-  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.fillStyle = 'rgba(0,0,0,0.58)';
   ctx.fillRect(0, h - boxH, w, boxH);
   ctx.textBaseline = 'top';
-  ctx.fillStyle = '#fff';
   lines.forEach((line, i) => {
-    ctx.font = `${i === 0 ? 700 : 500} ${i === 0 ? Math.round(base * 1.1) : base}px -apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif`;
+    ctx.fillStyle = i === 1 ? '#ffd60a' : '#fff';
+    ctx.font = `${i <= 1 ? 700 : 500} ${i === 0 ? Math.round(base * 1.1) : base}px -apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif`;
     ctx.fillText(line, pad, h - boxH + pad + i * lh, w - pad * 2);
   });
   // Dấu nhận diện góc trên
   ctx.font = `600 ${Math.round(base * 0.8)}px -apple-system, "SF Pro Text", Arial, sans-serif`;
   const tag = s.tag || 'Nhắc việc · Ảnh chụp trực tiếp';
-  const tw = ctx.measureText(tag).width + pad * 1.4;
-  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  const tw = Math.min(w - pad * 2, ctx.measureText(tag).width + pad * 1.4);
+  ctx.fillStyle = 'rgba(0,0,0,0.5)';
   const th = Math.round(base * 1.5);
   ctx.beginPath();
   ctx.roundRect(pad, pad, tw, th, th / 2);
   ctx.fill();
   ctx.fillStyle = '#fff';
   ctx.textBaseline = 'middle';
-  ctx.fillText(tag, pad + pad * 0.7, pad + th / 2);
+  ctx.fillText(tag, pad + pad * 0.7, pad + th / 2, tw - pad * 1.4);
 }
 
 /** Đóng dấu, nén, tạo ảnh nhỏ cho một ảnh đã thu về đúng cỡ */

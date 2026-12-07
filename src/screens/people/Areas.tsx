@@ -10,7 +10,7 @@ import { CHAIN_LABEL, CRITERIA, PRICE_CRITERIA_DEFAULT, priceTemplatesFor } from
 import { api } from '../../lib/backend';
 import { compressImageFile } from '../../lib/image';
 import { deleteArea, saveArea, saveErrorText } from '../../lib/actions';
-import { areaKind, areasOfKind, minPhotosOf, REPORT_META } from '../../lib/reports';
+import { areaKind, areaOwners, areasOfKind, minPhotosOf, REPORT_META } from '../../lib/reports';
 import { vnDate } from '../../lib/time';
 import { PersonPicker } from '../shared';
 import type { Area, ReportKind } from '../../lib/types';
@@ -26,7 +26,8 @@ export function AreasScreen({ kind = '8nttt' }: { kind?: ReportKind }) {
   const areas = areasOfKind(d.areas, kind);
   const base8nttt = isPrice ? areasOfKind(d.areas, '8nttt').filter((a) => a.active) : [];
   const [q, setQ] = useState(''); // tìm theo tên khu vực hoặc người phụ trách
-  const shown = q.trim() ? areas.filter((a) => matches(`${a.name} ${d.nameOf(a.ownerUid)} ${d.nameOf(a.backupUid)}`, q)) : areas;
+  const namesOf = (uids: string[]) => uids.map((u) => d.nameOf(u)).filter(Boolean).join(', ');
+  const shown = q.trim() ? areas.filter((a) => matches(`${a.name} ${namesOf(areaOwners(a))} ${d.nameOf(a.backupUid)}`, q)) : areas;
 
   const add = async () => {
     const opts = isPrice
@@ -57,7 +58,7 @@ export function AreasScreen({ kind = '8nttt' }: { kind?: ReportKind }) {
     }
   };
 
-  const unassigned = areas.filter((a) => a.active && !a.ownerUid).length;
+  const unassigned = areas.filter((a) => a.active && !areaOwners(a).length).length;
 
   return (
     <Page
@@ -92,28 +93,41 @@ export function AreasScreen({ kind = '8nttt' }: { kind?: ReportKind }) {
           }
         />
       ) : (
-        <Section footer={unassigned ? `${unassigned} khu vực chưa có người phụ trách.` : 'Mỗi khu vực có một người phụ trách chính và một người dự phòng khi nghỉ.'}>
+        <Section
+          footer={
+            unassigned
+              ? `${unassigned} khu vực chưa có người phụ trách.`
+              : isPrice
+                ? 'Mỗi khu vực Thay giá có thể chọn nhiều người phụ trách làm chung. Người nào chụp sẽ đóng dấu tên người đó lên ảnh.'
+                : 'Mỗi khu vực có một người phụ trách chính và một người dự phòng khi nghỉ.'
+          }
+        >
           <Group>
-            {shown.map((a) => (
-              <Cell
-                key={a.id}
-                leading={
-                  a.ownerUid ? (
-                    <Avatar name={d.nameOf(a.ownerUid)} src={d.byUid(a.ownerUid)?.photoURL} size={38} />
-                  ) : (
-                    <span className="avatar" style={{ width: 38, height: 38, background: 'var(--fill-3)', color: 'var(--label-3)' }}>
-                      <Icon name="person" size={20} />
-                    </span>
-                  )
-                }
-                sepInset={66}
-                title={<span className={a.active ? '' : 'c2'}>{a.name}</span>}
-                sub={a.ownerUid ? `${d.nameOf(a.ownerUid)}${a.backupUid ? ` · Dự phòng: ${d.nameOf(a.backupUid)}` : ''}` : 'Chưa phân công'}
-                trailing={!a.active ? <Pill sm>Tạm dừng</Pill> : !a.ownerUid ? <Pill sm color="red">Trống</Pill> : undefined}
-                chevron
-                onClick={() => nav.push(<AreaEditScreen id={a.id} />)}
-              />
-            ))}
+            {shown.map((a) => {
+              const owners = areaOwners(a);
+              const first = owners[0];
+              const ownerText = owners.length > 1 ? `${owners.length} người · ${namesOf(owners)}` : first ? d.nameOf(first) : '';
+              return (
+                <Cell
+                  key={a.id}
+                  leading={
+                    first ? (
+                      <Avatar name={d.nameOf(first)} src={d.byUid(first)?.photoURL} size={38} />
+                    ) : (
+                      <span className="avatar" style={{ width: 38, height: 38, background: 'var(--fill-3)', color: 'var(--label-3)' }}>
+                        <Icon name={isPrice ? 'people' : 'person'} size={20} />
+                      </span>
+                    )
+                  }
+                  sepInset={66}
+                  title={<span className={a.active ? '' : 'c2'}>{a.name}</span>}
+                  sub={owners.length ? `${ownerText}${a.backupUid ? ` · Dự phòng: ${d.nameOf(a.backupUid)}` : ''}` : 'Chưa phân công'}
+                  trailing={!a.active ? <Pill sm>Tạm dừng</Pill> : !owners.length ? <Pill sm color="red">Trống</Pill> : undefined}
+                  chevron
+                  onClick={() => nav.push(<AreaEditScreen id={a.id} />)}
+                />
+              );
+            })}
             {!shown.length && <div className="cell t-sub c2">Không có khu vực hoặc người phụ trách nào khớp “{q.trim()}”.</div>}
           </Group>
         </Section>
@@ -150,6 +164,7 @@ function CopyFrom8NtttPicker({ close }: { close: () => void }) {
               name: a.name,
               criteria: [...PRICE_CRITERIA_DEFAULT],
               ownerUid: keepOwners ? a.ownerUid || null : null,
+              ownerUids: keepOwners && a.ownerUid ? [a.ownerUid] : [],
               ownerSince: keepOwners && a.ownerUid ? vnDate() : null,
               backupUid: keepOwners ? a.backupUid || null : null,
               order: order++,
@@ -274,11 +289,33 @@ export function AreaEditScreen({ id, pickOwner }: { id: string; pickOwner?: bool
   if (!a) return <Page title="Khu vực" large={false}><Empty icon="grid" title="Không tìm thấy" /></Page>;
   const store = s.store!;
   const kind = areaKind(a);
+  const isPrice = kind === 'price';
+  const owners = areaOwners(a);
   const sameKind = areasOfKind(d.areas, kind);
   const storeMin = minPhotosOf(store, kind);
   const patch = (p: Partial<Area>) => saveArea({ id: a.id, storeCode: a.storeCode, ...p });
 
-  const pick = (field: 'ownerUid' | 'backupUid') =>
+  const pick = (field: 'ownerUid' | 'backupUid') => {
+    if (field === 'ownerUid' && isPrice) {
+      ui.sheet((c) => (
+        <PersonPicker
+          title="Người phụ trách (chọn nhiều)"
+          people={d.active}
+          selected={owners}
+          multi
+          allowNone
+          close={c}
+          onDone={(u) =>
+            patch({
+              ownerUids: u,
+              ownerUid: u[0] || null,
+              ownerSince: u.length ? a.ownerSince || vnDate() : null,
+            })
+          }
+        />
+      ));
+      return;
+    }
     ui.sheet((c) => (
       <PersonPicker
         title={field === 'ownerUid' ? 'Người phụ trách' : 'Người dự phòng'}
@@ -289,6 +326,7 @@ export function AreaEditScreen({ id, pickOwner }: { id: string; pickOwner?: bool
         onDone={(u) => patch(field === 'ownerUid' ? { ownerUid: u[0] || null, ownerSince: u[0] ? vnDate() : null } : { backupUid: u[0] || null })}
       />
     ));
+  };
   pickRef.current = pick;
 
   /** Nhân bản: line mới cùng tiêu chí, số ảnh, ảnh chuẩn; chỉ cần đặt tên và chọn người phụ trách */
@@ -362,7 +400,12 @@ export function AreaEditScreen({ id, pickOwner }: { id: string; pickOwner?: bool
               if (v?.trim()) patch({ name: v.trim() });
             }}
           />
-          <Cell title="Người phụ trách" detail={a.ownerUid ? d.nameOf(a.ownerUid) : 'Chưa chọn'} chevron onClick={() => pick('ownerUid')} />
+          <Cell
+            title="Người phụ trách"
+            detail={isPrice ? (owners.length ? `${owners.length} người` : 'Chưa chọn') : a.ownerUid ? d.nameOf(a.ownerUid) : 'Chưa chọn'}
+            chevron
+            onClick={() => pick('ownerUid')}
+          />
           <Cell title="Người dự phòng" detail={a.backupUid ? d.nameOf(a.backupUid) : 'Không'} chevron onClick={() => pick('backupUid')} />
           <Cell
             title="Số ảnh tối thiểu"
@@ -376,6 +419,45 @@ export function AreaEditScreen({ id, pickOwner }: { id: string; pickOwner?: bool
           <Cell title="Đang áp dụng" trailing={<Switch checked={a.active} onChange={(v) => patch({ active: v })} label="Đang áp dụng" />} />
         </Group>
       </Section>
+
+      {isPrice && (
+        <Section
+          title={`Nhóm phụ trách (${owners.length})`}
+          small
+          action="Chỉnh sửa"
+          onAction={() => pick('ownerUid')}
+          footer="Chọn nhiều người cùng phụ trách khu vực Thay giá. Người nào chụp báo cáo sẽ có tên và mã User đóng dấu trực tiếp trên ảnh."
+        >
+          <Group>
+            {owners.length ? (
+              owners.map((uid) => {
+                const p = d.byUid(uid);
+                return (
+                  <Cell
+                    key={uid}
+                    leading={<Avatar name={p?.fullName || d.nameOf(uid)} src={p?.photoURL} size={36} />}
+                    sepInset={64}
+                    title={p?.fullName || d.nameOf(uid)}
+                    trailing={
+                      <button
+                        className="btn sm gray"
+                        onClick={() => {
+                          const next = owners.filter((x) => x !== uid);
+                          void patch({ ownerUids: next, ownerUid: next[0] || null, ownerSince: next.length ? a.ownerSince || vnDate() : null });
+                        }}
+                      >
+                        Bỏ
+                      </button>
+                    }
+                  />
+                );
+              })
+            ) : (
+              <Cell title={<span className="c2">Chưa có người phụ trách</span>} />
+            )}
+          </Group>
+        </Section>
+      )}
 
       <Section title="Ảnh chuẩn" small footer="Ảnh mẫu khu vực đạt chuẩn. Nhân viên có thể bật lớp ảnh chuẩn mờ khi chụp để căn đúng góc.">
         {a.refPhotoUrl ? (

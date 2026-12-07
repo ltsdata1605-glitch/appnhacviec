@@ -5,7 +5,7 @@ import { capitalizeCode, collapse, storeCodeOf, titleCase } from './text';
 import { defaultStore, ROLE_LABEL } from './constants';
 import { groupOf } from './tasks';
 import { extractMentions } from './mentions';
-import { areaKind, REPORT_META, reportId, reportKindOf } from './reports';
+import { areaKind, areaOwners, REPORT_META, reportId, reportKindOf } from './reports';
 import { inventoryReportId } from './inventory';
 import { contribOf, sumAggs } from './sales';
 import { firstRepeatAt, isTarget, itemsOf, markNudged } from './rollcall';
@@ -527,6 +527,7 @@ export async function submitReport(params: {
   const kind = areaKind(params.area);
   const meta = REPORT_META[kind];
   const isRetake = !!params.existing;
+  const owners = areaOwners(params.area);
   const data: Partial<Report> = {
     storeCode: params.storeCode,
     kind,
@@ -535,6 +536,7 @@ export async function submitReport(params: {
     areaName: params.area.name,
     uid: params.by.uid,
     userName: params.by.name,
+    ...(owners.length ? { ownerUids: owners } : {}),
     photos: params.photos,
     checks: params.checks,
     note: params.note.trim(),
@@ -579,12 +581,16 @@ export async function reviewReport(rep: Report, by: Actor, result: 'pass' | 'fai
   await api().update('reports', rep.id, { review: { result, failed, note: note.trim(), by: by.uid, byName: by.name, at: now() } });
   if (result === 'fail') {
     const meta = REPORT_META[reportKindOf(rep, areas)];
-    await notify([rep.uid], rep.storeCode, by, {
-      title: `Báo cáo ${meta.name} chưa đạt`,
-      body: `${rep.areaName}: ${note.trim() || 'Vui lòng chụp lại'}`,
-      link: `report:${rep.id}`,
-      level: 'high',
-    });
+    const area = areas?.find((a) => a.id === rep.areaId);
+    const targets = [...new Set([rep.uid, ...areaOwners(area), ...(rep.ownerUids || [])].filter((u) => u && u !== by.uid))];
+    if (targets.length) {
+      await notify(targets, rep.storeCode, by, {
+        title: `Báo cáo ${meta.name} chưa đạt`,
+        body: `${rep.areaName}: ${note.trim() || 'Vui lòng chụp lại'}`,
+        link: `report:${rep.id}`,
+        level: 'high',
+      });
+    }
   }
 }
 

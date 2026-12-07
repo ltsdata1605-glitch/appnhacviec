@@ -78,6 +78,8 @@ export interface Area {
   templateKey?: string; // khóa mẫu 8NTTT, ví dụ 'DMX:TIVI'
   criteria: string[];
   ownerUid?: string | null;
+  /** Nhiều người phụ trách làm chung (dùng cho Thay giá; ownerUid giữ người đầu tiên để tương thích) */
+  ownerUids?: string[];
   ownerSince?: string | null; // 'YYYY-MM-DD'
   backupUid?: string | null;
   minPhotos?: number | null;
@@ -121,6 +123,8 @@ export interface Report {
   areaName: string;
   uid: string;
   userName: string;
+  /** Danh sách người cùng phụ trách khu vực tại thời điểm gửi (để đồng đội thấy đã báo cáo) */
+  ownerUids?: string[];
   photos: Photo[];
   checks: boolean[]; // tự đánh giá theo từng tiêu chí
   note?: string;

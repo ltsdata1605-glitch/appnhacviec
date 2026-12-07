@@ -10,6 +10,7 @@ import { addDays, dm, dmy, longDate, monthRange, vnAt, vnDate, vnTime, weekRange
 import {
   STATUS_META,
   REPORT_META,
+  areaOwners,
   areasOfKind,
   deadlineOf,
   reportKindOf,
@@ -76,8 +77,8 @@ function MyReports({ kind = '8nttt' }: { kind?: ReportKind }) {
   const kindAreas = useMemo(() => areasOfKind(d.areas, kind), [d.areas, kind]);
   const kindReports = useMemo(() => d.reports.filter((r) => reportKindOf(r, d.areas) === kind), [d.reports, d.areas, kind]);
   const board = useMemo(() => (store ? todayBoard(d.areas, kindReports, store, d.leaves, kind) : []), [d.areas, kindReports, store, d.leaves, kind]);
-  const mine = board.filter((x) => x.responsible === me.uid || x.report?.uid === me.uid);
-  const owned = kindAreas.filter((a) => a.ownerUid === me.uid || a.backupUid === me.uid);
+  const mine = board.filter((x) => x.responsibles.includes(me.uid) || x.report?.uid === me.uid);
+  const owned = kindAreas.filter((a) => areaOwners(a).includes(me.uid) || a.backupUid === me.uid);
   const ym = vnDate().slice(0, 7);
   const { from, to } = monthRange(ym);
   const stats = useMemo(() => (store ? personStats([me], d.areas, kindReports, store, d.leaves, from, to, kind).find((x) => x.uid === me.uid) : undefined), [d.areas, kindReports, store, d.leaves, me, from, to, kind]);
@@ -122,7 +123,15 @@ function MyReports({ kind = '8nttt' }: { kind?: ReportKind }) {
         <Section title="Khu vực phụ trách" small>
           <Group>
             {owned.map((a) => (
-              <Cell key={a.id} icon={kind === 'price' ? 'tag' : 'grid'} iconColor={kind === 'price' ? 'orange' : 'teal'} title={a.name} sub={a.ownerUid === me.uid ? `${a.criteria.length} tiêu chí` : 'Dự phòng khi người phụ trách nghỉ'} chevron onClick={() => nav.push(<CriteriaScreen areaId={a.id} />)} />
+              <Cell
+                key={a.id}
+                icon={kind === 'price' ? 'tag' : 'grid'}
+                iconColor={kind === 'price' ? 'orange' : 'teal'}
+                title={a.name}
+                sub={areaOwners(a).includes(me.uid) ? `${a.criteria.length} tiêu chí` : 'Dự phòng khi người phụ trách nghỉ'}
+                chevron
+                onClick={() => nav.push(<CriteriaScreen areaId={a.id} />)}
+              />
             ))}
           </Group>
         </Section>
@@ -296,6 +305,7 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
   const failed = board.filter(isRedo);
   const toNudge = waiting.length + failed.length;
 
+  const namesOf = (uids: string[]) => uids.map((u) => d.nameOf(u)).filter(Boolean).join(', ');
   const list = board
     .filter(
       (x) =>
@@ -308,39 +318,46 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
               : filter === 'retaken'
                 ? isRetaken(x)
                 : x.report?.review?.result === 'fail') &&
-        (!q.trim() || matches(`${x.area.name} ${d.nameOf(x.responsible)} ${d.nameOf(x.area.ownerUid)} ${d.nameOf(x.area.backupUid)} ${x.report ? d.nameOf(x.report.uid) : ''}`, q)),
+        (!q.trim() ||
+          matches(
+            `${x.area.name} ${namesOf(x.responsibles)} ${namesOf(areaOwners(x.area))} ${d.nameOf(x.area.backupUid)} ${x.report ? d.nameOf(x.report.uid) : ''}`,
+            q,
+          )),
     )
     .sort((a, b) => (filter === 'review' ? Number(isRetaken(b)) - Number(isRetaken(a)) : 0));
 
   const nudgeAll = async () => {
-    const uids = waiting.map((x) => x.responsible!).filter(Boolean);
-    const redo = failed.map((x) => x.report!.uid);
+    const uids = [...new Set(waiting.flatMap((x) => x.responsibles).filter(Boolean))];
+    const redo = [...new Set(failed.flatMap((x) => [x.report!.uid, ...x.responsibles]).filter(Boolean))];
     if (!uids.length && !redo.length) return;
     const n = new Set([...uids, ...redo]).size;
     const ok = await ui.confirm(
       `Nhắc ${n} người?`,
-      [uids.length ? `${uids.length} khu vực chưa báo cáo` : '', redo.length ? `${redo.length} khu vực không đạt cần chụp lại` : ''].filter(Boolean).join(' · '),
+      [uids.length ? `${waiting.length} khu vực chưa báo cáo` : '', failed.length ? `${failed.length} khu vực không đạt cần chụp lại` : ''].filter(Boolean).join(' · '),
       'Gửi nhắc',
     );
     if (!ok) return;
     if (uids.length) await notify(uids, store.code, actor, { title: `Nhắc báo cáo ${meta.name}`, body: `${actor.name} nhắc bạn chụp báo cáo ${meta.name} trước ${deadline}.`, link: meta.link, level: 'high' });
-    for (const x of failed)
-      await notify([x.report!.uid], store.code, actor, { title: `Báo cáo ${meta.name} chưa đạt`, body: `Khu vực ${x.area.name} cần chụp lại: ${failReason(x.report!)}`, link: meta.link, level: 'high' });
+    for (const x of failed) {
+      const targets = [...new Set([x.report!.uid, ...x.responsibles].filter(Boolean))];
+      await notify(targets, store.code, actor, { title: `Báo cáo ${meta.name} chưa đạt`, body: `Khu vực ${x.area.name} cần chụp lại: ${failReason(x.report!)}`, link: meta.link, level: 'high' });
+    }
     ui.toast({ text: `Đã nhắc ${n} người`, icon: 'bell', color: 'orange' });
   };
 
   const onRow = async (x: AreaToday) => {
     if (x.report && isRedo(x)) {
+      const targets = [...new Set([x.report.uid, ...x.responsibles].filter(Boolean))];
       const v = await ui.actions(
         [
           { label: 'Xem báo cáo', value: 'open', icon: 'photo' },
-          { label: `Nhắc ${d.nameOf(x.report.uid)} chụp lại`, value: 'nudge', icon: 'bell' },
+          { label: targets.length > 1 ? `Nhắc nhóm phụ trách (${targets.length} người) chụp lại` : `Nhắc ${d.nameOf(x.report.uid)} chụp lại`, value: 'nudge', icon: 'bell' },
         ],
         `${x.area.name} · Không đạt`,
       );
       if (v === 'open') nav.push(<ReportDetailScreen id={x.report.id} />);
       if (v === 'nudge') {
-        await notify([x.report.uid], store.code, actor, { title: `Báo cáo ${meta.name} chưa đạt`, body: `Khu vực ${x.area.name} cần chụp lại: ${failReason(x.report)}`, link: meta.link, level: 'high' });
+        await notify(targets, store.code, actor, { title: `Báo cáo ${meta.name} chưa đạt`, body: `Khu vực ${x.area.name} cần chụp lại: ${failReason(x.report)}`, link: meta.link, level: 'high' });
         ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
       }
       return;
@@ -349,13 +366,14 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
       nav.push(<ReportDetailScreen id={x.report.id} />);
       return;
     }
-    if (!x.responsible) {
+    if (!x.responsibles.length) {
       nav.push(<AreasScreen kind={kind} />);
       return;
     }
-    const v = await ui.actions([{ label: `Nhắc ${d.nameOf(x.responsible)}`, value: 'nudge', icon: 'bell' }], `${x.area.name} · ${STATUS_META[x.status].label}`);
+    const label = x.responsibles.length > 1 ? `Nhắc nhóm phụ trách (${x.responsibles.length} người)` : `Nhắc ${d.nameOf(x.responsibles[0])}`;
+    const v = await ui.actions([{ label, value: 'nudge', icon: 'bell' }], `${x.area.name} · ${STATUS_META[x.status].label}`);
     if (v === 'nudge') {
-      await notify([x.responsible], store.code, actor, { title: `Nhắc báo cáo ${meta.name}`, body: `Khu vực ${x.area.name} chưa có báo cáo ${meta.name} hôm nay. Hạn ${deadline}.`, link: meta.link, level: 'high' });
+      await notify(x.responsibles, store.code, actor, { title: `Nhắc báo cáo ${meta.name}`, body: `Khu vực ${x.area.name} chưa có báo cáo ${meta.name} hôm nay. Hạn ${deadline}.`, link: meta.link, level: 'high' });
       ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
     }
   };
@@ -450,11 +468,13 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
                       ? `${d.nameOf(x.report.uid)} · Chụp lại: ${failReason(x.report)}`
                       : x.report && ret
                         ? `${d.nameOf(x.report.uid)} · Đã chụp lại lần ${x.report.attempt} · ${vnTime(x.report.submittedAt)}${x.status === 'late' ? ' · Trễ' : ''}${x.report.suspect ? ' · Cần kiểm tra' : ''}`
-                        : x.responsible || x.report
-                          ? `${d.nameOf(x.report?.uid || x.responsible)}${x.report ? ` · ${vnTime(x.report.submittedAt)}` : ''}${(x.report?.attempt || 1) > 1 ? ` · Lần ${x.report!.attempt}` : ''}${x.report?.suspect ? ' · Cần kiểm tra' : ''}`
-                          : x.status === 'leave'
-                            ? `${d.nameOf(x.area.ownerUid)} nghỉ`
-                            : 'Chưa phân công'
+                        : x.report
+                          ? `${d.nameOf(x.report.uid)} · ${vnTime(x.report.submittedAt)}${(x.report.attempt || 1) > 1 ? ` · Lần ${x.report.attempt}` : ''}${x.report.suspect ? ' · Cần kiểm tra' : ''}`
+                          : x.responsibles.length
+                            ? namesOf(x.responsibles)
+                            : x.status === 'leave'
+                              ? `${namesOf(areaOwners(x.area))} nghỉ`
+                              : 'Chưa phân công'
                   }
                   trailing={
                     rv ? (

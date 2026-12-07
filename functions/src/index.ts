@@ -15,7 +15,7 @@ import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { getAuth } from 'firebase-admin/auth';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { setGlobalOptions, logger } from 'firebase-functions/v2';
-import { pastCounts, responsibleFor, type StatReport } from './reportStats';
+import { pastCounts, responsibleUidsFor, type StatReport } from './reportStats';
 
 initializeApp();
 setGlobalOptions({ region: 'asia-southeast1', maxInstances: 5 });
@@ -125,6 +125,7 @@ interface Area {
   kind?: ReportKind;
   name: string;
   ownerUid?: string | null;
+  ownerUids?: string[];
   ownerSince?: string | null;
   backupUid?: string | null;
   active: boolean;
@@ -317,18 +318,32 @@ export const onUserWritten = onDocumentWritten('users/{uid}', async (event) => {
   const disabled = before && before.status === 'active' && after.status === 'disabled';
   if (moved || disabled) {
     const store = before!.storeCode;
-    const [own, backup] = await Promise.all([
+    const [own, ownMulti, backup] = await Promise.all([
       db.collection('areas').where('storeCode', '==', store).where('ownerUid', '==', after.uid).get(),
+      db.collection('areas').where('storeCode', '==', store).where('ownerUids', 'array-contains', after.uid).get(),
       db.collection('areas').where('storeCode', '==', store).where('backupUid', '==', after.uid).get(),
     ]);
     const batch = db.batch();
-    own.docs.forEach((d) => batch.update(d.ref, { ownerUid: null, ownerSince: null }));
+    const handled = new Set<string>();
+    const unassignedDocs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+    for (const d of [...ownMulti.docs, ...own.docs]) {
+      if (handled.has(d.id)) continue;
+      handled.add(d.id);
+      const curList = (d.get('ownerUids') as string[] | undefined) || (d.get('ownerUid') ? [d.get('ownerUid') as string] : []);
+      const nextList = curList.filter((u) => u && u !== after.uid);
+      if (nextList.length) {
+        batch.update(d.ref, { ownerUids: nextList, ownerUid: nextList[0] });
+      } else {
+        batch.update(d.ref, { ownerUids: [], ownerUid: null, ownerSince: null });
+        unassignedDocs.push(d);
+      }
+    }
     backup.docs.forEach((d) => batch.update(d.ref, { backupUid: null }));
     await batch.commit();
-    if (own.size) {
+    if (unassignedDocs.length) {
       const mgr = await approversOf(store, 'staff');
-      const allPrice = own.docs.every((d) => d.get('kind') === 'price');
-      const labels = own.docs.map((d) => (d.get('kind') === 'price' ? `${d.get('name')} (Thay giá)` : d.get('name')));
+      const allPrice = unassignedDocs.every((d) => d.get('kind') === 'price');
+      const labels = unassignedDocs.map((d) => (d.get('kind') === 'price' ? `${d.get('name')} (Thay giá)` : d.get('name')));
       await createNotes(mgr, store, {
         title: 'Khu vực cần phân công lại',
         body: `${after.fullName} ${moved ? 'đã chuyển kho' : 'đã bị vô hiệu hoá'}. ${labels.join(', ')} chưa có người phụ trách.`,
@@ -786,21 +801,26 @@ async function storeRoutines(now: number) {
       const link = kind === 'price' ? 'price-reports' : 'reports';
       const missing = allAreas
         .filter((a) => areaKind(a) === kind && a.active && !reported.has(a.id))
-        .map((a) => ({ area: a, uid: responsibleFor(a, today, leaves) }))
-        .filter((x) => x.uid);
+        .map((a) => ({ area: a, uids: responsibleUidsFor(a, today, leaves) }))
+        .filter((x) => x.uids.length > 0);
       if (!remHit && !dlHit) return missing;
 
-      // Báo cáo bị chấm Không đạt mà chưa chụp lại: vẫn phải nhắc người chụp
+      // Báo cáo bị chấm Không đạt mà chưa chụp lại: vẫn phải nhắc người chụp / nhóm phụ trách
       const redo = repSnap.docs
         .filter((d) => {
           if (d.get('review.result') !== 'fail') return false;
           const rk = (d.get('kind') as ReportKind | undefined) || areaKind(areaMap.get(d.get('areaId')));
           return rk === kind;
         })
-        .map((d) => ({ uid: d.get('uid') as string, areaName: (d.get('areaName') as string) || '' }));
+        .map((d) => {
+          const area = areaMap.get(d.get('areaId'));
+          const uid = d.get('uid') as string;
+          const uids = [...new Set([uid, ...(area ? responsibleUidsFor(area, today, leaves) : [])].filter(Boolean))];
+          return { uid, uids, areaName: (d.get('areaName') as string) || '' };
+        });
       if (remHit && redo.length) {
         for (const r of redo) {
-          await createNotes([r.uid], store.code, { title: `Báo cáo ${label} chưa đạt`, body: `Khu vực ${r.areaName} cần chụp lại. Hạn ${deadline}.`, link, level: 'high' });
+          await createNotes(r.uids, store.code, { title: `Báo cáo ${label} chưa đạt`, body: `Khu vực ${r.areaName} cần chụp lại. Hạn ${deadline}.`, link, level: 'high' });
         }
       }
       if (dlHit && redo.length) {
@@ -813,11 +833,11 @@ async function storeRoutines(now: number) {
       }
       if (remHit && missing.length) {
         for (const m of missing) {
-          await createNotes([m.uid!], store.code, { title: `Nhắc báo cáo ${label}`, body: `Khu vực ${m.area.name} chưa có báo cáo ${label} hôm nay. Hạn ${deadline}.`, link, level: 'high' });
+          await createNotes(m.uids, store.code, { title: `Nhắc báo cáo ${label}`, body: `Khu vực ${m.area.name} chưa có báo cáo ${label} hôm nay. Hạn ${deadline}.`, link, level: 'high' });
         }
       }
       if (dlHit && missing.length) {
-        const names = missing.map((m) => `${list.find((u) => u.uid === m.uid)?.fullName || '?'} (${m.area.name})`);
+        const names = missing.map((m) => `${m.uids.map((id) => list.find((u) => u.uid === id)?.fullName || '?').join(', ')} (${m.area.name})`);
         await createNotes(managers, store.code, {
           title: `${missing.length} khu vực ${label} quá giờ chưa báo cáo`,
           body: names.slice(0, 8).join(', ') + (names.length > 8 ? `… và ${names.length - 8} khu vực khác` : ''),
@@ -837,8 +857,8 @@ async function storeRoutines(now: number) {
       for (const u of list) {
         const mine = tasks.filter((t) => groupOf(t, list).some((x) => x.uid === u.uid) && !(t.completionMode === 'each' && t.completions?.[u.uid]) && (!t.dueAt || vnDate(t.dueAt) <= today));
         const overdue = mine.filter((t) => t.dueAt && t.dueAt < now).length;
-        const myAreas8 = missing8.filter((m) => m.uid === u.uid).map((m) => m.area.name);
-        const myAreasPrice = missingPrice.filter((m) => m.uid === u.uid).map((m) => m.area.name);
+        const myAreas8 = missing8.filter((m) => m.uids.includes(u.uid)).map((m) => m.area.name);
+        const myAreasPrice = missingPrice.filter((m) => m.uids.includes(u.uid)).map((m) => m.area.name);
         if (!mine.length && !myAreas8.length && !myAreasPrice.length) continue;
         const parts = [];
         if (mine.length) parts.push(`${mine.length} việc cần làm${overdue ? ` (${overdue} quá hạn)` : ''}`);

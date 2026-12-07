@@ -6,7 +6,7 @@ import { Avatar, Cell, Check, Empty, Group, Img, Loading, Pill, Section } from '
 import { Icon } from '../../ui/Icon';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { dmy, stamp, vnDate, vnTime } from '../../lib/time';
-import { deadlineOf, isLate, REPORT_META, reportKindOf } from '../../lib/reports';
+import { areaOwners, deadlineOf, isLate, REPORT_META, reportKindOf } from '../../lib/reports';
 import { formatDistance } from '../../lib/geo';
 import { notifyMentions, reviewReport } from '../../lib/actions';
 import { extractMentions } from '../../lib/mentions';
@@ -40,10 +40,12 @@ export function ReportDetailScreen({ id }: { id: string }) {
   const late = s.store ? isLate(r, deadlineOf(s.store, kind)) : false;
   const canReview = s.can('review');
   const mine = r.uid === s.auth?.uid;
+  const coOwner = !!s.auth?.uid && (areaOwners(area).includes(s.auth.uid) || !!r.ownerUids?.includes(s.auth.uid));
   const rv = r.review;
   const user = d.byUid(r.uid);
   const isToday = r.date === vnDate();
   const grader = canReview && !mine;
+  const team = areaOwners(area);
   // Ảnh đã khoanh lỗi hiện thay ảnh gốc
   const shown = markedPhotos(r.photos, r.marks);
   const marksCount = Object.keys(r.marks || {}).length;
@@ -82,7 +84,7 @@ export function ReportDetailScreen({ id }: { id: string }) {
               {rv?.result === 'pass' ? 'Đã chấm Đạt' : 'Đạt'}
             </button>
           </>
-        ) : mine && rv?.result === 'fail' && isToday && area ? (
+        ) : (mine || coOwner) && rv?.result === 'fail' && isToday && area ? (
           <button className="btn block" onClick={() => open(area, r)}>
             <Icon name="camera" size={20} />
             Chụp lại báo cáo
@@ -192,7 +194,20 @@ export function ReportDetailScreen({ id }: { id: string }) {
 
       <Section>
         <Group>
-          <Cell leading={<Avatar name={r.userName} src={user?.photoURL} size={36} />} sepInset={64} title={r.userName} sub={user ? (user.role === 'pg' ? `PG ${user.brand}` : ROLE_LABEL[user.role]) : undefined} />
+          <Cell
+            leading={<Avatar name={r.userName} src={user?.photoURL} size={36} />}
+            sepInset={64}
+            title={r.userName}
+            sub={`Người chụp${user ? ` · ${user.role === 'pg' ? `PG ${user.brand}` : [ROLE_LABEL[user.role], user.userCode].filter(Boolean).join(' · ')}` : ''}`}
+          />
+          {team.length > 1 && (
+            <Cell
+              icon="people"
+              iconColor="teal"
+              title={`Nhóm phụ trách (${team.length})`}
+              sub={team.map((u) => d.nameOf(u)).join(', ')}
+            />
+          )}
           <Cell icon="calendar" iconColor="red" title="Ngày báo cáo" detail={dmy(r.date)} />
           <Cell icon="clock" iconColor="blue" title="Gửi lúc" detail={stamp(r.submittedAt)} />
           <Cell

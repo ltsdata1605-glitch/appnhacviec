@@ -6,6 +6,7 @@ import { Avatar, Cell, Empty, Group, Pill, Section, SwipeRow } from '../../ui/co
 import { Icon } from '../../ui/Icon';
 import { addDays, dm, longDate, vnAt, vnDate } from '../../lib/time';
 import { addLeave, decideLeave, removeLeave } from '../../lib/actions';
+import { areaOwners } from '../../lib/reports';
 import { PersonPicker, useActor } from '../shared';
 import type { Leave } from '../../lib/types';
 
@@ -20,8 +21,8 @@ export function LeaveSheet({ close, presetUid, onSave, self }: { close: () => vo
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const person = d.byUid(uid) || (self ? s.profile : undefined);
-  // Người nghỉ đang phụ trách khu vực 8NTTT: bắt buộc chọn người làm báo cáo thay (mặc định gợi ý người dự phòng)
-  const myAreas = person ? d.areas.filter((a) => a.active && a.ownerUid === person.uid) : [];
+  // Người nghỉ đang là người phụ trách duy nhất của khu vực: bắt buộc chọn người làm báo cáo thay (nếu khu vực có nhiều người làm chung thì đồng đội tự phụ trách)
+  const myAreas = person ? d.areas.filter((a) => a.active && areaOwners(a).length === 1 && areaOwners(a)[0] === person.uid) : [];
   const suggested = myAreas.map((a) => a.backupUid).find((b) => !!b && b !== person?.uid) || '';
   const [subPick, setSub] = useState<string | null>(null);
   const subUid = subPick ?? suggested;

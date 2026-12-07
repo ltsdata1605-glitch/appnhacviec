@@ -230,10 +230,12 @@ service cloud.firestore {
         return before == null || before.result != 'fail' || after == null || after.result != 'pass';
       }
       allow read: if can(resource.data.storeCode, 'review')
-        || (inStore(resource.data.storeCode) && resource.data.uid == request.auth.uid);
+        || (inStore(resource.data.storeCode) && (resource.data.uid == request.auth.uid
+            || request.auth.uid in resource.data.get('ownerUids', [])));
       allow create: if validSubmit();
-      // Nhân viên gửi lại: không tự sửa, xoá ảnh lỗi người chấm đã khoanh (trừ khi gửi bộ ảnh mới)
-      allow update: if (validSubmit() && resource.data.uid == request.auth.uid
+      // Nhân viên (hoặc người cùng phụ trách khu vực Thay giá) gửi lại: không tự sửa, xoá ảnh lỗi người chấm đã khoanh (trừ khi gửi bộ ảnh mới)
+      allow update: if (validSubmit()
+          && (resource.data.uid == request.auth.uid || request.auth.uid in resource.data.get('ownerUids', []))
           && (resource.data.get('review', null) == null || resource.data.review.result == 'fail')
           && (request.resource.data.get('marks', null) == resource.data.get('marks', null)
               || request.resource.data.submittedAt != resource.data.submittedAt))

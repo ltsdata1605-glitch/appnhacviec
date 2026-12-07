@@ -132,7 +132,8 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
 
   const nudgePriceAll = async () => {
     if (!store) return;
-    const uids = priceWaiting.map((x) => x.responsible!).filter(Boolean);
+    const uids = [...new Set(priceWaiting.flatMap((x) => x.responsibles).filter(Boolean))];
+    if (!uids.length) return;
     if (!(await ui.confirm(`Nhắc ${uids.length} người chưa báo cáo Thay giá?`, undefined, 'Gửi nhắc'))) return;
     await notify(uids, store.code, actor, { title: 'Nhắc báo cáo Thay giá', body: `${actor.name} nhắc bạn chụp báo cáo Thay giá trước ${priceDeadline}.`, link: 'price-reports', level: 'high' });
     ui.toast({ text: `Đã nhắc ${uids.length} người`, icon: 'bell', color: 'orange' });
@@ -365,19 +366,21 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
             <Section title={priceOverdue.length ? 'Thay giá · Quá giờ chưa báo cáo' : 'Thay giá · Chưa báo cáo'} action="Nhắc tất cả" onAction={nudgePriceAll}>
               <Group cards>
                 {priceWaiting.map((x) => {
-                  const p = d.byUid(x.responsible);
+                  const first = d.byUid(x.responsibles[0]);
+                  const teamText = x.responsibles.map((u) => d.nameOf(u)).filter(Boolean).join(', ');
                   return (
                     <Cell
                       key={x.area.id}
-                      leading={<Avatar name={p?.fullName || '?'} src={p?.photoURL} size={38} />}
+                      leading={<Avatar name={first?.fullName || '?'} src={first?.photoURL} size={38} />}
                       sepInset={66}
-                      title={p?.fullName || 'Chưa rõ'}
-                      sub={x.area.name}
+                      title={x.responsibles.length > 1 ? `${x.area.name} (${x.responsibles.length} người)` : first?.fullName || 'Chưa rõ'}
+                      sub={x.responsibles.length > 1 ? teamText : x.area.name}
                       trailing={<Pill sm color={x.status === 'overdue' ? 'red' : 'blue'}>{x.status === 'overdue' ? 'Quá giờ' : 'Chưa nộp'}</Pill>}
                       onClick={async () => {
-                        const v = await ui.actions([{ label: `Nhắc ${p?.fullName}`, value: 'n', icon: 'bell' }], `${x.area.name} · Thay giá`);
-                        if (v && store) {
-                          await notify([x.responsible!], store.code, actor, { title: 'Nhắc báo cáo Thay giá', body: `Khu vực ${x.area.name} chưa có báo cáo Thay giá hôm nay. Hạn ${priceDeadline}.`, link: 'price-reports', level: 'high' });
+                        const label = x.responsibles.length > 1 ? `Nhắc nhóm (${x.responsibles.length} người)` : `Nhắc ${first?.fullName}`;
+                        const v = await ui.actions([{ label, value: 'n', icon: 'bell' }], `${x.area.name} · Thay giá`);
+                        if (v && store && x.responsibles.length) {
+                          await notify(x.responsibles, store.code, actor, { title: 'Nhắc báo cáo Thay giá', body: `Khu vực ${x.area.name} chưa có báo cáo Thay giá hôm nay. Hạn ${priceDeadline}.`, link: 'price-reports', level: 'high' });
                           ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
                         }
                       }}

@@ -7,7 +7,7 @@ import { Avatar, Cell, Empty, Group, Section, Switch } from '../../ui/controls';
 import { PERMISSION_LABEL, ROLE_LABEL } from '../../lib/constants';
 import { dm, dmy, monthRange, vnDate } from '../../lib/time';
 import { inGroup } from '../../lib/tasks';
-import { areasOfKind, personStats } from '../../lib/reports';
+import { areaOwners, areasOfKind, personStats } from '../../lib/reports';
 import { addLeave, approveTransfer, approveUser, decideLeave, deleteUserForever, disableUser, enableUser, rejectTransfer, rejectUser, saveArea, updateUser } from '../../lib/actions';
 import { roleLine, useActor } from '../shared';
 import { TaskEditor } from '../tasks/TaskEditor';
@@ -43,8 +43,8 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
   // Việc của nhóm người này, cộng việc người này đã hoàn tất thay nhóm khác
   const tasks = d.tasks.filter((t) => (inGroup(t, u) || t.completedBy === u.uid || !!t.completions?.[u.uid]) && t.createdAt >= Date.now() - 30 * 86400000);
   const tasksDone = tasks.filter((t) => t.status === 'done' || t.completions?.[u.uid]).length;
-  const areas = areasOfKind(d.areas, '8nttt').filter((a) => a.ownerUid === u.uid || a.backupUid === u.uid);
-  const priceAreas = areasOfKind(d.areas, 'price').filter((a) => a.ownerUid === u.uid || a.backupUid === u.uid);
+  const areas = areasOfKind(d.areas, '8nttt').filter((a) => areaOwners(a).includes(u.uid) || a.backupUid === u.uid);
+  const priceAreas = areasOfKind(d.areas, 'price').filter((a) => areaOwners(a).includes(u.uid) || a.backupUid === u.uid);
   const edit = async (field: 'fullName' | 'userCode' | 'brand' | 'position', label: string) => {
     const v = await ui.prompt(label, undefined, label, 'Lưu', (u[field] as string) || '');
     if (v !== null) await updateUser(u, actor, { [field]: v.trim() }, `Sửa ${label.toLowerCase()}`);
@@ -69,10 +69,23 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
       return;
     }
     const v = await ui.actions(
-      list.map((a) => ({ label: `${a.name}${a.ownerUid ? ` · ${d.nameOf(a.ownerUid)}` : ''}`, value: a.id, icon: a.ownerUid === u.uid ? 'check' : undefined })),
+      list.map((a) => {
+        const owners = areaOwners(a);
+        const sub = owners.length ? ` · ${owners.map((id) => d.nameOf(id)).join(', ')}` : '';
+        return { label: `${a.name}${sub}`, value: a.id, icon: owners.includes(u.uid) ? 'check' : undefined };
+      }),
       `Giao khu vực ${kind === 'price' ? 'Thay giá' : '8NTTT'} cho ${u.fullName}`,
     );
     if (!v) return;
+    if (kind === 'price') {
+      const target = list.find((a) => a.id === v);
+      const cur = areaOwners(target);
+      const has = cur.includes(u.uid);
+      const next = has ? cur.filter((x) => x !== u.uid) : [...cur, u.uid];
+      await saveArea({ id: v, storeCode: u.storeCode, ownerUids: next, ownerUid: next[0] || null, ownerSince: next.length ? target?.ownerSince || vnDate() : null });
+      ui.toast({ text: has ? 'Đã gỡ khỏi khu vực Thay giá' : 'Đã thêm vào nhóm phụ trách Thay giá', icon: 'check' });
+      return;
+    }
     await saveArea({ id: v, storeCode: u.storeCode, ownerUid: u.uid, ownerSince: vnDate() });
     ui.toast({ text: 'Đã phân công khu vực', icon: 'check' });
   };
@@ -192,7 +205,7 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
       <Section title="Khu vực Thay giá" small action={manager && u.status === 'active' ? 'Phân công' : undefined} onAction={() => assignArea('price')}>
         <Group>
           {priceAreas.length ? (
-            priceAreas.map((a) => <Cell key={a.id} icon="tag" iconColor="orange" title={a.name} detail={a.ownerUid === u.uid ? 'Phụ trách' : 'Dự phòng'} />)
+            priceAreas.map((a) => <Cell key={a.id} icon="tag" iconColor="orange" title={a.name} detail={areaOwners(a).includes(u.uid) ? 'Phụ trách' : 'Dự phòng'} />)
           ) : (
             <Cell title={<span className="c2">Chưa phụ trách khu vực Thay giá nào</span>} />
           )}

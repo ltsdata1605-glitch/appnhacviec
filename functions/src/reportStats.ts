@@ -5,6 +5,7 @@
 export interface StatArea {
   id: string;
   ownerUid?: string | null;
+  ownerUids?: string[];
   ownerSince?: string | null;
   backupUid?: string | null;
   active: boolean;
@@ -56,17 +57,30 @@ function onLeave(leaves: StatLeave[], uid: string | null | undefined, date: stri
   return !!uid && leaves.some((l) => l.uid === uid && l.date === date && l.status === 'approved');
 }
 
+export function areaOwners(area: Pick<StatArea, 'ownerUid' | 'ownerUids'>): string[] {
+  if (area.ownerUids?.length) return [...new Set(area.ownerUids.filter(Boolean))];
+  return area.ownerUid ? [area.ownerUid] : [];
+}
+
+/** Tất cả người chịu trách nhiệm báo cáo khu vực trong ngày (hỗ trợ nhiều người phụ trách và người dự phòng khi nghỉ) */
+export function responsibleUidsFor(area: StatArea, date: string, leaves: StatLeave[]): string[] {
+  if (area.createdDate && date < area.createdDate) return [];
+  if (area.ownerSince && date < area.ownerSince) return [];
+  const owners = areaOwners(area);
+  if (!owners.length) return [];
+  const working = owners.filter((uid) => !onLeave(leaves, uid, date));
+  if (working.length) return working;
+  const subs = owners
+    .map((uid) => leaves.find((l) => l.uid === uid && l.date === date && l.status === 'approved')?.substituteUid)
+    .filter((sub): sub is string => !!sub && !owners.includes(sub) && !onLeave(leaves, sub, date));
+  if (subs.length) return [...new Set(subs)];
+  if (area.backupUid && !owners.includes(area.backupUid) && !onLeave(leaves, area.backupUid, date)) return [area.backupUid];
+  return [];
+}
+
 /** Người chịu trách nhiệm báo cáo khu vực trong ngày (có tính người làm thay, người dự phòng khi nghỉ) */
 export function responsibleFor(area: StatArea, date: string, leaves: StatLeave[]): string | null {
-  if (area.createdDate && date < area.createdDate) return null;
-  const owner = area.ownerUid && (!area.ownerSince || date >= area.ownerSince) ? area.ownerUid : null;
-  if (!owner) return null;
-  if (!onLeave(leaves, owner, date)) return owner;
-  // Người làm thay đã chọn khi báo nghỉ, rồi mới tới người dự phòng của khu vực
-  const sub = leaves.find((l) => l.uid === owner && l.date === date && l.status === 'approved')?.substituteUid;
-  if (sub && sub !== owner && !onLeave(leaves, sub, date)) return sub;
-  if (area.backupUid && area.backupUid !== owner && !onLeave(leaves, area.backupUid, date)) return area.backupUid;
-  return null;
+  return responsibleUidsFor(area, date, leaves)[0] || null;
 }
 
 const emptyCounts = (): StatCounts => ({ required: 0, ontime: 0, late: 0, missing: 0, missingDays: 0, leave: 0, failed: 0, fails: 0, unfixed: 0, passed: 0, unreviewed: 0 });
@@ -110,15 +124,19 @@ export function pastCounts(
         else if (!rep.review) s.unreviewed++;
         continue;
       }
-      const resp = responsibleFor(area, date, leaves);
-      if (resp) {
-        if ((joined.get(resp) || '') > date) continue;
-        const s = get(resp);
-        s.required++;
-        s.missing++;
-        (missDays[resp] ||= new Set()).add(date);
-      } else if (area.ownerUid && onLeave(leaves, area.ownerUid, date)) {
-        get(area.ownerUid).leave++;
+      const resps = responsibleUidsFor(area, date, leaves);
+      if (resps.length) {
+        for (const resp of resps) {
+          if ((joined.get(resp) || '') > date) continue;
+          const s = get(resp);
+          s.required++;
+          s.missing++;
+          (missDays[resp] ||= new Set()).add(date);
+        }
+      } else {
+        for (const ownerUid of areaOwners(area)) {
+          if (onLeave(leaves, ownerUid, date)) get(ownerUid).leave++;
+        }
       }
     }
   }

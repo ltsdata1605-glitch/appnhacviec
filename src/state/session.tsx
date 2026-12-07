@@ -300,6 +300,7 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
   const createdTasks = useWatch<Task>('tasks', code && uid && !s.isManager ? [['storeCode', '==', code], ['createdBy', '==', uid], ['createdAt', '>=', since]] : null);
   const allReports = useWatch<Report>('reports', code && reviewer ? [['storeCode', '==', code], ['date', '>=', sinceDate]] : null);
   const myReports = useWatch<Report>('reports', code && uid && !reviewer ? [['storeCode', '==', code], ['uid', '==', uid], ['date', '>=', sinceDate]] : null);
+  const sharedReports = useWatch<Report>('reports', code && uid && !reviewer ? [['storeCode', '==', code], ['ownerUids', 'array-contains', uid], ['date', '>=', sinceDate]] : null);
   const posts = useWatch<Post>('posts', code ? [['storeCode', '==', code]] : null);
   const rollcalls = useWatch<Rollcall>('rollcalls', code ? [['storeCode', '==', code], ['createdAt', '>=', since - 15 * 86400000]] : null);
   const rcMine = useWatch<RollcallProgress>('rollcallProgress', code && uid ? [['storeCode', '==', code], ['uid', '==', uid], ['rcCreatedAt', '>=', since - 15 * 86400000]] : null, [uid]);
@@ -321,7 +322,7 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
       areas: areas.data.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt),
       leaves: leaves.data,
       tasks,
-      reports: reviewer ? allReports.data : myReports.data,
+      reports: reviewer ? allReports.data : mergeById(myReports.data, sharedReports.data),
       posts: posts.data,
       rollcalls: rollcalls.data,
       rcMine: Object.fromEntries(rcMine.data.map((p) => [p.rollcallId, p])),
@@ -340,7 +341,7 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
       byUid: (id) => (id ? map.get(id) : undefined),
       nameOf: (id) => (id ? map.get(id)?.fullName || 'Không rõ' : ''),
     };
-  }, [members, transfers, areas, leaves, allTasks, sharedTasks, myTasks, createdTasks, allReports, myReports, posts, rollcalls, rcMine, invAreas, invSessions, invReports, notifications, s.isManager, reviewer, code]);
+  }, [members, transfers, areas, leaves, allTasks, sharedTasks, myTasks, createdTasks, allReports, myReports, sharedReports, posts, rollcalls, rcMine, invAreas, invSessions, invReports, notifications, s.isManager, reviewer, code]);
 
   return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;
 }

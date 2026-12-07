@@ -116,17 +116,33 @@ export function onLeave(leaves: Leave[], uid: string | null | undefined, date: s
   return leaves.some((l) => l.uid === uid && l.date === date && l.status === 'approved');
 }
 
-/** Người chịu trách nhiệm báo cáo khu vực trong ngày (có tính người dự phòng khi nghỉ). */
+/** Danh sách tất cả người phụ trách chính của khu vực (hỗ trợ cả 1 người và nhiều người làm chung) */
+export function areaOwners(a?: Pick<Area, 'ownerUid' | 'ownerUids'> | null): string[] {
+  if (!a) return [];
+  if (a.ownerUids?.length) return [...new Set(a.ownerUids.filter(Boolean))];
+  return a.ownerUid ? [a.ownerUid] : [];
+}
+
+/** Tất cả người chịu trách nhiệm báo cáo khu vực trong ngày (tính nhiều người phụ trách và người dự phòng khi nghỉ). */
+export function responsibleUidsFor(area: Area, date: string, leaves: Leave[]): string[] {
+  if (area.createdDate && date < area.createdDate) return [];
+  if (area.ownerSince && date < area.ownerSince) return [];
+  const owners = areaOwners(area);
+  if (!owners.length) return [];
+  const working = owners.filter((uid) => !onLeave(leaves, uid, date));
+  if (working.length) return working;
+  // Tất cả người phụ trách chính đều nghỉ: ưu tiên người làm thay đã chọn khi báo nghỉ, rồi người dự phòng
+  const subs = owners
+    .map((uid) => leaves.find((l) => l.uid === uid && l.date === date && l.status === 'approved')?.substituteUid)
+    .filter((sub): sub is string => !!sub && !owners.includes(sub) && !onLeave(leaves, sub, date));
+  if (subs.length) return [...new Set(subs)];
+  if (area.backupUid && !owners.includes(area.backupUid) && !onLeave(leaves, area.backupUid, date)) return [area.backupUid];
+  return [];
+}
+
+/** Người chịu trách nhiệm báo cáo khu vực trong ngày (người đầu tiên nếu có nhiều người phụ trách). */
 export function responsibleFor(area: Area, date: string, leaves: Leave[]): string | null {
-  if (area.createdDate && date < area.createdDate) return null;
-  const owner = area.ownerUid && (!area.ownerSince || date >= area.ownerSince) ? area.ownerUid : null;
-  if (!owner) return null;
-  if (!onLeave(leaves, owner, date)) return owner;
-  // Người làm thay đã chọn khi báo nghỉ, rồi mới tới người dự phòng của khu vực
-  const sub = leaves.find((l) => l.uid === owner && l.date === date && l.status === 'approved')?.substituteUid;
-  if (sub && sub !== owner && !onLeave(leaves, sub, date)) return sub;
-  if (area.backupUid && area.backupUid !== owner && !onLeave(leaves, area.backupUid, date)) return area.backupUid;
-  return null;
+  return responsibleUidsFor(area, date, leaves)[0] || null;
 }
 
 export function dayStatus(area: Area, date: string, report: Report | undefined, store: Store, leaves: Leave[]): DayStatus {
@@ -134,9 +150,10 @@ export function dayStatus(area: Area, date: string, report: Report | undefined, 
   if (report) return isLate(report, deadline) ? 'late' : 'ontime';
   const today = vnDate();
   if (date > today) return 'none';
-  const resp = responsibleFor(area, date, leaves);
-  if (!resp) {
-    const ownerOff = area.ownerUid && onLeave(leaves, area.ownerUid, date);
+  const resps = responsibleUidsFor(area, date, leaves);
+  if (!resps.length) {
+    const owners = areaOwners(area);
+    const ownerOff = owners.length > 0 && owners.some((uid) => onLeave(leaves, uid, date));
     return ownerOff ? 'leave' : 'none';
   }
   if (date === today) return vnMinutesOfDay() >= hmToMinutes(deadline) ? 'overdue' : 'pending';
@@ -158,6 +175,8 @@ export interface AreaToday {
   status: DayStatus;
   report?: Report;
   responsible: string | null;
+  /** Tất cả người chịu trách nhiệm hôm nay (nhiều người cho Thay giá) */
+  responsibles: string[];
 }
 
 /** Báo cáo bị chấm Không đạt: người chụp phải chụp lại, chưa tính là xong */
@@ -171,8 +190,9 @@ export const isDoneToday = (x: Pick<AreaToday, 'report'>) => !!x.report && !isRe
 
 /** Khu vực người này còn phải làm hôm nay: chưa chụp, hoặc bị chấm Không đạt phải chụp lại */
 export function leftFor(x: AreaToday, uid: string): boolean {
-  if (isRedo(x)) return x.report!.uid === uid;
-  return x.responsible === uid && (x.status === 'pending' || x.status === 'overdue');
+  const list = x.responsibles?.length ? x.responsibles : x.responsible ? [x.responsible] : [];
+  if (isRedo(x)) return x.report!.uid === uid || list.includes(uid);
+  return list.includes(uid) && (x.status === 'pending' || x.status === 'overdue');
 }
 
 /** Lý do không đạt để hiện ngắn gọn: ghi chú của người chấm, hoặc số tiêu chí chưa đạt */
@@ -191,7 +211,8 @@ export function todayBoard(areas: Area[], reports: Report[], store: Store, leave
     .sort((a, b) => a.order - b.order)
     .map((area) => {
       const report = idx.get(`${today}|${area.id}`);
-      return { area, report, status: dayStatus(area, today, report, store, leaves), responsible: responsibleFor(area, today, leaves) };
+      const responsibles = responsibleUidsFor(area, today, leaves);
+      return { area, report, status: dayStatus(area, today, report, store, leaves), responsible: responsibles[0] || null, responsibles };
     });
 }
 
@@ -278,22 +299,27 @@ export function personStats(
         if (!s.days[date] || rank[st] > rank[s.days[date]]) s.days[date] = st;
         continue;
       }
-      const resp = responsibleFor(area, date, leaves);
-      if (resp) {
-        if ((joined.get(resp) || '') > date) continue;
+      const resps = responsibleUidsFor(area, date, leaves);
+      if (resps.length) {
         const st = dayStatus(area, date, undefined, store, leaves);
-        const s = get(resp);
-        if (st === 'pending') {
+        for (const resp of resps) {
+          if ((joined.get(resp) || '') > date) continue;
+          const s = get(resp);
+          if (st === 'pending') {
+            if (!s.days[date] || rank[st] > rank[s.days[date]]) s.days[date] = st;
+            continue;
+          }
+          s.required++;
+          if (st === 'missing' || st === 'overdue') s.missing++;
           if (!s.days[date] || rank[st] > rank[s.days[date]]) s.days[date] = st;
-          continue;
         }
-        s.required++;
-        if (st === 'missing' || st === 'overdue') s.missing++;
-        if (!s.days[date] || rank[st] > rank[s.days[date]]) s.days[date] = st;
-      } else if (area.ownerUid && onLeave(leaves, area.ownerUid, date)) {
-        const s = get(area.ownerUid);
-        s.leave++;
-        if (!s.days[date]) s.days[date] = 'leave';
+      } else {
+        for (const ownerUid of areaOwners(area)) {
+          if (!onLeave(leaves, ownerUid, date)) continue;
+          const s = get(ownerUid);
+          s.leave++;
+          if (!s.days[date]) s.days[date] = 'leave';
+        }
       }
     }
   }
