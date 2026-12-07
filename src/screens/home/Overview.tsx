@@ -535,7 +535,7 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
           )}
 
           {monthStats.length > 0 && (
-            <Section title="Thiếu báo cáo tháng này" footer="Số ngày không báo cáo 8NTTT, không tính ngày nghỉ đã duyệt.">
+            <Section title="Thiếu báo cáo tháng này" footer="Số ngày không báo cáo 8NTTT, không tính ngày Off Phép đã duyệt.">
               <Group cards>
                 {monthStats.map((x) => {
                   const p = d.byUid(x.uid);

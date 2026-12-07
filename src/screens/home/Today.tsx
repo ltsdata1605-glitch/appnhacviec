@@ -7,7 +7,7 @@ import { Icon } from '../../ui/Icon';
 import { dueLabel, greeting, longDate, vnDate, now } from '../../lib/time';
 import { forMe, isOpen, sortTasks, hiddenFor } from '../../lib/tasks';
 import { visibleTo } from '../library/Library';
-import { areasOfKind, isDoneToday, leftFor, todayBoard } from '../../lib/reports';
+import { areaOwners, areasOfKind, isDoneToday, leftFor, todayBoard } from '../../lib/reports';
 import { isInventoryDone, isInventoryPending, sessionBoard } from '../../lib/inventory';
 import { shortName } from '../../lib/text';
 import { InstallBanner, NavActions, PushBanner, TaskRow } from '../shared';
@@ -27,8 +27,24 @@ function useMyDay() {
   const d = useStoreData();
   const me = s.profile!;
   const today = vnDate();
-  const myAreas = useMemo(() => (s.store ? todayBoard(d.areas, d.reports, s.store, d.leaves, '8nttt').filter((x) => x.responsibles.includes(me.uid) || x.report?.uid === me.uid) : []), [d, s.store, me.uid]);
-  const myPriceAreas = useMemo(() => (s.store ? todayBoard(d.areas, d.reports, s.store, d.leaves, 'price').filter((x) => x.responsibles.includes(me.uid) || x.report?.uid === me.uid) : []), [d, s.store, me.uid]);
+  const myAreas = useMemo(
+    () =>
+      s.store
+        ? todayBoard(d.areas, d.reports, s.store, d.leaves, '8nttt').filter(
+            (x) => x.responsibles.includes(me.uid) || x.report?.uid === me.uid || (x.status === 'leave' && areaOwners(x.area).includes(me.uid)),
+          )
+        : [],
+    [d, s.store, me.uid],
+  );
+  const myPriceAreas = useMemo(
+    () =>
+      s.store
+        ? todayBoard(d.areas, d.reports, s.store, d.leaves, 'price').filter(
+            (x) => x.responsibles.includes(me.uid) || x.report?.uid === me.uid || (x.status === 'leave' && areaOwners(x.area).includes(me.uid)),
+          )
+        : [],
+    [d, s.store, me.uid],
+  );
   const hasPriceAreas = useMemo(() => areasOfKind(d.areas, 'price').some((a) => a.active), [d.areas]);
   const myInvGroups = useMemo(
     () =>
@@ -172,7 +188,7 @@ export function MyDaySections(_props: { goTab?: (k: string) => void }) {
         </Section>
       )}
 
-      {!mine.length && !group.length && !acks.length && !handovers.length && !rollcalls.length && myAreas.every(isDoneToday) && myPriceAreas.every(isDoneToday) && myInvGroups.every((g) => g.rows.every((r) => isInventoryDone(r.report))) && (
+      {!mine.length && !group.length && !acks.length && !handovers.length && !rollcalls.length && myAreas.every((x) => isDoneToday(x) || x.status === 'leave') && myPriceAreas.every((x) => isDoneToday(x) || x.status === 'leave') && myInvGroups.every((g) => g.rows.every((r) => isInventoryDone(r.report))) && (
         <Empty icon="sun" title="Bạn đã xong mọi việc" text="Việc mới được giao sẽ hiện ở đây và có thông báo nhắc." />
       )}
     </>

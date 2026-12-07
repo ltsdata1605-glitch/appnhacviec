@@ -53,7 +53,7 @@ export function RangeCalendar({ from, to, days, onDay }: { from: string; to: str
           <span className="dot red" /> Không báo cáo
         </span>
         <span className="row gap4">
-          <span className="dot gray" /> Nghỉ
+          <span className="dot gray" /> Off Phép
         </span>
       </div>
     </div>
@@ -90,7 +90,7 @@ export function PersonReportsScreen({ uid, ym, from: f, to: t, title, kind = '8n
           <Section
             title={heading}
             small
-            footer={`Tỷ lệ đúng giờ ${ontimeRate(st)}% · Chấm Đạt ${st.passed}${st.unreviewed ? ` · Chờ chấm ${st.unreviewed}` : ''}${st.unfixed ? ` · ${st.unfixed} báo cáo Không đạt không chụp lại` : ''}${st.leave ? ` · Nghỉ ${st.leave} lượt` : ''}${st.streak > 1 ? ` · Đang thiếu ${st.streak} ngày liên tiếp` : ''}.`}
+            footer={`Tỷ lệ đúng giờ ${ontimeRate(st)}% · Chấm Đạt ${st.passed}${st.unreviewed ? ` · Chờ chấm ${st.unreviewed}` : ''}${st.unfixed ? ` · ${st.unfixed} báo cáo Không đạt không chụp lại` : ''}${st.leave ? ` · Off Phép ${st.leave} lượt` : ''}${st.streak > 1 ? ` · Đang thiếu ${st.streak} ngày liên tiếp` : ''}.`}
           >
             {from === to ? (
               <div className="card row gap8">
@@ -182,7 +182,7 @@ export function PersonYearScreen({ uid, year, months, kind = '8nttt' }: { uid: s
       <Section
         title={`Năm ${year}`}
         small
-        footer={`Tỷ lệ đúng giờ ${ontimeRate(tot)}% · Chấm Đạt ${tot.passed}${tot.unfixed ? ` · ${tot.unfixed} báo cáo Không đạt không chụp lại` : ''}${tot.leave ? ` · Nghỉ ${tot.leave} lượt` : ''}. Chạm một tháng để xem lịch báo cáo từng ngày.`}
+        footer={`Tỷ lệ đúng giờ ${ontimeRate(tot)}% · Chấm Đạt ${tot.passed}${tot.unfixed ? ` · ${tot.unfixed} báo cáo Không đạt không chụp lại` : ''}${tot.leave ? ` · Off Phép ${tot.leave} lượt` : ''}. Chạm một tháng để xem lịch báo cáo từng ngày.`}
       >
         {months.length ? (
           <Group>

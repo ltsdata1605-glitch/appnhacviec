@@ -4,6 +4,7 @@
 
 export interface StatArea {
   id: string;
+  kind?: '8nttt' | 'price';
   ownerUid?: string | null;
   ownerUids?: string[];
   ownerSince?: string | null;
@@ -62,7 +63,7 @@ export function areaOwners(area: Pick<StatArea, 'ownerUid' | 'ownerUids'>): stri
   return area.ownerUid ? [area.ownerUid] : [];
 }
 
-/** Tất cả người chịu trách nhiệm báo cáo khu vực trong ngày (hỗ trợ nhiều người phụ trách và người dự phòng khi nghỉ) */
+/** Tất cả người chịu trách nhiệm báo cáo khu vực trong ngày (8NTTT báo nghỉ = Off Phép, không cần người thay) */
 export function responsibleUidsFor(area: StatArea, date: string, leaves: StatLeave[]): string[] {
   if (area.createdDate && date < area.createdDate) return [];
   if (area.ownerSince && date < area.ownerSince) return [];
@@ -70,6 +71,7 @@ export function responsibleUidsFor(area: StatArea, date: string, leaves: StatLea
   if (!owners.length) return [];
   const working = owners.filter((uid) => !onLeave(leaves, uid, date));
   if (working.length) return working;
+  if ((area.kind || '8nttt') === '8nttt') return [];
   const subs = owners
     .map((uid) => leaves.find((l) => l.uid === uid && l.date === date && l.status === 'approved')?.substituteUid)
     .filter((sub): sub is string => !!sub && !owners.includes(sub) && !onLeave(leaves, sub, date));

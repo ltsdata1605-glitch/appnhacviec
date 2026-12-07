@@ -6,7 +6,7 @@ import { useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Empty, Group, Pill, SearchBar, Section, SkeletonList } from '../../ui/controls';
 import { ROLE_LABEL } from '../../lib/constants';
 import { matches } from '../../lib/text';
-import { dm, relative } from '../../lib/time';
+import { dm, relative, vnDate } from '../../lib/time';
 import { areasOfKind } from '../../lib/reports';
 import { approveTransfer, approveUser, decideLeave, rejectTransfer, rejectUser } from '../../lib/actions';
 import { NavActions, roleLine, useActor } from '../shared';
@@ -28,6 +28,8 @@ export function PeopleScreen() {
   const actor = useActor();
   const [q, setQ] = useState('');
   const canApprove = s.can('approve');
+  const today = vnDate();
+  const offToday = useMemo(() => new Set(d.leaves.filter((l) => l.status === 'approved' && l.date === today).map((l) => l.uid)), [d.leaves, today]);
 
   const groups = useMemo(() => {
     const list = d.active.filter((m) => matches(`${m.fullName} ${m.userCode || ''} ${m.brand || ''} ${ROLE_LABEL[m.role]} ${m.email}`, q));
@@ -169,7 +171,13 @@ export function PeopleScreen() {
                   sepInset={68}
                   title={m.fullName}
                   sub={[m.role === 'pg' ? `PG ${m.brand}` : m.position || ROLE_LABEL[m.role], m.userCode].filter(Boolean).join(' · ')}
-                  trailing={Object.values(m.permissions || {}).some(Boolean) && m.role !== 'manager' ? <Pill sm color="purple">Có quyền</Pill> : undefined}
+                  trailing={
+                    offToday.has(m.uid) ? (
+                      <Pill sm color="gray">Off Phép</Pill>
+                    ) : Object.values(m.permissions || {}).some(Boolean) && m.role !== 'manager' ? (
+                      <Pill sm color="purple">Có quyền</Pill>
+                    ) : undefined
+                  }
                   chevron
                   onClick={() => nav.push(<PersonDetailScreen uid={m.uid} />)}
                 />

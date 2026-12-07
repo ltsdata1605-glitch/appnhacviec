@@ -51,7 +51,7 @@ export function reportStatsText(r: StatsReport): string {
   L.push(`• Chấm Đạt: ${t.passed} · Không đạt phải làm lại: ${t.fails} lần${t.unreviewed ? ` · Chờ chấm: ${t.unreviewed}` : ''}`);
   L.push(`• Tỷ lệ đúng giờ: ${ontimeRate(t)}%`);
   if (t.unfixed) L.push(`• Không đạt mà không chụp lại: ${t.unfixed} báo cáo`);
-  if (t.leave) L.push(`• Nghỉ: ${t.leave} lượt`);
+  if (t.leave) L.push(`• Off Phép: ${t.leave} lượt`);
   if (r.groups.length > 1) {
     L.push('');
     L.push('THEO NHÓM');
@@ -98,7 +98,7 @@ const COLS: Col[] = [
   { key: 'passed', label: ['Đạt'], w: 90, get: (s) => s.passed, color: (v) => (v ? GREEN : GRAY) },
   { key: 'fails', label: ['Không', 'đạt'], w: 96, get: (s) => s.fails, color: (v) => (v ? RED : GRAY) },
   { key: 'unreviewed', label: ['Chờ', 'chấm'], w: 96, get: (s) => s.unreviewed, color: (v) => (v ? '#8944ab' : GRAY) },
-  { key: 'leave', label: ['Nghỉ'], w: 90, get: (s) => s.leave, color: (v) => (v ? '#3a3a3c' : GRAY) },
+  { key: 'leave', label: ['Off', 'Phép'], w: 90, get: (s) => s.leave, color: (v) => (v ? '#3a3a3c' : GRAY) },
   { key: 'rate', label: ['Đúng', 'giờ %'], w: 110, get: (s) => ontimeRate(s), color: (v, s) => (s.required ? rateColor(v) : GRAY), suffix: '%' },
 ];
 

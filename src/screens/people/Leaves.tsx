@@ -6,7 +6,6 @@ import { Avatar, Cell, Empty, Group, Pill, Section, SwipeRow } from '../../ui/co
 import { Icon } from '../../ui/Icon';
 import { addDays, dm, longDate, vnAt, vnDate } from '../../lib/time';
 import { addLeave, decideLeave, removeLeave } from '../../lib/actions';
-import { areaOwners } from '../../lib/reports';
 import { PersonPicker, useActor } from '../shared';
 import type { Leave } from '../../lib/types';
 
@@ -21,13 +20,6 @@ export function LeaveSheet({ close, presetUid, onSave, self }: { close: () => vo
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const person = d.byUid(uid) || (self ? s.profile : undefined);
-  // Người nghỉ đang là người phụ trách duy nhất của khu vực: bắt buộc chọn người làm báo cáo thay (nếu khu vực có nhiều người làm chung thì đồng đội tự phụ trách)
-  const myAreas = person ? d.areas.filter((a) => a.active && areaOwners(a).length === 1 && areaOwners(a)[0] === person.uid) : [];
-  const suggested = myAreas.map((a) => a.backupUid).find((b) => !!b && b !== person?.uid) || '';
-  const [subPick, setSub] = useState<string | null>(null);
-  const subUid = subPick ?? suggested;
-  const sub = subUid ? d.byUid(subUid) : undefined;
-  const needSub = myAreas.length > 0;
   const days: string[] = [];
   for (let x = from; x <= to && days.length < 31; x = addDays(x, 1)) days.push(x);
 
@@ -37,18 +29,18 @@ export function LeaveSheet({ close, presetUid, onSave, self }: { close: () => vo
         title={self ? 'Xin nghỉ' : 'Báo nghỉ'}
         onCancel={close}
         doneLabel={self ? 'Gửi' : 'Lưu'}
-        doneDisabled={!person || !days.length || (needSub && !sub)}
+        doneDisabled={!person || !days.length}
         busy={busy}
         onDone={async () => {
           setBusy(true);
           for (const date of days)
-            await onSave({ storeCode: s.storeCode!, uid: person!.uid, userName: person!.fullName, date, reason: reason.trim(), ...(needSub && sub ? { substituteUid: sub.uid, substituteName: sub.fullName } : {}), status: self ? 'pending' : 'approved', createdBy: actor.uid });
-          ui.toast({ text: self ? 'Đã gửi đơn xin nghỉ' : `Đã báo nghỉ ${days.length} ngày`, icon: 'calendar', color: 'orange' });
+            await onSave({ storeCode: s.storeCode!, uid: person!.uid, userName: person!.fullName, date, reason: reason.trim(), status: self ? 'pending' : 'approved', createdBy: actor.uid });
+          ui.toast({ text: self ? 'Đã gửi đơn xin nghỉ' : `Đã báo nghỉ ${days.length} ngày (Off Phép)`, icon: 'calendar', color: 'orange' });
           close();
         }}
       />
       <div className="sheet-body">
-        <Section footer={self ? 'Quản lý sẽ duyệt. Ngày nghỉ được duyệt không tính thiếu báo cáo 8NTTT và Thay giá của bạn.' : 'Ngày nghỉ không tính thiếu báo cáo của người nghỉ.'}>
+        <Section footer={self ? 'Quản lý sẽ duyệt. Ngày nghỉ được duyệt sẽ hiển thị “Off Phép”, không bị nhắc nhở và không tính vào báo cáo ngày đó.' : 'Ngày nghỉ sẽ hiển thị “Off Phép”, không bị nhắc nhở và không tính vào báo cáo ngày đó.'}>
           <Group>
             {!self && (
               <Cell
@@ -73,26 +65,6 @@ export function LeaveSheet({ close, presetUid, onSave, self }: { close: () => vo
             </div>
           </Group>
         </Section>
-        {needSub && (
-          <Section
-            title="Báo cáo thay (8NTTT / Thay giá)"
-            footer={`${person!.fullName} đang phụ trách ${myAreas.map((a) => a.name).join(', ')}. Chọn người chụp báo cáo thay trong ngày nghỉ; người này sẽ được nhắc báo cáo. Công việc được giao vẫn báo cho ${self ? 'bạn' : 'người nghỉ'} như bình thường.`}
-          >
-            <Group>
-              <Cell
-                leading={sub ? <Avatar name={sub.fullName} src={sub.photoURL} size={32} /> : undefined}
-                title="Người làm báo cáo thay"
-                detail={sub?.fullName || 'Bắt buộc chọn'}
-                chevron
-                onClick={() =>
-                  ui.sheet((c) => (
-                    <PersonPicker title="Người làm báo cáo thay" people={d.active.filter((m) => m.uid !== person!.uid)} selected={subUid ? [subUid] : []} close={c} onDone={(u) => setSub(u[0] || null)} />
-                  ))
-                }
-              />
-            </Group>
-          </Section>
-        )}
         {days.length > 1 && <div className="t-foot c2 center">{days.length} ngày</div>}
       </div>
     </>
@@ -115,8 +87,8 @@ export function LeavesScreen() {
         leading={<Avatar name={l.userName} src={d.byUid(l.uid)?.photoURL} size={36} />}
         sepInset={64}
         title={l.userName}
-        sub={[l.reason, l.substituteName && `Báo cáo thay: ${l.substituteName}`].filter(Boolean).join(' · ') || undefined}
-        trailing={l.status === 'pending' ? <Pill sm color="orange">Chờ duyệt</Pill> : undefined}
+        sub={l.reason || undefined}
+        trailing={l.status === 'pending' ? <Pill sm color="orange">Chờ duyệt</Pill> : <Pill sm color="gray">Off Phép</Pill>}
         onClick={
           l.status === 'pending'
             ? async () => {
@@ -146,7 +118,7 @@ export function LeavesScreen() {
       }
     >
       {byDate.size === 0 && !past.length ? (
-        <Empty icon="calendar" title="Chưa có lịch nghỉ" text="Báo nghỉ để hệ thống không tính thiếu báo cáo và chuyển cho người dự phòng." />
+        <Empty icon="calendar" title="Chưa có lịch nghỉ" text="Báo nghỉ để trạng thái hiển thị Off Phép, không bị nhắc nhở và không tính vào báo cáo ngày đó." />
       ) : (
         [...byDate.entries()].map(([date, list]) => (
           <Section key={date} title={date === today ? 'Hôm nay' : longDate(vnAt(date, '12:00'))} small>

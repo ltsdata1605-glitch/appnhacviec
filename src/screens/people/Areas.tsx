@@ -99,7 +99,7 @@ export function AreasScreen({ kind = '8nttt' }: { kind?: ReportKind }) {
               ? `${unassigned} khu vực chưa có người phụ trách.`
               : isPrice
                 ? 'Mỗi khu vực Thay giá có thể chọn nhiều người phụ trách làm chung. Người nào chụp sẽ đóng dấu tên người đó lên ảnh.'
-                : 'Mỗi khu vực có một người phụ trách chính và một người dự phòng khi nghỉ.'
+                : 'Khi người phụ trách báo nghỉ, khu vực tự hiển thị “Off Phép” và không tính vào báo cáo ngày đó.'
           }
         >
           <Group>
@@ -121,7 +121,7 @@ export function AreasScreen({ kind = '8nttt' }: { kind?: ReportKind }) {
                   }
                   sepInset={66}
                   title={<span className={a.active ? '' : 'c2'}>{a.name}</span>}
-                  sub={owners.length ? `${ownerText}${a.backupUid ? ` · Dự phòng: ${d.nameOf(a.backupUid)}` : ''}` : 'Chưa phân công'}
+                  sub={owners.length ? `${ownerText}${isPrice && a.backupUid ? ` · Dự phòng: ${d.nameOf(a.backupUid)}` : ''}` : 'Chưa phân công'}
                   trailing={!a.active ? <Pill sm>Tạm dừng</Pill> : !owners.length ? <Pill sm color="red">Trống</Pill> : undefined}
                   chevron
                   onClick={() => nav.push(<AreaEditScreen id={a.id} />)}
@@ -406,7 +406,7 @@ export function AreaEditScreen({ id, pickOwner }: { id: string; pickOwner?: bool
             chevron
             onClick={() => pick('ownerUid')}
           />
-          <Cell title="Người dự phòng" detail={a.backupUid ? d.nameOf(a.backupUid) : 'Không'} chevron onClick={() => pick('backupUid')} />
+          {isPrice && <Cell title="Người dự phòng" detail={a.backupUid ? d.nameOf(a.backupUid) : 'Không'} chevron onClick={() => pick('backupUid')} />}
           <Cell
             title="Số ảnh tối thiểu"
             detail={a.minPhotos ? `${a.minPhotos} ảnh` : `Mặc định (${storeMin})`}

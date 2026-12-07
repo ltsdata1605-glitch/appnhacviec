@@ -99,7 +99,7 @@ export const STATUS_META: Record<DayStatus, { label: string; color: string }> = 
   pending: { label: 'Chưa báo cáo', color: 'blue' },
   overdue: { label: 'Quá giờ chưa báo cáo', color: 'red' },
   missing: { label: 'Không báo cáo', color: 'red' },
-  leave: { label: 'Nghỉ', color: 'gray' },
+  leave: { label: 'Off Phép', color: 'gray' },
   none: { label: 'Chưa phân công', color: 'gray' },
 };
 
@@ -123,7 +123,7 @@ export function areaOwners(a?: Pick<Area, 'ownerUid' | 'ownerUids'> | null): str
   return a.ownerUid ? [a.ownerUid] : [];
 }
 
-/** Tất cả người chịu trách nhiệm báo cáo khu vực trong ngày (tính nhiều người phụ trách và người dự phòng khi nghỉ). */
+/** Tất cả người chịu trách nhiệm báo cáo khu vực trong ngày (tính nhiều người phụ trách; 8NTTT nghỉ phép = Off Phép, không cần người thay). */
 export function responsibleUidsFor(area: Area, date: string, leaves: Leave[]): string[] {
   if (area.createdDate && date < area.createdDate) return [];
   if (area.ownerSince && date < area.ownerSince) return [];
@@ -131,7 +131,9 @@ export function responsibleUidsFor(area: Area, date: string, leaves: Leave[]): s
   if (!owners.length) return [];
   const working = owners.filter((uid) => !onLeave(leaves, uid, date));
   if (working.length) return working;
-  // Tất cả người phụ trách chính đều nghỉ: ưu tiên người làm thay đã chọn khi báo nghỉ, rồi người dự phòng
+  // 8NTTT: nhân viên báo nghỉ hiển thị "Off Phép", không cần người thay thế và không tính vào báo cáo ngày đó
+  if (areaKind(area) === '8nttt') return [];
+  // Thay giá: nếu cả nhóm phụ trách đều nghỉ mới xét người làm thay / dự phòng
   const subs = owners
     .map((uid) => leaves.find((l) => l.uid === uid && l.date === date && l.status === 'approved')?.substituteUid)
     .filter((sub): sub is string => !!sub && !owners.includes(sub) && !onLeave(leaves, sub, date));

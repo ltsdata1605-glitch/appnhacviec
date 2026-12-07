@@ -77,7 +77,7 @@ function MyReports({ kind = '8nttt' }: { kind?: ReportKind }) {
   const kindAreas = useMemo(() => areasOfKind(d.areas, kind), [d.areas, kind]);
   const kindReports = useMemo(() => d.reports.filter((r) => reportKindOf(r, d.areas) === kind), [d.reports, d.areas, kind]);
   const board = useMemo(() => (store ? todayBoard(d.areas, kindReports, store, d.leaves, kind) : []), [d.areas, kindReports, store, d.leaves, kind]);
-  const mine = board.filter((x) => x.responsibles.includes(me.uid) || x.report?.uid === me.uid);
+  const mine = board.filter((x) => x.responsibles.includes(me.uid) || x.report?.uid === me.uid || (x.status === 'leave' && areaOwners(x.area).includes(me.uid)));
   const owned = kindAreas.filter((a) => areaOwners(a).includes(me.uid) || a.backupUid === me.uid);
   const ym = vnDate().slice(0, 7);
   const { from, to } = monthRange(ym);
@@ -303,6 +303,7 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
   const retaken = board.filter((x) => isRetaken(x));
   const passed = board.filter((x) => x.report?.review?.result === 'pass');
   const failed = board.filter(isRedo);
+  const offLeave = board.filter((x) => x.status === 'leave').length;
   const toNudge = waiting.length + failed.length;
 
   const namesOf = (uids: string[]) => uids.map((u) => d.nameOf(u)).filter(Boolean).join(', ');
@@ -366,6 +367,10 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
       nav.push(<ReportDetailScreen id={x.report.id} />);
       return;
     }
+    if (x.status === 'leave') {
+      ui.toast({ text: `${namesOf(areaOwners(x.area))} đang Off Phép hôm nay`, icon: 'calendar' });
+      return;
+    }
     if (!x.responsibles.length) {
       nav.push(<AreasScreen kind={kind} />);
       return;
@@ -398,6 +403,11 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
               <Mini label="Không đạt" value={failed.length} color="red" />
             </div>
           </div>
+          {offLeave > 0 && (
+            <p className="t-foot c2 mt8">
+              {offLeave} khu vực Off Phép hôm nay — không tính vào báo cáo và không nhắc nhở.
+            </p>
+          )}
           {retaken.length > 0 && (
             <button type="button" className="rep-retaken-note" onClick={() => setFilter('retaken')}>
               <Icon name="retake" size={15} stroke={2.4} />
@@ -457,7 +467,7 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
                       </div>
                     ) : (
                       <div className="thumb" style={{ width: 52, height: 52, display: 'grid', placeItems: 'center', color: 'var(--label-3)' }}>
-                        <Icon name="camera" size={22} />
+                        <Icon name={x.status === 'leave' ? 'calendar' : 'camera'} size={22} />
                       </div>
                     )
                   }
@@ -473,7 +483,7 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
                           : x.responsibles.length
                             ? namesOf(x.responsibles)
                             : x.status === 'leave'
-                              ? `${namesOf(areaOwners(x.area))} nghỉ`
+                              ? `${namesOf(areaOwners(x.area))} · Off Phép`
                               : 'Chưa phân công'
                   }
                   trailing={
@@ -797,7 +807,7 @@ function StatsBoard({ kind: repKind = '8nttt' }: { kind?: ReportKind }) {
               <b>{tot.unreviewed}</b> chờ chấm
             </span>
             <span className={tot.leave ? '' : 'c3'}>
-              <b>{tot.leave}</b> lượt nghỉ
+              <b>{tot.leave}</b> lượt Off Phép
             </span>
           </div>
           <div className="t-foot c2 st-scope">
@@ -946,7 +956,7 @@ function PersonStatRow({ x, group, onClick }: { x: PersonStats; group: string; o
         </div>
         <div className="t-foot c2" style={{ marginTop: 1 }}>
           {group}
-          {x.leave ? ` · Nghỉ ${x.leave} lượt` : ''}
+          {x.leave ? ` · Off Phép ${x.leave} lượt` : ''}
           {x.streak > 1 ? ` · Đang thiếu ${x.streak} ngày liên tiếp` : ''}
         </div>
         <StatNums x={x} />

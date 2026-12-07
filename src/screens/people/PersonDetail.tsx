@@ -94,6 +94,7 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
   const canDecideReg = u.status === 'pending' && s.can('approve') && (u.role !== 'manager' || s.isAdmin);
   const canDecideTransfer = !!u.transferTo && u.transferTo === s.storeCode && s.can('approve') && (u.role !== 'manager' || s.isAdmin);
   const myLeaves = d.leaves.filter((l) => l.uid === u.uid && l.status === 'pending');
+  const isOffToday = d.leaves.some((l) => l.uid === u.uid && l.status === 'approved' && l.date === vnDate());
   const approveReg = async () => {
     await approveUser(u, actor);
     ui.toast({ text: `Đã duyệt ${u.fullName}`, icon: 'check', color: 'green' });
@@ -117,6 +118,7 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
           {u.email}
         </div>
         {u.status !== 'active' && <div className="pill red mt8">{u.status === 'disabled' ? 'Đã vô hiệu hoá' : u.status === 'pending' ? 'Chờ duyệt' : 'Bị từ chối'}</div>}
+        {u.status === 'active' && isOffToday && <div className="pill gray mt8">Off Phép hôm nay</div>}
       </div>
 
       {/* Việc chờ duyệt của người này (mở từ thông báo là xử lý được ngay) */}

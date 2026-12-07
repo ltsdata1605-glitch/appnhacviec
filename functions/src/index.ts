@@ -791,6 +791,7 @@ async function storeRoutines(now: number) {
       members(store.code),
     ]);
     const leaves = leavesSnap.docs.map((d) => d.data() as Leave);
+    const offToday = new Set(leaves.filter((l) => l.status === 'approved').map((l) => l.uid));
     const allAreas = areasSnap.docs.map((d) => ({ ...(d.data() as Area), id: d.id }));
     const areaMap = new Map(allAreas.map((a) => [a.id, a]));
     const reported = new Set(repSnap.docs.map((d) => d.get('areaId')));
@@ -805,7 +806,7 @@ async function storeRoutines(now: number) {
         .filter((x) => x.uids.length > 0);
       if (!remHit && !dlHit) return missing;
 
-      // Báo cáo bị chấm Không đạt mà chưa chụp lại: vẫn phải nhắc người chụp / nhóm phụ trách
+      // Báo cáo bị chấm Không đạt mà chưa chụp lại: vẫn phải nhắc người chụp / nhóm phụ trách (trừ 8NTTT đang Off Phép)
       const redo = repSnap.docs
         .filter((d) => {
           if (d.get('review.result') !== 'fail') return false;
@@ -815,9 +816,12 @@ async function storeRoutines(now: number) {
         .map((d) => {
           const area = areaMap.get(d.get('areaId'));
           const uid = d.get('uid') as string;
-          const uids = [...new Set([uid, ...(area ? responsibleUidsFor(area, today, leaves) : [])].filter(Boolean))];
+          const uids = [...new Set([uid, ...(area ? responsibleUidsFor(area, today, leaves) : [])].filter(Boolean))].filter(
+            (id) => !(kind === '8nttt' && offToday.has(id)),
+          );
           return { uid, uids, areaName: (d.get('areaName') as string) || '' };
-        });
+        })
+        .filter((r) => r.uids.length > 0);
       if (remHit && redo.length) {
         for (const r of redo) {
           await createNotes(r.uids, store.code, { title: `Báo cáo ${label} chưa đạt`, body: `Khu vực ${r.areaName} cần chụp lại. Hạn ${deadline}.`, link, level: 'high' });
