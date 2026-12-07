@@ -16,3 +16,4 @@ export { weekRange, addDays, vnAt, weekdayName } from '../src/lib/time';
 export { personGroup } from '../src/lib/constants';
 export { healTarget, KEYBOARD_MIN } from '../src/lib/viewportHeal';
 export { buildOf } from '../src/lib/autoUpdate';
+export { normText, parseVnNumber, blankMatches, gradeQuiz, gradeQuestion, splitItems, itemProblem, parseQuizText, attemptQuestions, questionStats, isPassed, isExcellent, encodeItems, decodeItems } from '../functions/src/quizGrade';

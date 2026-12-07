@@ -342,6 +342,54 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('Không gửi thông báo thử cho người khác', assertFails(setDoc(doc(kho, 'notifications/sp2'), { uid: 'thungan', storeCode: '1234', fromUid: 'kho', fromName: 'Nguyễn Văn Kho', title: 'a', body: 'b', test: true, read: false, createdAt: now })));
   await t('Gửi thông báo thử cho chính mình', assertSucceeds(setDoc(doc(kho, 'notifications/sp3'), { uid: 'kho', storeCode: '1234', fromUid: 'kho', fromName: 'Nguyễn Văn Kho', title: 'a', body: 'b', test: true, read: false, createdAt: now })));
 
+  console.log('TEST CTKM');
+  {
+    const qz = (o) => ({ storeCode: '1234', title: 'CTKM tháng 12', status: 'draft', assignees: [], passPct: 80, attemptsAllowed: 2, timeLimitMin: 10, questionCount: 2, createdBy: 'mgr', createdAt: now, ...o });
+    const items = [{ id: 'q1', type: 'single', text: 'Giá?', options: [{ id: 'a', text: '1' }, { id: 'b', text: '2' }], correct: ['b'] }];
+    await t('QL tạo bài test nháp kèm đáp án', assertSucceeds(Promise.all([setDoc(doc(mgr, 'quizzes/qz1'), qz()), setDoc(doc(mgr, 'quizKeys/qz1'), { storeCode: '1234', items })])));
+    await t('Phó quản lý tạo bài test', assertSucceeds(setDoc(doc(as('dep'), 'quizzes/qz2'), qz({ createdBy: 'dep' }))));
+    await t('NV không tạo bài test', assertFails(setDoc(doc(kho, 'quizzes/qz3'), qz({ createdBy: 'kho' }))));
+    await t('QL kho B không tạo bài test cho kho A', assertFails(setDoc(doc(mgr2, 'quizzes/qz4'), qz({ createdBy: 'mgr2' }))));
+    await t('Bản nháp không được giao cho ai', assertFails(setDoc(doc(mgr, 'quizzes/qz5'), qz({ assignees: ['kho'] }))));
+    await t('Điểm đạt phải từ 1 đến 100', assertFails(setDoc(doc(mgr, 'quizzes/qz6'), qz({ passPct: 120 }))));
+    await t('Đáp án không gắn vào bài test của kho khác', assertFails(setDoc(doc(mgr2, 'quizKeys/qz1'), { storeCode: '5678', items })));
+    await t('NV chưa được giao không thấy bản nháp', assertFails(getDoc(doc(kho, 'quizzes/qz1'))));
+    await t('QL mở bài test, giao cho NV', assertSucceeds(updateDoc(doc(mgr, 'quizzes/qz1'), { status: 'open', assignees: ['kho', 'thungan'], publishedAt: now })));
+    await t('NV được giao đọc thông tin bài test', assertSucceeds(getDoc(doc(kho, 'quizzes/qz1'))));
+    await t('NV được giao tìm bài test của mình', assertSucceeds(getDocs(query(collection(kho, 'quizzes'), where('storeCode', '==', '1234'), where('assignees', 'array-contains', 'kho')))));
+    await t('NV không liệt kê mọi bài test của kho', assertFails(getDocs(query(collection(kho, 'quizzes'), where('storeCode', '==', '1234')))));
+    await t('NV không đọc đáp án', assertFails(getDoc(doc(kho, 'quizKeys/qz1'))));
+    await t('NV không sửa bài test', assertFails(updateDoc(doc(kho, 'quizzes/qz1'), { passPct: 10 })));
+    await t('NV không tự giao bài test cho mình', assertFails(updateDoc(doc(lead, 'quizzes/qz1'), { assignees: ['kho', 'thungan', 'lead'] })));
+    await t('NV kho khác không đọc bài test', assertFails(getDoc(doc(mgr2, 'quizzes/qz1'))));
+    await t('QL đọc đáp án', assertSucceeds(getDoc(doc(mgr, 'quizKeys/qz1'))));
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      const att = { quizId: 'qz1', storeCode: '1234', uid: 'kho', n: 1, questions: [], startedAt: now, deadlineAt: now + 600000, answers: {}, cursor: 0, flagged: [], leftApp: 0, savedAt: now, submittedAt: null };
+      await setDoc(doc(db, 'quizAttempts/qz1_kho_1'), att);
+      await setDoc(doc(db, 'quizAttempts/qz1_kho_late'), { ...att, deadlineAt: now - 120000 });
+      await setDoc(doc(db, 'quizAttempts/qz1_kho_done'), { ...att, submittedAt: now, pct: 50 });
+      await setDoc(doc(db, 'quizResults/qz1_kho'), { quizId: 'qz1', storeCode: '1234', uid: 'kho', attempts: 1, bestPct: 50 });
+    });
+    const draft = { answers: { q1: ['b'] }, cursor: 1, flagged: ['q1'], leftApp: 1, savedAt: now };
+    await t('NV lưu nháp câu trả lời khi đang làm', assertSucceeds(updateDoc(doc(kho, 'quizAttempts/qz1_kho_1'), draft)));
+    await t('NV không tự ghi điểm', assertFails(updateDoc(doc(kho, 'quizAttempts/qz1_kho_1'), { ...draft, pct: 100 })));
+    await t('NV không tự nộp bài', assertFails(updateDoc(doc(kho, 'quizAttempts/qz1_kho_1'), { ...draft, submittedAt: now })));
+    await t('NV không kéo dài giờ làm bài', assertFails(updateDoc(doc(kho, 'quizAttempts/qz1_kho_1'), { ...draft, deadlineAt: now + 9e6 })));
+    await t('Số lần rời app không giảm được', assertFails(updateDoc(doc(kho, 'quizAttempts/qz1_kho_1'), { ...draft, leftApp: 0 })));
+    await t('Hết giờ: không sửa câu trả lời được nữa', assertFails(updateDoc(doc(kho, 'quizAttempts/qz1_kho_late'), draft)));
+    await t('Đã nộp: không sửa câu trả lời được nữa', assertFails(updateDoc(doc(kho, 'quizAttempts/qz1_kho_done'), draft)));
+    await t('NV khác không đọc bài làm của người khác', assertFails(getDoc(doc(thungan, 'quizAttempts/qz1_kho_1'))));
+    await t('NV khác không sửa bài làm của người khác', assertFails(updateDoc(doc(thungan, 'quizAttempts/qz1_kho_1'), draft)));
+    await t('NV không tự tạo lượt làm bài', assertFails(setDoc(doc(kho, 'quizAttempts/qz1_kho_9'), { quizId: 'qz1', storeCode: '1234', uid: 'kho', submittedAt: null, answers: {} })));
+    await t('NV đọc kết quả của mình', assertSucceeds(getDocs(query(collection(kho, 'quizResults'), where('storeCode', '==', '1234'), where('uid', '==', 'kho')))));
+    await t('NV không đọc kết quả người khác', assertFails(getDocs(query(collection(thungan, 'quizResults'), where('storeCode', '==', '1234'), where('quizId', '==', 'qz1')))));
+    await t('NV không tự sửa kết quả', assertFails(updateDoc(doc(kho, 'quizResults/qz1_kho'), { bestPct: 100 })));
+    await t('QL xem kết quả và bài làm cả kho', assertSucceeds(Promise.all([getDocs(query(collection(mgr, 'quizResults'), where('storeCode', '==', '1234'), where('quizId', '==', 'qz1'))), getDocs(query(collection(mgr, 'quizAttempts'), where('storeCode', '==', '1234'), where('quizId', '==', 'qz1')))])));
+    await t('QL kho B không xem kết quả kho A', assertFails(getDoc(doc(mgr2, 'quizResults/qz1_kho'))));
+    await t('QL xoá bài test', assertSucceeds(deleteDoc(doc(mgr, 'quizzes/qz2'))));
+  }
+
   console.log(`\n${pass} đạt, ${fail} lỗi`);
   await env.cleanup();
   process.exit(fail ? 1 : 0);

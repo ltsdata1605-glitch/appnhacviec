@@ -20,6 +20,8 @@ import { AreaCard } from '../reports/AreaCard';
 import { QuickActions } from './QuickActions';
 import { RollcallDetailScreen } from '../rollcall/Rollcall';
 import { itemsOf, myPendingRollcalls } from '../../lib/rollcall';
+import { quizzesToDo } from '../../lib/quiz';
+import { QuizTakeScreen } from '../quiz/QuizTake';
 
 /** Các việc của riêng tôi hôm nay — dùng cho Nhân viên, PG và mục "Của tôi" của Quản lý */
 function useMyDay() {
@@ -66,7 +68,8 @@ function useMyDay() {
   const acks = d.posts.filter((p) => p.requireAck && (!p.acks?.[me.uid] || p.acks[me.uid].v < p.version) && visibleTo(p, me, false));
   const areasLeft = myAreas.filter((a) => leftFor(a, me.uid)).length;
   const priceLeft = myPriceAreas.filter((a) => leftFor(a, me.uid)).length;
-  return { me, myAreas, myPriceAreas, hasPriceAreas, myInvGroups, handovers, rollcalls, mine, group, doneToday, acks, areasLeft, priceLeft, invLeft, pending: areasLeft + priceLeft + invLeft + handovers.length + rollcalls.length + mine.length + acks.length };
+  const quizzes = quizzesToDo(d.quizzes, d.quizResults, me.uid).sort((a, b) => (a.dueAt || Infinity) - (b.dueAt || Infinity));
+  return { me, myAreas, myPriceAreas, hasPriceAreas, myInvGroups, handovers, rollcalls, quizzes, mine, group, doneToday, acks, areasLeft, priceLeft, invLeft, pending: areasLeft + priceLeft + invLeft + handovers.length + rollcalls.length + quizzes.length + mine.length + acks.length };
 }
 
 /** Số việc riêng còn chờ (hiện chấm nhắc trên mục "Của tôi") */
@@ -78,7 +81,7 @@ export function MyDaySections(_props: { goTab?: (k: string) => void }) {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
-  const { me, myAreas, myPriceAreas, hasPriceAreas, myInvGroups, handovers, rollcalls, mine, group, doneToday, acks } = useMyDay();
+  const { me, myAreas, myPriceAreas, hasPriceAreas, myInvGroups, handovers, rollcalls, quizzes, mine, group, doneToday, acks } = useMyDay();
   if (d.loading)
     return (
       <>
@@ -94,6 +97,24 @@ export function MyDaySections(_props: { goTab?: (k: string) => void }) {
           <Group cards>
             {handovers.map((t) => (
               <TaskRow key={t.id} task={t} onOpen={() => nav.push(<TaskDetailScreen id={t.id} />)} />
+            ))}
+          </Group>
+        </Section>
+      )}
+
+      {quizzes.length > 0 && (
+        <Section title="Bài test cần làm" action={`${quizzes.length}`}>
+          <Group cards>
+            {quizzes.map((q) => (
+              <Cell
+                key={q.id}
+                icon="quiz"
+                iconColor="purple"
+                title={q.title}
+                sub={`${q.questionCount} câu${q.timeLimitMin ? ` · ${q.timeLimitMin} phút` : ''}${q.dueAt ? ` · Hạn ${dueLabel(q.dueAt)}` : ''}`}
+                trailing={<span className="btn sm">Làm bài</span>}
+                onClick={() => nav.push(<QuizTakeScreen quizId={q.id} />)}
+              />
             ))}
           </Group>
         </Section>

@@ -166,3 +166,28 @@ export const LEVEL_LABEL: Record<NotifyLevel, string> = {
 export function levelOf(n: { level?: NotifyLevel; urgent?: boolean }): NotifyLevel {
   return n.level || (n.urgent ? 'urgent' : 'normal');
 }
+
+/** Âm kết quả bài test: xuất sắc (kèn chiến thắng), đạt (2 nốt đi lên), chưa đạt (2 nốt nhẹ đi xuống) */
+export function playResultSound(kind: 'excellent' | 'pass' | 'fail') {
+  const s = getSoundSettings();
+  if (!s.enabled) return;
+  try {
+    const c = audio();
+    if (!c || !master) return;
+    if (c.state === 'suspended') c.resume().catch(() => {});
+    const t = c.currentTime + 0.03;
+    if (kind === 'excellent') {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => bell(c, t + i * 0.11, f, 0.5, 0.7, 'triangle'));
+      [1046.5, 1318.5, 1568].forEach((f) => bell(c, t + 0.5, f, 1.4, 0.55, 'triangle'));
+    } else if (kind === 'pass') {
+      bell(c, t, 783.99, 0.45, 0.6, 'triangle');
+      bell(c, t + 0.13, 1046.5, 0.9, 0.6, 'triangle');
+    } else {
+      bell(c, t, 523.25, 0.5, 0.4);
+      bell(c, t + 0.22, 415.3, 0.9, 0.35);
+    }
+    (window as unknown as { __nvSoundLog?: string[] }).__nvSoundLog?.push(`quiz-${kind}`);
+  } catch {
+    /* thiết bị không hỗ trợ âm thanh */
+  }
+}

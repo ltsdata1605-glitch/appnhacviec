@@ -32,6 +32,8 @@ import { vnDate } from './lib/time';
 import { myPendingRollcalls } from './lib/rollcall';
 import { LinkCtx, setLinkHandler, useInventoryBadge, useReportsBadge } from './screens/shared';
 import { NotificationCenter } from './screens/notify/Notifications';
+import { QuizHomeScreen, quizScreenFor } from './screens/quiz/QuizHome';
+import { quizzesToDo } from './lib/quiz';
 
 type TabKey = 'home' | 'tasks' | 'sales' | 'library' | 'people';
 
@@ -148,6 +150,12 @@ function Main() {
   const reportsBadge = useReportsBadge('8nttt');
   const priceBadge = useReportsBadge('price');
   const invBadge = useInventoryBadge();
+  const quizBadge = me ? quizzesToDo(d.quizzes, d.quizResults, me.uid).length : 0;
+  // Dữ liệu mới nhất cho link mở từ thông báo (không tạo lại hàm mở link mỗi lần dữ liệu đổi)
+  const dataRef = useRef(d);
+  dataRef.current = d;
+  const uidRef = useRef('');
+  uidRef.current = me?.uid || s.auth?.uid || '';
   const badges = useMemo(() => {
     const b: Partial<Record<TabKey, number>> = {};
     if (!me) return b;
@@ -155,17 +163,17 @@ function Main() {
     b.tasks = mine.length + (manager ? d.tasks.filter((t) => t.status === 'pending_review').length : 0);
     b.library = d.posts.filter((p) => p.requireAck && (!p.acks?.[me.uid] || p.acks[me.uid].v < p.version)).length;
     // Trang chủ: điểm danh chưa làm + báo cáo 8NTTT, Thay giá & Kiểm kê cần làm
-    b.home = myPendingRollcalls(d.rollcalls, me, d.rcMine).length + reportsBadge + priceBadge + invBadge || undefined;
+    b.home = myPendingRollcalls(d.rollcalls, me, d.rcMine).length + reportsBadge + priceBadge + invBadge + quizBadge || undefined;
     if (manager) b.people = d.pending.length + d.transfersIn.length + d.leaves.filter((l) => l.status === 'pending').length;
     return b;
-  }, [d, me, manager, reportsBadge, priceBadge, invBadge]);
+  }, [d, me, manager, reportsBadge, priceBadge, invBadge, quizBadge]);
 
   // Số trên icon app (iOS 16.4+ khi đã thêm vào MH chính)
   useEffect(() => {
-    const n = (badges.tasks || 0) + (manager ? 0 : reportsBadge + priceBadge + invBadge);
+    const n = (badges.tasks || 0) + (manager ? 0 : reportsBadge + priceBadge + invBadge + quizBadge);
     const nav = navigator as Navigator & { setAppBadge?: (n: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
     if (nav.setAppBadge) (n ? nav.setAppBadge(n) : nav.clearAppBadge?.())?.catch(() => {});
-  }, [badges, manager, reportsBadge, priceBadge, invBadge]);
+  }, [badges, manager, reportsBadge, priceBadge, invBadge, quizBadge]);
 
   const openLink = useCallback(
     (link: string) => {
@@ -198,6 +206,8 @@ function Main() {
       else if (kind === 'inventory-areas' && manager) go('home', <InventoryAreasScreen />);
       else if (kind === 'inventory') go('home', <InventoryHomeScreen />);
       else if (kind === 'sales') go('sales');
+      else if (kind === 'quiz' && id) go('home', quizScreenFor(dataRef.current?.quizzes.find((q) => q.id === id), id, manager, uidRef.current));
+      else if (kind === 'quizzes') go('home', <QuizHomeScreen />);
       else go('home');
     },
     [manager, tabKeys],

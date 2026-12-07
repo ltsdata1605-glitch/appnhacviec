@@ -129,7 +129,8 @@ async function main() {
       const t = m.text();
       if (m.type() === 'error' || /permission|PERMISSION_DENIED|FirebaseError|index/i.test(t)) {
         if (/Failed to load resource|favicon|messaging|push/i.test(t)) return;
-        problems.push(`[${key}] console ${m.type()}: ${t.slice(0, 240)}`);
+        const at = m.location()?.url;
+        problems.push(`[${key}] console ${m.type()}: ${t.slice(0, 240)}${at ? ` @ ${at.replace(BASE, '')}` : ''}`);
       }
     });
     await page.goto(BASE);
@@ -251,6 +252,253 @@ async function main() {
     await btn.click();
     await page.waitForTimeout(2500);
     return btn;
+  }
+
+  // =====================================================================
+  // TEST CTKM: kho 940 riêng (tự tạo tài khoản), chạy riêng được bằng ONLY=quiz
+  async function authUid(email, name) {
+    const r = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=fake', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        postBody: `id_token=${encodeURIComponent(JSON.stringify({ sub: email, email, email_verified: true, name }))}&providerId=google.com`,
+        requestUri: 'http://localhost',
+        returnIdpCredential: true,
+        returnSecureToken: true,
+      }),
+    });
+    return (await r.json()).localId;
+  }
+  async function quizSection() {
+    sec('19. TEST CTKM: soạn đề, làm bài, chấm điểm, thống kê, nhắc nhở, đáp án');
+    const t0 = Date.now();
+    const vnD = (ms) => new Date(ms + 7 * 3600000).toISOString().slice(0, 10);
+    await fsPut('stores/940', { code: '940', name: 'ĐMX Thử 940', chain: 'DMX', deadline: '21:00', reminderTimes: [], digestTime: '07:30', quietStart: '23:59', quietEnd: '00:00', retentionDays: 15, escalateMinutes: 30, radius: 200, minPhotos: 1, location: null, departments: [], brands: [], createdAt: t0 });
+    const people = [
+      ['qm', 'ql940@test.vn', 'Quản Lý Bốn', 'manager'],
+      ['qa', 'an940@test.vn', 'Trần Văn An', 'staff'],
+      ['qb', 'binh940@test.vn', 'Lê Thị Bình', 'staff'],
+    ];
+    const U = {};
+    for (const [k, email, name, role] of people) {
+      const uid = await authUid(email, name);
+      U[k] = uid;
+      await fsPut(`users/${uid}`, { uid, email, fullName: name, role, status: 'active', storeCode: '940', createdAt: t0 - 864e5 * 30, approvedAt: t0 - 864e5 * 30 });
+    }
+    const QM = await login('QL 940 (test)', 'ql940@test.vn', 'Quản Lý Bốn');
+    await QM.locator('nav.tabbar').waitFor({ timeout: 15000 }).catch(() => {});
+    await vis(QM, '.quick button', 'Test CTKM').first().click();
+    await QM.waitForTimeout(700);
+    check('Nút nhanh "Test CTKM" mở danh sách bài test của quản lý', await has(QM, 'Chưa có bài test đang mở'));
+    await tap(QM, '.glass-btn[aria-label="Tạo bài test"]');
+    await vis(QM, 'input[aria-label="Tên bài test"]').fill('CTKM Máy lạnh T12');
+    await vis(QM, 'textarea[aria-label="Nội dung CTKM"]').fill('Máy lạnh Daikin 1HP giảm 500.000đ, tặng ống đồng.');
+    await tap(QM, '.btn', 'Dán đề');
+    await sheet(QM).locator('textarea[aria-label="Nội dung đề"]').fill(`Câu 1: Giá máy lạnh Daikin 1HP trong CTKM là bao nhiêu? (x2)
+A. 7.990.000
+*B. 8.490.000
+C. 8.990.000
+Giải thích: Giảm 500.000đ so với giá niêm yết
+
+Câu 2: Những sản phẩm nào được tặng quà?
+*A. Tủ lạnh
+B. Tivi
+*C. Máy giặt
+
+Câu 3: Khách trả góp 0% được giảm thêm 10%.
+A. Đúng
+*B. Sai
+
+Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
+Đáp án: ống đồng / bộ ống đồng | 500.000`);
+    check('Dán đề: đọc được 4 câu, đúng loại', await has(QM, 'Đọc được 4 câu'));
+    await sheetDone(QM, 'Thêm 4 câu');
+    check('Danh sách câu hỏi hiện đủ 4 câu kèm đáp án đúng', (await vis(QM, '.quiz-qcard').count()) === 4 && (await vis(QM, '.quiz-key-chip.ok').count()) >= 5);
+    // Làm thử ngay trên máy (không lưu)
+    await tap(QM, '.glass-btn[aria-label="Làm thử"]');
+    check('Làm thử: vào bài ngay, có ghi chú không lưu kết quả và đồng hồ', (await has(QM, 'Làm thử — không lưu kết quả')) && (await vis(QM, '.quiz-timer').count()) === 1);
+    await tap(QM, '.glass-btn[aria-label="Tạm thoát"]');
+    // Hạn chót ngày mai để không phụ thuộc giờ chạy thử
+    await vis(QM, 'input[aria-label="Ngày hạn"]').fill(vnD(t0 + 864e5));
+    await tap(QM, '.bottom-bar .btn', 'Mở bài test');
+    check('Hỏi lại trước khi mở bài test cho 2 người', await has(QM, 'Mở bài test cho 2 người?'));
+    await alertBtn(QM, 'Mở bài test');
+    check('Mở bài test thành công', await has(QM, 'Đã mở bài test cho 2 người', 8000));
+    const quizDoc = (await fsQuery('quizzes', 'storeCode', '940'))[0];
+    const quizId = quizDoc.name.split('/').pop();
+    const qf = quizDoc.fields;
+    const assignees = qf.assignees.arrayValue.values.map((v) => v.stringValue).sort();
+    check('Máy chủ: bài test đang mở, giao đúng 2 nhân viên (không giao người tạo)', qf.status.stringValue === 'open' && assignees.join() === [U.qa, U.qb].sort().join() && qf.questionCount.integerValue === '4');
+    check('Thông tin bài test nhân viên đọc được không chứa câu hỏi và đáp án', !JSON.stringify(qf).includes('8.490.000') && !JSON.stringify(qf).includes('correct'));
+    const keyDoc = await fsGet(`quizKeys/${quizId}`);
+    check('Câu hỏi và đáp án lưu riêng (chỉ quản lý đọc được)', keyDoc && keyDoc.fields.items.arrayValue.values.length === 4);
+    const notesA = await fsQuery('notifications', 'uid', U.qa);
+    check('Nhân viên nhận thông báo có bài test mới', notesA.some((n) => n.fields.title.stringValue === 'Bài test mới: CTKM Máy lạnh T12' && n.fields.link.stringValue === `quiz:${quizId}`));
+
+    // Trả lời câu đang hiện theo nội dung câu hỏi (đề xáo trộn mỗi người một kiểu)
+    const answerCurrent = async (P, good) => {
+      const text = await vis(P, '.quiz-q-text').first().innerText();
+      if (/Giá máy lạnh/.test(text)) await vis(P, '.quiz-opt', good ? '8.490.000' : '7.990.000').first().click();
+      else if (/được tặng quà/.test(text)) {
+        await vis(P, '.quiz-opt', 'Tủ lạnh').first().click();
+        await vis(P, '.quiz-opt', good ? 'Máy giặt' : 'Tivi').first().click();
+      } else if (/trả góp/.test(text)) await vis(P, '.quiz-opt', good ? 'Sai' : 'Đúng').first().click();
+      else {
+        await vis(P, 'input[aria-label="Ô trống 1"]').fill(good ? 'ong dong' : 'quạt');
+        await vis(P, 'input[aria-label="Ô trống 2"]').fill(good ? '500k' : '300k');
+      }
+      await P.waitForTimeout(200);
+    };
+    const nextOrReview = async (P) => {
+      const nx = vis(P, '.bottom-bar .btn', 'Câu tiếp');
+      if (await nx.count()) await nx.first().click();
+      else await vis(P, '.bottom-bar .btn', 'Xem lại và nộp').first().click();
+      await P.waitForTimeout(350);
+    };
+
+    // ---- Nhân viên An: làm 2 câu, thoát, vào làm tiếp, rời app 1 lần, đúng hết → Xuất sắc
+    const QA = await login('NV An 940', 'an940@test.vn', 'Trần Văn An');
+    check('Hôm nay của nhân viên có "Bài test cần làm"', await has(QA, 'Bài test cần làm', 12000));
+    check('Nút Test CTKM có số bài cần làm', (await vis(QA, '.quick button', 'Test CTKM').locator('.badge').innerText().catch(() => '')) === '1');
+    await vis(QA, '.cell', 'CTKM Máy lạnh T12').first().click();
+    await QA.waitForTimeout(600);
+    check('Giới thiệu: số câu, thời gian, điểm đạt, nội dung CTKM', (await has(QA, '4 câu')) && (await has(QA, '15 phút')) && (await has(QA, 'Đạt từ 80%')) && (await has(QA, 'tặng ống đồng')));
+    await tap(QA, '.bottom-bar .btn', 'Bắt đầu làm bài');
+    check('Vào câu 1/4, có đồng hồ đếm ngược theo máy chủ', (await has(QA, 'Câu 1/4', 10000)) && /1[45]:\d\d/.test(await vis(QA, '.quiz-timer').first().innerText()));
+    await answerCurrent(QA, true);
+    await vis(QA, '.bottom-bar .btn[aria-label="Đánh dấu xem lại"]').first().click();
+    await nextOrReview(QA);
+    await answerCurrent(QA, true);
+    await QA.waitForTimeout(1500); // tự lưu nháp
+    await tap(QA, '.glass-btn[aria-label="Tạm thoát"]');
+    await alertBtn(QA, 'Thoát');
+    const att1 = (await fsQuery('quizAttempts', 'uid', U.qa))[0];
+    check('Thoát giữa chừng: câu trả lời đã lưu trên máy chủ, chưa nộp', att1 && Object.keys(att1.fields.answers.mapValue.fields || {}).length === 2 && att1.fields.submittedAt.nullValue === null);
+    await vis(QA, '.cell', 'CTKM Máy lạnh T12').first().click();
+    await QA.waitForTimeout(600);
+    check('Vào lại: nút "Làm tiếp"', (await vis(QA, '.bottom-bar .btn', 'Làm tiếp').count()) === 1);
+    await tap(QA, '.bottom-bar .btn', 'Làm tiếp');
+    check('Làm tiếp đúng câu đang làm, giữ câu trả lời cũ', (await has(QA, 'Câu 2/4', 8000)) && (await vis(QA, '.quiz-opt.on').count()) + (await vis(QA, '.quiz-blank').evaluateAll((els) => els.filter((e) => e.value).length)) > 0);
+    // Rời app (chuyển sang app khác) rồi quay lại
+    await QA.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await nextOrReview(QA);
+    await answerCurrent(QA, true);
+    await nextOrReview(QA);
+    await answerCurrent(QA, true);
+    await nextOrReview(QA);
+    check('Màn xem lại: 4/4 câu đã trả lời, có câu đánh dấu', (await has(QA, 'Xem lại trước khi nộp')) && (await has(QA, '4/4 câu đã trả lời'.replace('4/4', '4'))) && (await vis(QA, '.quiz-dot.done').count()) === 4 && (await vis(QA, '.quiz-dot.flag').count()) === 1);
+    await shot(QA, 'quiz-review');
+    await tap(QA, '.bottom-bar .btn', 'Nộp bài');
+    await alertBtn(QA, 'Nộp bài');
+    check('Kết quả: Xuất sắc 100%', (await has(QA, 'Xuất sắc!', 12000)) && (await has(QA, '100%')) && (await has(QA, '5/5 điểm')));
+    await QA.waitForTimeout(800);
+    const fx = await QA.evaluate(() => ({ confetti: window.__nvConfetti || 0, sound: window.__nvSoundLog || [] }));
+    check('Hiệu ứng xuất sắc: pháo giấy, cúp vàng, âm thanh chiến thắng', fx.confetti > 0 && fx.sound.includes('quiz-excellent') && (await vis(QA, '.quiz-result.excellent').count()) === 1);
+    await shot(QA, 'quiz-excellent');
+    const resA = await fsGet(`quizResults/${quizId}_${U.qa}`);
+    check('Máy chủ chấm: 100%, 1 lượt, ghi 1 lần rời app', resA && resA.fields.bestPct.integerValue === '100' && resA.fields.attempts.integerValue === '1' && resA.fields.leftApp.integerValue === '1', JSON.stringify(resA?.fields?.leftApp));
+    await tap(QA, '.bottom-bar .btn', 'Xong');
+    check('Làm xong: hết mục "Bài test cần làm"', await hasNot(QA, 'Bài test cần làm'));
+
+    // ---- Nhân viên Bình: làm sai 3 câu → Chưa đạt, chưa thấy đáp án
+    const QB = await login('NV Bình 940', 'binh940@test.vn', 'Lê Thị Bình');
+    await QB.waitForTimeout(1500);
+    await vis(QB, '.quick button', 'Test CTKM').first().click();
+    await QB.waitForTimeout(700);
+    await vis(QB, '.cell', 'CTKM Máy lạnh T12').first().click();
+    await QB.waitForTimeout(600);
+    await tap(QB, '.bottom-bar .btn', 'Bắt đầu làm bài');
+    await has(QB, 'Câu 1/4', 10000);
+    for (let i = 0; i < 4; i++) {
+      const text = await vis(QB, '.quiz-q-text').first().innerText();
+      await answerCurrent(QB, /trả góp/.test(text));
+      await nextOrReview(QB);
+    }
+    await tap(QB, '.bottom-bar .btn', 'Nộp bài');
+    await alertBtn(QB, 'Nộp bài');
+    check('Kết quả chưa đạt: lời động viên, rung nhẹ, âm báo nhẹ', (await has(QB, 'Chưa đạt rồi', 12000)) && (await has(QB, 'bạn làm được mà')) && (await vis(QB, '.quiz-result.fail').count()) === 1 && (await QB.evaluate(() => window.__nvSoundLog || [])).includes('quiz-fail'));
+    check('Hiện các câu chưa đúng, chưa lộ đáp án khi bài test chưa kết thúc', (await has(QB, 'Câu chưa đúng (3)')) && (await has(QB, 'Đáp án đúng và giải thích sẽ hiện khi bài test kết thúc')) && (await hasNot(QB, '8.490.000', 300)));
+    check('Còn lượt: có nút Làm lại (còn 1)', (await vis(QB, '.bottom-bar .btn', 'Làm lại (còn 1)').count()) === 1);
+    await shot(QB, 'quiz-fail');
+    await tap(QB, '.bottom-bar .btn', 'Xong');
+
+    // ---- Quản lý: thống kê, xếp hạng, từng câu, nhắc làm lại, chép báo cáo, kết thúc
+    await homeOf(QM);
+    await tab(QM, 'Tổng quan');
+    await QM.waitForTimeout(1500);
+    const kpi = vis(QM, '.stat[aria-label="Test CTKM"]');
+    check('Tổng quan có thẻ Test CTKM: 2/2 đã làm, Đạt 1 · Không đạt 1', (await kpi.count()) === 1 && /2\s*\/2 đã làm/.test(await kpi.innerText()) && (await kpi.innerText()).includes('Đạt 1 · Không đạt 1 · Chưa làm 0'));
+    await kpi.click();
+    await QM.waitForTimeout(1000);
+    const statNum = async (label) => (await vis(QM, `.stat [aria-label="${label}"]`).first().innerText()).replace(/\s/g, '');
+    check('Thống kê bài test: Đã làm 2/2, Đạt 1, Không đạt 1, Chưa làm 0', (await statNum('Đã làm')) === '2/2' && (await statNum('Đạt')) === '1' && (await statNum('Không đạt')) === '1' && (await statNum('Chưa làm')) === '0');
+    check('Danh sách theo người: Bình không đạt, An đạt xếp hạng 1 kèm cúp', (await has(QM, 'Không đạt (1)')) && (await vis(QM, '.cell', 'Lê Thị Bình').count()) === 1 && (await vis(QM, '.quiz-rank.r1').count()) === 1 && (await vis(QM, '.cell', 'Trần Văn An').locator('.quiz-score.passed').innerText()).includes('100%'));
+    check('Ghi số lần rời app khi làm bài', await has(QM, 'rời app 1 lần'));
+    await shot(QM, 'quiz-stats');
+    await vis(QM, '.segmented button', 'Từng câu').first().click();
+    await QM.waitForTimeout(700);
+    check('Phân tích từng câu: tỉ lệ đúng và phương án sai chọn nhiều nhất', (await vis(QM, '.quiz-qstat').count()) === 4 && (await has(QM, 'Sai nhiều nhất')) && (await has(QM, '1/2 người đúng')));
+    await vis(QM, '.segmented button', 'Nhân viên').first().click();
+    await tap(QM, '.btn', 'Nhắc làm lại (1)');
+    await alertBtn(QM, 'Gửi nhắc');
+    check('Nhắc người chưa đạt làm lại', await has(QM, 'Đã nhắc 1 người', 6000));
+    const notesB = await fsQuery('notifications', 'uid', U.qb);
+    check('Bình nhận lời nhắc làm lại', notesB.some((n) => n.fields.title.stringValue === 'Làm lại bài test: CTKM Máy lạnh T12'));
+    await vis(QM, '.stat', 'Báo cáo').first().click();
+    await QM.waitForTimeout(600);
+    const clip = await QM.evaluate(() => navigator.clipboard.readText().catch(() => ''));
+    check('Chép báo cáo gửi Zalo', clip.startsWith('KẾT QUẢ BÀI TEST: CTKM MÁY LẠNH T12') && clip.includes('• Đã làm: 2/2') && clip.includes('KHÔNG ĐẠT (1)\n1. Lê Thị Bình'), clip.slice(0, 120));
+    // Xem bài làm của một người
+    await vis(QM, '.cell', 'Lê Thị Bình').first().click();
+    await QM.waitForTimeout(1500);
+    check('Quản lý xem bài làm từng người kèm đáp án đúng', (await has(QM, 'Bài làm · Lê Thị Bình', 8000)) && (await vis(QM, '.quiz-opt.right').count()) >= 3 && (await vis(QM, '.quiz-opt.wrong').count()) >= 1);
+    await back(QM);
+    await tap(QM, '.glass-btn[aria-label="Thao tác bài test"]');
+    await action(QM, 'Kết thúc bài test ngay');
+    await alertBtn(QM, 'Kết thúc');
+    check('Kết thúc bài test', await has(QM, 'Đã kết thúc bài test', 6000));
+    let ended = false;
+    for (let i = 0; i < 20 && !ended; i++) {
+      await QM.waitForTimeout(1000);
+      ended = (await fsQuery('notifications', 'uid', U.qb)).some((n) => n.fields.title.stringValue === 'Đã có đáp án: CTKM Máy lạnh T12');
+    }
+    check('Kết thúc: người đã làm nhận thông báo "Đã có đáp án"', ended);
+    const mNotes = await fsQuery('notifications', 'uid', U.qm);
+    check('Người tạo nhận tóm tắt kết quả khi bài test kết thúc', mNotes.some((n) => n.fields.title.stringValue === 'Bài test đã kết thúc: CTKM Máy lạnh T12' && n.fields.body.stringValue.startsWith('Đạt 1/2 · Không đạt 1 · Chưa làm 0')));
+
+    // ---- Bình xem đáp án và giải thích
+    await homeOf(QB);
+    await vis(QB, '.quick button', 'Test CTKM').first().click();
+    await QB.waitForTimeout(800);
+    await vis(QB, '.cell', 'CTKM Máy lạnh T12').first().click();
+    await QB.waitForTimeout(600);
+    check('Bài test đã kết thúc: không làm lại được nữa, có nút xem đáp án', (await vis(QB, '.bottom-bar .btn', 'Làm lại').count()) === 0 && (await vis(QB, '.bottom-bar .btn', 'Xem đáp án và giải thích').count()) === 1);
+    await tap(QB, '.bottom-bar .btn', 'Xem đáp án và giải thích');
+    check('Xem đáp án: đúng/sai từng câu, đáp án đúng, giải thích', (await has(QB, 'Giảm 500.000đ so với giá niêm yết', 10000)) && (await vis(QB, '.quiz-rq.bad').count()) === 3 && (await vis(QB, '.quiz-rq.ok').count()) === 1 && (await has(QB, 'Đáp án: ống đồng / bộ ống đồng')));
+    await shot(QB, 'quiz-answers');
+    for (const P of [QM, QA, QB]) await P.context().close();
+  }
+
+  // Tổng kết
+  async function finish() {
+    await browser.close();
+    const pass = results.filter((r) => r.ok).length;
+    const fail = results.filter((r) => !r.ok);
+    console.log(`\n==== KẾT QUẢ: ${pass}/${results.length} đạt ====`);
+    if (fail.length) console.log('Chưa đạt:\n' + fail.map((f) => `  - [${f.section}] ${f.name}`).join('\n'));
+    const uniq = [...new Set(problems)];
+    console.log(`Lỗi/ cảnh báo từ trình duyệt: ${uniq.length}`);
+    uniq.slice(0, 30).forEach((p) => console.log('  ! ' + p));
+    process.exit(fail.length ? 1 : 0);
+  }
+  if (process.env.ONLY === 'quiz') {
+    await quizSection();
+    return finish();
   }
 
   // =====================================================================
@@ -2245,17 +2493,8 @@ async function main() {
     await M.context().close();
   }
 
-  await browser.close();
-
-  // ---------------- Tổng kết ----------------
-  const pass = results.filter((r) => r.ok).length;
-  const fail = results.filter((r) => !r.ok);
-  console.log(`\n==== KẾT QUẢ: ${pass}/${results.length} đạt ====`);
-  if (fail.length) console.log('Chưa đạt:\n' + fail.map((f) => `  - [${f.section}] ${f.name}`).join('\n'));
-  const uniq = [...new Set(problems)];
-  console.log(`Lỗi/ cảnh báo từ trình duyệt: ${uniq.length}`);
-  uniq.slice(0, 30).forEach((p) => console.log('  ! ' + p));
-  process.exit(fail.length ? 1 : 0);
+  await quizSection();
+  await finish();
 }
 
 main().catch(async (e) => {

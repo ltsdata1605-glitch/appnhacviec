@@ -70,6 +70,13 @@ service firebase.storage {
       allow delete: if isManagerOf(store);
     }
 
+    // Hình CTKM và hình câu hỏi của bài test: quizzes/{kho}/{tệp}
+    match /quizzes/{store}/{file} {
+      allow read: if inStore(store);
+      allow create: if isManagerOf(store) && jpeg(4);
+      allow delete: if isManagerOf(store);
+    }
+
     // Ảnh kiểm kê (bộ sưu tập & sản phẩm phát sinh): inventory/{kho}/{đợt}/{khu vực}/{uid}/{tệp}
     match /inventory/{store}/{session}/{area}/{uid}/{file} {
       allow read: if inStore(store);

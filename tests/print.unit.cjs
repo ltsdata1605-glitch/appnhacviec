@@ -4,7 +4,7 @@ const path = require('path');
 const out = buildSync({ entryPoints: [path.join(__dirname, 'print.unit.entry.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent' });
 const m = { exports: {} };
 new Function('module', 'exports', 'require', out.outputFiles[0].text)(m, m.exports, require);
-const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt, collapseBatches, batchStats, mediaLabel, fmtDur, videoExt, videoMime, deviceFileProblem, lensStops, zoomLabel, ultraWideOf, tinyShape, roundShape, arrowHead, wrapText, markedPhotos, failNoteFromMarks, slug, markFileName, failCount, personStats, sumStats, groupStats, byIssues, submittedOf, weekRange, addDays, vnAt, personGroup, mergePersonStats, monthPeople, COUNT_KEYS, reportStatsText, imageLines, pastCounts, weekdayName, healTarget, KEYBOARD_MIN, buildOf } = m.exports;
+const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt, collapseBatches, batchStats, mediaLabel, fmtDur, videoExt, videoMime, deviceFileProblem, lensStops, zoomLabel, ultraWideOf, tinyShape, roundShape, arrowHead, wrapText, markedPhotos, failNoteFromMarks, slug, markFileName, failCount, personStats, sumStats, groupStats, byIssues, submittedOf, weekRange, addDays, vnAt, personGroup, mergePersonStats, monthPeople, COUNT_KEYS, reportStatsText, imageLines, pastCounts, weekdayName, healTarget, KEYBOARD_MIN, buildOf, normText, parseVnNumber, blankMatches, gradeQuiz, gradeQuestion, splitItems, itemProblem, parseQuizText, attemptQuestions, questionStats, isPassed, isExcellent, encodeItems, decodeItems } = m.exports;
 
 let pass = 0, fail = 0;
 const t = async (name, fn) => {
@@ -280,6 +280,86 @@ const throws = async (p) => {
     await t('Tên thứ trong tuần', () => weekdayName('2026-12-05') === 'Thứ Bảy' && weekdayName('2026-12-06') === 'Chủ Nhật' && weekdayName('2026-11-30') === 'Thứ Hai');
     await t('Khung app: không kéo dài khi khung ngắn hơn màn hình vì thanh trạng thái (956 − 62)', () => healTarget(894, 894, 894) === null && healTarget(894, 956, undefined) === null && healTarget(894 - KEYBOARD_MIN + 1, 894, 894) === null);
     await t('Khung app: co cỡ bàn phím sau khi hết gõ thì kéo ra đúng chiều cao trước khi gõ, không bao giờ cao hơn', () => healTarget(560, 894, 894) === 894 && healTarget(560, 956, 894) === 894 && healTarget(560, 894, undefined) === 894 && healTarget(560, undefined, undefined) === null);
+    // ---------- TEST CTKM ----------
+    await t('Test: chuẩn hoá chữ bỏ dấu, hoa thường, dấu câu', () => normText('  Ống ĐỒNG!! ') === 'ong dong' && normText('Tủ lạnh, Máy giặt') === 'tu lanh may giat');
+    await t('Test: đọc số kiểu Việt Nam', () =>
+      parseVnNumber('1.990.000') === 1990000 && parseVnNumber('1990000') === 1990000 && parseVnNumber('1,990,000') === 1990000 &&
+      parseVnNumber('1.990.000đ') === 1990000 && parseVnNumber('1.990.000 đồng') === 1990000 && parseVnNumber('1990k') === 1990000 &&
+      parseVnNumber('1tr990') === 1990000 && parseVnNumber('1tr99') === 1990000 && parseVnNumber('1,99 triệu') === 1990000 && parseVnNumber('1.5tr') === 1500000 &&
+      parseVnNumber('10%') === 10 && parseVnNumber('0,5') === 0.5 && parseVnNumber('ong dong') === null && parseVnNumber('1.2.3') === null && parseVnNumber('') === null);
+    await t('Test: điền chỗ trống khớp không dấu, số bằng nhau dù cách ghi khác', () =>
+      blankMatches('ong dong', ['Ống đồng']) && blankMatches('1990000', ['1.990.000']) && blankMatches('1tr990', ['1.990.000đ']) && !blankMatches('', ['']) && !blankMatches('1.890.000', ['1.990.000']) && !blankMatches('ong', ['Ống đồng']));
+    {
+      const items = [
+        { id: 'q1', type: 'single', text: 'Giá?', options: [{ id: 'a', text: '1' }, { id: 'b', text: '2' }], correct: ['b'], points: 1 },
+        { id: 'q2', type: 'multi', text: 'Nhóm?', options: [{ id: 'a', text: 'TL' }, { id: 'b', text: 'MG' }, { id: 'c', text: 'TV' }], correct: ['a', 'b'], points: 2 },
+        { id: 'q3', type: 'truefalse', text: 'Đúng?', options: [{ id: 'dung', text: 'Đúng' }, { id: 'sai', text: 'Sai' }], correct: ['sai'] },
+        { id: 'q4', type: 'blank', text: 'Tặng ___ và giảm ___', answers: [['ống đồng'], ['500.000', '500k']], explain: 'CTKM tháng 12' },
+      ];
+      const { questions, key } = splitItems(items);
+      await t('Test: tách đề — câu hỏi không chứa đáp án', () => !JSON.stringify(questions).includes('correct') && !JSON.stringify(questions).includes('500') && questions[3].blanks === 2 && key.q4.explain === 'CTKM tháng 12' && key.q2.correct.join() === 'a,b');
+      const full = gradeQuiz(questions, key, { q1: ['b'], q2: ['b', 'a'], q3: ['sai'], q4: ['Ong Dong', '500K'] });
+      await t('Test: làm đúng hết 100%, câu x2 tính 2 điểm', () => full.score === 5 && full.total === 5 && full.pct === 100 && isExcellent(full.pct) && isPassed(full.pct, 80));
+      const some = gradeQuiz(questions, key, { q1: ['a'], q2: ['a'], q3: ['sai'], q4: ['ống đồng', '400k'] });
+      await t('Test: chọn nhiều thiếu đáp án 0 điểm; điền 1/2 ô được nửa điểm', () => some.perQuestion.q2.got === 0 && some.perQuestion.q4.got === 0.5 && !some.perQuestion.q4.ok && some.score === 1.5 && some.pct === 30 && !isPassed(some.pct, 80));
+      const part = gradeQuiz([{ ...questions[1], partial: true }], key, { q2: ['a', 'c'] });
+      await t('Test: chọn nhiều tính từng phần (đúng − sai)', () => part.score === 0 && gradeQuiz([{ ...questions[1], partial: true }], key, { q2: ['a'] }).score === 1);
+      await t('Test: làm tròn xuống, 79,9% không thành 80%', () => gradeQuiz(Array.from({ length: 1000 }, (_, i) => ({ id: `x${i}`, type: 'single', options: [] })), Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`x${i}`, { correct: ['a'] }])), Object.fromEntries(Array.from({ length: 799 }, (_, i) => [`x${i}`, ['a']]))).pct === 79);
+      await t('Test: không gửi gì thì 0 điểm, không lỗi', () => gradeQuiz(questions, key, null).score === 0 && gradeQuiz(questions, key, { q1: ['a', 'b'] }).perQuestion.q1.got === 0);
+      const att = attemptQuestions(questions, { shuffleQuestions: true, shuffleOptions: true }, () => 0);
+      await t('Test: xáo câu và phương án, Đúng/Sai giữ nguyên thứ tự', () => att.map((q) => q.id).join() !== 'q1,q2,q3,q4' && att.find((q) => q.id === 'q3').options[0].id === 'dung' && att.find((q) => q.id === 'q2').options.map((o) => o.id).sort().join() === 'a,b,c');
+      await t('Test: kiểm tra câu khi soạn', () =>
+        itemProblem(items[0]) === null && itemProblem({ ...items[0], correct: [] }) === 'Chưa chọn đáp án đúng' && itemProblem({ ...items[1], correct: ['a'] }) === 'Câu chọn nhiều cần ít nhất 2 đáp án đúng' &&
+        itemProblem({ ...items[3], answers: [['x']] }) === 'Câu hỏi có 2 chỗ trống nhưng có 1 đáp án' && itemProblem({ ...items[0], text: '' }) === 'Chưa có nội dung câu hỏi');
+      const stats = questionStats(questions, [
+        { answers: { q1: ['a'] }, perQuestion: { q1: { ok: false } } },
+        { answers: { q1: ['a'] }, perQuestion: { q1: { ok: false } } },
+        { answers: { q1: ['b'] }, perQuestion: { q1: { ok: true } } },
+        { answers: { q4: ['ong', ''] }, perQuestion: { q4: { ok: false } } },
+      ]);
+      await t('Test: thống kê từng câu — tỉ lệ đúng, phương án sai chọn nhiều nhất', () => stats[0].answered === 3 && stats[0].pct === 33 && stats[0].topWrong.label === '1' && stats[0].topWrong.count === 2 && stats[3].topWrong.label === 'ong' && stats[1].answered === 0);
+    }
+    {
+      const txt = `Câu 1: Giá máy lạnh Daikin 1HP trong CTKM là bao nhiêu? (x2)
+A. 7.990.000
+*B. 8.490.000
+C. 8.990.000
+Giải thích: Giảm 500k so với giá niêm yết
+
+Câu 2: Sản phẩm nào được tặng quà?
+*A. Tủ lạnh
+B. Tivi
+C. Máy giặt *
+Câu 3: Khách trả góp 0% được giảm thêm 10%.
+A. Đúng
+B. Sai
+Đáp án: B
+Câu 4: Mua máy lạnh được tặng ___ và giảm ___
+Đáp án: ống đồng / bộ ống đồng | 500.000
+Câu 5: Chương trình kéo dài đến hết tháng 12
+Đáp án: Đúng
+Câu 6: Giá tủ lạnh?
+A. 5 triệu
+B. 6 triệu`;
+      const { items, problems } = parseQuizText(txt);
+      await t('Test dán đề: nhận đủ 6 câu và đúng loại', () => items.length === 6 && items.map((x) => x.type).join() === 'single,multi,truefalse,blank,truefalse,single');
+      await t('Test dán đề: dấu * trước/sau phương án, hệ số x2, giải thích', () => items[0].correct.join() === 'b' && items[0].points === 2 && !items[0].text.includes('x2') && items[0].explain === 'Giảm 500k so với giá niêm yết' && items[1].correct.join() === 'a,c' && items[1].options[2].text === 'Máy giặt');
+      await t('Test dán đề: "Đáp án: B" cho Đúng/Sai, "Đáp án: Đúng" không cần phương án', () => items[2].correct.join() === 'sai' && items[4].correct.join() === 'dung' && items[4].options.length === 2);
+      await t('Test dán đề: nhiều ô trống, nhiều cách ghi', () => items[3].answers.length === 2 && items[3].answers[0].join('|') === 'ống đồng|bộ ống đồng' && items[3].answers[1][0] === '500.000');
+      await t('Test dán đề: báo câu chưa đánh dấu đáp án', () => problems.length === 1 && problems[0].startsWith('Câu 6'));
+      const plain = parseQuizText('Giá máy giặt?\nA. 1\n*B. 2\n\nTủ lạnh nào giảm giá?\n*A. Samsung\nB. LG');
+      await t('Test lưu đề: không có mảng lồng mảng (Firestore), đọc lại đúng như cũ', () => {
+        const enc = encodeItems(items);
+        const nested = (v) => Array.isArray(v) ? v.some((x) => Array.isArray(x) || nested(x)) : v && typeof v === 'object' ? Object.values(v).some(nested) : false;
+        const dec = decodeItems(JSON.parse(JSON.stringify(enc)));
+        return !nested(enc) && JSON.stringify(dec) === JSON.stringify(items) && decodeItems(null).length === 0;
+      });
+      await t('Test dán đề: không đánh số thì tách câu theo dòng trống', () => plain.items.length === 2 && plain.items[1].correct.join() === 'a' && !plain.problems.length);
+      await t('Test dán đề: "1." đánh số câu, "Đáp án: A, C" cho câu chọn nhiều', () => {
+        const r = parseQuizText('1. Chọn quà tặng\nA. Ấm\nB. Nồi\nC. Quạt\nĐáp án: A, C\n2. Câu hai\nA. x\n*B. y');
+        return r.items.length === 2 && r.items[0].type === 'multi' && r.items[0].correct.join() === 'a,c' && r.items[1].correct.join() === 'b';
+      });
+    }
     await t('Tự lên bản mới: đọc đúng tệp mã chính trong trang', () => buildOf('<script type="module" crossorigin src="/assets/index-CsRGyLoF.js"></script>') === '/assets/index-CsRGyLoF.js' && buildOf('<html></html>') === null);
   }
   console.log(`\n${pass} đạt, ${fail} lỗi`);

@@ -140,6 +140,30 @@ async function trigger(fn) {
   await put('printerPairings/OLDCODE2', { storeCode: '930', printerId: 'pr930', createdBy: 'm930', createdAt: now - 20 * 60000, expiresAt: now - 5 * 60000 });
   await put('printerPairings/NEWCODE2', { storeCode: '930', printerId: 'pr930', createdBy: 'm930', createdAt: now, expiresAt: now + 10 * 60000 });
 
+  // TEST CTKM: bài quá hạn tự đóng, nhắc trước hạn 2 giờ, nộp hộ bài hết giờ
+  const qzBase = { storeCode: '930', status: 'open', passPct: 80, attemptsAllowed: 2, timeLimitMin: 15, questionCount: 2, totalPoints: 2, createdBy: 'm930', createdByName: 'Quản Lý Ba', createdAt: now - 864e5, openAt: null, reminded: {} };
+  await put('quizzes/qzDue', { ...qzBase, title: 'Bài test quá hạn', assignees: ['s930'], dueAt: now - 60000, publishedAt: now - 864e5 });
+  await put('quizzes/qzSoon', { ...qzBase, title: 'Bài test sắp hạn', assignees: ['s930', 's930c'], dueAt: now + 3600000, publishedAt: now - 3 * 3600000 });
+  await put('quizResults/qzSoon_s930c', { quizId: 'qzSoon', storeCode: '930', uid: 's930c', attempts: 1, bestPct: 100 });
+  await put('quizzes/qzFresh', { ...qzBase, title: 'Bài test vừa mở', assignees: ['s930'], dueAt: now + 3600000, publishedAt: now - 10 * 60000 });
+  await put('quizzes/qzExp', { ...qzBase, title: 'Bài test hết giờ', assignees: ['s930', 's930c'], dueAt: now + 864e5, publishedAt: now - 3600000, reminded: { before: true } });
+  await put('quizKeys/qzExp', {
+    id: 'qzExp',
+    storeCode: '930',
+    items: [
+      { id: 'q1', type: 'single', text: 'Giá máy lạnh?', options: [{ id: 'a', text: '7.990.000' }, { id: 'b', text: '8.490.000' }], correct: ['b'] },
+      { id: 'q2', type: 'blank', text: 'Tặng ___ và giảm ___', answers: [{ alts: ['ống đồng', 'bộ ống đồng'] }, { alts: ['500.000'] }] },
+    ],
+  });
+  const qzQuestions = [
+    { id: 'q2', type: 'blank', text: 'Tặng ___ và giảm ___', blanks: 2, points: 1 },
+    { id: 'q1', type: 'single', text: 'Giá máy lạnh?', options: [{ id: 'b', text: '8.490.000' }, { id: 'a', text: '7.990.000' }], points: 1 },
+  ];
+  const qzAtt = { quizId: 'qzExp', storeCode: '930', n: 1, questions: qzQuestions, timeLimitMs: 15 * 60000, cursor: 1, flagged: [], submittedAt: null };
+  await put('quizAttempts/qzExp_s930_1', { ...qzAtt, id: 'qzExp_s930_1', uid: 's930', startedAt: now - 20 * 60000, deadlineAt: now - 5 * 60000, answers: { q1: ['b'], q2: ['Bộ ống đồng', '500k'] }, leftApp: 2 });
+  await put('quizResults/qzExp_s930', { quizId: 'qzExp', storeCode: '930', uid: 's930', attempts: 0, started: 1, active: 'qzExp_s930_1' });
+  await put('quizAttempts/qzExp_s930c_1', { ...qzAtt, id: 'qzExp_s930c_1', uid: 's930c', startedAt: now - 5 * 60000, deadlineAt: now + 10 * 60000, answers: { q1: ['a'] }, leftApp: 0 });
+
   console.log('\n■ Hàm every5Minutes (chạy mỗi 5 phút)');
   await trigger('every5Minutes');
   await sleep(300);
@@ -192,6 +216,20 @@ async function trigger(fn) {
   check('Dời lần nhắc kế tiếp sau 30 phút', rep?.reminded?.repeats === 1 && rep?.repeatNextAt > now + 25 * 60000);
   check('Điểm danh đã đóng: dừng nhắc lại', (await get('rollcalls/rcRepeatClosed'))?.repeatNextAt == null && !s.some((n) => n.link === 'rollcall:rcRepeatClosed'));
   check('Quá hạn 12 giờ: dừng nhắc lại', (await get('rollcalls/rcRepeatOld'))?.repeatNextAt == null && !s.some((n) => n.link === 'rollcall:rcRepeatOld'));
+
+  // TEST CTKM
+  const qzDue = await get('quizzes/qzDue');
+  check('Test CTKM: đến hạn chót thì tự kết thúc bài test', qzDue?.status === 'closed' && qzDue?.closedBy === 'system');
+  check('Test CTKM: nhắc người chưa làm trước hạn 2 giờ', s.some((n) => n.title === 'Sắp hết hạn bài test: Bài test sắp hạn' && n.link === 'quiz:qzSoon' && n.level === 'high'));
+  check('Test CTKM: không nhắc người đã làm bài', !(await notesOf('s930c')).some((n) => n.link === 'quiz:qzSoon'));
+  check('Test CTKM: đánh dấu đã nhắc trước hạn', (await get('quizzes/qzSoon'))?.reminded?.before === true);
+  check('Test CTKM: bài vừa mở (dưới 30 phút) chưa nhắc', !s.some((n) => n.link === 'quiz:qzFresh'));
+  const qzA = await get('quizAttempts/qzExp_s930_1');
+  check('Test CTKM: hết giờ mà đã thoát app → máy chủ nộp hộ phần đã lưu', !!qzA?.submittedAt && qzA.auto === true && qzA.score === 2 && qzA.pct === 100, JSON.stringify({ submittedAt: qzA?.submittedAt, auto: qzA?.auto, score: qzA?.score, pct: qzA?.pct }));
+  check('Test CTKM: chấm điền chỗ trống không phân biệt hoa thường, "500k" = "500.000"', qzA?.perQuestion?.q2?.ok === true && qzA?.perQuestion?.q2?.got === 1);
+  const qzR = await get('quizResults/qzExp_s930');
+  check('Test CTKM: ghi kết quả cao nhất, số lượt, số lần rời app', qzR?.attempts === 1 && qzR?.bestPct === 100 && qzR?.active === null && qzR?.leftApp === 2 && qzR?.bestAttempt === 'qzExp_s930_1', JSON.stringify(qzR));
+  check('Test CTKM: bài còn giờ làm thì chưa nộp hộ', (await get('quizAttempts/qzExp_s930c_1'))?.submittedAt === null);
   const before = s.length;
   await trigger('every5Minutes');
   await sleep(300);
@@ -207,6 +245,7 @@ async function trigger(fn) {
   check('Chạy lần 2 không nhắc trùng việc', !dup.length && Object.keys(soonCount(s2)).length === 5, `số thông báo ${before} → ${s2.length}; thêm: ${added.join(', ') || 'không'}`);
   check('Không nhắc lại việc Khẩn dồn dập (cách 5 phút)', s2.filter((n) => n.title === 'Việc khẩn chưa xem').length === 1);
   check('Không nhắc lại điểm danh trước chu kỳ 30 phút', s2.filter((n) => n.link === 'rollcall:rcRepeat').length === 1);
+  check('Test CTKM: chạy lần 2 không nhắc trùng, không chấm lại', s2.filter((n) => n.link === 'quiz:qzSoon').length === 1 && (await get('quizResults/qzExp_s930'))?.attempts === 1);
 
   console.log('\n■ Hàm daily (0h05 hằng ngày)');
   await trigger('daily');

@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, type Where } from '../lib/backend';
 import { addDays, now, syncServerTime, vnDate } from '../lib/time';
-import type { AppNotification, Area, AuthUser, InventoryArea, InventoryReport, InventorySession, Leave, Permissions, Post, Report, Rollcall, RollcallProgress, Store, Task, UserProfile } from '../lib/types';
+import type { AppNotification, Area, AuthUser, InventoryArea, InventoryReport, InventorySession, Leave, Permissions, Post, Quiz, QuizResult, Report, Rollcall, RollcallProgress, Store, Task, UserProfile } from '../lib/types';
 
 export interface Session {
   ready: boolean;
@@ -267,6 +267,10 @@ export interface StoreData {
   inventorySessions: InventorySession[];
   inventoryReports: InventoryReport[];
   notifications: AppNotification[];
+  /** Bài test CTKM: quản lý thấy cả kho, nhân viên thấy bài được giao */
+  quizzes: Quiz[];
+  /** Kết quả bài test: quản lý thấy các bài đang mở, nhân viên thấy của mình */
+  quizResults: QuizResult[];
   loading: boolean;
   byUid: (uid?: string | null) => UserProfile | undefined;
   nameOf: (uid?: string | null) => string;
@@ -308,6 +312,15 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
   const invSessions = useWatch<InventorySession>('inventorySessions', code ? [['storeCode', '==', code], ['createdAt', '>=', since - 45 * 86400000]] : null);
   const invReports = useWatch<InventoryReport>('inventoryReports', code ? [['storeCode', '==', code], ['updatedAt', '>=', since - 45 * 86400000]] : null);
   const notifications = useWatch<AppNotification>('notifications', uid ? [['uid', '==', uid], ['createdAt', '>=', notifSince]] : null, [uid]);
+  const allQuizzes = useWatch<Quiz>('quizzes', code && s.isManager ? [['storeCode', '==', code]] : null);
+  const myQuizzes = useWatch<Quiz>('quizzes', code && uid && !s.isManager ? [['storeCode', '==', code], ['assignees', 'array-contains', uid]] : null, [uid]);
+  const openQuizIds = useMemo(
+    () => allQuizzes.data.filter((q) => q.status === 'open').map((q) => q.id).sort().slice(0, 30),
+    [allQuizzes.data],
+  );
+  const openKey = openQuizIds.join(',');
+  const openResults = useWatch<QuizResult>('quizResults', code && s.isManager && openQuizIds.length ? [['storeCode', '==', code], ['quizId', 'in', openQuizIds]] : null, [openKey]);
+  const myResults = useWatch<QuizResult>('quizResults', code && uid ? [['storeCode', '==', code], ['uid', '==', uid]] : null, [uid]);
 
   const value = useMemo<StoreData>(() => {
     const list = members.data;
@@ -330,6 +343,8 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
       inventorySessions: [...invSessions.data].sort((a, b) => b.createdAt - a.createdAt),
       inventoryReports: invReports.data,
       notifications: notifications.data.sort((a, b) => b.createdAt - a.createdAt),
+      quizzes: [...(s.isManager ? allQuizzes.data : myQuizzes.data.filter((q) => q.status !== 'draft'))].sort((a, b) => (b.publishedAt || b.createdAt) - (a.publishedAt || a.createdAt)),
+      quizResults: s.isManager ? mergeById(openResults.data, myResults.data) : myResults.data,
       // Đang tải lần đầu: hiện khung chờ thay cho "không có dữ liệu"
       loading:
         members.loading ||
@@ -341,7 +356,7 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
       byUid: (id) => (id ? map.get(id) : undefined),
       nameOf: (id) => (id ? map.get(id)?.fullName || 'Không rõ' : ''),
     };
-  }, [members, transfers, areas, leaves, allTasks, sharedTasks, myTasks, createdTasks, allReports, myReports, sharedReports, posts, rollcalls, rcMine, invAreas, invSessions, invReports, notifications, s.isManager, reviewer, code]);
+  }, [members, transfers, areas, leaves, allTasks, sharedTasks, myTasks, createdTasks, allReports, myReports, sharedReports, posts, rollcalls, rcMine, invAreas, invSessions, invReports, notifications, allQuizzes, myQuizzes, openResults, myResults, s.isManager, reviewer, code]);
 
   return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;
 }

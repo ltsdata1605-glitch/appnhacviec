@@ -500,6 +500,61 @@ service cloud.firestore {
       allow delete: if isManagerOf(resource.data.storeCode);
     }
 
+    // ---------- TEST CTKM ----------
+    // Bài test: quản lý / phó quản lý soạn. Người được giao chỉ đọc thông tin chung (không có câu hỏi, đáp án).
+    // Bản nháp không giao cho ai (assignees rỗng) nên nhân viên không thấy.
+    match /quizzes/{id} {
+      function validQuiz(d) {
+        return d.storeCode is string && d.title is string && d.title.size() > 0 && d.title.size() <= 200
+          && d.status in ['draft', 'open', 'closed']
+          && d.assignees is list && d.assignees.size() <= 1000
+          && (d.status != 'draft' || d.assignees.size() == 0)
+          && d.passPct is int && d.passPct >= 1 && d.passPct <= 100
+          && d.attemptsAllowed is int && d.attemptsAllowed >= 0 && d.attemptsAllowed <= 20
+          && d.timeLimitMin is int && d.timeLimitMin >= 0 && d.timeLimitMin <= 600
+          && d.questionCount is int && d.questionCount >= 0 && d.questionCount <= 100;
+      }
+      allow read: if isManagerOf(resource.data.storeCode)
+        || (inStore(resource.data.storeCode) && request.auth.uid in resource.data.assignees);
+      allow create: if isManagerOf(request.resource.data.storeCode) && request.resource.data.createdBy == request.auth.uid
+        && validQuiz(request.resource.data);
+      allow update: if isManagerOf(resource.data.storeCode) && request.resource.data.storeCode == resource.data.storeCode
+        && request.resource.data.createdBy == resource.data.createdBy && validQuiz(request.resource.data);
+      allow delete: if isManagerOf(resource.data.storeCode);
+    }
+
+    // Câu hỏi kèm đáp án: chỉ quản lý của kho (máy chủ đọc để chấm điểm)
+    match /quizKeys/{id} {
+      allow read, delete: if isManagerOf(resource.data.storeCode);
+      allow create, update: if isManagerOf(request.resource.data.storeCode)
+        && (resource == null || resource.data.storeCode == request.resource.data.storeCode)
+        && getAfter(/databases/$(database)/documents/quizzes/$(id)).data.storeCode == request.resource.data.storeCode
+        && request.resource.data.items is list && request.resource.data.items.size() <= 100;
+    }
+
+    // Lượt làm bài: máy chủ tạo (đề riêng, giờ bắt đầu theo máy chủ) và chấm. Người làm chỉ lưu nháp câu trả lời
+    // khi chưa nộp và chưa hết giờ; số lần rời app chỉ tăng, không giảm.
+    match /quizAttempts/{id} {
+      allow read: if (signedIn() && resource.data.uid == request.auth.uid) || isManagerOf(resource.data.storeCode);
+      allow update: if signedIn() && resource.data.uid == request.auth.uid
+        && resource.data.submittedAt == null
+        && (resource.data.deadlineAt == null || nowMs() < resource.data.deadlineAt + 30000)
+        && changedOnly(['answers', 'cursor', 'flagged', 'leftApp', 'savedAt'])
+        && request.resource.data.answers is map && request.resource.data.answers.size() <= 100
+        && request.resource.data.flagged is list && request.resource.data.flagged.size() <= 100
+        && request.resource.data.cursor is int
+        && request.resource.data.leftApp is int && request.resource.data.leftApp >= resource.data.leftApp
+        && request.resource.data.leftApp <= resource.data.leftApp + 100
+        && request.resource.data.savedAt is int;
+      allow create, delete: if false;
+    }
+
+    // Kết quả từng người (điểm cao nhất, số lượt): chỉ máy chủ ghi
+    match /quizResults/{id} {
+      allow read: if (signedIn() && resource.data.uid == request.auth.uid) || isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+
     // ---------- Nhật ký ----------
     match /audit/{id} {
       allow read: if isManagerOf(resource.data.storeCode);

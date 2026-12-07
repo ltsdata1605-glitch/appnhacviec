@@ -1,5 +1,4 @@
 import { initializeApp } from 'firebase/app';
-import { getFunctions, httpsCallable } from 'firebase/functions';
 import {
   GoogleAuthProvider,
   browserLocalPersistence,
@@ -73,6 +72,17 @@ const isStandalone = () =>
    hàng chục phút (WebKit bug 315804). Firebase Auth ghi phiên đăng nhập vào IndexedDB mỗi lần làm mới token (~1 giờ),
    Firestore ghi hàng đợi vào IndexedDB nếu bật bộ nhớ đệm bền → mọi thao tác lưu bị treo.
    Vì vậy app không dùng IndexedDB: phiên đăng nhập lưu ở localStorage, Firestore dùng bộ nhớ đệm trong RAM. */
+
+/** Kết quả onCall: số nguyên lớn được gửi dạng { '@type': '...Int64Value', value } */
+function decodeCallable(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(decodeCallable);
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    if (typeof o['@type'] === 'string' && /Int64Value$/.test(o['@type'] as string) && 'value' in o) return Number(o.value);
+    return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, decodeCallable(x)]));
+  }
+  return v;
+}
 
 const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T | 'timeout'> =>
   Promise.race([p, new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), ms))]);
@@ -179,7 +189,12 @@ export async function createFirebaseBackend(): Promise<Backend> {
       /* bỏ qua */
     }
   };
-  const functions = getFunctions(app, 'asia-southeast1');
+  // Gọi Cloud Functions (onCall) trực tiếp bằng fetch thay cho thư viện firebase/functions: thư viện đó mỗi lần gọi
+  // lại xin mã thông báo đẩy (đăng ký firebase-messaging-sw.js không có) — thêm một lượt mạng, và trên iPhone
+  // lỗi ghi IndexedDB (iOS 26) có thể treo luôn lượt gọi.
+  const fnBase = useEmulators
+    ? `http://127.0.0.1:5001/${firebaseConfig.projectId}/asia-southeast1`
+    : `https://asia-southeast1-${firebaseConfig.projectId}.cloudfunctions.net`;
   const db = initializeFirestore(app, {
     localCache: memoryLocalCache(),
     ignoreUndefinedProperties: true,
@@ -530,8 +545,30 @@ export async function createFirebaseBackend(): Promise<Backend> {
       }
     },
     async call<T>(name: string, data: Record<string, unknown> = {}): Promise<T> {
-      const res = await httpsCallable<Record<string, unknown>, T>(functions, name)(data);
-      return res.data;
+      const token = auth.currentUser ? await auth.currentUser.getIdToken() : null;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 70_000);
+      let res: Response;
+      try {
+        res = await fetch(`${fnBase}/${name}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+          body: JSON.stringify({ data }),
+          signal: ctrl.signal,
+        });
+      } catch (e) {
+        const aborted = (e as { name?: string })?.name === 'AbortError';
+        throw Object.assign(new Error(aborted ? 'deadline exceeded' : 'network unavailable'), { code: aborted ? 'functions/deadline-exceeded' : 'functions/unavailable' });
+      } finally {
+        clearTimeout(timer);
+      }
+      const body = (await res.json().catch(() => null)) as { result?: unknown; error?: { status?: string; message?: string; details?: unknown } } | null;
+      if (!res.ok || body?.error || !body || !('result' in body)) {
+        const err = body?.error || {};
+        const status = String(err.status || (res.status >= 500 ? 'INTERNAL' : 'UNKNOWN')).toLowerCase().replace(/_/g, '-');
+        throw Object.assign(new Error(err.message || `HTTP ${res.status}`), { code: `functions/${status}`, details: err.details });
+      }
+      return decodeCallable(body.result) as T;
     },
     pushStatus() {
       if (!('Notification' in window) || !('serviceWorker' in navigator)) return 'unsupported';

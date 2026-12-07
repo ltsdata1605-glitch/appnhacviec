@@ -712,3 +712,103 @@ export interface InventoryReport {
   } | null;
   previousReview?: InventoryReport['review'];
 }
+
+// ---------------- TEST CTKM ----------------
+export type { QuizQuestion, QuizItem, QuizOption, QuizQType, QuizAnswers, QuizKeyEntry, QuizQuestionResult } from '../../functions/src/quizGrade';
+import type { QuizQuestion as QQ, QuizAnswers as QA, StoredQuizItem as SQI, QuizQuestionResult as QR } from '../../functions/src/quizGrade';
+
+export interface QuizAudience {
+  all: boolean;
+  /** Nhóm theo personGroup(): "Quản lý", "Nhân viên AIO", "PG Samsung"... */
+  groups: string[];
+  uids: string[];
+}
+
+/** Bài test CTKM (thông tin chung; câu hỏi và đáp án nằm ở quizKeys, chỉ quản lý đọc) */
+export interface Quiz {
+  id: string;
+  storeCode: string;
+  title: string;
+  /** Nội dung CTKM để nhân viên đọc trước khi làm */
+  promo?: string;
+  images?: string[];
+  status: 'draft' | 'open' | 'closed';
+  audience: QuizAudience;
+  /** Người được giao (chốt khi mở bài test) */
+  assignees: string[];
+  passPct: number;
+  /** 0 = không giới hạn */
+  attemptsAllowed: number;
+  /** Phút, 0 = không giới hạn */
+  timeLimitMin: number;
+  shuffleQuestions: boolean;
+  shuffleOptions: boolean;
+  openAt: number | null;
+  dueAt: number | null;
+  questionCount: number;
+  totalPoints: number;
+  createdBy: string;
+  createdByName: string;
+  createdAt: number;
+  updatedAt: number;
+  publishedAt?: number | null;
+  closedAt?: number | null;
+  closedBy?: string | null;
+  reminded?: { before?: boolean; open?: boolean };
+}
+
+/** Câu hỏi + đáp án của bài test: quizKeys/{quizId} */
+export interface QuizKeyDoc {
+  id: string;
+  storeCode: string;
+  /** Lưu dạng StoredQuizItem (đáp án ô trống không lồng mảng): đọc bằng decodeItems */
+  items: SQI[];
+}
+
+/** Một lượt làm bài: quizAttempts/{quizId}_{uid}_{n} (máy chủ tạo và chấm) */
+export interface QuizAttempt {
+  id: string;
+  quizId: string;
+  storeCode: string;
+  uid: string;
+  name?: string;
+  n: number;
+  questions: QQ[];
+  startedAt: number;
+  deadlineAt: number | null;
+  timeLimitMs?: number | null;
+  answers: QA;
+  cursor: number;
+  flagged: string[];
+  leftApp: number;
+  savedAt: number;
+  submittedAt: number | null;
+  score?: number;
+  total?: number;
+  pct?: number;
+  perQuestion?: Record<string, QR>;
+  durationMs?: number;
+  auto?: boolean;
+}
+
+/** Kết quả chung của một người với một bài test: quizResults/{quizId}_{uid} (máy chủ ghi) */
+export interface QuizResult {
+  id: string;
+  quizId: string;
+  storeCode: string;
+  uid: string;
+  attempts: number;
+  started?: number;
+  active?: string | null;
+  bestPct?: number | null;
+  bestScore?: number;
+  total?: number;
+  bestAttempt?: string;
+  bestDurationMs?: number;
+  bestLeftApp?: number;
+  lastPct?: number;
+  lastAt?: number;
+  leftApp?: number;
+  firstAt?: number;
+  updatedAt?: number;
+}

@@ -27,6 +27,7 @@ import { fmt } from '../../lib/money';
 import type { CashCount } from '../../lib/types';
 import { rollcallCount, rollcallDone, rollcallPeople } from '../../lib/rollcall';
 import { MyDaySections, useMyPendingCount } from './Today';
+import { QuizKpiCard } from '../quiz/QuizHome';
 
 /** Quản lý chuyển giữa toàn kho và việc của riêng mình (báo cáo 8NTTT, việc được giao, điểm danh…) */
 function ViewSwitch({ view, setView }: { view: 'store' | 'mine'; setView: (v: 'store' | 'mine') => void }) {
@@ -315,6 +316,7 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
                   </div>
                 </div>
               </button>
+              <QuizKpiCard />
             </div>
           </Section>
 
