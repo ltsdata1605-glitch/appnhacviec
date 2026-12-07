@@ -28,13 +28,13 @@ export function QuickActions() {
     <Section>
       <div className="quick">
         {!pg && <QuickTile icon="banknote" color="green" label="Kiểm quỹ" onClick={() => nav.push(<CashCountScreen />)} />}
-        <QuickTile icon="camera" color="red" label="Báo cáo 8NTTT" badge={reports} onClick={() => nav.push(<ReportsScreen kind="8nttt" />)} />
+        {!pg && <QuickTile icon="compose" color="blue" label="Giao việc" onClick={() => ui.sheet((c) => <TaskEditor close={c} />)} />}
+        {!pg && <QuickTile icon="handover" color="orange" label="Bàn giao ca" onClick={() => ui.sheet((c) => <HandoverSheet close={c} />)} />}
+        <QuickTile icon="camera" color="red" label="8NTTT" badge={reports} onClick={() => nav.push(<ReportsScreen kind="8nttt" />)} />
+        <QuickTile icon="hand" color="indigo" label="Điểm danh" badge={pending} onClick={() => nav.push(<RollcallListScreen />)} />
         <QuickTile icon="tag" color="teal" label="Thay giá" badge={priceReports} onClick={() => nav.push(<ReportsScreen kind="price" />)} />
         <QuickTile icon="box" color="orange" label="Kiểm kê" badge={invBadge} onClick={() => nav.push(<InventoryHomeScreen />)} />
-        {!pg && <QuickTile icon="handover" color="orange" label="Bàn giao ca" onClick={() => ui.sheet((c) => <HandoverSheet close={c} />)} />}
-        <QuickTile icon="hand" color="indigo" label="Điểm danh" badge={pending} onClick={() => nav.push(<RollcallListScreen />)} />
-        {!pg && <QuickTile icon="compose" color="blue" label="Giao việc" onClick={() => ui.sheet((c) => <TaskEditor close={c} />)} />}
-        <QuickTile icon="printer" color="purple" label="In phiếu TK" onClick={() => nav.push(<AccountSlipScreen />)} />
+        <QuickTile icon="printer" color="purple" label="In phiếu" onClick={() => nav.push(<AccountSlipScreen />)} />
       </div>
     </Section>
   );
