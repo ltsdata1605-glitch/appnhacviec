@@ -59,6 +59,9 @@ export interface Backend {
   upload(path: string, blob: Blob, contentType: string, onProgress?: (sent: number, total: number) => void): Promise<string>;
   removeFile(path: string): Promise<void>;
 
+  /** Gọi một Cloud Function kiểu callable (region asia-southeast1). Bản demo không có máy chủ nên báo lỗi. */
+  call<T>(name: string, data?: Record<string, unknown>): Promise<T>;
+
   enablePush(uid: string): Promise<PushResult>;
   pushStatus(): 'granted' | 'denied' | 'default' | 'unsupported';
 }

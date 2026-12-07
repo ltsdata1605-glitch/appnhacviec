@@ -506,6 +506,19 @@ service cloud.firestore {
       allow create: if (active() || isAdmin()) && request.resource.data.actorUid == request.auth.uid;
     }
 
+    // ---------- Giao việc cho app Tools (ghi qua Cloud Functions toolsLink.ts) ----------
+    match /toolsTasks/{id} {
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+    match /toolsDevices/{id} {
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+    match /toolsPairings/{code} {
+      allow read, write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

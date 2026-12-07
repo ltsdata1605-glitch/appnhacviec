@@ -236,6 +236,9 @@ export async function createDemoBackend(): Promise<Backend> {
       });
     },
     async removeFile() {},
+    async call<T>(): Promise<T> {
+      throw new Error('Chức năng này cần kết nối máy chủ Firebase');
+    },
     pushStatus() {
       if (!('Notification' in window)) return 'unsupported';
       return Notification.permission;

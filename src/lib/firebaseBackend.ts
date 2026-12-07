@@ -1,4 +1,5 @@
 import { initializeApp } from 'firebase/app';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import {
   GoogleAuthProvider,
   browserLocalPersistence,
@@ -178,6 +179,7 @@ export async function createFirebaseBackend(): Promise<Backend> {
       /* bỏ qua */
     }
   };
+  const functions = getFunctions(app, 'asia-southeast1');
   const db = initializeFirestore(app, {
     localCache: memoryLocalCache(),
     ignoreUndefinedProperties: true,
@@ -526,6 +528,10 @@ export async function createFirebaseBackend(): Promise<Backend> {
       } catch {
         /* đã xoá */
       }
+    },
+    async call<T>(name: string, data: Record<string, unknown> = {}): Promise<T> {
+      const res = await httpsCallable<Record<string, unknown>, T>(functions, name)(data);
+      return res.data;
     },
     pushStatus() {
       if (!('Notification' in window) || !('serviceWorker' in navigator)) return 'unsupported';

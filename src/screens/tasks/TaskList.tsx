@@ -15,6 +15,7 @@ import { TaskDetailScreen } from './TaskDetail';
 import { TaskEditor } from './TaskEditor';
 import { QuickAssign } from './QuickAssign';
 import { PresetsScreen } from './Presets';
+import { ToolsLinkScreen } from '../tools/ToolsLinkScreen';
 import { WorkloadScreen } from './Workload';
 import { TemplatesScreen } from './Templates';
 import { BatchRow, TaskBatchScreen } from './TaskBatch';
@@ -210,6 +211,7 @@ export function TaskListScreen() {
           <Group>
             <Cell icon="repeat" iconColor="indigo" title="Việc lặp lại" sub="Checklist mở cửa, đóng ca, kiểm quỹ…" detail={tpls.data.filter((x) => x.active).length || undefined} chevron onClick={() => nav.push(<TemplatesScreen />)} />
             <Cell icon="star" iconColor="indigo" title="Mẫu việc hay dùng" sub="Chạm là giao, không phải nhập lại" chevron onClick={() => nav.push(<PresetsScreen />)} />
+            {s.isManager && <Cell icon="link" iconColor="green" title="Giao việc cho Tools" sub="Việc gửi tới các máy Tools của kho" chevron onClick={() => nav.push(<ToolsLinkScreen />)} />}
             {manager && <Cell icon="people" iconColor="blue" title="Việc theo nhân viên" sub="Ai đang giữ bao nhiêu việc, quá hạn, đúng hạn" chevron onClick={() => nav.push(<WorkloadScreen />)} />}
           </Group>
         </Section>

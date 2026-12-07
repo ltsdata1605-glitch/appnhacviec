@@ -17,6 +17,8 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { setGlobalOptions, logger } from 'firebase-functions/v2';
 import { pastCounts, responsibleUidsFor, type StatReport } from './reportStats';
 
+export * from './toolsLink';
+
 initializeApp();
 setGlobalOptions({ region: 'asia-southeast1', maxInstances: 5 });
 const db: Firestore = getFirestore();
