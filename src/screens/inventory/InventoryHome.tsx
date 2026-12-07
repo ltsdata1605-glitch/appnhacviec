@@ -157,39 +157,68 @@ function SessionsList({ onNew }: { onNew: (template?: InventoryTemplate) => void
     }
   };
 
+  const editSession = (ses: InventorySession) =>
+    ui.sheet((c) => <NewSessionSheet editing={ses} reports={d.inventoryReports.filter((r) => r.sessionId === ses.id)} close={c} />);
+
   const row = (ses: InventorySession) => {
     const k = sessionKpi(ses, d.inventoryReports);
+    const ring = (
+      <Ring value={k.done} total={k.total || 1} size={42} width={5} color={ses.status === 'closed' ? 'var(--green)' : 'var(--tint)'}>
+        <span className="t-cap2 semibold tnum">{k.progressPct}%</span>
+      </Ring>
+    );
+    const sub = (
+      <>
+        Hoàn tất {k.done}/{k.total}
+        {k.surplus > 0 ? ` · Dư ${k.surplus}` : ''}
+        {k.shortage > 0 ? ` · Thiếu ${k.shortage}` : ''}
+        {ses.startAt ? ` · Bắt đầu ${vnTime(ses.startAt)} ${dm(ses.startAt)}` : ses.dueAt && ses.status === 'open' ? ` · Hạn ${dueLabel(ses.dueAt)}` : ` · ${dm(ses.createdAt)}`}
+      </>
+    );
+    const pill =
+      ses.status === 'closed' ? (
+        <Pill sm color="gray">Đã đóng</Pill>
+      ) : k.pendingReview > 0 && s.can('review') ? (
+        <Pill sm color={k.retaken ? 'blue' : 'purple'}>
+          {k.pendingReview} chờ duyệt
+        </Pill>
+      ) : k.incomplete > 0 ? (
+        <Pill sm color="orange">Còn {k.incomplete}</Pill>
+      ) : (
+        <Pill sm color="green">Hoàn tất</Pill>
+      );
+    if (s.isManager && ses.status === 'open') {
+      // Quản lý: nút bút chì sửa đợt ngay trên danh sách (giống kỳ kiểm kê mẫu)
+      return (
+        <div key={ses.id} className="cell" style={{ ['--sep-inset' as string]: '70px' }}>
+          <button type="button" className="row gap12 grow" style={{ textAlign: 'left', minWidth: 0 }} onClick={() => nav.push(<InventorySessionScreen id={ses.id} />)}>
+            {ring}
+            <div className="cell-body">
+              <div className="cell-title">{ses.title}</div>
+              <div className="cell-sub">{sub}</div>
+            </div>
+            {pill}
+          </button>
+          <button
+            type="button"
+            className="glass-btn icon"
+            style={{ width: 34, height: 34, flex: 'none' }}
+            aria-label={`Sửa ${ses.title}`}
+            onClick={() => editSession(ses)}
+          >
+            <Icon name="pencil" size={16} />
+          </button>
+        </div>
+      );
+    }
     return (
       <Cell
         key={ses.id}
-        leading={
-          <Ring value={k.done} total={k.total || 1} size={42} width={5} color={ses.status === 'closed' ? 'var(--green)' : 'var(--tint)'}>
-            <span className="t-cap2 semibold tnum">{k.progressPct}%</span>
-          </Ring>
-        }
+        leading={ring}
         sepInset={70}
         title={ses.title}
-        sub={
-          <>
-            Hoàn tất {k.done}/{k.total}
-            {k.surplus > 0 ? ` · Dư ${k.surplus}` : ''}
-            {k.shortage > 0 ? ` · Thiếu ${k.shortage}` : ''}
-            {ses.startAt ? ` · Bắt đầu ${vnTime(ses.startAt)} ${dm(ses.startAt)}` : ses.dueAt && ses.status === 'open' ? ` · Hạn ${dueLabel(ses.dueAt)}` : ` · ${dm(ses.createdAt)}`}
-          </>
-        }
-        trailing={
-          ses.status === 'closed' ? (
-            <Pill sm color="gray">Đã đóng</Pill>
-          ) : k.pendingReview > 0 && s.can('review') ? (
-            <Pill sm color={k.retaken ? 'blue' : 'purple'}>
-              {k.pendingReview} chờ duyệt
-            </Pill>
-          ) : k.incomplete > 0 ? (
-            <Pill sm color="orange">Còn {k.incomplete}</Pill>
-          ) : (
-            <Pill sm color="green">Hoàn tất</Pill>
-          )
-        }
+        sub={sub}
+        trailing={pill}
         chevron
         onClick={() => nav.push(<InventorySessionScreen id={ses.id} />)}
       />
@@ -555,9 +584,12 @@ export function InventorySessionScreen({ id }: { id: string }) {
     }
   };
 
+  const editSession = () => ui.sheet((c) => <NewSessionSheet editing={session} reports={reports} close={c} />);
+
   const menu = async () => {
     const v = await ui.actions(
       [
+        ...(s.isManager ? [{ label: 'Sửa đợt kiểm kê', value: 'edit', icon: 'pencil' }] : []),
         { label: 'Chép báo cáo KPI gửi Zalo', value: 'copy', icon: 'copy' },
         ...(s.isManager && session.status === 'open' ? [{ label: 'Thêm nhóm hàng vào đợt này', value: 'addArea', icon: 'plus' }] : []),
         ...(s.isManager
@@ -574,6 +606,7 @@ export function InventorySessionScreen({ id }: { id: string }) {
       session.title,
     );
     if (v === 'copy') void copyKpi();
+    if (v === 'edit') editSession();
     if (v === 'addArea') {
       ui.sheet((c) => (
         <InventoryNamePicker
@@ -685,9 +718,16 @@ export function InventorySessionScreen({ id }: { id: string }) {
       kicker={kickerParts.join(' · ')}
       large={false}
       right={
-        <button className="glass-btn icon" aria-label="Tuỳ chọn đợt kiểm kê" onClick={menu}>
-          <Icon name="ellipsis" size={20} />
-        </button>
+        <>
+          {s.isManager && (
+            <button className="glass-btn icon" aria-label="Sửa đợt kiểm kê" onClick={editSession}>
+              <Icon name="pencil" size={18} />
+            </button>
+          )}
+          <button className="glass-btn icon" aria-label="Tuỳ chọn đợt kiểm kê" onClick={menu}>
+            <Icon name="ellipsis" size={20} />
+          </button>
+        </>
       }
     >
       {session.note && (
@@ -853,31 +893,38 @@ function InventoryStatsTab() {
 }
 
 // ---------------- Tạo đợt kiểm kê mới (từ kỳ mẫu hoặc tuỳ chỉnh) ----------------
-function NewSessionSheet({
+export function NewSessionSheet({
   template,
+  editing,
+  reports = [],
   close,
   onCreated,
 }: {
   template?: InventoryTemplate;
+  /** Sửa đợt kiểm kê đã mở (tên, ngày giờ, hạn, ghi chú, nhóm hàng, người phụ trách) */
+  editing?: InventorySession;
+  /** Báo cáo đã gửi của đợt đang sửa: cảnh báo trước khi bỏ nhóm hàng đã có báo cáo */
+  reports?: InventoryReport[];
   close: () => void;
-  onCreated: (id: string) => void;
+  onCreated?: (id: string) => void;
 }) {
   const s = useSession();
   const d = useStoreData();
   const ui = useUI();
   const actor = useActor();
   const today = vnDate();
-  const initialStartDate = template ? suggestedTemplateDate(template, today) : today;
+  const initialStartDate = editing?.startAt ? vnDate(editing.startAt) : template ? suggestedTemplateDate(template, today) : today;
   const [startDate, setStartDate] = useState(initialStartDate);
-  const [startTime, setStartTime] = useState(template?.startTime || '06:30');
-  const [title, setTitle] = useState(() => (template ? templateSessionTitle(template, initialStartDate) : `Kiểm kê ${dm(today)}`));
-  const [titleTouched, setTitleTouched] = useState(false);
-  const [note, setNote] = useState('');
-  const [dueDate, setDueDate] = useState(initialStartDate);
-  const [dueTime, setDueTime] = useState('21:00');
-  const [useDue, setUseDue] = useState(true);
+  const [startTime, setStartTime] = useState(editing?.startAt ? vnTime(editing.startAt) : template?.startTime || '06:30');
+  const [title, setTitle] = useState(() => (editing ? editing.title : template ? templateSessionTitle(template, initialStartDate) : `Kiểm kê ${dm(today)}`));
+  const [titleTouched, setTitleTouched] = useState(!!editing);
+  const [note, setNote] = useState(editing?.note || '');
+  const [dueDate, setDueDate] = useState(editing?.dueAt ? vnDate(editing.dueAt) : initialStartDate);
+  const [dueTime, setDueTime] = useState(editing?.dueAt ? vnTime(editing.dueAt) : '21:00');
+  const [useDue, setUseDue] = useState(editing ? !!editing.dueAt : true);
   const [items, setItems] = useState<(InventorySessionArea & { picked: boolean })[]>(() => {
     const byName = new Map(d.inventoryAreas.map((a) => [a.name.trim().toLowerCase(), a]));
+    if (editing) return editing.areas.map((a) => ({ ...a, ownerUids: [...a.ownerUids], picked: true }));
     if (template) {
       return template.areas.map((name, i) => {
         const matched = byName.get(name.trim().toLowerCase());
@@ -948,13 +995,34 @@ function NewSessionSheet({
 
   const save = async () => {
     if (!title.trim() || !selected.length || !s.storeCode || busy) return;
+    if (editing) {
+      // Bỏ nhóm hàng đã có báo cáo: báo cáo vẫn được giữ, nhưng không còn tính trong đợt này
+      const keptIds = new Set(selected.map((x) => x.id));
+      const lost = editing.areas.filter((a) => !keptIds.has(a.id) && reports.some((r) => r.sessionId === editing.id && r.areaId === a.id));
+      if (
+        lost.length &&
+        !(await ui.confirm(
+          `Bỏ ${lost.length} nhóm hàng đã có báo cáo?`,
+          `${lost.map((a) => a.name).join(', ')} sẽ không còn tính trong đợt này.`,
+          'Vẫn lưu',
+          true,
+        ))
+      )
+        return;
+    }
     setBusy(true);
     try {
       // Đồng bộ các nhóm hàng mới (nếu có phân công) vào danh mục khu vực kiểm kê của kho để lần sau tự nhớ người phụ trách
       const byName = new Map(d.inventoryAreas.map((a) => [a.name.trim().toLowerCase(), a]));
       const finalAreas: InventorySessionArea[] = [];
       let order = d.inventoryAreas.length;
+      // Nhóm hàng vốn có trong đợt giữ nguyên mã: báo cáo đã gửi vẫn khớp
+      const kept = new Set((editing?.areas || []).map((a) => a.id));
       for (const it of selected) {
+        if (kept.has(it.id)) {
+          finalAreas.push({ id: it.id, name: it.name, ownerUids: it.ownerUids });
+          continue;
+        }
         const matched = byName.get(it.name.trim().toLowerCase());
         if (matched) {
           finalAreas.push({ id: matched.id, name: it.name, ownerUids: it.ownerUids });
@@ -974,6 +1042,23 @@ function NewSessionSheet({
 
       const startAt = startDate ? vnAt(startDate, startTime || '06:30') : null;
       const dueAt = useDue && dueDate ? vnAt(dueDate, dueTime || '21:00') : null;
+      if (editing) {
+        await updateInventorySession(editing.id, { title: title.trim(), note: note.trim(), startAt, dueAt, areas: finalAreas });
+        // Báo cho người mới được phân công trong đợt
+        const before = new Set(editing.areas.flatMap((a) => a.ownerUids));
+        const added = [...new Set(finalAreas.flatMap((a) => a.ownerUids))].filter((u) => u && !before.has(u));
+        if (added.length) {
+          void notify(added, s.storeCode, actor, {
+            title: `Đợt kiểm kê · ${title.trim()}`,
+            body: `${actor.name} vừa phân công bạn kiểm kê trong đợt này${startAt ? ` · Bắt đầu ${vnTime(startAt)} ${dm(startAt)}` : ''}.`,
+            link: `inventory-session:${editing.id}`,
+            level: 'high',
+          }).catch(() => {});
+        }
+        ui.toast({ text: 'Đã lưu thay đổi đợt kiểm kê', icon: 'check', color: 'green' });
+        close();
+        return;
+      }
       const id = await createInventorySession(
         {
           storeCode: s.storeCode,
@@ -988,9 +1073,9 @@ function NewSessionSheet({
       );
       ui.toast({ text: `Đã mở đợt “${title.trim()}”`, icon: 'check', color: 'green' });
       close();
-      onCreated(id);
+      onCreated?.(id);
     } catch (e) {
-      ui.alert({ title: 'Chưa mở được đợt kiểm kê', message: saveErrorText(e) });
+      ui.alert({ title: editing ? 'Chưa lưu được đợt kiểm kê' : 'Chưa mở được đợt kiểm kê', message: saveErrorText(e) });
     } finally {
       setBusy(false);
     }
@@ -999,9 +1084,9 @@ function NewSessionSheet({
   return (
     <>
       <SheetHead
-        title={template ? 'Tạo từ kỳ kiểm kê mẫu' : 'Mở đợt kiểm kê mới'}
+        title={editing ? 'Sửa đợt kiểm kê' : template ? 'Tạo từ kỳ kiểm kê mẫu' : 'Mở đợt kiểm kê mới'}
         onCancel={close}
-        doneLabel="Mở đợt"
+        doneLabel={editing ? 'Lưu' : 'Mở đợt'}
         doneDisabled={!title.trim() || !selected.length}
         busy={busy}
         onDone={save}
@@ -1010,7 +1095,13 @@ function NewSessionSheet({
         <Section
           title="Thông tin đợt kiểm kê"
           small
-          footer={template ? 'Kỳ kiểm kê mẫu vẫn được giữ nguyên để áp dụng lại cho các tháng sau.' : undefined}
+          footer={
+            editing
+              ? 'Báo cáo đã gửi của các nhóm hàng vẫn được giữ nguyên.'
+              : template
+                ? 'Kỳ kiểm kê mẫu vẫn được giữ nguyên để áp dụng lại cho các tháng sau.'
+                : undefined
+          }
         >
           <Group>
             <div className="field">

@@ -44,6 +44,23 @@ async function fsQuery(collection, field, value) {
   return j.filter((x) => x.document).map((x) => x.document);
 }
 
+// Ghi tài liệu với đủ kiểu dữ liệu (số, mảng, đối tượng), dùng để dựng sẵn dữ liệu thử
+function toFs(v) {
+  if (v === null || v === undefined) return { nullValue: null };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(toFs) } };
+  if (typeof v === 'object') return { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, toFs(x)])) } };
+  return { stringValue: String(v) };
+}
+async function fsPut(path, obj) {
+  await fetch(`${FS}/${path}`, {
+    method: 'PATCH',
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, toFs(v)])) }),
+  });
+}
+
 const users = {};
 let rcLink = '';
 async function main() {
@@ -292,6 +309,29 @@ async function main() {
   check('Admin đăng ký Quản lý được duyệt ngay, vào Tổng quan', await has(A, 'Tổng quan', 10000));
   check('Kho 910 được tạo với tên tạm "Siêu thị 910"', await has(A, 'Siêu thị 910'));
   await shot(A, 'admin-overview');
+  {
+    // Thẻ số liệu: chữ dài không kéo thẻ bên phải ra ngoài màn hình, hai cột rộng bằng nhau
+    const grid = await A.evaluate(() => {
+      // Thêm một bản sao thẻ có chữ rất dài (không đụng vào thẻ thật), đo xong thì bỏ đi
+      const grid = document.querySelector('.stat-grid');
+      const src = grid && grid.querySelector(':scope > .stat');
+      if (!src) return { n: 0 };
+      const extra = [src.cloneNode(true), src.cloneNode(true)];
+      for (const el of extra) {
+        const foot = el.querySelector('.t-foot');
+        if (foot) foot.textContent = 'Còn 16 chưa xong · Dư 120 · Thiếu 300 khu vực chưa hoàn tất';
+        const label = el.querySelector('.stat-label');
+        if (label && label.lastChild) label.lastChild.textContent = 'Kiểm kê định kỳ tuần 1 hôm nay';
+        grid.appendChild(el);
+      }
+      const cards = [...grid.querySelectorAll(':scope > .stat')].filter((el) => el.getBoundingClientRect().width > 0);
+      const rs = cards.map((el) => el.getBoundingClientRect());
+      const out = { n: rs.length, vw: innerWidth, maxRight: Math.max(...rs.map((r) => Math.round(r.right))), widths: [...new Set(rs.map((r) => Math.round(r.width)))] };
+      extra.forEach((el) => el.remove());
+      return out;
+    });
+    check('Thẻ số liệu Tổng quan: chữ dài không đẩy thẻ ra ngoài màn hình, hai cột bằng nhau', grid.n >= 4 && grid.maxRight <= grid.vw - 8 && grid.widths.length === 1, JSON.stringify(grid));
+  }
 
   const B = await login('Quản lý 911', 'ql911@test.vn', 'Binh');
   await register(B, 'Quản lý siêu thị', 'binhtv', 'trần văn bình', '911', 'Thế Giới Di Động');
@@ -478,7 +518,7 @@ async function main() {
   // Nhóm PG: chỉ trang Hôm nay, không có kiểm quỹ, bàn giao ca, giao việc
   check('Nhóm PG: không có tab Công việc, Khai thác, Thư viện', (await D.locator('nav.tabbar button', { hasText: 'Công việc' }).count()) === 0 && (await D.locator('nav.tabbar button', { hasText: 'Thư viện' }).count()) === 0 && (await D.locator('nav.tabbar.hidden').count()) === 1);
   const pgTiles = (await vis(D, '.quick button').allInnerTexts()).map((x) => x.trim()).join('|');
-  check('Nhóm PG: nút nhanh chỉ còn Báo cáo 8NTTT, Điểm danh, In phiếu TK', !/Kiểm quỹ|Bàn giao ca|Giao việc/.test(pgTiles) && /Báo cáo 8NTTT/.test(pgTiles) && /Điểm danh/.test(pgTiles) && /In phiếu/.test(pgTiles), pgTiles.replace(/\n/g, ' '));
+  check('Nhóm PG: nút nhanh không có Kiểm quỹ, Bàn giao ca, Giao việc; có 8NTTT, Điểm danh, In phiếu', !/Kiểm quỹ|Bàn giao ca|Giao việc/.test(pgTiles) && /8NTTT/.test(pgTiles) && /Điểm danh/.test(pgTiles) && /In phiếu/.test(pgTiles), pgTiles.replace(/\n/g, ' '));
   await vis(D, '.cell-title', 'Thay POSM Galaxy').first().click();
   await D.waitForTimeout(1000);
   check('PG mở việc được giao ngay ở Hôm nay, hoàn tất được', await has(D, 'Đánh dấu hoàn tất'));
@@ -743,10 +783,10 @@ async function main() {
   const rid2 = (await fsQuery('reports', 'areaName', 'Tivi'))[0];
   check('Máy chủ kiểm tra nghi vấn báo cáo (Cloud Function onReportWritten)', !!rid2 && 'suspect' in rid2.fields);
 
-  // Báo cáo 8NTTT: nút nhanh ở trang chủ (thanh tab dưới cùng là Khai thác)
+  // Báo cáo 8NTTT: nút nhanh "8NTTT" ở trang chủ (thanh tab dưới cùng là Khai thác)
   await tab(A, 'Tổng quan');
   check('Thanh tab: Tổng quan · Công việc · Khai thác · Thư viện · Nhân sự', (await A.locator('nav.tabbar button').allInnerTexts()).map((x) => x.split('\n')[0].trim()).join('|') === 'Tổng quan|Công việc|Khai thác|Thư viện|Nhân sự');
-  await vis(A, '.quick button', 'Báo cáo 8NTTT').first().click();
+  await vis(A, '.quick button', '8NTTT').first().click();
   await A.waitForTimeout(900);
   check('Quản lý thấy 2 báo cáo chờ chấm', await has(A, 'Chờ chấm 2'));
   await shot(A, 'admin-reports');
@@ -1212,12 +1252,8 @@ async function main() {
   const tomorrow = new Date(Date.now() + 7 * 3600000 + 86400000).toISOString().slice(0, 10);
   await sheet(C).locator('.field input[type="date"]').nth(1).fill(tomorrow);
   await sheet(C).locator('.field input[type="date"]').nth(0).fill(tomorrow);
-  // Hoa phụ trách khu vực 8NTTT: phải chọn người làm báo cáo thay mới gửi được
-  check('Người nghỉ đang phụ trách khu vực: bắt buộc chọn người báo cáo 8NTTT thay', (await sheet(C).getByText('Người làm báo cáo thay').count()) === 1 && (await sheet(C).locator('.sheet-head .glass-btn', { hasText: 'Gửi' }).isDisabled()));
-  await sheet(C).locator('.cell', { hasText: 'Người làm báo cáo thay' }).click();
-  await C.waitForTimeout(500);
-  await sheet(C).locator('.cell', { hasText: 'Lê Trường Sơn' }).first().click();
-  await C.waitForTimeout(600);
+  // Hoa phụ trách khu vực 8NTTT: ngày nghỉ hiển thị "Off Phép", không cần chọn người làm thay
+  check('Xin nghỉ: không cần chọn người báo cáo thay, gửi được ngay (Off Phép)', (await sheet(C).getByText('Người làm báo cáo thay').count()) === 0 && !(await sheet(C).locator('.sheet-head .glass-btn', { hasText: 'Gửi' }).isDisabled()) && (await has(C, 'Off Phép')));
   await sheetDone(C, 'Gửi');
   await sheet(C).locator('.glass-btn[aria-label="Đóng"]').click().catch(() => {});
   await A.waitForTimeout(1200);
@@ -1781,9 +1817,9 @@ async function main() {
       // Nhân viên in phiếu
       await tab(C, 'Hôm nay');
       await noBanner(C);
-      await vis(C, '.quick button', 'In phiếu TK').first().click();
+      await vis(C, '.quick button', 'In phiếu').first().click();
       await C.waitForTimeout(900);
-      check('Nhân viên mở In phiếu TK: máy in của kho sẵn sàng', await has(C, 'Sẵn sàng', 10000));
+      check('Nhân viên mở In phiếu: máy in của kho sẵn sàng', await has(C, 'Sẵn sàng', 10000));
       const EMAIL = 'khach.hang.e2e';
       const PASS = 'Mk@E2e#2024';
       await C.locator('#slip-email').fill(EMAIL);
@@ -1908,7 +1944,7 @@ async function main() {
     await page.locator('.launch').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
     check(`${k}: màn khởi động tự biến mất`, (await page.locator('.launch').count()) === 0);
   }
-  check('Dữ liệu tải xong sau khi mở lại', (await has(C, 'Báo cáo 8NTTT', 10000)) && (await has(A, 'Chờ bạn xử lý', 10000)));
+  check('Dữ liệu tải xong sau khi mở lại', (await has(C, '8NTTT', 10000)) && (await has(A, 'Chờ bạn xử lý', 10000)));
 
   sec('12. Mạng chập chờn khi lưu');
   // Mất mạng lúc bấm Lưu: app báo "Mạng chậm" sau vài giây, không quay mãi; có mạng lại bấm Lưu lần nữa thì không tạo phiếu trùng
@@ -1963,7 +1999,7 @@ async function main() {
   await C.unroute('**/google.firestore.v1.Firestore/Listen/**');
   // Lần mở sau (kết nối hỏi – đáp) vẫn chạy bình thường
   await C.reload();
-  check('Mở lại với kết nối hỏi – đáp: dữ liệu tải được', await has(C, 'Báo cáo 8NTTT', 12000));
+  check('Mở lại với kết nối hỏi – đáp: dữ liệu tải được', await has(C, '8NTTT', 12000));
   // Màn chờ có nút thoát khi treo quá lâu
   await C.route('**/google.firestore.v1.Firestore/Listen/**', (r) => r.abort());
   await C.route('**/v1/projects/**/documents/users/**', (r) => r.abort());
@@ -2026,7 +2062,7 @@ async function main() {
   await tab(D, 'Tổng quan');
   await D.waitForTimeout(1200);
   check('Tổng quan của người gửi: không nhắc tự chấm báo cáo của mình', await hasNot(D, 'Chấm báo cáo 8NTTT'));
-  await vis(D, '.quick button', 'Báo cáo 8NTTT').first().click();
+  await vis(D, '.quick button', '8NTTT').first().click();
   await D.waitForTimeout(900);
   check('Báo cáo của mình không tính vào "Chờ chấm"', await has(D, 'Chờ chấm 0'));
   await cell(D, 'Quầy phụ kiện E2E');
@@ -2138,6 +2174,75 @@ async function main() {
     await resume(3000);
     check('Đóng bảng rồi quay lại app: tự tải lại lên bản mới', await loaded);
     await U.context().close();
+  }
+
+  sec('18. Kiểm kê: sửa đợt kiểm kê đang mở');
+  {
+    const adminUid = (await fsQuery('users', 'email', 'admin.son@test.vn'))[0].name.split('/').pop();
+    const hoaUid = (await fsQuery('users', 'email', 'hoa@test.vn'))[0].name.split('/').pop();
+    const t0 = Date.now();
+    await fsPut('inventorySessions/e2e-kk1', {
+      id: 'e2e-kk1',
+      storeCode: '910',
+      title: 'Kiểm kê thử 07/12',
+      note: '',
+      startAt: t0,
+      dueAt: null,
+      templateId: null,
+      areas: [
+        { id: 'ia-dt', name: 'Điện thoại', ownerUids: [hoaUid] },
+        { id: 'ia-lt', name: 'Laptop', ownerUids: [] },
+      ],
+      status: 'open',
+      createdBy: adminUid,
+      createdByName: 'Admin',
+      createdAt: t0,
+      updatedAt: t0,
+    });
+    await fsPut('inventoryReports/e2e-kk1_ia-dt', {
+      id: 'e2e-kk1_ia-dt',
+      storeCode: '910',
+      sessionId: 'e2e-kk1',
+      areaId: 'ia-dt',
+      areaName: 'Điện thoại',
+      uid: hoaUid,
+      userName: 'Nguyễn Thị Hoa',
+      photos: [],
+      issuePhotos: [],
+      surplus: 0,
+      shortage: 0,
+      note: '',
+      attempt: 1,
+      submittedAt: t0,
+      updatedAt: t0,
+    });
+    const M = await login('Quản lý 910 (kiểm kê)', 'admin.son@test.vn', 'MT2 - AM - SƠN');
+    await M.locator('nav.tabbar').waitFor({ timeout: 10000 }).catch(() => {});
+    await vis(M, '.quick button', 'Kiểm kê').first().click();
+    await M.waitForTimeout(800);
+    const pencil = vis(M, '.glass-btn[aria-label="Sửa Kiểm kê thử 07/12"]');
+    check('Đợt đang mở có nút sửa ngay trên danh sách', (await pencil.count()) === 1);
+    await pencil.first().click();
+    await M.waitForTimeout(600);
+    const titleInput = M.locator('.sheet .field', { hasText: 'Tên đợt' }).locator('input');
+    check('Mở bảng "Sửa đợt kiểm kê" điền sẵn thông tin cũ', (await has(M, 'Sửa đợt kiểm kê')) && (await titleInput.inputValue()) === 'Kiểm kê thử 07/12');
+    await titleInput.fill('Kiểm kê thử (đã sửa)');
+    await M.locator('.sheet .cell', { hasText: 'Laptop' }).locator('button').first().click();
+    await M.locator('.sheet .cell', { hasText: 'Đặt hạn hoàn tất' }).first().click();
+    await M.locator('.sheet-head .glass-btn.prominent', { hasText: 'Lưu' }).click();
+    check('Lưu thay đổi đợt kiểm kê', await has(M, 'Đã lưu thay đổi đợt kiểm kê', 8000));
+    const doc = (await fsGet('inventorySessions/e2e-kk1')).fields;
+    const areas = doc.areas.arrayValue.values.map((v) => v.mapValue.fields.id.stringValue);
+    check(
+      'Máy chủ lưu tên mới, bỏ nhóm Laptop, đặt hạn; nhóm còn lại giữ nguyên mã',
+      doc.title.stringValue === 'Kiểm kê thử (đã sửa)' && areas.join(',') === 'ia-dt' && !!doc.dueAt.integerValue && doc.status.stringValue === 'open',
+      JSON.stringify({ title: doc.title.stringValue, areas, due: doc.dueAt }),
+    );
+    check('Báo cáo đã gửi của nhóm hàng còn lại vẫn được giữ', !!(await fsGet('inventoryReports/e2e-kk1_ia-dt')));
+    await vis(M, '.cell', 'Kiểm kê thử (đã sửa)').locator('button').first().click();
+    await M.waitForTimeout(800);
+    check('Trong đợt kiểm kê có nút Sửa ở trên cùng; báo cáo cũ vẫn hiện', (await vis(M, '.glass-btn[aria-label="Sửa đợt kiểm kê"]').count()) === 1 && (await vis(M, '.cell', 'Điện thoại').count()) === 1 && (await vis(M, '.cell', 'Laptop').count()) === 0);
+    await M.context().close();
   }
 
   await browser.close();

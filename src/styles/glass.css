@@ -3630,3 +3630,37 @@ html.vp-stuck:not(.kb-fit) .app {
 .st-act svg {
   flex: none;
 }
+
+/* Thẻ số liệu 2 cột: hai cột luôn bằng nhau; chữ dài (vd. "Còn 16 chưa xong") không kéo giãn cột ra ngoài màn hình.
+   Tên thẻ dài thì cắt "…", dòng mô tả xuống tối đa 2 dòng; thẻ cùng hàng cao bằng nhau. */
+.stat-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.stat-grid > .stat {
+  min-width: 0;
+  overflow: hidden;
+}
+.stat-grid > .stat > .stat-label {
+  display: block;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stat-grid > .stat > .stat-label > svg {
+  display: inline-block;
+  vertical-align: -3px;
+  margin-right: 6px;
+}
+.stat-grid > .stat > .row > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+.stat-grid > .stat .t-foot {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
