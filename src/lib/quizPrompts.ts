@@ -80,3 +80,9 @@ export const PROMPT_EXCEL = [
   '=== NỘI DUNG CTKM ===',
   '(dán CTKM vào đây)',
 ].join('\n');
+
+/** Hai prompt hiển thị trong app: tiêu đề, mô tả, nội dung và nhãn khi chép */
+export const AI_PROMPTS = [
+  { key: 'dan-de', title: 'Prompt 1: Xuất theo ô Dán đề', desc: 'Dùng với nút Dán đề', label: 'prompt Dán đề', text: PROMPT_DAN_DE },
+  { key: 'excel', title: 'Prompt 2: Xuất file Excel (CSV)', desc: 'Dùng với Nhập file Excel', label: 'prompt Excel', text: PROMPT_EXCEL },
+];

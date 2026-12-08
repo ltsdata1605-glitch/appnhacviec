@@ -4,7 +4,7 @@ import { useSession, useStoreData, useWatch, useDoc } from '../../state/session'
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI, SheetHead } from '../../ui/Overlay';
-import { Cell, Check, Group, Img, Pill, Section, Segmented, Switch, Loading } from '../../ui/controls';
+import { Cell, Check, Group, Img, Pill, Section, Segmented, SwipeRow, Switch, Loading } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { api } from '../../lib/backend';
 import { compressImageFile } from '../../lib/image';
@@ -13,7 +13,7 @@ import { saveFiles } from '../../lib/download';
 import { FileReadError, parseDelimited, readTableFile, XLSX_MIME } from '../../lib/xlsx';
 import { looksTabular, quizFileName, quizWorkbook, rowsToItems, type QuizFileResult } from '../../lib/quizFile';
 import { personGroup } from '../../lib/constants';
-import { AI_PROMPT_STEPS, PROMPT_DAN_DE, PROMPT_EXCEL } from '../../lib/quizPrompts';
+import { AI_PROMPT_STEPS, AI_PROMPTS } from '../../lib/quizPrompts';
 import { vnAt, vnDate, vnTime, now } from '../../lib/time';
 import { defaultSendAt, isPending, sendAtText, untilText } from '../../lib/schedule';
 import {
@@ -198,7 +198,13 @@ function QuizEditorForm({ existing, source, sourceItems, copy }: { existing: Qui
         return a;
       });
     }
-    if (v === 'del' && (await ui.confirm(`Xoá câu ${idx + 1}?`, undefined, 'Xoá', true))) setItems((xs) => xs.filter((_, k) => k !== idx));
+    if (v === 'del') await delItem(idx);
+  };
+
+  /** Xoá một câu sau khi xác nhận (dùng chung cho menu và vuốt xoá) */
+  const delItem = async (idx: number) => {
+    if (locked) return void ui.toast({ text: 'Đã có người làm bài: không sửa câu hỏi được', icon: 'lock' });
+    if (await ui.confirm(`Xoá câu ${idx + 1}?`, undefined, 'Xoá', true)) setItems((xs) => xs.filter((_, k) => k !== idx));
   };
 
   const addParsed = (add: QuizItem[], replace: boolean) => setItems((xs) => (replace ? add : [...xs, ...add].slice(0, QUIZ_LIMITS.questions)));
@@ -407,58 +413,60 @@ function QuizEditorForm({ existing, source, sourceItems, copy }: { existing: Qui
         {items.length ? (
           <div className="quiz-qlist">
             {items.map((it, i) => (
-              <button key={it.id} className={`quiz-qcard${problems[i] ? ' bad' : ''}`} onClick={() => editItem(i)} onContextMenu={(e) => (e.preventDefault(), itemMenu(i))}>
-                <div className="row gap8">
-                  <span className="quiz-qnum">{i + 1}</span>
-                  <Pill sm color="gray">
-                    {TYPE_LABEL[it.type]}
-                  </Pill>
-                  {it.points === 2 && (
-                    <Pill sm color="orange">
-                      x2
+              <SwipeRow key={it.id} actions={locked ? [] : [{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => delItem(i) }]}>
+                <button className={`quiz-qcard${problems[i] ? ' bad' : ''}`} onClick={() => editItem(i)} onContextMenu={(e) => (e.preventDefault(), itemMenu(i))}>
+                  <div className="row gap8">
+                    <span className="quiz-qnum">{i + 1}</span>
+                    <Pill sm color="gray">
+                      {TYPE_LABEL[it.type]}
                     </Pill>
+                    {it.points === 2 && (
+                      <Pill sm color="orange">
+                        x2
+                      </Pill>
+                    )}
+                    {it.image && <Icon name="photo" size={15} className="c2" />}
+                    <span className="grow" />
+                    <span
+                      className="glass-btn icon sm"
+                      role="button"
+                      aria-label={`Thao tác câu ${i + 1}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        itemMenu(i);
+                      }}
+                    >
+                      <Icon name="ellipsis" size={18} />
+                    </span>
+                  </div>
+                  <div className="quiz-qtext">{it.text || <span className="c3">(Chưa có nội dung)</span>}</div>
+                  {it.type === 'blank' ? (
+                    <div className="quiz-qkey">
+                      {(it.answers || []).map((a, k) => (
+                        <span key={k} className="quiz-key-chip ok">
+                          {(it.answers?.length || 0) > 1 ? `Ô ${k + 1}: ` : ''}
+                          {a.join(' / ') || '…'}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="quiz-qkey">
+                      {(it.options || []).map((o, k) => (
+                        <span key={o.id} className={`quiz-key-chip${it.correct?.includes(o.id) ? ' ok' : ''}`}>
+                          {it.type === 'truefalse' ? '' : `${LETTER[k]}. `}
+                          {o.text || '…'}
+                        </span>
+                      ))}
+                    </div>
                   )}
-                  {it.image && <Icon name="photo" size={15} className="c2" />}
-                  <span className="grow" />
-                  <span
-                    className="glass-btn icon sm"
-                    role="button"
-                    aria-label={`Thao tác câu ${i + 1}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      itemMenu(i);
-                    }}
-                  >
-                    <Icon name="ellipsis" size={18} />
-                  </span>
-                </div>
-                <div className="quiz-qtext">{it.text || <span className="c3">(Chưa có nội dung)</span>}</div>
-                {it.type === 'blank' ? (
-                  <div className="quiz-qkey">
-                    {(it.answers || []).map((a, k) => (
-                      <span key={k} className="quiz-key-chip ok">
-                        {(it.answers?.length || 0) > 1 ? `Ô ${k + 1}: ` : ''}
-                        {a.join(' / ') || '…'}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="quiz-qkey">
-                    {(it.options || []).map((o, k) => (
-                      <span key={o.id} className={`quiz-key-chip${it.correct?.includes(o.id) ? ' ok' : ''}`}>
-                        {it.type === 'truefalse' ? '' : `${LETTER[k]}. `}
-                        {o.text || '…'}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {problems[i] && (
-                  <div className="quiz-qbad">
-                    <Icon name="warning" size={14} />
-                    {problems[i]}
-                  </div>
-                )}
-              </button>
+                  {problems[i] && (
+                    <div className="quiz-qbad">
+                      <Icon name="warning" size={14} />
+                      {problems[i]}
+                    </div>
+                  )}
+                </button>
+              </SwipeRow>
             ))}
           </div>
         ) : (
@@ -877,14 +885,22 @@ function AiPromptSection() {
           ))}
         </div>
       </Group>
-      <div className="row gap8" style={{ marginTop: 10, flexWrap: 'wrap' }}>
-        <button className="btn sm tinted grow" onClick={() => copy('prompt Dán đề', PROMPT_DAN_DE)}>
-          Chép prompt Dán đề
-        </button>
-        <button className="btn sm tinted grow" onClick={() => copy('prompt Excel', PROMPT_EXCEL)}>
-          Chép prompt Excel (CSV)
-        </button>
-      </div>
+      {AI_PROMPTS.map((p) => (
+        <div key={p.key} className="quiz-ai-card">
+          <div className="row gap8">
+            <div className="grow" style={{ minWidth: 0 }}>
+              <div className="t-headline">{p.title}</div>
+              <div className="t-foot c2">{p.desc}</div>
+            </div>
+            <button className="btn sm tinted" onClick={() => copy(p.label, p.text)}>
+              Chép
+            </button>
+          </div>
+          <pre className="quiz-ai-text" aria-label={p.title}>
+            {p.text}
+          </pre>
+        </div>
+      ))}
     </Section>
   );
 }

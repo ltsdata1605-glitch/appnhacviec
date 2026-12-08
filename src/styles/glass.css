@@ -3719,6 +3719,12 @@ html.vp-stuck:not(.kb-fit) .app {
 .quiz-paste { font-family: var(--font); font-size: 15px; line-height: 21px; min-height: 220px; }
 .quiz-ai-steps { display: grid; gap: 8px; padding: 12px 0; }
 .quiz-ai-step { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 20px; }
+.quiz-ai-card { display: grid; gap: 10px; margin-top: 12px; padding: 12px 14px; border-radius: 18px; background: var(--bg-2); box-shadow: var(--shadow-card); }
+.quiz-ai-text { margin: 0; padding: 10px; max-height: 220px; overflow: auto; border-radius: 12px; background: rgba(120, 120, 128, 0.1); white-space: pre-wrap; word-break: break-word; font: 12.5px/17px ui-monospace, SFMono-Regular, Menlo, monospace; -webkit-user-select: text; user-select: text; }
+/* Thẻ vuốt xoá: khung ngoài giữ bo góc và bóng, thẻ bên trong không đổ bóng riêng (tránh bị cắt) */
+.quiz-qlist > .swipe, .quiz-cards > .swipe { border-radius: 18px; box-shadow: var(--shadow-card); }
+.quiz-qlist > .swipe .quiz-qcard, .quiz-cards > .swipe .quiz-mcard { box-shadow: none; }
+.quiz-qlist > .swipe .quiz-qcard.bad { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--red) 55%, transparent); }
 .quiz-cards { display: grid; gap: 10px; }
 .quiz-mcard { display: block; width: 100%; text-align: left; }
 .quiz-cell-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: #fff; background: linear-gradient(180deg, color-mix(in srgb, var(--pink) 80%, #fff), var(--pink)); flex: none; }

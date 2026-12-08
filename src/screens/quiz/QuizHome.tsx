@@ -5,7 +5,7 @@ import { useDoc, useSession, useStoreData, useWatch } from '../../state/session'
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Avatar, Cell, Empty, Group, Loading, Pill, Ring, Section, Segmented } from '../../ui/controls';
+import { Avatar, Cell, Empty, Group, Loading, Pill, Ring, Section, Segmented, SwipeRow } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { dm, vnTime, now } from '../../lib/time';
 import { personGroup } from '../../lib/constants';
@@ -61,8 +61,19 @@ export function QuizHomeScreen() {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
+  const ui = useUI();
   const uid = s.auth?.uid || '';
   const [tab, setTab] = useState<'open' | 'draft' | 'closed'>('open');
+  /** Vuốt xoá nhanh một bài test (quản lý): xác nhận trước khi xoá */
+  const removeQuiz = async (q: Quiz) => {
+    if (!(await ui.confirm('Xoá bài test?', 'Xoá cả câu hỏi và kết quả của mọi người. Không khôi phục được.', 'Xoá', true))) return;
+    try {
+      await deleteQuiz(q);
+      ui.toast({ text: 'Đã xoá bài test', icon: 'trash' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa xoá được', message: saveErrorText(e) });
+    }
+  };
   const resultOf = (q: Quiz) => d.quizResults.find((r) => r.quizId === q.id && r.uid === uid);
   const mine = d.quizzes.filter((q) => q.status !== 'draft' && q.assignees.includes(uid));
 
@@ -142,7 +153,9 @@ export function QuizHomeScreen() {
         <Section>
           <div className="quiz-cards">
             {list.map((q) => (
-              <ManagerQuizCard key={q.id} q={q} onOpen={() => nav.push(q.status === 'draft' ? <QuizEditorScreen id={q.id} /> : <QuizDetailScreen id={q.id} />)} />
+              <SwipeRow key={q.id} actions={[{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => removeQuiz(q) }]}>
+                <ManagerQuizCard q={q} onOpen={() => nav.push(q.status === 'draft' ? <QuizEditorScreen id={q.id} /> : <QuizDetailScreen id={q.id} />)} />
+              </SwipeRow>
             ))}
           </div>
         </Section>
