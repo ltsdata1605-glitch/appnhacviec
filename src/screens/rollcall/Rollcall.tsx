@@ -6,7 +6,7 @@ import { useDoc, useSession, useStoreData, useWatch } from '../../state/session'
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI, SheetHead } from '../../ui/Overlay';
-import { Avatar, Cell, Check, Empty, Group, Img, Loading, Pill, Ring, SearchBar, Section, Segmented, SkeletonList, Switch } from '../../ui/controls';
+import { Avatar, Cell, Check, ClearInput, Empty, Group, Img, Loading, Pill, Ring, SearchBar, Section, Segmented, SkeletonList, Switch } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { MentionInput, MentionText } from '../../ui/Mention';
 import { api } from '../../lib/backend';
@@ -699,6 +699,36 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
   );
 }
 
+/** Sửa tên hiển thị và đường link của một liên kết đính kèm */
+function LinkEditSheet({ media, close, onSave }: { media: Media; close: () => void; onSave: (v: { url: string; name?: string }) => void }) {
+  const [name, setName] = useState(media.name || '');
+  const [url, setUrl] = useState(media.url);
+  const u = url.trim();
+  const done = () => {
+    onSave({ url: /^https?:\/\//i.test(u) ? u : `https://${u}`, name: name.trim() || undefined });
+    close();
+  };
+  return (
+    <>
+      <SheetHead title="Sửa liên kết" onCancel={close} onDone={done} doneLabel="Lưu" doneDisabled={!u} />
+      <div className="sheet-body">
+        <Section footer="Tên hiển thị là chữ mọi người thấy khi mở điểm danh; để trống sẽ hiện đường link.">
+          <div className="group">
+            <div className="field">
+              <label>Tên hiển thị</label>
+              <ClearInput className="link-name-input" value={name} onChange={setName} placeholder="Ví dụ: Video hướng dẫn" onKeyDown={(e) => e.key === 'Enter' && u && done()} />
+            </div>
+            <div className="field">
+              <label>Liên kết</label>
+              <ClearInput className="link-url-input" value={url} onChange={setUrl} placeholder="https://" inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} onKeyDown={(e) => e.key === 'Enter' && u && done()} />
+            </div>
+          </div>
+        </Section>
+      </div>
+    </>
+  );
+}
+
 export function RollcallEditor({ close, rc }: { close: () => void; rc?: Rollcall }) {
   const s = useSession();
   const d = useStoreData();
@@ -786,6 +816,20 @@ export function RollcallEditor({ close, rc }: { close: () => void; rc?: Rollcall
     setMedia((m) => [...m, { type: 'link', url: u, name: name?.trim() || undefined }]);
   };
 
+  const editLink = (i: number) => {
+    const m = media[i];
+    if (!m) return;
+    ui.sheet((c) => <LinkEditSheet media={m} close={c} onSave={(v) => setMedia((x) => x.map((y, k) => (k === i ? { ...y, ...v } : y)))} />, { auto: true });
+  };
+
+  const removeMedia = async (i: number) => {
+    const m = media[i];
+    if (!m) return;
+    const what = m.type === 'image' ? 'ảnh' : m.type === 'video' ? 'video' : m.type === 'file' ? 'tệp' : 'liên kết';
+    if (!(await ui.confirm(`Xoá ${what} này?`, m.type === 'link' ? m.name || m.url : undefined, 'Xoá', true))) return;
+    setMedia((x) => x.filter((y) => y !== m));
+  };
+
   const save = async () => {
     setBusy(true);
     try {
@@ -839,19 +883,33 @@ export function RollcallEditor({ close, rc }: { close: () => void; rc?: Rollcall
           {media.length > 0 && (
             <div style={{ display: 'grid', gap: 8, marginBottom: 10 }}>
               {media.map((m, i) => (
-                <div key={i} className="link-card">
+                <div key={i} className="link-card rc-media">
                   {m.type === 'image' ? (
                     <div className="thumb" style={{ width: 40, height: 40, borderRadius: 10 }}>
                       <Img src={m.thumbUrl || m.url} />
                     </div>
                   ) : (
                     <span className={`cell-icon bg-${m.type === 'video' ? 'pink' : 'blue'}`} style={{ width: 40, height: 40, borderRadius: 10 }}>
-                      <Icon name={m.type === 'video' ? 'video' : 'link'} size={20} />
+                      <Icon name={m.type === 'video' ? 'video' : m.type === 'file' ? 'doc' : 'link'} size={20} />
                     </span>
                   )}
-                  <span className="grow t-sub ellipsis">{m.name || m.url}</span>
-                  <button className="c3" onClick={() => setMedia((x) => x.filter((_, k) => k !== i))} aria-label="Bỏ">
-                    <Icon name="minus" size={20} stroke={2.4} />
+                  {m.type === 'link' ? (
+                    <button type="button" className="rc-media-main" onClick={() => editLink(i)}>
+                      <span className="t-sub ellipsis">{m.name || m.url}</span>
+                      {!!m.name && <span className="t-foot c2 ellipsis">{m.url.replace(/^https?:\/\//, '')}</span>}
+                    </button>
+                  ) : (
+                    <span className="rc-media-main">
+                      <span className="t-sub ellipsis">{m.name || (m.type === 'video' ? 'Video' : m.type === 'image' ? 'Ảnh' : m.url)}</span>
+                    </span>
+                  )}
+                  {m.type === 'link' && (
+                    <button type="button" className="rc-media-btn" onClick={() => editLink(i)} aria-label="Sửa liên kết">
+                      <Icon name="pencil" size={18} />
+                    </button>
+                  )}
+                  <button type="button" className="rc-media-btn danger" onClick={() => removeMedia(i)} aria-label="Xoá">
+                    <Icon name="trash" size={18} />
                   </button>
                 </div>
               ))}

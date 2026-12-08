@@ -1477,25 +1477,32 @@ button.cell:active,
   padding-right: 40px;
 }
 /* Nút ⓧ xoá nhanh nội dung ô nhập (vùng chạm rộng 44 điểm) */
-.alert .alert-clear {
-  position: absolute;
-  top: 50%;
-  right: 10px;
+.alert .alert-clear,
+.input-clear {
+  position: relative;
+  flex: none;
   width: 22px;
   height: 22px;
-  margin-top: -11px;
   border-radius: 50%;
   display: grid;
   place-items: center;
   color: var(--bg-2);
   background: var(--label-3);
 }
-.alert .alert-clear::before {
+.alert .alert-clear {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  margin-top: -11px;
+}
+.alert .alert-clear::before,
+.input-clear::before {
   content: '';
   position: absolute;
   inset: -11px;
 }
-.alert .alert-clear:active {
+.alert .alert-clear:active,
+.input-clear:active {
   opacity: 0.6;
 }
 @keyframes alertIn {
@@ -2942,6 +2949,35 @@ html.kb-fit .scroll.fixed-body {
   box-shadow: var(--shadow-card);
   text-align: left;
   width: 100%;
+}
+/* Soạn điểm danh: từng ảnh, video, liên kết kèm nút Sửa / Xoá */
+.rc-media {
+  padding: 10px 8px 10px 12px;
+}
+.rc-media .rc-media-main {
+  flex: 1;
+  min-width: 0;
+  display: block;
+  text-align: left;
+}
+.rc-media .rc-media-main > span {
+  display: block;
+}
+.rc-media .rc-media-btn {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--tint);
+  background: var(--fill-4);
+}
+.rc-media .rc-media-btn.danger {
+  color: var(--red);
+}
+.rc-media .rc-media-btn:active {
+  opacity: 0.55;
 }
 .rc-item {
   align-items: flex-start !important;

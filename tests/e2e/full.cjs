@@ -1886,6 +1886,29 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   check('Thêm liên kết: ô Tên hiển thị trống sẵn, nút ⓧ xoá nhanh và giữ con trỏ trong ô', nameVal === '' && clearShown && cleared, JSON.stringify({ nameVal, clearShown, cleared }));
   await prompt(A, 'Bài Facebook cần chia sẻ', 'Xong');
   check('Liên kết hiện đúng tên hiển thị', await has(A, 'Bài Facebook cần chia sẻ'));
+  // Sửa / xoá liên kết đã thêm: nút bút chì mở bảng sửa tên + link (có ⓧ), nút thùng rác hỏi lại rồi xoá
+  await sheet(A).locator('.btn', { hasText: 'Liên kết' }).click();
+  await A.waitForTimeout(400);
+  await prompt(A, 'zalo.me/g/tam', 'Thêm');
+  await prompt(A, 'Link tạm sẽ xoá', 'Xong');
+  const mediaRows = () => A.locator('.sheet').first().locator('.rc-media');
+  check('Mỗi liên kết có nút Sửa và Xoá', (await mediaRows().count()) === 2 && (await mediaRows().nth(0).locator('.rc-media-btn[aria-label="Sửa liên kết"]').count()) === 1 && (await mediaRows().nth(0).locator('.rc-media-btn.danger').count()) === 1);
+  await mediaRows().nth(1).locator('.rc-media-btn.danger').click();
+  await A.waitForTimeout(400);
+  const delAsk = (await A.locator('.alert').innerText()).includes('Xoá liên kết này?');
+  await alertBtn(A, 'Xoá');
+  check('Xoá liên kết: hỏi lại rồi xoá đúng liên kết đó', delAsk && (await mediaRows().count()) === 1 && (await hasNot(A, 'Link tạm sẽ xoá', 300)) && (await has(A, 'Bài Facebook cần chia sẻ')));
+  await mediaRows().nth(0).locator('.rc-media-btn[aria-label="Sửa liên kết"]').click();
+  await A.waitForTimeout(700);
+  const lkSheet = sheet(A);
+  const edPre = { title: await lkSheet.locator('.sheet-title').innerText(), name: await lkSheet.locator('.link-name-input').inputValue(), url: await lkSheet.locator('.link-url-input').inputValue() };
+  await lkSheet.locator('.field', { has: A.locator('.link-name-input') }).locator('.input-clear').click();
+  const edCleared = (await lkSheet.locator('.link-name-input').inputValue()) === '' && (await A.evaluate(() => document.activeElement?.classList.contains('link-name-input')));
+  await lkSheet.locator('.link-name-input').fill('Bài FB tháng 12');
+  await lkSheet.locator('.link-url-input').fill('facebook.com/share/p/xyz');
+  await sheetDone(A, 'Lưu');
+  check('Sửa liên kết: điền sẵn tên + link, nút ⓧ xoá tên', edPre.title === 'Sửa liên kết' && edPre.name === 'Bài Facebook cần chia sẻ' && edPre.url === 'https://www.facebook.com/share/p/abc' && edCleared, JSON.stringify({ ...edPre, edCleared }));
+  check('Sửa liên kết: danh sách hiện tên và link mới', (await mediaRows().count()) === 1 && (await mediaRows().nth(0).innerText()).includes('Bài FB tháng 12') && (await mediaRows().nth(0).innerText()).includes('facebook.com/share/p/xyz') && (await hasNot(A, 'Bài Facebook cần chia sẻ', 300)));
   check('Mặc định "Tất cả" gồm cả quản lý (2 người)', await has(A, 'Tất cả mọi người (2)'));
   await sheet(A).locator('.cell', { hasText: 'Người phụ trách' }).click();
   await A.waitForTimeout(500);
@@ -1902,6 +1925,8 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   check('Quản lý tạo điểm danh 2 việc', await has(A, 'Thay POSM tháng 12'));
   const rcDoc = (await fsQuery('rollcalls', 'storeCode', '910')).find((x) => x.fields.title.stringValue === 'Thay POSM tháng 12');
   const rcId = rcDoc.name.split('/').pop();
+  const rcMedia = rcDoc.fields.media?.arrayValue?.values || [];
+  check('Lưu liên kết đã sửa (đã xoá link tạm)', rcMedia.length === 1 && rcMedia[0].mapValue.fields.name?.stringValue === 'Bài FB tháng 12' && rcMedia[0].mapValue.fields.url?.stringValue === 'https://facebook.com/share/p/xyz', JSON.stringify(rcMedia));
   check('Lưu người phụ trách và lịch nhắc lại', rcDoc.fields.owners?.arrayValue?.values?.[0]?.stringValue === hoaUid && Number(rcDoc.fields.repeatNextAt?.integerValue) > Date.now() + 25 * 60000);
   check('Người phụ trách nhận thông báo riêng', await has(C, 'Bạn phụ trách điểm danh', 10000));
   await C.waitForTimeout(800);
@@ -1910,6 +1935,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await vis(C, '.cell', 'Thay POSM tháng 12').first().click();
   await C.waitForTimeout(900);
   check('Trang điểm danh ghi người phụ trách', (await has(C, 'Phụ trách:')) && (await top(C).locator('.rc-owner').innerText()).includes('bạn'));
+  check('Nhân viên thấy liên kết với tên đã sửa', await has(C, 'Bài FB tháng 12'));
   check('Nhân viên cũng thấy tiến độ chung của cả kho', (await has(C, 'Tiến độ chung')) && (await has(C, 'Hoàn tất 0/2')));
   await top(C).locator('.rc-item').nth(0).click();
   await C.waitForTimeout(700);

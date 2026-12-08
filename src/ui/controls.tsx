@@ -1,7 +1,33 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Icon, type IconName } from './Icon';
 import { initials } from '../lib/text';
 import { resolveSrc } from '../lib/image';
+
+// ---------- Ô nhập có nút ⓧ xoá nhanh ----------
+/** Ô nhập kèm nút ⓧ khi có chữ: bấm là xoá sạch, con trỏ vẫn ở trong ô (bàn phím không bị đóng) */
+export function ClearInput({ value, onChange, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & { value: string; onChange: (v: string) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input ref={ref} {...rest} value={value} onChange={(e) => onChange(e.target.value)} />
+      {!!value && (
+        <button
+          type="button"
+          className="input-clear"
+          aria-label="Xoá nội dung"
+          onPointerDown={(e) => e.preventDefault()}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            onChange('');
+            ref.current?.focus();
+          }}
+        >
+          <Icon name="xmark" size={11} stroke={3.4} />
+        </button>
+      )}
+    </>
+  );
+}
 
 // ---------- Section / Group / Cell ----------
 export function Section({
