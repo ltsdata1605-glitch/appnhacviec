@@ -1874,6 +1874,18 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await sheet(A).locator('input[placeholder^="Tiêu đề"]').fill('Thay POSM tháng 12');
   await sheet(A).locator('input[placeholder="Việc 1"]').fill('Gỡ POSM cũ');
   await sheet(A).locator('input[placeholder="Việc 2"]').fill('Dán POSM mới và chụp ảnh');
+  // Thêm liên kết: ô "Tên hiển thị" để trống (không mang link sang), có nút ⓧ xoá nhanh
+  await sheet(A).locator('.btn', { hasText: 'Liên kết' }).click();
+  await A.waitForTimeout(400);
+  await prompt(A, 'https://www.facebook.com/share/p/abc', 'Thêm');
+  const nameVal = await A.locator('.alert-input').inputValue();
+  await A.locator('.alert-input').fill('Bài cần chia sẻ');
+  const clearShown = (await A.locator('.alert .alert-clear').count()) === 1;
+  await A.locator('.alert .alert-clear').click();
+  const cleared = (await A.locator('.alert-input').inputValue()) === '' && (await A.locator('.alert .alert-clear').count()) === 0 && (await A.evaluate(() => document.activeElement?.classList.contains('alert-input')));
+  check('Thêm liên kết: ô Tên hiển thị trống sẵn, nút ⓧ xoá nhanh và giữ con trỏ trong ô', nameVal === '' && clearShown && cleared, JSON.stringify({ nameVal, clearShown, cleared }));
+  await prompt(A, 'Bài Facebook cần chia sẻ', 'Xong');
+  check('Liên kết hiện đúng tên hiển thị', await has(A, 'Bài Facebook cần chia sẻ'));
   check('Mặc định "Tất cả" gồm cả quản lý (2 người)', await has(A, 'Tất cả mọi người (2)'));
   await sheet(A).locator('.cell', { hasText: 'Người phụ trách' }).click();
   await A.waitForTimeout(500);

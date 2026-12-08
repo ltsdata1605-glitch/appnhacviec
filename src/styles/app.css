@@ -1457,8 +1457,11 @@ button.cell:active,
   height: 48px;
   border-radius: 24px;
 }
-.alert .alert-input {
+.alert .alert-field {
+  position: relative;
   margin-top: 14px;
+}
+.alert .alert-input {
   width: 100%;
   height: 44px;
   border-radius: 12px;
@@ -1469,6 +1472,31 @@ button.cell:active,
   font-size: 16px;
   color: var(--label);
   outline: none;
+}
+.alert .alert-field.has-value .alert-input {
+  padding-right: 40px;
+}
+/* Nút ⓧ xoá nhanh nội dung ô nhập (vùng chạm rộng 44 điểm) */
+.alert .alert-clear {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  width: 22px;
+  height: 22px;
+  margin-top: -11px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--bg-2);
+  background: var(--label-3);
+}
+.alert .alert-clear::before {
+  content: '';
+  position: absolute;
+  inset: -11px;
+}
+.alert .alert-clear:active {
+  opacity: 0.6;
 }
 @keyframes alertIn {
   from {

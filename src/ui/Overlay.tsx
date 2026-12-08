@@ -44,6 +44,8 @@ const Ctx = createContext<UI | null>(null);
 
 interface AlertState extends AlertOpts {
   resolve: (v: string | null) => void;
+  /** Mỗi hộp thoại một số riêng: hai hộp nhập liền nhau không dùng chung ô nhập (không mang chữ cũ sang) */
+  seq?: number;
 }
 interface ActionState {
   items: ActionItem[];
@@ -58,9 +60,11 @@ interface SheetState {
 }
 
 let sheetSeq = 0;
+let alertSeq = 0;
 
 export function UIProvider({ children }: { children: ReactNode }) {
-  const [alertState, setAlert] = useState<AlertState | null>(null);
+  const [alertState, setAlertRaw] = useState<AlertState | null>(null);
+  const setAlert = useCallback((a: AlertState | null) => setAlertRaw(a && { ...a, seq: ++alertSeq }), []);
   const [actionState, setAction] = useState<ActionState | null>(null);
   const [toast, setToast] = useState<(ToastOpts & { id: number; out?: boolean }) | null>(null);
   const [sheets, setSheets] = useState<SheetState[]>([]);
@@ -189,13 +193,7 @@ export function UIProvider({ children }: { children: ReactNode }) {
                 <h3>{alertState.title}</h3>
                 {alertState.message && <p>{alertState.message}</p>}
                 {alertState.input && (
-                  <input
-                    ref={inputRef}
-                    className="alert-input"
-                    placeholder={alertState.input.placeholder}
-                    defaultValue={alertState.input.value}
-                    onKeyDown={(e) => e.key === 'Enter' && finishAlert('__ok')}
-                  />
+                  <PromptField key={alertState.seq} inputRef={inputRef} placeholder={alertState.input.placeholder} value={alertState.input.value} onEnter={() => finishAlert('__ok')} />
                 )}
                 <div className={`alert-actions${(alertState.actions?.length || 1) > 2 ? ' stacked' : ''}`}>
                   {(alertState.actions || [{ label: 'OK', style: 'primary', value: 'ok' }]).map((a) => (
@@ -227,6 +225,32 @@ export function UIProvider({ children }: { children: ReactNode }) {
         document.body,
       )}
     </Ctx.Provider>
+  );
+}
+
+/** Ô nhập trong hộp thoại, có nút ⓧ xoá nhanh nội dung */
+function PromptField({ inputRef, placeholder, value, onEnter }: { inputRef: React.RefObject<HTMLInputElement>; placeholder?: string; value?: string; onEnter: () => void }) {
+  const [v, setV] = useState(value || '');
+  return (
+    <div className={`alert-field${v ? ' has-value' : ''}`}>
+      <input ref={inputRef} className="alert-input" placeholder={placeholder} value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && onEnter()} />
+      {!!v && (
+        <button
+          type="button"
+          className="alert-clear"
+          aria-label="Xoá nội dung"
+          // Giữ bàn phím mở: không để ô nhập mất tiêu điểm khi chạm nút xoá
+          onPointerDown={(e) => e.preventDefault()}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            setV('');
+            inputRef.current?.focus();
+          }}
+        >
+          <Icon name="xmark" size={11} stroke={3.4} />
+        </button>
+      )}
+    </div>
   );
 }
 
