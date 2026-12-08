@@ -13,6 +13,7 @@ import { saveFiles } from '../../lib/download';
 import { FileReadError, parseDelimited, readTableFile, XLSX_MIME } from '../../lib/xlsx';
 import { looksTabular, quizFileName, quizWorkbook, rowsToItems, type QuizFileResult } from '../../lib/quizFile';
 import { personGroup } from '../../lib/constants';
+import { AI_PROMPT_STEPS, PROMPT_DAN_DE, PROMPT_EXCEL } from '../../lib/quizPrompts';
 import { vnAt, vnDate, vnTime, now } from '../../lib/time';
 import { defaultSendAt, isPending, sendAtText, untilText } from '../../lib/schedule';
 import {
@@ -849,6 +850,45 @@ function ParsedPreview({ items, problems, title }: { items: QuizItem[]; problems
   );
 }
 
+/** Hướng dẫn dùng AI và 2 nút chép prompt (Dán đề / Excel) */
+function AiPromptSection() {
+  const ui = useUI();
+  const copy = async (label: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      ui.toast({ text: `Đã chép ${label}. Dán vào ChatGPT, Gemini hoặc Claude`, icon: 'check', color: 'green' });
+    } catch {
+      ui.alert({ title: 'Chưa chép được', message: 'Trình duyệt chặn chép tự động. Hãy chọn và chép prompt bằng tay.' });
+    }
+  };
+  return (
+    <Section
+      small
+      title="Nhờ AI soạn câu hỏi"
+      footer="Prompt có sẵn yêu cầu AI xuất đúng định dạng của ô Dán đề hoặc file Excel mẫu. Luôn kiểm tra lại đáp án trước khi thêm câu."
+    >
+      <Group>
+        <div className="quiz-ai-steps">
+          {AI_PROMPT_STEPS.map((step, i) => (
+            <div key={step} className="quiz-ai-step">
+              <span className="quiz-qnum">{i + 1}</span>
+              <span>{step}</span>
+            </div>
+          ))}
+        </div>
+      </Group>
+      <div className="row gap8" style={{ marginTop: 10, flexWrap: 'wrap' }}>
+        <button className="btn sm tinted grow" onClick={() => copy('prompt Dán đề', PROMPT_DAN_DE)}>
+          Chép prompt Dán đề
+        </button>
+        <button className="btn sm tinted grow" onClick={() => copy('prompt Excel', PROMPT_EXCEL)}>
+          Chép prompt Excel (CSV)
+        </button>
+      </div>
+    </Section>
+  );
+}
+
 function PasteSheet({ close, onAdd, hasItems }: { close: () => void; onAdd: (items: QuizItem[], replace: boolean) => void; hasItems: boolean }) {
   const [text, setText] = useState('');
   // Chép các dòng từ Excel / Google Sheets (cột cách nhau dấu tab) cũng đọc được như file mẫu
@@ -859,6 +899,7 @@ function PasteSheet({ close, onAdd, hasItems }: { close: () => void; onAdd: (ite
     <>
       <SheetHead title="Dán đề" onCancel={close} onDone={() => add(parsed.items)} doneLabel={n ? `Thêm ${n} câu` : 'Thêm'} doneDisabled={!n} />
       <div className="sheet-body">
+        <AiPromptSection />
         <Section
           small
           footer="Mỗi câu bắt đầu bằng “Câu 1:” hoặc “1.”; phương án “A. B. C.”; đánh dấu * trước đáp án đúng (nhiều dấu * = câu chọn nhiều). Điền chỗ trống: dùng ___ và dòng “Đáp án: …”, nhiều ô cách nhau bởi |. Thêm (x2) để câu được gấp đôi điểm. Trên máy tính có thể chép các dòng trong file Excel mẫu rồi dán vào đây."

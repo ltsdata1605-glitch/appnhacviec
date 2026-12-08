@@ -3717,6 +3717,8 @@ html.vp-stuck:not(.kb-fit) .app {
 .quiz-opt-edit { gap: 10px; padding-left: 12px; }
 .quiz-opt-mark { flex: none; padding: 6px 2px; }
 .quiz-paste { font-family: var(--font); font-size: 15px; line-height: 21px; min-height: 220px; }
+.quiz-ai-steps { display: grid; gap: 8px; padding: 12px 0; }
+.quiz-ai-step { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 20px; }
 .quiz-cards { display: grid; gap: 10px; }
 .quiz-mcard { display: block; width: 100%; text-align: left; }
 .quiz-cell-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: #fff; background: linear-gradient(180deg, color-mix(in srgb, var(--pink) 80%, #fff), var(--pink)); flex: none; }
