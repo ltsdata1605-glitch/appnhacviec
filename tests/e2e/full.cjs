@@ -336,7 +336,12 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     check('Nhân viên nhận thông báo có bài test mới', notesA.some((n) => n.fields.title.stringValue === 'Bài test mới: CTKM Máy lạnh T12' && n.fields.link.stringValue === `quiz:${quizId}`));
 
     // Trả lời câu đang hiện theo nội dung câu hỏi (đề xáo trộn mỗi người một kiểu)
+    const qTitle = (P) => vis(P, '.navbar-title').first().innerText().catch(() => '');
+    let autoNext = 0;
+    // Khung app không được cuộn lệch (thanh tab ẩn nằm dưới đáy khung)
+    const appShift = (P) => P.evaluate(() => { const a = document.querySelector('.app'); return a ? a.scrollTop + a.scrollLeft : -1; });
     const answerCurrent = async (P, good) => {
+      P._qt = await qTitle(P);
       const text = await vis(P, '.quiz-q-text').first().innerText();
       if (/Giá máy lạnh/.test(text)) await vis(P, '.quiz-opt', good ? '8.490.000' : '7.990.000').first().click();
       else if (/được tặng quà/.test(text)) {
@@ -350,6 +355,14 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
       await P.waitForTimeout(200);
     };
     const nextOrReview = async (P) => {
+      // Câu chọn 1 đáp án tự sang câu tiếp sau khi chọn
+      await P.waitForTimeout(900);
+      const before = P._qt;
+      P._qt = null;
+      if (before && (await qTitle(P)) !== before) {
+        autoNext++;
+        return;
+      }
       const nx = vis(P, '.bottom-bar .btn', 'Câu tiếp');
       if (await nx.count()) await nx.first().click();
       else await vis(P, '.bottom-bar .btn', 'Xem lại và nộp').first().click();
@@ -363,12 +376,26 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await vis(QA, '.cell', 'CTKM Máy lạnh T12').first().click();
     await QA.waitForTimeout(600);
     check('Giới thiệu: số câu, thời gian, điểm đạt, nội dung CTKM', (await has(QA, '4 câu')) && (await has(QA, '15 phút')) && (await has(QA, 'Đạt từ 80%')) && (await has(QA, 'tặng ống đồng')));
+    await shot(QA, 'quiz-intro');
     await tap(QA, '.bottom-bar .btn', 'Bắt đầu làm bài');
+    check('Đếm ngược 3-2-1 trước khi vào bài (có âm báo)', (await has(QA, 'Sẵn sàng chưa nào?', 2000)) && (await vis(QA, '.quiz-count').count()) === 1 && (await QA.evaluate(() => window.__nvSoundLog || [])).includes('quiz-count-3'));
+    await shot(QA, 'quiz-countdown');
     check('Vào câu 1/4, có đồng hồ đếm ngược theo máy chủ', (await has(QA, 'Câu 1/4', 10000)) && /1[45]:\d\d/.test(await vis(QA, '.quiz-timer').first().innerText()));
+    await QA.waitForTimeout(700);
+    await shot(QA, 'quiz-q1');
     await answerCurrent(QA, true);
     await vis(QA, '.bottom-bar .btn[aria-label="Đánh dấu xem lại"]').first().click();
+    await QA.waitForTimeout(350);
+    await shot(QA, 'quiz-q1-answered');
     await nextOrReview(QA);
+    check('Gắn cờ thì không tự sang câu, bấm Câu tiếp sang câu 2', await has(QA, 'Câu 2/4', 3000));
     await answerCurrent(QA, true);
+    await QA.waitForTimeout(900);
+    // Câu 2 nếu là câu chọn 1 đáp án thì đã tự sang câu 3 → quay lại câu 2 rồi mới thoát
+    if ((await qTitle(QA)) !== 'Câu 2/4') {
+      autoNext++;
+      await tap(QA, '.bottom-bar .btn[aria-label="Câu trước"]');
+    }
     await QA.waitForTimeout(1500); // tự lưu nháp
     await tap(QA, '.glass-btn[aria-label="Tạm thoát"]');
     await alertBtn(QA, 'Thoát');
@@ -388,43 +415,60 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     });
     await nextOrReview(QA);
     await answerCurrent(QA, true);
+    await shot(QA, 'quiz-q3');
+    await QA.evaluate(() => document.querySelector('.app')?.scrollTo(0, 200));
+    check('Khung app không bị cuộn lệch (không hở khoảng trắng dưới đáy)', (await appShift(QA)) === 0);
     await nextOrReview(QA);
     await answerCurrent(QA, true);
+    check('Trả lời hết: hiện lời cổ vũ', await has(QA, 'Trả lời hết rồi', 2000));
+    await shot(QA, 'quiz-cheer');
     await nextOrReview(QA);
     check('Màn xem lại: 4/4 câu đã trả lời, có câu đánh dấu', (await has(QA, 'Xem lại trước khi nộp')) && (await has(QA, '4/4 câu đã trả lời'.replace('4/4', '4'))) && (await vis(QA, '.quiz-dot.done').count()) === 4 && (await vis(QA, '.quiz-dot.flag').count()) === 1);
     await shot(QA, 'quiz-review');
     await tap(QA, '.bottom-bar .btn', 'Nộp bài');
     await alertBtn(QA, 'Nộp bài');
-    check('Kết quả: Xuất sắc 100%', (await has(QA, 'Xuất sắc!', 12000)) && (await has(QA, '100%')) && (await has(QA, '5/5 điểm')));
+    check('Nộp bài: màn "Đang chấm bài"', await has(QA, 'Đang chấm bài', 3000));
+    await shot(QA, 'quiz-grading');
+    const tileText = async (P, label) => (await vis(P, '.quiz-stat-tile', label).first().innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check('Kết quả: Xuất sắc 100%, 4/4 câu đúng, 5/5 điểm, 3 sao', (await has(QA, 'Xuất sắc!', 12000)) && (await has(QA, '100%')) && (await tileText(QA, 'điểm')) === '5/5 điểm' && (await tileText(QA, 'câu đúng')) === '4/4 câu đúng' && (await vis(QA, '.quiz-result .quiz-star.on').count()) === 3);
     await QA.waitForTimeout(800);
     const fx = await QA.evaluate(() => ({ confetti: window.__nvConfetti || 0, sound: window.__nvSoundLog || [] }));
-    check('Hiệu ứng xuất sắc: pháo giấy, cúp vàng, âm thanh chiến thắng', fx.confetti > 0 && fx.sound.includes('quiz-excellent') && (await vis(QA, '.quiz-result.excellent').count()) === 1);
+    check('Hiệu ứng xuất sắc: pháo giấy, cúp vàng, âm thanh chiến thắng, tiếng chọn đáp án', fx.confetti > 0 && fx.sound.includes('quiz-excellent') && fx.sound.includes('quiz-tap') && (await vis(QA, '.quiz-result.excellent').count()) === 1);
+    await QA.waitForTimeout(1200);
     await shot(QA, 'quiz-excellent');
     const resA = await fsGet(`quizResults/${quizId}_${U.qa}`);
     check('Máy chủ chấm: 100%, 1 lượt, ghi 1 lần rời app', resA && resA.fields.bestPct.integerValue === '100' && resA.fields.attempts.integerValue === '1' && resA.fields.leftApp.integerValue === '1', JSON.stringify(resA?.fields?.leftApp));
     await tap(QA, '.bottom-bar .btn', 'Xong');
     check('Làm xong: hết mục "Bài test cần làm"', await hasNot(QA, 'Bài test cần làm'));
 
-    // ---- Nhân viên Bình: làm sai 3 câu → Chưa đạt, chưa thấy đáp án
+    // ---- Nhân viên Bình (giao diện tối): làm sai 3 câu → Chưa đạt, chưa thấy đáp án
     const QB = await login('NV Bình 940', 'binh940@test.vn', 'Lê Thị Bình');
+    await QB.emulateMedia({ colorScheme: 'dark' });
     await QB.waitForTimeout(1500);
     await vis(QB, '.quick button', 'Test CTKM').first().click();
     await QB.waitForTimeout(700);
     await vis(QB, '.cell', 'CTKM Máy lạnh T12').first().click();
     await QB.waitForTimeout(600);
+    await shot(QB, 'quiz-intro-dark');
     await tap(QB, '.bottom-bar .btn', 'Bắt đầu làm bài');
     await has(QB, 'Câu 1/4', 10000);
+    const autoBefore = autoNext;
     for (let i = 0; i < 4; i++) {
+      await QB.waitForTimeout(500);
       const text = await vis(QB, '.quiz-q-text').first().innerText();
       await answerCurrent(QB, /trả góp/.test(text));
+      await shot(QB, `quiz-q${i + 1}-dark`);
       await nextOrReview(QB);
     }
+    check('Chọn 1 đáp án lần đầu thì tự sang câu tiếp', autoNext > autoBefore, `${autoNext - autoBefore} lần`);
+    await shot(QB, 'quiz-review-dark');
     await tap(QB, '.bottom-bar .btn', 'Nộp bài');
     await alertBtn(QB, 'Nộp bài');
     check('Kết quả chưa đạt: lời động viên, rung nhẹ, âm báo nhẹ', (await has(QB, 'Chưa đạt rồi', 12000)) && (await has(QB, 'bạn làm được mà')) && (await vis(QB, '.quiz-result.fail').count()) === 1 && (await QB.evaluate(() => window.__nvSoundLog || [])).includes('quiz-fail'));
     check('Hiện các câu chưa đúng, chưa lộ đáp án khi bài test chưa kết thúc', (await has(QB, 'Câu chưa đúng (3)')) && (await has(QB, 'Đáp án đúng và giải thích sẽ hiện khi bài test kết thúc')) && (await hasNot(QB, '8.490.000', 300)));
     check('Còn lượt: có nút Làm lại (còn 1)', (await vis(QB, '.bottom-bar .btn', 'Làm lại (còn 1)').count()) === 1);
-    await shot(QB, 'quiz-fail');
+    await QB.waitForTimeout(1500);
+    await shot(QB, 'quiz-fail-dark');
     await tap(QB, '.bottom-bar .btn', 'Xong');
 
     // ---- Quản lý: thống kê, xếp hạng, từng câu, nhắc làm lại, chép báo cáo, kết thúc

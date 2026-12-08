@@ -191,3 +191,54 @@ export function playResultSound(kind: 'excellent' | 'pass' | 'fail') {
     /* thiết bị không hỗ trợ âm thanh */
   }
 }
+
+/** Tiếng "bóp" rất nhẹ khi chọn đáp án + rung nhẹ (Android) */
+export function playQuizTap() {
+  try {
+    navigator.vibrate?.(8);
+  } catch {
+    /* không hỗ trợ rung */
+  }
+  const s = getSoundSettings();
+  if (!s.enabled) return;
+  try {
+    const c = audio();
+    if (!c || !master) return;
+    if (c.state === 'suspended') c.resume().catch(() => {});
+    const t = c.currentTime + 0.01;
+    const o = c.createOscillator();
+    const env = c.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(520, t);
+    o.frequency.exponentialRampToValueAtTime(980, t + 0.07);
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(0.16, t + 0.006);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+    o.connect(env).connect(master);
+    o.start(t);
+    o.stop(t + 0.13);
+    (window as unknown as { __nvSoundLog?: string[] }).__nvSoundLog?.push('quiz-tap');
+  } catch {
+    /* thiết bị không hỗ trợ âm thanh */
+  }
+}
+
+/** Đếm ngược trước khi làm bài: 3-2-1 tiếng "tít", "Bắt đầu" tiếng cao hơn */
+export function playQuizCount(step: number) {
+  const s = getSoundSettings();
+  if (!s.enabled) return;
+  try {
+    const c = audio();
+    if (!c || !master) return;
+    if (c.state === 'suspended') c.resume().catch(() => {});
+    const t = c.currentTime + 0.01;
+    if (step > 0) bell(c, t, 880, 0.22, 0.4, 'triangle');
+    else {
+      bell(c, t, 1046.5, 0.3, 0.5, 'triangle');
+      bell(c, t + 0.09, 1568, 0.6, 0.5, 'triangle');
+    }
+    (window as unknown as { __nvSoundLog?: string[] }).__nvSoundLog?.push(`quiz-count-${step}`);
+  } catch {
+    /* thiết bị không hỗ trợ âm thanh */
+  }
+}

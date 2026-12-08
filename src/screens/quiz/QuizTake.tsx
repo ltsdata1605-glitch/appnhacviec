@@ -1,14 +1,15 @@
-// Làm bài test CTKM: giới thiệu → từng câu một (đồng hồ theo máy chủ, đánh dấu xem lại, tự lưu) → xem lại → nộp → kết quả có hiệu ứng.
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+// Làm bài test CTKM: giới thiệu → đếm ngược 3-2-1 → từng câu một (đồng hồ theo máy chủ, đánh dấu xem lại, tự lưu,
+// chọn 1 đáp án là tự sang câu) → xem lại → nộp → kết quả có hiệu ứng (sao, pháo giấy, âm thanh).
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useDoc, useSession, useStoreData, useWatch } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
 import { Empty, Group, Img, Loading, Pill, Ring, Section } from '../../ui/controls';
-import { Icon } from '../../ui/Icon';
+import { Icon, type IconName } from '../../ui/Icon';
 import { dm, vnTime } from '../../lib/time';
 import { confetti, reducedMotion } from '../../lib/confetti';
-import { playResultSound } from '../../lib/sound';
+import { playQuizCount, playQuizTap, playResultSound } from '../../lib/sound';
 import {
   canTake,
   fmtClock,
@@ -23,11 +24,31 @@ import {
   submitQuiz,
   type SubmitResult,
 } from '../../lib/quiz';
-import { gradeQuiz, splitItems, type QuizKeyEntry } from '../../../functions/src/quizGrade';
+import { gradeQuiz, splitItems, type QuizKeyEntry, type QuizQType } from '../../../functions/src/quizGrade';
 import type { Quiz, QuizAnswers, QuizAttempt, QuizItem, QuizQuestion, QuizResult } from '../../lib/types';
 
 const LETTER = 'ABCDEFGH';
 const BLANK_SPLIT = /_{3,}/;
+/** Màu riêng cho từng phương án A–H (đủ đậm để chữ trắng đọc rõ khi được chọn) */
+const OPT_COLORS = ['#2563eb', '#e11d48', '#ea580c', '#059669', '#7c3aed', '#0891b2', '#db2777', '#65a30d'];
+const TF_COLORS = ['#059669', '#e11d48'];
+/** Màu chủ đạo đổi theo từng câu cho đỡ nhàm */
+const Q_COLORS = ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#06b6d4', '#8b5cf6', '#f43f5e', '#3b82f6'];
+const KIND: Record<QuizQType, [IconName, string]> = {
+  single: ['target', 'Chọn 1 đáp án'],
+  multi: ['checklist', 'Chọn nhiều đáp án'],
+  truefalse: ['sparkles', 'Đúng hay sai?'],
+  blank: ['pencil', 'Điền vào chỗ trống'],
+};
+/** Chọn xong câu 1 đáp án thì chờ chừng này rồi tự sang câu tiếp */
+const AUTO_NEXT_MS = 650;
+
+const wait = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
+const vars = (v: Record<string, string | number>) => v as CSSProperties;
+/** Chờ một nhịp "đang chấm bài" cho có không khí (tắt khi người dùng giảm chuyển động) */
+const suspense = () => wait(reducedMotion() ? 0 : 900);
+/** 3 sao: xuất sắc · 2 sao: đạt · 1 sao: được nửa điểm đạt trở lên */
+const starsOf = (pct: number, passPct: number) => (isExcellent(pct) ? 3 : isPassed(pct, passPct) ? 2 : pct >= passPct / 2 ? 1 : 0);
 
 export interface QuizPreview {
   title: string;
@@ -59,13 +80,33 @@ function QuizTakeReal({ quizId }: { quizId: string }) {
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [outcome, setOutcome] = useState<SubmitResult | null>(null);
+  /** Đếm ngược trước lượt mới: 3, 2, 1, 0 = "Bắt đầu!" */
+  const [count, setCount] = useState<number | null>(null);
+  const alive = useRef(true);
   const attempt = useDoc<QuizAttempt>('quizAttempts', attemptId);
 
-  const begin = async () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const begin = async (fresh: boolean) => {
     if (busy) return;
     setBusy(true);
     try {
+      // Đếm ngược trước khi gọi máy chủ để không ăn vào thời gian làm bài
+      if (fresh && !reducedMotion()) {
+        for (const n of [3, 2, 1, 0]) {
+          if (!alive.current) return;
+          setCount(n);
+          playQuizCount(n);
+          if (n) await wait(700);
+        }
+      }
       const r = await startQuiz(quizId);
+      if (!alive.current) return;
       setSkew(r.serverNow - Date.now());
       if (r.finalized) {
         ui.toast({ text: 'Lượt trước đã hết giờ và được nộp tự động', icon: 'clock' });
@@ -76,9 +117,12 @@ function QuizTakeReal({ quizId }: { quizId: string }) {
         setAttemptId(r.attemptId);
       }
     } catch (e) {
-      ui.alert({ title: 'Chưa vào được bài test', message: quizErrorText(e) });
+      if (alive.current) ui.alert({ title: 'Chưa vào được bài test', message: quizErrorText(e) });
     } finally {
-      setBusy(false);
+      if (alive.current) {
+        setBusy(false);
+        setCount(null);
+      }
     }
   };
 
@@ -96,7 +140,7 @@ function QuizTakeReal({ quizId }: { quizId: string }) {
         onRetry={() => {
           setOutcome(null);
           setAttemptId(null);
-          void begin();
+          void begin(true);
         }}
         onClose={() => {
           setOutcome(null);
@@ -130,7 +174,8 @@ function QuizTakeReal({ quizId }: { quizId: string }) {
         onSubmit={async (answers) => {
           setSending(true);
           try {
-            setOutcome(await submitQuiz(attemptId, answers));
+            const [r] = await Promise.all([submitQuiz(attemptId, answers), suspense()]);
+            setOutcome(r);
           } finally {
             setSending(false);
           }
@@ -139,7 +184,39 @@ function QuizTakeReal({ quizId }: { quizId: string }) {
     );
   }
 
-  return <Intro quiz={quiz} result={result} busy={busy} onStart={begin} />;
+  return (
+    <>
+      <Intro quiz={quiz} result={result} busy={busy} onStart={() => begin(!result?.active || quizEnded(quiz))} />
+      {count !== null && <Countdown n={count} />}
+    </>
+  );
+}
+
+/** Màn đếm ngược 3-2-1 trước khi vào bài */
+function Countdown({ n }: { n: number }) {
+  return (
+    <div className="quiz-count" role="status" aria-live="assertive">
+      <div className="quiz-count-stage">
+        <div key={`r${n}`} className="quiz-count-ring" />
+        <div key={n} className={`quiz-count-n${n ? '' : ' go'}`}>
+          {n || 'Bắt đầu!'}
+        </div>
+      </div>
+      <div className="quiz-count-sub">{n ? 'Sẵn sàng chưa nào?' : 'Chúc bạn làm bài thật tốt!'}</div>
+    </div>
+  );
+}
+
+function Stars({ n, size = 30, animate }: { n: number; size?: number; animate?: boolean }) {
+  return (
+    <div className={`quiz-stars${animate ? ' anim' : ''}`} role="img" aria-label={`${n}/3 sao`}>
+      {[0, 1, 2].map((i) => (
+        <span key={i} className={`quiz-star${i < n ? ' on' : ''}`} style={vars({ '--i': i })}>
+          <Icon name="star" size={size} stroke={1.4} />
+        </span>
+      ))}
+    </div>
+  );
 }
 
 function Intro({ quiz, result, busy, onStart }: { quiz: Quiz; result?: QuizResult; busy: boolean; onStart: () => void }) {
@@ -152,21 +229,37 @@ function Intro({ quiz, result, busy, onStart }: { quiz: Quiz; result?: QuizResul
   const notYet = quiz.status === 'open' && !!quiz.openAt && Date.now() < quiz.openAt;
   const done = used > 0;
   const pass = isPassed(result?.bestPct, quiz.passPct);
-  const label = result?.active && !ended ? 'Làm tiếp' : done ? `Làm lại${left !== null ? ` (còn ${left} lượt)` : ''}` : 'Bắt đầu làm bài';
+  const resuming = !!result?.active && !ended;
+  const label = resuming ? 'Làm tiếp' : done ? `Làm lại${left !== null ? ` (còn ${left} lượt)` : ''}` : 'Bắt đầu làm bài';
   const viewImage = (src: string) =>
     ui.sheet((c) => (
       <div className="quiz-image-view" onClick={c}>
         <Img src={src} />
       </div>
     ));
+  const rules: [IconName, string, string][] = [
+    ['target', '#6366f1', 'Mỗi câu một màn hình. Chọn 1 đáp án là tự sang câu tiếp.'],
+    ['flag', '#ff9500', 'Chưa chắc thì gắn cờ, xem lại tất cả trước khi nộp.'],
+    quiz.timeLimitMin
+      ? ['clock', '#ec4899', `Có ${quiz.timeLimitMin} phút, tính theo máy chủ: thoát app thời gian vẫn chạy, hết giờ bài tự nộp.`]
+      : ['clock', '#ec4899', 'Không giới hạn thời gian. Thoát app giữa chừng vẫn vào làm tiếp được.'],
+    ['eye', '#06b6d4', 'Số lần rời khỏi app khi đang làm bài được ghi lại.'],
+  ];
   return (
     <Page
       title={quiz.title}
       large={false}
       footer={
         can ? (
-          <button className="btn block" disabled={busy} onClick={onStart}>
-            {busy ? <span className="spinner" /> : label}
+          <button className="btn block quiz-cta" disabled={busy} onClick={onStart}>
+            {busy ? (
+              <span className="spinner" />
+            ) : (
+              <>
+                <Icon name={done && !resuming ? 'repeat' : 'play'} size={18} stroke={2.4} />
+                {label}
+              </>
+            )}
           </button>
         ) : ended && done ? (
           <button className="btn block tinted" onClick={() => nav.push(<QuizReviewScreen quizId={quiz.id} />)}>
@@ -175,35 +268,42 @@ function Intro({ quiz, result, busy, onStart }: { quiz: Quiz; result?: QuizResul
         ) : undefined
       }
     >
-      <div className="quiz-hero">
-        <div className="quiz-hero-icon">
-          <Icon name={done && pass ? 'trophy' : 'quiz'} size={34} stroke={1.8} />
+      <div className="quiz-intro">
+        <div className="quiz-intro-deco" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+          <i />
+          <i />
+          <i />
         </div>
-        <div className="t-title2" style={{ marginTop: 10 }}>
-          {quiz.title}
+        <div className="quiz-intro-icon">
+          <Icon name={done && pass ? 'trophy' : 'quiz'} size={38} stroke={1.8} />
         </div>
+        <div className="quiz-intro-kicker">Test CTKM</div>
+        <div className="quiz-intro-title">{quiz.title}</div>
         <div className="quiz-facts">
           <span>
-            <Icon name="list" size={15} />
+            <Icon name="list" size={15} stroke={2.2} />
             {quiz.questionCount} câu
           </span>
           {!!quiz.timeLimitMin && (
             <span>
-              <Icon name="clock" size={15} />
+              <Icon name="clock" size={15} stroke={2.2} />
               {quiz.timeLimitMin} phút
             </span>
           )}
           <span>
-            <Icon name="star" size={15} />
+            <Icon name="star" size={15} stroke={2.2} />
             Đạt từ {quiz.passPct}%
           </span>
           <span>
-            <Icon name="repeat" size={15} />
+            <Icon name="repeat" size={15} stroke={2.2} />
             {quiz.attemptsAllowed ? `${quiz.attemptsAllowed} lượt` : 'Không giới hạn lượt'}
           </span>
         </div>
         {quiz.dueAt && (
-          <div className={`t-foot ${ended ? 'c-red' : 'c2'}`} style={{ marginTop: 8 }}>
+          <div className={`quiz-intro-due${ended ? ' ended' : ''}`}>
             {ended ? 'Đã kết thúc' : 'Hạn chót'} {vnTime(quiz.dueAt)} · {dm(quiz.dueAt)}
           </div>
         )}
@@ -211,7 +311,7 @@ function Intro({ quiz, result, busy, onStart }: { quiz: Quiz; result?: QuizResul
 
       {done && (
         <Section title="Kết quả của bạn" small>
-          <div className="card row gap12">
+          <div className="card row gap12 quiz-mine">
             <Ring value={result?.bestPct || 0} total={100} size={58} width={7} color={pass ? 'var(--green)' : 'var(--orange)'}>
               <b>{result?.bestPct ?? 0}%</b>
             </Ring>
@@ -221,13 +321,13 @@ function Intro({ quiz, result, busy, onStart }: { quiz: Quiz; result?: QuizResul
                 Điểm cao nhất · {used} lượt đã làm{result?.bestDurationMs ? ` · ${fmtSpent(result.bestDurationMs)}` : ''}
               </div>
             </div>
-            <Pill color={pass ? 'green' : 'orange'}>{pass ? 'Đạt' : 'Chưa đạt'}</Pill>
+            <Stars n={starsOf(result?.bestPct || 0, quiz.passPct)} size={18} />
           </div>
         </Section>
       )}
 
       {(quiz.promo || quiz.images?.length) && (
-        <Section title="Nội dung CTKM" small>
+        <Section title="Nội dung CTKM — đọc kỹ trước khi làm" small>
           <div className="card">
             {quiz.promo && <div className="quiz-promo">{quiz.promo}</div>}
             {!!quiz.images?.length && (
@@ -243,19 +343,32 @@ function Intro({ quiz, result, busy, onStart }: { quiz: Quiz; result?: QuizResul
         </Section>
       )}
 
-      <Section small>
-        <div className="t-foot c2" style={{ padding: '0 4px' }}>
-          {notYet
-            ? `Bài test mở lúc ${vnTime(quiz.openAt!)} · ${dm(quiz.openAt!)}.`
-            : ended
-              ? done
-                ? 'Bài test đã kết thúc. Bạn xem lại đáp án và giải thích từng câu ở nút bên dưới.'
-                : 'Bài test đã kết thúc, bạn chưa làm bài.'
-              : !can
-                ? 'Bạn đã dùng hết lượt làm bài.'
-                : `Mỗi câu một màn hình, làm xong bấm Nộp bài. ${quiz.timeLimitMin ? 'Đồng hồ tính theo máy chủ: thoát app thời gian vẫn chạy, hết giờ bài được nộp tự động.' : 'Thoát app giữa chừng vẫn làm tiếp được.'} Số lần rời khỏi app khi đang làm bài được ghi lại.`}
-        </div>
-      </Section>
+      {can ? (
+        <Section title="Cách làm bài" small>
+          <div className="card quiz-rules">
+            {rules.map(([icon, color, text]) => (
+              <div key={icon} className="quiz-rule">
+                <span className="quiz-rule-ic" style={vars({ '--rc': color })}>
+                  <Icon name={icon} size={17} stroke={2.2} />
+                </span>
+                <span>{text}</span>
+              </div>
+            ))}
+          </div>
+        </Section>
+      ) : (
+        <Section small>
+          <div className="t-foot c2" style={{ padding: '0 4px' }}>
+            {notYet
+              ? `Bài test mở lúc ${vnTime(quiz.openAt!)} · ${dm(quiz.openAt!)}.`
+              : ended
+                ? done
+                  ? 'Bài test đã kết thúc. Bạn xem lại đáp án và giải thích từng câu ở nút bên dưới.'
+                  : 'Bài test đã kết thúc, bạn chưa làm bài.'
+                : 'Bạn đã dùng hết lượt làm bài.'}
+          </div>
+        </Section>
+      )}
     </Page>
   );
 }
@@ -297,16 +410,24 @@ function Runner({
   const [flagged, setFlagged] = useState<string[]>(initial?.flagged || []);
   const [leftApp, setLeftApp] = useState(initial?.leftApp || 0);
   const [reviewing, setReviewing] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting, setSubmitting] = useState<false | 'manual' | 'auto'>(false);
   const [nowMs, setNowMs] = useState(() => Date.now() + skew);
+  /** Hướng chuyển câu để thẻ câu hỏi trượt vào đúng phía */
+  const [dir, setDir] = useState(1);
+  const [cheer, setCheer] = useState<{ text: string; n: number } | null>(null);
   const state = useRef<RunnerState>({ answers, cursor, flagged, leftApp });
   state.current = { answers, cursor, flagged, leftApp };
   const saveTimer = useRef(0);
+  const nextTimer = useRef(0);
   const submitted = useRef(false);
   const warned = useRef(false);
+  const cheered = useRef(new Set<string>());
+  const jumpRef = useRef<HTMLDivElement>(null);
   const total = questions.length;
   const q = questions[cursor];
   const remaining = deadlineAt ? deadlineAt - nowMs : null;
+  const doneCount = questions.filter((x) => answered(x, answers[x.id])).length;
+  const prevDone = useRef(doneCount);
 
   const flush = () => {
     window.clearTimeout(saveTimer.current);
@@ -316,6 +437,16 @@ function Runner({
   const scheduleSave = () => {
     window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(flush, 900);
+  };
+  const cancelNext = () => {
+    window.clearTimeout(nextTimer.current);
+    nextTimer.current = 0;
+  };
+  const go = (i: number) => {
+    cancelNext();
+    if (i < 0 || i >= total) return;
+    setDir(i >= state.current.cursor ? 1 : -1);
+    setCursor(i);
   };
   useEffect(() => {
     if (onSave) scheduleSave();
@@ -333,6 +464,7 @@ function Runner({
     document.addEventListener('visibilitychange', onVis);
     return () => {
       document.removeEventListener('visibilitychange', onVis);
+      window.clearTimeout(nextTimer.current);
       if (saveTimer.current) flush();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -344,11 +476,41 @@ function Runner({
     return () => window.clearInterval(t);
   }, [deadlineAt, skew]);
 
+  // Lời cổ vũ: xong một nửa, tới câu cuối, trả lời hết — mỗi lời một lần
+  const say = (key: string, text: string) => {
+    if (cheered.current.has(key)) return;
+    cheered.current.add(key);
+    setCheer({ text, n: Date.now() });
+  };
+  useEffect(() => {
+    const prev = prevDone.current;
+    prevDone.current = doneCount;
+    if (doneCount <= prev) return;
+    const half = Math.ceil(total / 2);
+    if (doneCount === total && total > 1) say('all', 'Trả lời hết rồi! Xem lại rồi nộp bài nhé 🎉');
+    else if (total >= 4 && prev < half && doneCount >= half) say('half', 'Xong một nửa rồi, cố lên! 💪');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doneCount]);
+  useEffect(() => {
+    if (total >= 3 && cursor === total - 1 && doneCount < total) say('last', 'Câu cuối rồi, về đích thôi! 🏁');
+    // Dải số câu: đưa câu đang làm vào giữa
+    const box = jumpRef.current;
+    const el = box?.querySelector<HTMLElement>('.quiz-mini.cur');
+    if (box && el && box.scrollWidth > box.clientWidth) box.scrollTo({ left: Math.max(0, el.offsetLeft - box.clientWidth / 2 + el.offsetWidth / 2), behavior: reducedMotion() ? 'auto' : 'smooth' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cursor, reviewing]);
+  useEffect(() => {
+    if (!cheer) return;
+    const t = window.setTimeout(() => setCheer(null), 2400);
+    return () => window.clearTimeout(t);
+  }, [cheer]);
+
   const doSubmit = async (auto = false) => {
     if (submitted.current) return;
     submitted.current = true;
+    cancelNext();
     window.clearTimeout(saveTimer.current);
-    setSubmitting(true);
+    setSubmitting(auto ? 'auto' : 'manual');
     try {
       await onSubmit(state.current.answers);
     } catch (e) {
@@ -368,12 +530,33 @@ function Runner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remaining]);
 
-  const setAnswer = (qid: string, v: string[]) => setAnswers((a) => ({ ...a, [qid]: v }));
-  const toggleFlag = () => setFlagged((f) => (f.includes(q.id) ? f.filter((x) => x !== q.id) : [...f, q.id]));
-  const unanswered = questions.filter((x) => !answered(x, answers[x.id])).length;
+  /** Trả lời câu đang hiện. `tap`: chạm chọn phương án (có tiếng, có thể tự sang câu) */
+  const answer = (v: string[], tap?: boolean) => {
+    const had = answered(q, answers[q.id]);
+    setAnswers((a) => ({ ...a, [q.id]: v }));
+    if (!tap) return;
+    playQuizTap();
+    cancelNext();
+    // Câu chọn 1 đáp án, lần đầu trả lời, chưa phải câu cuối → tự sang câu tiếp
+    if (!had && v.length && (q.type === 'single' || q.type === 'truefalse') && cursor < total - 1) {
+      const to = cursor + 1;
+      nextTimer.current = window.setTimeout(() => {
+        nextTimer.current = 0;
+        if (submitted.current) return;
+        setDir(1);
+        setCursor(to);
+      }, AUTO_NEXT_MS);
+    }
+  };
+  const toggleFlag = () => {
+    cancelNext();
+    setFlagged((f) => (f.includes(q.id) ? f.filter((x) => x !== q.id) : [...f, q.id]));
+  };
+  const unanswered = total - doneCount;
 
   const exit = async () => {
     if (submitting) return;
+    cancelNext();
     if (preview || (await ui.confirm('Tạm thoát bài làm?', deadlineAt ? 'Câu trả lời đã được lưu. Đồng hồ vẫn chạy, hết giờ bài được nộp tự động.' : 'Câu trả lời đã được lưu, vào lại để làm tiếp.', 'Thoát'))) {
       flush();
       onExit();
@@ -388,10 +571,32 @@ function Runner({
   const timer =
     showTimer && remaining !== null ? (
       <span className={`quiz-timer${remaining < 60_000 ? ' danger' : remaining < 3 * 60_000 ? ' warn' : ''}`} role="timer" aria-label="Thời gian còn lại">
-        <Icon name="clock" size={15} />
+        <Icon name="clock" size={15} stroke={2.2} />
         {fmtClock(remaining)}
       </span>
     ) : undefined;
+
+  const grading = submitting ? (
+    <div className="quiz-grading" role="status" aria-live="polite">
+      <div className="quiz-grading-icon">
+        <Icon name="quiz" size={42} stroke={1.8} />
+      </div>
+      <div className="quiz-grading-text">
+        {submitting === 'auto' ? 'Hết giờ! Đang nộp bài' : 'Đang chấm bài'}
+        <span className="quiz-dots" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+      </div>
+    </div>
+  ) : null;
+
+  const cheerEl = cheer && (
+    <div key={cheer.n} className="quiz-cheer" role="status">
+      {cheer.text}
+    </div>
+  );
 
   if (!q) return <Page title={title} large={false}><Empty icon="quiz" title="Bài test chưa có câu hỏi" /></Page>;
 
@@ -408,25 +613,44 @@ function Runner({
         }
         right={timer}
         footer={
-          <button className="btn block" disabled={submitting} onClick={confirmSubmit}>
-            {submitting ? <span className="spinner" /> : 'Nộp bài'}
+          <button className={`btn block quiz-go${unanswered ? '' : ' ready'}`} disabled={!!submitting} onClick={confirmSubmit}>
+            {submitting ? (
+              <span className="spinner" />
+            ) : (
+              <>
+                <Icon name="send" size={18} stroke={2.2} />
+                Nộp bài
+              </>
+            )}
           </button>
         }
       >
-        <Section small footer="Bấm vào số câu để quay lại sửa. Cờ cam là câu bạn đã đánh dấu xem lại.">
-          <div className="quiz-review-sum">
-            <span>
-              <b>{total - unanswered}</b>/{total} câu đã trả lời
-            </span>
-            {!!flagged.length && <span className="c-orange">{flagged.length} câu đánh dấu</span>}
+        <div className="quiz-stage" style={vars({ '--qc': unanswered ? '#ff9500' : '#10b981' })}>
+          <div className="quiz-review-hero">
+            <Ring value={doneCount} total={total} size={104} width={10} color={unanswered ? 'var(--orange)' : 'var(--green)'}>
+              <div className="quiz-review-n">
+                {doneCount}
+                <span>/{total}</span>
+              </div>
+            </Ring>
+            <div className="quiz-review-title">{unanswered ? `Còn ${unanswered} câu chưa trả lời` : 'Bạn đã trả lời hết! 🎉'}</div>
+            <div className="quiz-review-sum">
+              <span>
+                <b>{doneCount}</b>/{total} câu đã trả lời
+              </span>
+              {!!flagged.length && <span className="c-orange">· {flagged.length} câu đánh dấu</span>}
+            </div>
           </div>
+        </div>
+        <Section small footer="Bấm vào số câu để quay lại sửa. Chấm cam là câu bạn đã đánh dấu xem lại.">
           <div className="quiz-grid">
             {questions.map((x, i) => (
               <button
                 key={x.id}
                 className={`quiz-dot${answered(x, answers[x.id]) ? ' done' : ''}${flagged.includes(x.id) ? ' flag' : ''}`}
+                style={vars({ '--qc': Q_COLORS[i % Q_COLORS.length], '--d': `${Math.min(i, 24) * 25}ms` })}
                 onClick={() => {
-                  setCursor(i);
+                  go(i);
                   setReviewing(false);
                 }}
                 aria-label={`Câu ${i + 1}${answered(x, answers[x.id]) ? ', đã trả lời' : ', chưa trả lời'}${flagged.includes(x.id) ? ', đã đánh dấu' : ''}`}
@@ -436,10 +660,12 @@ function Runner({
             ))}
           </div>
         </Section>
+        {grading}
       </Page>
     );
 
   const last = cursor === total - 1;
+  const isFlagged = flagged.includes(q.id);
   return (
     <Page
       title={`Câu ${cursor + 1}/${total}`}
@@ -453,65 +679,86 @@ function Runner({
       right={timer}
       footer={
         <>
-          <button className={`btn gray quiz-nav quiz-flag${flagged.includes(q.id) ? ' on' : ''}`} onClick={toggleFlag} aria-label="Đánh dấu xem lại" aria-pressed={flagged.includes(q.id)}>
-            <Icon name="flag" size={18} />
+          <button className={`btn gray quiz-nav quiz-flag${isFlagged ? ' on' : ''}`} onClick={toggleFlag} aria-label="Đánh dấu xem lại" aria-pressed={isFlagged}>
+            <Icon name="flag" size={18} stroke={2.2} />
           </button>
-          <button className="btn gray quiz-nav" disabled={cursor === 0} onClick={() => setCursor((c) => c - 1)} aria-label="Câu trước">
-            <Icon name="chevronLeft" size={20} />
+          <button className="btn gray quiz-nav" disabled={cursor === 0} onClick={() => go(cursor - 1)} aria-label="Câu trước">
+            <Icon name="chevronLeft" size={20} stroke={2.4} />
           </button>
           {last ? (
-            <button className="btn block" onClick={() => (flush(), setReviewing(true))}>
+            <button className={`btn block quiz-go${unanswered ? '' : ' ready'}`} onClick={() => (cancelNext(), flush(), setReviewing(true))}>
               Xem lại và nộp
             </button>
           ) : (
-            <button className="btn block" onClick={() => setCursor((c) => c + 1)}>
+            <button className="btn block quiz-go" onClick={() => go(cursor + 1)}>
               Câu tiếp
-              <Icon name="chevronRight" size={18} />
+              <Icon name="chevronRight" size={18} stroke={2.4} />
             </button>
           )}
         </>
       }
     >
-      <div className="quiz-progress" aria-hidden="true">
-        <span style={{ width: `${((questions.filter((x) => answered(x, answers[x.id])).length || 0) / total) * 100}%` }} />
-      </div>
-      {preview && (
-        <div className="quiz-preview-note">
-          <Icon name="eye" size={14} />
-          Làm thử — không lưu kết quả
+      <div className="quiz-stage" style={vars({ '--qc': Q_COLORS[cursor % Q_COLORS.length] })}>
+        <div className="quiz-progress" role="progressbar" aria-label="Số câu đã trả lời" aria-valuemin={0} aria-valuemax={total} aria-valuenow={doneCount}>
+          <span style={{ width: `${(doneCount / total) * 100}%` }} />
         </div>
-      )}
-      <QuestionView key={q.id} q={q} index={cursor} value={answers[q.id] || []} onChange={(v) => setAnswer(q.id, v)} />
-      <div className="quiz-jump">
-        {questions.map((x, i) => (
-          <button
-            key={x.id}
-            className={`quiz-mini${i === cursor ? ' cur' : ''}${answered(x, answers[x.id]) ? ' done' : ''}${flagged.includes(x.id) ? ' flag' : ''}`}
-            onClick={() => setCursor(i)}
-            aria-label={`Đến câu ${i + 1}`}
-          />
-        ))}
+        {preview && (
+          <div className="quiz-preview-note">
+            <Icon name="eye" size={14} />
+            Làm thử — không lưu kết quả
+          </div>
+        )}
+        <QuestionView key={q.id} q={q} index={cursor} back={dir < 0} value={answers[q.id] || []} onChange={answer} />
+        <div className="quiz-jump" ref={jumpRef}>
+          <div className="quiz-jump-in">
+            {questions.map((x, i) => (
+              <button
+                key={x.id}
+                className={`quiz-mini${i === cursor ? ' cur' : ''}${answered(x, answers[x.id]) ? ' done' : ''}${flagged.includes(x.id) ? ' flag' : ''}`}
+                onClick={() => go(i)}
+                aria-label={`Đến câu ${i + 1}`}
+                aria-current={i === cursor ? 'step' : undefined}
+              >
+                {i + 1}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
+      {cheerEl}
+      {grading}
     </Page>
   );
 }
 
-function QuestionView({ q, index, value, onChange }: { q: QuizQuestion; index: number; value: string[]; onChange: (v: string[]) => void }) {
+function QuestionView({ q, index, back, value, onChange }: { q: QuizQuestion; index: number; back?: boolean; value: string[]; onChange: (v: string[], tap?: boolean) => void }) {
   const ui = useUI();
   const parts = q.type === 'blank' ? q.text.split(BLANK_SPLIT) : [];
   const inline = q.type === 'blank' && parts.length > 1;
   const nBlanks = Math.max(1, q.blanks || 1);
+  const tf = q.type === 'truefalse';
+  const [kindIcon, kindText] = KIND[q.type] || KIND.single;
   const setBlank = (k: number, v: string) => {
     const next = Array.from({ length: nBlanks }, (_, i) => value[i] || '');
     next[k] = v;
     onChange(next);
   };
   return (
-    <div className="quiz-q">
+    <div className={`quiz-q play${back ? ' back' : ''}`}>
       <div className="quiz-q-head">
-        <span>Câu {index + 1}</span>
-        {q.type === 'multi' && <Pill sm color="blue">Chọn nhiều đáp án</Pill>}
-        {q.points === 2 && <Pill sm color="orange">x2 điểm</Pill>}
+        <span className="quiz-q-num" aria-label={`Câu ${index + 1}`}>
+          {index + 1}
+        </span>
+        <span className="quiz-q-kind">
+          <Icon name={kindIcon} size={14} stroke={2.3} />
+          {kindText}
+        </span>
+        {q.points === 2 && (
+          <span className="quiz-q-bonus">
+            <Icon name="bolt" size={13} stroke={2.4} />
+            x2 điểm
+          </span>
+        )}
       </div>
       {q.image && (
         <button
@@ -535,7 +782,7 @@ function QuestionView({ q, index, value, onChange }: { q: QuizQuestion; index: n
               {p}
               {k < parts.length - 1 && (
                 <input
-                  className="quiz-blank"
+                  className={`quiz-blank${value[k]?.trim() ? ' filled' : ''}`}
                   value={value[k] || ''}
                   onChange={(e) => setBlank(k, e.target.value)}
                   aria-label={`Ô trống ${k + 1}`}
@@ -553,23 +800,24 @@ function QuestionView({ q, index, value, onChange }: { q: QuizQuestion; index: n
         <div className="quiz-q-text">{q.text}</div>
       )}
       {q.type === 'blank' && !inline && (
-        <input className="quiz-blank block" value={value[0] || ''} onChange={(e) => setBlank(0, e.target.value)} placeholder="Nhập câu trả lời" aria-label="Câu trả lời" autoComplete="off" maxLength={200} />
+        <input className={`quiz-blank block${value[0]?.trim() ? ' filled' : ''}`} value={value[0] || ''} onChange={(e) => setBlank(0, e.target.value)} placeholder="Nhập câu trả lời" aria-label="Câu trả lời" autoComplete="off" maxLength={200} />
       )}
       {q.type !== 'blank' && (
-        <div className="quiz-opts" role={q.type === 'multi' ? 'group' : 'radiogroup'}>
+        <div className={`quiz-opts play${tf ? ' tf' : ''}`} role={q.type === 'multi' ? 'group' : 'radiogroup'}>
           {(q.options || []).map((o, k) => {
             const on = value.includes(o.id);
             return (
               <button
                 key={o.id}
                 className={`quiz-opt${on ? ' on' : ''}${q.type === 'multi' ? ' multi' : ''}`}
+                style={vars({ '--oc': (tf ? TF_COLORS : OPT_COLORS)[k % OPT_COLORS.length], '--d': `${90 + k * 55}ms` })}
                 role={q.type === 'multi' ? 'checkbox' : 'radio'}
                 aria-checked={on}
-                onClick={() => onChange(q.type === 'multi' ? (on ? value.filter((x) => x !== o.id) : [...value, o.id]) : [o.id])}
+                onClick={() => onChange(q.type === 'multi' ? (on ? value.filter((x) => x !== o.id) : [...value, o.id]) : [o.id], true)}
               >
-                <span className="quiz-opt-key">{q.type === 'truefalse' ? (k === 0 ? 'Đ' : 'S') : LETTER[k]}</span>
+                <span className="quiz-opt-key">{tf ? <Icon name={k === 0 ? 'check' : 'xmark'} size={24} stroke={3} /> : LETTER[k]}</span>
                 <span className="quiz-opt-text">{o.text}</span>
-                <span className="quiz-opt-check">{on && <Icon name="check" size={16} stroke={3} />}</span>
+                {!tf && <span className="quiz-opt-check">{on && <Icon name="check" size={15} stroke={3.2} />}</span>}
               </button>
             );
           })}
@@ -580,6 +828,27 @@ function QuestionView({ q, index, value, onChange }: { q: QuizQuestion; index: n
 }
 
 // ---------------- Kết quả ----------------
+/** Số chạy từ 0 lên `target` trong `ms` mili giây */
+function useCountUp(target: number, ms: number, delay = 0) {
+  const [v, setV] = useState(ms ? 0 : target);
+  useEffect(() => {
+    if (!ms) {
+      setV(target);
+      return;
+    }
+    let raf = 0;
+    const t0 = performance.now() + delay;
+    const step = (now: number) => {
+      const k = Math.min(1, Math.max(0, (now - t0) / ms));
+      setV(Math.round(target * (1 - Math.pow(1 - k, 3))));
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target, ms, delay]);
+  return v;
+}
+
 function ResultView({
   title,
   passPct,
@@ -603,26 +872,30 @@ function ResultView({
   reveal?: Record<string, QuizKeyEntry>;
 }) {
   const nav = useNav();
+  const still = reducedMotion();
   const tier = outcome.excellent ? 'excellent' : outcome.passed ? 'pass' : 'fail';
   const wrong = questions.map((q, i) => ({ q, i })).filter(({ q }) => outcome.correct[q.id] === false);
+  const nQ = questions.length || Object.keys(outcome.correct).length;
+  const nRight = Object.values(outcome.correct).filter(Boolean).length;
+  const shownPct = useCountUp(outcome.pct, still ? 0 : 1100, 150);
   const fired = useRef(false);
   useEffect(() => {
     if (fired.current) return;
     fired.current = true;
     const t = window.setTimeout(() => {
       playResultSound(tier);
-      if (tier === 'excellent') confetti({ count: 200, duration: 3200 });
-      else if (tier === 'pass') confetti({ count: 70, duration: 2000 });
+      if (tier === 'excellent') confetti({ count: 220, duration: 3400 });
+      else if (tier === 'pass') confetti({ count: 80, duration: 2200 });
     }, 250);
     return () => window.clearTimeout(t);
   }, [tier]);
-  const color = tier === 'excellent' ? 'var(--yellow, #FFCC00)' : tier === 'pass' ? 'var(--green)' : 'var(--orange)';
+  const color = tier === 'excellent' ? '#ffb800' : tier === 'pass' ? 'var(--green)' : 'var(--orange)';
   const heading = tier === 'excellent' ? 'Xuất sắc!' : tier === 'pass' ? 'Chúc mừng, bạn đã đạt!' : 'Chưa đạt rồi';
   const sub =
     tier === 'excellent'
       ? 'Bạn nắm CTKM rất chắc. Tư vấn khách thật tự tin nhé!'
       : tier === 'pass'
-        ? 'Bạn đã nắm được nội dung CTKM.'
+        ? 'Bạn đã nắm được nội dung CTKM. Cố thêm chút nữa là xuất sắc!'
         : `Cần đạt từ ${passPct}%. Đọc lại nội dung CTKM rồi thử lại nhé — bạn làm được mà!`;
   return (
     <Page
@@ -640,31 +913,54 @@ function ResultView({
             Xong
           </button>
           {canRetry && !outcome.passed && (
-            <button className="btn block" onClick={onRetry}>
+            <button className="btn block quiz-go" onClick={onRetry}>
+              <Icon name="repeat" size={18} stroke={2.4} />
               Làm lại{outcome.attemptsLeft != null ? ` (còn ${outcome.attemptsLeft})` : ''}
             </button>
           )}
         </>
       }
     >
-      <div className={`quiz-result ${tier}${reducedMotion() ? ' still' : ''}`} data-tier={tier}>
+      <div className={`quiz-result ${tier}${still ? ' still' : ''}`} data-tier={tier}>
+        <div className="quiz-result-glow" aria-hidden="true" />
         <div className="quiz-result-badge">
-          {tier === 'excellent' ? <Icon name="trophy" size={46} stroke={1.8} /> : tier === 'pass' ? <Icon name="check" size={46} stroke={2.6} /> : <Icon name="retake" size={42} stroke={2.2} />}
+          {tier === 'excellent' ? <Icon name="trophy" size={48} stroke={1.8} /> : tier === 'pass' ? <Icon name="check" size={48} stroke={2.6} /> : <Icon name="retake" size={42} stroke={2.2} />}
         </div>
+        <Stars n={starsOf(outcome.pct, passPct)} size={34} animate={!still} />
         <div className="quiz-result-title">{heading}</div>
-        <div className="t-sub c2 center" style={{ maxWidth: 320 }}>
-          {sub}
-        </div>
-        <Ring value={outcome.pct} total={100} size={132} width={11} color={color}>
-          <div className="quiz-result-pct">{outcome.pct}%</div>
+        <div className="quiz-result-sub">{sub}</div>
+        <Ring value={outcome.pct} total={100} size={136} width={12} color={color}>
+          <div className="quiz-result-pct">{shownPct}%</div>
         </Ring>
-        <div className="quiz-result-meta">
-          <span>
-            <b>{fmtNum(outcome.score)}</b>/{outcome.total} điểm
-          </span>
-          {outcome.durationMs > 0 && <span>{fmtSpent(outcome.durationMs)}</span>}
-          {outcome.attempts > 1 && <span>Cao nhất {outcome.bestPct}%</span>}
+        <div className="quiz-result-tiles">
+          <div className="quiz-stat-tile" style={vars({ '--tc': 'var(--green)', '--i': 0 })}>
+            <Icon name="check" size={18} stroke={2.6} />
+            <div className="v">
+              {nRight}/{nQ}
+            </div>
+            <div className="l">câu đúng</div>
+          </div>
+          <div className="quiz-stat-tile" style={vars({ '--tc': '#ffb800', '--i': 1 })}>
+            <Icon name="star" size={18} stroke={2.2} />
+            <div className="v">
+              {fmtNum(outcome.score)}/{outcome.total}
+            </div>
+            <div className="l">điểm</div>
+          </div>
+          {outcome.durationMs > 0 && (
+            <div className="quiz-stat-tile" style={vars({ '--tc': '#6366f1', '--i': 2 })}>
+              <Icon name="clock" size={18} stroke={2.2} />
+              <div className="v">{fmtClock(outcome.durationMs)}</div>
+              <div className="l">thời gian</div>
+            </div>
+          )}
         </div>
+        {outcome.attempts > 1 && (
+          <div className="quiz-result-best">
+            <Icon name="trophy" size={14} stroke={2.2} />
+            Cao nhất {outcome.bestPct}% · lượt {outcome.attempts}
+          </div>
+        )}
         {outcome.auto && <div className="t-foot c-orange">Hết giờ — bài được nộp tự động</div>}
         <div className="t-foot c2">{title}</div>
       </div>
@@ -733,6 +1029,8 @@ function PreviewRun({ preview }: { preview: QuizPreview }) {
       onExit={() => nav.pop()}
       onSubmit={async (answers) => {
         const g = gradeQuiz(questions, key, answers);
+        const durationMs = Date.now() - startedAt;
+        await suspense();
         setOutcome({
           attemptId: 'preview',
           score: g.score,
@@ -745,7 +1043,7 @@ function PreviewRun({ preview }: { preview: QuizPreview }) {
           attempts: 1,
           attemptsLeft: null,
           auto: false,
-          durationMs: Date.now() - startedAt,
+          durationMs,
         });
       }}
     />

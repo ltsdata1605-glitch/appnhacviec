@@ -344,12 +344,16 @@ button:focus:not(:focus-visible) {
   inset: 0;
   background: var(--bg);
   overflow: hidden;
+  /* Khung app không bao giờ được cuộn: thanh tab lúc ẩn nằm dưới đáy khung, "hidden" vẫn cho trình duyệt
+     tự cuộn khung khi đưa một nút/ô nhập vào tầm nhìn → cả app bị đẩy lên, hở một khoảng trắng phía dưới */
+  overflow: clip;
 }
 
 .stack {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  overflow: clip;
 }
 
 .screen {
