@@ -8,12 +8,14 @@ import { AppIcon } from '../ui/AppIcon';
 import { matches } from '../lib/text';
 import { ROLE_LABEL, APP_NAME } from '../lib/constants';
 import { TASK_STATE_META, taskState, targetLabel, myDone, isActor, isScheduled, labelOf } from '../lib/tasks';
-import { dm, dueLabel, vnTime } from '../lib/time';
+import { dueLabel } from '../lib/time';
 import { api } from '../lib/backend';
 import { leftFor, todayBoard } from '../lib/reports';
 import { isInventoryPending, isInventoryToReview, sessionBoard } from '../lib/inventory';
 import { actorOf, completeTask, reopenTask } from '../lib/actions';
 import type { ReportKind, Task, UserProfile } from '../lib/types';
+import { isPending } from '../lib/schedule';
+import { SendBadge } from '../ui/Schedule';
 
 // Mở một mục trong app theo link ("task:…", "user:…"). Danh sách thông báo và các khung nổi khác được vẽ
 // bên ngoài bộ điều hướng của app, nên mặc định gọi qua bộ điều hướng đã đăng ký (không im lặng bỏ qua).
@@ -52,7 +54,7 @@ export function useInventoryBadge(): number {
     let mine = 0;
     let toReview = 0;
     for (const ses of d.inventorySessions) {
-      if (ses.status !== 'open') continue;
+      if (ses.status !== 'open' || isPending(ses.showAt)) continue;
       for (const row of sessionBoard(ses, d.inventoryReports)) {
         if (row.area.ownerUids.includes(me.uid) && isInventoryPending(row.report)) mine++;
         if (s.can('review') && isInventoryToReview(row.report)) toReview++;
@@ -282,11 +284,7 @@ export function TaskRow({ task, onOpen, showTarget = true }: { task: Task; onOpe
           </div>
         </div>
         <div className="row gap6 wrap" style={{ marginTop: 4 }}>
-          {isScheduled(task) && (
-            <span className="task-sched" title="Người nhận chưa thấy việc này">
-              Hẹn {vnTime(task.showAt!)} {dm(task.showAt!)}
-            </span>
-          )}
+          {isScheduled(task) && <SendBadge at={task.showAt} />}
           {labelOf(task) && <span className="task-label">{labelOf(task)}</span>}
           {task.dueAt && (
             <span className={`t-foot ${st === 'overdue' ? 'c-red semibold' : st === 'soon' ? 'c-orange semibold' : 'c2'}`}>

@@ -34,6 +34,7 @@ import { LinkCtx, setLinkHandler, useInventoryBadge, useReportsBadge } from './s
 import { NotificationCenter } from './screens/notify/Notifications';
 import { QuizHomeScreen, quizScreenFor } from './screens/quiz/QuizHome';
 import { quizzesToDo } from './lib/quiz';
+import { isPending } from './lib/schedule';
 
 type TabKey = 'home' | 'tasks' | 'sales' | 'library' | 'people';
 
@@ -161,7 +162,7 @@ function Main() {
     if (!me) return b;
     const mine = d.tasks.filter((t) => forMe(t, me, d.active) && isOpen(t, me.uid) && (!t.dueAt || vnDate(t.dueAt) <= vnDate()));
     b.tasks = mine.length + (manager ? d.tasks.filter((t) => t.status === 'pending_review').length : 0);
-    b.library = d.posts.filter((p) => p.requireAck && (!p.acks?.[me.uid] || p.acks[me.uid].v < p.version)).length;
+    b.library = d.posts.filter((p) => p.requireAck && !isPending(p.showAt) && (!p.acks?.[me.uid] || p.acks[me.uid].v < p.version)).length;
     // Trang chủ: điểm danh chưa làm + báo cáo 8NTTT, Thay giá & Kiểm kê cần làm
     b.home = myPendingRollcalls(d.rollcalls, me, d.rcMine).length + reportsBadge + priceBadge + invBadge + quizBadge || undefined;
     if (manager) b.people = d.pending.length + d.transfersIn.length + d.leaves.filter((l) => l.status === 'pending').length;

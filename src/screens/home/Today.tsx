@@ -22,6 +22,7 @@ import { RollcallDetailScreen } from '../rollcall/Rollcall';
 import { itemsOf, myPendingRollcalls } from '../../lib/rollcall';
 import { quizzesToDo } from '../../lib/quiz';
 import { QuizTakeScreen } from '../quiz/QuizTake';
+import { isPending } from '../../lib/schedule';
 
 /** Các việc của riêng tôi hôm nay — dùng cho Nhân viên, PG và mục "Của tôi" của Quản lý */
 function useMyDay() {
@@ -51,7 +52,7 @@ function useMyDay() {
   const myInvGroups = useMemo(
     () =>
       d.inventorySessions
-        .filter((ses) => ses.status === 'open')
+        .filter((ses) => ses.status === 'open' && !isPending(ses.showAt))
         .map((ses) => ({
           ses,
           rows: sessionBoard(ses, d.inventoryReports).filter((r) => r.area.ownerUids.includes(me.uid) || r.report?.uid === me.uid),
@@ -65,7 +66,7 @@ function useMyDay() {
   const mine = sortTasks(d.tasks.filter((t) => t.kind !== 'handover' && t.scope === 'personal' && t.assigneeUid === me.uid && isOpen(t, me.uid) && !hiddenFor(t, me.uid)));
   const group = sortTasks(d.tasks.filter((t) => t.kind !== 'handover' && t.scope !== 'personal' && forMe(t, me, d.active) && isOpen(t, me.uid) && (!t.dueAt || vnDate(t.dueAt) <= vnDate(now() + 2 * 86400000))));
   const doneToday = d.tasks.filter((t) => forMe(t, me, d.active) && !isOpen(t, me.uid) && ((t.completedAt && vnDate(t.completedAt) === today) || (t.completions?.[me.uid] && vnDate(t.completions[me.uid]) === today))).length;
-  const acks = d.posts.filter((p) => p.requireAck && (!p.acks?.[me.uid] || p.acks[me.uid].v < p.version) && visibleTo(p, me, false));
+  const acks = d.posts.filter((p) => p.requireAck && !isPending(p.showAt) && (!p.acks?.[me.uid] || p.acks[me.uid].v < p.version) && visibleTo(p, me, false));
   const areasLeft = myAreas.filter((a) => leftFor(a, me.uid)).length;
   const priceLeft = myPriceAreas.filter((a) => leftFor(a, me.uid)).length;
   const quizzes = quizzesToDo(d.quizzes, d.quizResults, me.uid).sort((a, b) => (a.dueAt || Infinity) - (b.dueAt || Infinity));

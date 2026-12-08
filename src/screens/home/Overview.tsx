@@ -28,6 +28,7 @@ import type { CashCount } from '../../lib/types';
 import { rollcallCount, rollcallDone, rollcallPeople } from '../../lib/rollcall';
 import { MyDaySections, useMyPendingCount } from './Today';
 import { QuizKpiCard } from '../quiz/QuizHome';
+import { isPending } from '../../lib/schedule';
 
 /** Quản lý chuyển giữa toàn kho và việc của riêng mình (báo cáo 8NTTT, việc được giao, điểm danh…) */
 function ViewSwitch({ view, setView }: { view: 'store' | 'mine'; setView: (v: 'store' | 'mine') => void }) {
@@ -85,10 +86,10 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
   const overdueTasks = sortTasks(d.tasks.filter((t) => isOpen(t) && taskState(t) === 'overdue'));
   const reviewTasks = d.tasks.filter((t) => t.status === 'pending_review');
   const openHandovers = sortTasks(d.tasks.filter((t) => t.kind === 'handover' && isOpen(t)));
-  const openRollcalls = d.rollcalls.filter((r) => !r.closed).map((r) => ({ r, ...rollcallCount(r, d.active, d.leaves) }));
+  const openRollcalls = d.rollcalls.filter((r) => !r.closed && !isPending(r.showAt)).map((r) => ({ r, ...rollcallCount(r, d.active, d.leaves) }));
 
   // Kiểm kê đang mở: KPI tiến độ, dư/thiếu, báo cáo chờ duyệt
-  const openInvSessions = d.inventorySessions.filter((x) => x.status === 'open');
+  const openInvSessions = d.inventorySessions.filter((x) => x.status === 'open' && !isPending(x.showAt));
   const invKpi = useMemo(() => aggregateInventoryKpi(openInvSessions, d.inventoryReports), [openInvSessions, d.inventoryReports]);
   const invToReview = useMemo(
     () => openInvSessions.flatMap((ses) => sessionBoard(ses, d.inventoryReports).filter((r) => isInventoryToReview(r.report))),
@@ -98,12 +99,12 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
   // Điểm danh: mỗi người phải xong mọi điểm danh đang mở của mình mới tính là xong
   const rcPeople = useMemo(() => {
     const need = new Map<string, boolean>(); // uid → đã xong hết
-    for (const r of d.rollcalls.filter((x) => !x.closed)) {
+    for (const r of d.rollcalls.filter((x) => !x.closed && !isPending(x.showAt))) {
       for (const m of rollcallPeople(r, d.active, d.leaves).targets) need.set(m.uid, (need.get(m.uid) ?? true) && rollcallDone(r, m.uid));
     }
     const total = need.size;
     const done = [...need.values()].filter(Boolean).length;
-    return { total, done, open: d.rollcalls.filter((x) => !x.closed).length };
+    return { total, done, open: d.rollcalls.filter((x) => !x.closed && !isPending(x.showAt)).length };
   }, [d.rollcalls, d.active, d.leaves]);
 
   // Kiểm quỹ hôm nay: bao nhiêu người đã kiểm, có thiếu tiền không

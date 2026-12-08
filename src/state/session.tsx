@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, type Where } from '../lib/backend';
 import { addDays, now, syncServerTime, vnDate } from '../lib/time';
+import { isPending, nextPendingAt } from '../lib/schedule';
 import type { AppNotification, Area, AuthUser, InventoryArea, InventoryReport, InventorySession, Leave, Permissions, Post, Quiz, QuizResult, Report, Rollcall, RollcallProgress, Store, Task, UserProfile } from '../lib/types';
 
 export interface Session {
@@ -322,8 +323,37 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
   const openResults = useWatch<QuizResult>('quizResults', code && s.isManager && openQuizIds.length ? [['storeCode', '==', code], ['quizId', 'in', openQuizIds]] : null, [openKey]);
   const myResults = useWatch<QuizResult>('quizResults', code && uid ? [['storeCode', '==', code], ['uid', '==', uid]] : null, [uid]);
 
+  // Hẹn giờ gửi: đến đúng giờ thì tính lại danh sách (mục hẹn tự hiện cho người nhận, không chờ máy chủ báo)
+  const [tick, setTick] = useState(0);
+  const nextAt = useMemo(
+    () =>
+      nextPendingAt([
+        ...rollcalls.data.map((x) => x.showAt),
+        ...invSessions.data.map((x) => x.showAt),
+        ...posts.data.map((x) => x.showAt),
+        ...(s.isManager ? allQuizzes.data : myQuizzes.data).map((x) => (x.status === 'open' ? x.openAt : null)),
+        ...(s.isManager ? allTasks.data : mergeById(sharedTasks.data, myTasks.data)).map((x) => x.showAt),
+      ]),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rollcalls.data, invSessions.data, posts.data, allQuizzes.data, myQuizzes.data, allTasks.data, sharedTasks.data, myTasks.data, s.isManager, tick],
+  );
+  useEffect(() => {
+    if (!nextAt) return;
+    // Hẹn xa thì chia nhỏ (tối đa 6 giờ một lần); mở lại app (iPhone ngủ, hẹn giờ bị trễ) thì xét lại ngay
+    const id = window.setTimeout(() => setTick((x) => x + 1), Math.min(Math.max(nextAt - now() + 300, 1000), 6 * 3600000));
+    const wake = () => document.visibilityState === 'visible' && nextAt <= now() && setTick((x) => x + 1);
+    document.addEventListener('visibilitychange', wake);
+    return () => {
+      clearTimeout(id);
+      document.removeEventListener('visibilitychange', wake);
+    };
+  }, [nextAt, tick]);
+
   const value = useMemo<StoreData>(() => {
     const list = members.data;
+    const t = now();
+    // Người nhận chưa thấy mục còn hẹn giờ gửi; người tạo (và người phụ trách điểm danh), quản lý vẫn thấy để theo dõi
+    const seen = <T extends { showAt?: number | null; createdBy?: string }>(x: T, extra = false) => s.isManager || extra || x.createdBy === uid || !isPending(x.showAt, t);
     const map = new Map(list.map((m) => [m.uid, m]));
     transfers.data.forEach((m) => map.set(m.uid, m));
     const tasks = s.isManager ? allTasks.data : mergeById(sharedTasks.data, myTasks.data, createdTasks.data);
@@ -336,14 +366,14 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
       leaves: leaves.data,
       tasks,
       reports: reviewer ? allReports.data : mergeById(myReports.data, sharedReports.data),
-      posts: posts.data,
-      rollcalls: rollcalls.data,
+      posts: posts.data.filter((p) => seen(p)),
+      rollcalls: rollcalls.data.filter((r) => seen(r, !!uid && !!r.owners?.includes(uid))),
       rcMine: Object.fromEntries(rcMine.data.map((p) => [p.rollcallId, p])),
       inventoryAreas: [...invAreas.data].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt),
-      inventorySessions: [...invSessions.data].sort((a, b) => b.createdAt - a.createdAt),
+      inventorySessions: invSessions.data.filter((x) => seen(x)).sort((a, b) => b.createdAt - a.createdAt),
       inventoryReports: invReports.data,
       notifications: notifications.data.sort((a, b) => b.createdAt - a.createdAt),
-      quizzes: [...(s.isManager ? allQuizzes.data : myQuizzes.data.filter((q) => q.status !== 'draft'))].sort((a, b) => (b.publishedAt || b.createdAt) - (a.publishedAt || a.createdAt)),
+      quizzes: [...(s.isManager ? allQuizzes.data : myQuizzes.data.filter((q) => q.status !== 'draft' && !isPending(q.openAt, t)))].sort((a, b) => (b.publishedAt || b.createdAt) - (a.publishedAt || a.createdAt)),
       quizResults: s.isManager ? mergeById(openResults.data, myResults.data) : myResults.data,
       // Đang tải lần đầu: hiện khung chờ thay cho "không có dữ liệu"
       loading:
@@ -356,7 +386,7 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
       byUid: (id) => (id ? map.get(id) : undefined),
       nameOf: (id) => (id ? map.get(id)?.fullName || 'Không rõ' : ''),
     };
-  }, [members, transfers, areas, leaves, allTasks, sharedTasks, myTasks, createdTasks, allReports, myReports, sharedReports, posts, rollcalls, rcMine, invAreas, invSessions, invReports, notifications, allQuizzes, myQuizzes, openResults, myResults, s.isManager, reviewer, code]);
+  }, [members, transfers, areas, leaves, allTasks, sharedTasks, myTasks, createdTasks, allReports, myReports, sharedReports, posts, rollcalls, rcMine, invAreas, invSessions, invReports, notifications, allQuizzes, myQuizzes, openResults, myResults, s.isManager, reviewer, code, uid, tick]);
 
   return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;
 }

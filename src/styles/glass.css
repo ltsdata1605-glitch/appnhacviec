@@ -3333,6 +3333,29 @@ body,
   background: color-mix(in srgb, var(--purple, #af52de) 12%, transparent);
 }
 
+/* Hẹn giờ gửi: nhãn trên thẻ (giờ gửi, còn bao lâu) */
+.send-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: -0.08px;
+  color: var(--purple-text, #8944ab);
+  background: color-mix(in srgb, var(--purple, #af52de) 13%, transparent);
+  max-width: 100%;
+}
+.send-badge svg {
+  flex: none;
+}
+.sched-notice b {
+  color: var(--purple-text, #8944ab);
+}
+
 /* Lượt giao việc cho nhiều người: vòng tiến độ thay cho ô tích */
 .batch-ring {
   --p: 0;

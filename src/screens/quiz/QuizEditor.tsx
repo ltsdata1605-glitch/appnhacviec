@@ -14,6 +14,7 @@ import { FileReadError, parseDelimited, readTableFile, XLSX_MIME } from '../../l
 import { looksTabular, quizFileName, quizWorkbook, rowsToItems, type QuizFileResult } from '../../lib/quizFile';
 import { personGroup } from '../../lib/constants';
 import { vnAt, vnDate, vnTime, now } from '../../lib/time';
+import { defaultSendAt, isPending, sendAtText, untilText } from '../../lib/schedule';
 import {
   audienceLabel,
   decodeItems,
@@ -121,9 +122,12 @@ function QuizEditorForm({ existing, source, sourceItems, copy }: { existing: Qui
   const [shuffleQ, setShuffleQ] = useState(base ? base.shuffleQuestions : true);
   const [shuffleO, setShuffleO] = useState(base ? base.shuffleOptions : true);
   const keepTimes = !!existing;
-  const [useOpenAt, setUseOpenAt] = useState(keepTimes && !!existing?.openAt && existing.openAt > now());
-  const [openDate, setOpenDate] = useState(keepTimes && existing?.openAt ? vnDate(existing.openAt) : vnDate());
-  const [openTime, setOpenTime] = useState(keepTimes && existing?.openAt ? vnTime(existing.openAt) : '08:00');
+  // Hẹn giờ gửi: người được giao chưa thấy bài test, đến giờ app báo và mở bài. Bài đã gửi thì không hẹn lại.
+  const sentAlready = existing?.status === 'open' && !isPending(existing.openAt);
+  const [useOpenAt, setUseOpenAt] = useState(keepTimes && isPending(existing?.openAt));
+  const firstSend = keepTimes && isPending(existing?.openAt) ? existing!.openAt! : defaultSendAt(null);
+  const [openDate, setOpenDate] = useState(vnDate(firstSend));
+  const [openTime, setOpenTime] = useState(vnTime(firstSend));
   const [useDue, setUseDue] = useState(keepTimes ? !!existing?.dueAt : true);
   const [dueDate, setDueDate] = useState(keepTimes && existing?.dueAt ? vnDate(existing.dueAt) : vnDate());
   const [dueTime, setDueTime] = useState(keepTimes && existing?.dueAt ? vnTime(existing.dueAt) : '21:00');
@@ -142,7 +146,7 @@ function QuizEditorForm({ existing, source, sourceItems, copy }: { existing: Qui
   const bad = problems.filter(Boolean).length;
   const openAt = useOpenAt && openDate ? vnAt(openDate, openTime || '08:00') : null;
   const dueAt = useDue && dueDate ? vnAt(dueDate, dueTime || '21:00') : null;
-  const timeProblem = dueAt && dueAt <= (openAt || now()) ? 'Hạn chót phải sau giờ mở bài' : null;
+  const timeProblem = openAt && openAt <= now() + 60000 ? 'Giờ gửi đã qua: chọn giờ muộn hơn bây giờ' : dueAt && dueAt <= (openAt || now()) ? (openAt ? 'Hạn chót phải sau giờ gửi' : 'Hạn chót phải sau lúc này') : null;
 
   const settings = (): QuizSettings => ({
     title,
@@ -275,14 +279,15 @@ function QuizEditorForm({ existing, source, sourceItems, copy }: { existing: Qui
       const keepOpen = existing?.status === 'open';
       const id = await saveQuiz({ storeCode: s.storeCode, settings: settings(), items, by: actor, existing, assignees: keepOpen ? assignees : undefined });
       if (publish) {
-        if (!(await ui.confirm(`Mở bài test cho ${assignees.length} người?`, 'Mọi người sẽ nhận thông báo và làm bài được ngay (hoặc đúng giờ hẹn mở).', 'Mở bài test'))) {
+        const later = openAt && openAt > now();
+        if (!(await ui.confirm(later ? `Hẹn gửi bài test cho ${assignees.length} người?` : `Mở bài test cho ${assignees.length} người?`, later ? `Mọi người chưa thấy bài test cho đến ${sendAtText(openAt)}. Đến giờ app gửi thông báo và mở bài.` : 'Mọi người nhận thông báo và làm bài được ngay.', later ? 'Hẹn gửi' : 'Mở bài test'))) {
           ui.toast({ text: 'Đã lưu nháp', icon: 'check', color: 'green' });
           nav.pop();
           return;
         }
         const fresh = { ...(existing || {}), ...settings(), id, storeCode: s.storeCode, questionCount: items.length } as unknown as Quiz;
         await publishQuiz(fresh, assignees, actor);
-        ui.toast({ text: `Đã mở bài test cho ${assignees.length} người`, icon: 'check', color: 'green' });
+        ui.toast({ text: later ? `Đã hẹn gửi lúc ${sendAtText(openAt)}` : `Đã mở bài test cho ${assignees.length} người`, icon: later ? 'send' : 'check', color: 'green' });
       } else ui.toast({ text: existing ? 'Đã lưu bài test' : 'Đã lưu nháp', icon: 'check', color: 'green' });
       nav.pop();
     } catch (e) {
@@ -310,7 +315,7 @@ function QuizEditorForm({ existing, source, sourceItems, copy }: { existing: Qui
               Lưu nháp
             </button>
             <button className="btn block" disabled={busy} onClick={() => save(true)}>
-              {busy ? <span className="spinner" /> : 'Mở bài test'}
+              {busy ? <span className="spinner" /> : openAt ? 'Hẹn gửi' : 'Mở bài test'}
             </button>
           </>
         ) : (
@@ -468,18 +473,52 @@ function QuizEditorForm({ existing, source, sourceItems, copy }: { existing: Qui
         </Group>
       </Section>
 
-      <Section title="Thời gian" small footer={timeProblem || 'Hết hạn bài test tự đóng, bài đang làm dở được nộp tự động. Nhắc người chưa làm trước hạn 2 giờ.'}>
+      <Section
+        title="Thời gian"
+        small
+        footer={
+          timeProblem ? (
+            <span className="c-red semibold send-problem">{timeProblem}</span>
+          ) : openAt ? (
+            <span className="send-hint">
+              Người được giao chưa thấy bài test cho đến <b>{sendAtText(openAt)}</b> ({untilText(openAt)}). Đến giờ app gửi thông báo và mở bài. Hết hạn bài test tự đóng.
+            </span>
+          ) : (
+            'Hết hạn bài test tự đóng, bài đang làm dở được nộp tự động. Nhắc người chưa làm trước hạn 2 giờ.'
+          )
+        }
+      >
         <Group>
-          <Cell title="Hẹn giờ mở bài" trailing={<Switch checked={useOpenAt} onChange={setUseOpenAt} label="Hẹn giờ mở bài" />} />
-          {useOpenAt && (
+          {!sentAlready && (
+            <Cell
+              icon="send"
+              iconColor="indigo"
+              title="Hẹn giờ gửi"
+              trailing={
+                <Switch
+                  checked={useOpenAt}
+                  onChange={(on) => {
+                    if (on && vnAt(openDate, openTime) <= now() + 60000) {
+                      const at = defaultSendAt(dueAt);
+                      setOpenDate(vnDate(at));
+                      setOpenTime(vnTime(at));
+                    }
+                    setUseOpenAt(on);
+                  }}
+                  label="Hẹn giờ gửi"
+                />
+              }
+            />
+          )}
+          {useOpenAt && !sentAlready && (
             <>
               <div className="field">
-                <label>Ngày mở</label>
-                <input type="date" value={openDate} onChange={(e) => e.target.value && setOpenDate(e.target.value)} />
+                <label>Ngày gửi</label>
+                <input type="date" className="send-date" value={openDate} min={vnDate()} onChange={(e) => e.target.value && setOpenDate(e.target.value)} />
               </div>
               <div className="field">
-                <label>Giờ mở</label>
-                <input type="time" value={openTime} onChange={(e) => e.target.value && setOpenTime(e.target.value)} />
+                <label>Giờ gửi</label>
+                <input type="time" className="send-time" value={openTime} onChange={(e) => e.target.value && setOpenTime(e.target.value)} />
               </div>
             </>
           )}

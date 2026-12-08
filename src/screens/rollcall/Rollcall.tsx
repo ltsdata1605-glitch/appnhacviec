@@ -11,7 +11,9 @@ import { Icon } from '../../ui/Icon';
 import { MentionInput, MentionText } from '../../ui/Mention';
 import { api } from '../../lib/backend';
 import { compressImageFile } from '../../lib/image';
-import { closeRollcall, confirmAllRollcall, deleteRollcall, nudgeRollcall, saveErrorText, saveRollcall, toggleRollcallItem } from '../../lib/actions';
+import { closeRollcall, confirmAllRollcall, deleteRollcall, nudgeRollcall, releaseRollcall, saveErrorText, saveRollcall, toggleRollcallItem } from '../../lib/actions';
+import { isPending, sendAtProblem, sendAtText } from '../../lib/schedule';
+import { ScheduledNotice, SendBadge, SendTimeSection } from '../../ui/Schedule';
 import {
   REPEAT_OPTIONS,
   doneAtOf,
@@ -157,6 +159,7 @@ function RollcallRow({ r, onClick }: { r: Rollcall; onClick: () => void }) {
   const overdue = !!r.dueAt && r.dueAt < now() && !r.closed && ((forMe && !meDone) || done < total);
   const owner = isOwner(r, me?.uid);
   const full = total > 0 && done >= total;
+  const pending = isPending(r.showAt);
   return (
     <Cell
       leading={
@@ -167,6 +170,12 @@ function RollcallRow({ r, onClick }: { r: Rollcall; onClick: () => void }) {
       sepInset={68}
       title={r.title}
       sub={
+        pending ? (
+          <span className="row gap6 wrap">
+            <SendBadge at={r.showAt} />
+            {r.dueAt && <span>Hạn {dueLabel(r.dueAt)}</span>}
+          </span>
+        ) : (
         <span className="row gap6 wrap">
           {r.dueAt && <span className={overdue ? 'c-red semibold' : ''}>{overdue ? 'Quá hạn · ' : 'Hạn '}{dueLabel(r.dueAt)}</span>}
           {forMe && <span className={meDone ? 'c-green' : 'semibold'}>· {meDone ? 'Bạn đã xong' : `Bạn ${mineItems}/${r.items.length} việc`}</span>}
@@ -174,6 +183,7 @@ function RollcallRow({ r, onClick }: { r: Rollcall; onClick: () => void }) {
             · {done}/{total} người xong
           </span>
         </span>
+        )
       }
       trailing={owner ? <Pill sm color="purple">Phụ trách</Pill> : undefined}
       chevron
@@ -208,7 +218,8 @@ export function RollcallDetailScreen({ id }: { id: string }) {
   const images = r.media.filter((m) => m.type === 'image');
   const videos = r.media.filter((m) => m.type === 'video');
   const links = r.media.filter((m) => m.type === 'link' || m.type === 'file');
-  const canTick = forMe && !r.closed;
+  const pending = isPending(r.showAt);
+  const canTick = forMe && !r.closed && !pending;
 
   const toggle = async (itemId: string) => {
     if (!canTick) return;
@@ -283,6 +294,14 @@ export function RollcallDetailScreen({ id }: { id: string }) {
     }
   };
 
+  // Còn hẹn giờ gửi: người điểm danh chưa xem được (mở từ link gửi sớm)
+  if (pending && !manage && !owner)
+    return (
+      <Page title="Điểm danh" large={false}>
+        <Empty icon="clock" title="Chưa đến giờ gửi" text={`Điểm danh này sẽ hiện lúc ${sendAtText(r.showAt!)}.`} />
+      </Page>
+    );
+
   return (
     <Page
       title={r.title}
@@ -325,7 +344,24 @@ export function RollcallDetailScreen({ id }: { id: string }) {
             Đã đóng {r.closedByName ? `bởi ${r.closedByName} ` : ''}lúc {vnTime(r.closedAt)} · {friendly(r.closedAt)}
           </div>
         ) : null}
-        {!r.closed && (
+        <ScheduledNotice
+          at={r.showAt}
+          who="Người điểm danh"
+          onSendNow={
+            manage
+              ? async () => {
+                  if (!(await ui.confirm('Gửi điểm danh ngay?', 'Mọi người thấy điểm danh và nhận thông báo liền.', 'Gửi ngay'))) return;
+                  try {
+                    await releaseRollcall(r, actor, d.active);
+                    ui.toast({ text: 'Đã gửi điểm danh', icon: 'send', color: 'green' });
+                  } catch (e) {
+                    ui.alert({ title: 'Chưa gửi được', message: saveErrorText(e) });
+                  }
+                }
+              : undefined
+          }
+        />
+        {!r.closed && !pending && (
           <button className="btn tinted block mt12 rc-share" onClick={shareLink}>
             <Icon name="link" size={18} stroke={2.2} />
             Gửi link điểm danh vào nhóm Zalo
@@ -437,6 +473,8 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
   const [filter, setFilter] = useState<PFilter>('todo');
   const [q, setQ] = useState('');
   const [, setNudgeTick] = useState(0);
+  // Còn hẹn giờ gửi: mọi người chưa thấy điểm danh nên chưa nhắc được
+  const held = isPending(r.showAt);
   const byUid = useMemo(() => new Map(progress.data.map((p) => [p.uid, p])), [progress.data]);
   const itemsOfUser = (uid: string) => itemsOf(r, uid, byUid.get(uid));
   const doneAtOfUser = (uid: string) => byUid.get(uid)?.doneAt || r.doneBy?.[uid] || r.progress?.[uid]?.doneAt || null;
@@ -490,7 +528,7 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
     const items = itemsOfUser(m.uid);
     const v = await ui.actions(
       [
-        ...(!at && !r.closed && filter !== 'leave' && m.uid !== actor.uid ? [{ label: `Nhắc ${m.fullName}`, value: 'nudge', icon: 'bell' as const }] : []),
+        ...(!at && !r.closed && !held && filter !== 'leave' && m.uid !== actor.uid ? [{ label: `Nhắc ${m.fullName}`, value: 'nudge', icon: 'bell' as const }] : []),
         { label: 'Xem việc đã xác nhận', value: 'items', icon: 'checklist' as const },
       ],
       `${m.fullName} · ${at ? `xong ${vnTime(at)}` : `${Object.keys(items).length}/${r.items.length} việc`}`,
@@ -553,7 +591,7 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
           </div>
           {!r.closed && (others.length > 0 || canClose) && (
             <div className="row gap8 mt12">
-              {others.length > 0 && (
+              {others.length > 0 && !held && (
                 <button className="btn sm grow" onClick={() => nudge(others, `${others.length} người`)}>
                   <Icon name="bell" size={16} stroke={2.2} />
                   Nhắc {others.length} người
@@ -664,7 +702,7 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
                   <div className="h small">
                     {g} · {people.length}
                   </div>
-                  {filter === 'todo' && !r.closed && canNudge.length > 0 && (
+                  {filter === 'todo' && !r.closed && !held && canNudge.length > 0 && (
                     <button className="action" onClick={() => nudge(canNudge, `${canNudge.length} người ${g}`)}>
                       Nhắc {canNudge.length}
                     </button>
@@ -747,11 +785,15 @@ export function RollcallEditor({ close, rc }: { close: () => void; rc?: Rollcall
   const [remind, setRemind] = useState<number | null>(rc?.remindBefore ?? 60);
   const [repeat, setRepeat] = useState<number | null>(rc?.repeatMinutes ?? null);
   const [owners, setOwners] = useState<string[]>(rc?.owners || []);
+  // Hẹn giờ gửi: chỉ chọn khi tạo mới hoặc điểm danh còn đang hẹn (đã gửi thì không thu hồi được)
+  const wasPending = isPending(rc?.showAt);
+  const [showAt, setShowAt] = useState<number | null>(wasPending ? rc!.showAt! : null);
   const [busy, setBusy] = useState(false);
   const [newId] = useState(() => api().newId());
   const [uploading, setUploading] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
-  const valid = title.trim().length >= 3 && items.some((i) => i.trim());
+  const dueMs = hasDue ? fromInputs(dueDate, dueTime) : null;
+  const valid = title.trim().length >= 3 && items.some((i) => i.trim()) && !sendAtProblem(showAt, dueMs);
 
   const pickAudience = async () => {
     const brands = [...new Set(d.active.filter((m) => m.role === 'pg' && m.brand).map((m) => m.brand!))];
@@ -844,6 +886,7 @@ export function RollcallEditor({ close, rc }: { close: () => void; rc?: Rollcall
           items: list,
           audience,
           dueAt: hasDue ? fromInputs(dueDate, dueTime) : null,
+          ...(!rc || wasPending ? { showAt } : {}),
           remindBefore: hasDue ? remind : null,
           repeatMinutes: repeat,
           owners,
@@ -854,7 +897,9 @@ export function RollcallEditor({ close, rc }: { close: () => void; rc?: Rollcall
         newId,
         rc?.owners || [],
       );
-      ui.toast({ text: rc ? 'Đã lưu' : 'Đã tạo điểm danh', icon: 'check', color: 'green' });
+      // Bỏ hẹn giờ của điểm danh đang hẹn: gửi ngay cho mọi người
+      if (rc && wasPending && !showAt) await releaseRollcall({ ...rc, title: title.trim(), body: body.trim(), audience, owners, dueAt: dueMs, items: rc.items }, actor, d.active);
+      ui.toast({ text: showAt ? `Đã hẹn gửi lúc ${sendAtText(showAt)}` : rc ? 'Đã lưu' : 'Đã tạo điểm danh', icon: showAt ? 'send' : 'check', color: 'green' });
       close();
     } catch (e) {
       ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });
@@ -869,7 +914,7 @@ export function RollcallEditor({ close, rc }: { close: () => void; rc?: Rollcall
 
   return (
     <>
-      <SheetHead title={rc ? 'Sửa điểm danh' : 'Điểm danh mới'} onCancel={close} onDone={save} doneLabel={rc ? 'Lưu' : 'Tạo'} doneDisabled={!valid || uploading > 0} busy={busy} />
+      <SheetHead title={rc ? 'Sửa điểm danh' : 'Điểm danh mới'} onCancel={close} onDone={save} doneLabel={rc ? 'Lưu' : showAt ? 'Hẹn gửi' : 'Tạo'} doneDisabled={!valid || uploading > 0} busy={busy} />
       <div className="sheet-body">
         <Section>
           <div className="group">
@@ -996,6 +1041,10 @@ export function RollcallEditor({ close, rc }: { close: () => void; rc?: Rollcall
             )}
           </div>
         </Section>
+
+        {(!rc || wasPending) && (
+          <SendTimeSection value={showAt} onChange={setShowAt} dueAt={dueMs} who="Người điểm danh" what="điểm danh này" offText={rc ? 'Tắt hẹn giờ rồi bấm Lưu: gửi ngay cho mọi người.' : undefined} />
+        )}
       </div>
     </>
   );

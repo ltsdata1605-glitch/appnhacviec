@@ -64,6 +64,14 @@ function inWindow(time: string, now = Date.now()): boolean {
   return m >= t && m < t + 5;
 }
 const dm = (date: string) => `${date.slice(8)}/${date.slice(5, 7)}`;
+const hhmmOf = (ms: number) => new Date(ms + VN).toISOString().slice(11, 16);
+/** Giống app: "hôm nay 22:30", "mai 08:00", "08:00 · 28/11" */
+function dueText(ms: number, now = Date.now()): string {
+  const d = vnDate(ms);
+  if (d === vnDate(now)) return `hôm nay ${hhmmOf(ms)}`;
+  if (d === addDays(vnDate(now), 1)) return `mai ${hhmmOf(ms)}`;
+  return `${hhmmOf(ms)} · ${dm(d)}`;
+}
 
 // ---------------- Kiểu dữ liệu tối thiểu ----------------
 interface Store {
@@ -480,6 +488,92 @@ async function announceScheduled(now: number) {
 }
 
 /**
+ * Hẹn giờ gửi điểm danh, đợt kiểm kê, bài thư viện: đến giờ thì báo người nhận (giống lúc tạo ngay) rồi bỏ mốc hẹn.
+ * Đã đóng / đã xoá thì chỉ bỏ mốc hẹn, không báo.
+ */
+async function announceScheduledOthers(now: number) {
+  const memberCache = new Map<string, User[]>();
+  const getMembers = async (code: string) => {
+    if (!memberCache.has(code)) memberCache.set(code, await members(code));
+    return memberCache.get(code)!;
+  };
+  const snippet = (t: string) => (t.length > 140 ? `${t.slice(0, 137)}…` : t);
+
+  // Điểm danh
+  const rcs = await db.collection('rollcalls').where('showAt', '<=', now).limit(200).get();
+  for (const doc of rcs.docs) {
+    const r = doc.data() as RollcallDoc;
+    try {
+      if (!r.closed) {
+        const list = await getMembers(r.storeCode);
+        const audience = list.filter((u) => inAudience(r.audience, u)).map((u) => u.uid);
+        const owners = (r.owners || []).filter((u) => u !== r.createdBy);
+        const due = r.dueAt ? ` · Hạn ${dueText(r.dueAt, now)}` : '';
+        const link = `rollcall:${doc.id}`;
+        await createNotes(audience.filter((u) => u !== r.createdBy && !owners.includes(u)), r.storeCode, { title: `Điểm danh mới · ${r.title}`, body: `${(r.items || []).length} việc cần xác nhận${due}`, link, level: 'high' });
+        for (const u of owners)
+          await createNotes([u], r.storeCode, {
+            title: `Bạn phụ trách điểm danh · ${r.title}`,
+            body: `Theo dõi, nhắc ${audience.length} người hoàn tất${due}${audience.includes(u) ? ' · Bạn cũng cần điểm danh' : ''}`,
+            link,
+            level: 'high',
+          });
+        const extra = (r.mentions || []).filter((u) => u !== r.createdBy && !audience.includes(u) && !(r.owners || []).includes(u));
+        if (extra.length) await createNotes(extra, r.storeCode, { title: `${r.createdByName || 'Quản lý'} đã nhắc đến bạn`, body: `Trong điểm danh “${r.title}”: “${snippet(r.body || '')}”`, link, level: 'high' });
+      }
+      await doc.ref.update({ showAt: null });
+    } catch (e) {
+      logger.error('announce rollcall', doc.id, e);
+    }
+  }
+
+  // Đợt kiểm kê
+  const sess = await db.collection('inventorySessions').where('showAt', '<=', now).limit(200).get();
+  for (const doc of sess.docs) {
+    const x = doc.data() as { storeCode: string; title: string; status: string; startAt?: number | null; dueAt?: number | null; areas?: { ownerUids?: string[] }[]; createdBy?: string; createdByName?: string };
+    try {
+      if (x.status === 'open') {
+        const areas = x.areas || [];
+        const targets = [...new Set(areas.flatMap((a) => a.ownerUids || []))].filter((u) => u && u !== x.createdBy);
+        const start = x.startAt ? ` · Bắt đầu ${dueText(x.startAt, now)}` : '';
+        const due = x.dueAt ? ` · Hạn ${dueText(x.dueAt, now)}` : '';
+        await createNotes(targets, x.storeCode, {
+          title: `Đợt kiểm kê mới · ${x.title}`,
+          body: `${x.createdByName || 'Quản lý'} vừa mở đợt kiểm kê (${areas.length} nhóm hàng)${start}${due}.`,
+          link: `inventory-session:${doc.id}`,
+          level: 'high',
+        });
+      }
+      await doc.ref.update({ showAt: null });
+    } catch (e) {
+      logger.error('announce inventory', doc.id, e);
+    }
+  }
+
+  // Bài thư viện
+  const posts = await db.collection('posts').where('showAt', '<=', now).limit(200).get();
+  for (const doc of posts.docs) {
+    const p = doc.data() as { storeCode: string; title: string; category?: string; requireAck?: boolean; audience?: { type: string; value?: string | null }; createdBy?: string };
+    try {
+      const a = p.audience || { type: 'all' };
+      const to = (await getMembers(p.storeCode))
+        .filter((u) => (a.type === 'brand' ? u.brand === a.value : a.type === 'role' ? u.role === a.value : true))
+        .map((u) => u.uid)
+        .filter((u) => u !== p.createdBy);
+      await createNotes(to, p.storeCode, {
+        title: p.requireAck ? 'Bài mới cần xác nhận' : 'Bài mới trong Thư viện',
+        body: p.title || '',
+        link: `post:${doc.id}`,
+        level: p.category === 'notice' ? 'high' : 'normal',
+      });
+      await doc.ref.update({ showAt: null });
+    } catch (e) {
+      logger.error('announce post', doc.id, e);
+    }
+  }
+}
+
+/**
  * Nhắc lại việc Khẩn / Ưu tiên cao mà người nhận CHƯA MỞ XEM:
  * - Khẩn: nhắc lại mỗi 5 phút, tối đa 3 lần
  * - Ưu tiên cao: nhắc lại 1 lần sau 15 phút
@@ -563,6 +657,11 @@ interface RollcallDoc {
   items: { id: string; text: string }[];
   audience: { type: string; value?: string | null; uids?: string[] };
   dueAt: number | null;
+  /** Hẹn giờ gửi: đến lúc này mới báo người điểm danh */
+  showAt?: number | null;
+  body?: string;
+  mentions?: string[];
+  createdByName?: string;
   remindBefore: number | null;
   /** Kiểu cũ: tiến độ chung trong điểm danh */
   progress?: Record<string, { doneAt?: number | null }>;
@@ -699,6 +798,7 @@ async function rollcallReminders(now: number) {
   for (const doc of snap.docs) {
     const r = doc.data() as RollcallDoc;
     if (r.closed || !r.dueAt) continue;
+    if (r.showAt && r.showAt > now) continue; // còn hẹn giờ gửi: chưa nhắc
     const rm = r.reminded || {};
     if (rm.before && rm.due) continue;
     const list = await members(r.storeCode);
@@ -744,6 +844,11 @@ async function rollcallRepeats(now: number) {
       continue;
     }
     const next = { repeatNextAt: now + every - 30000 };
+    // Điểm danh còn hẹn giờ gửi: chưa ai thấy, dời lần nhắc tới sau giờ gửi
+    if (r.showAt && r.showAt > now) {
+      await doc.ref.update({ repeatNextAt: r.showAt + every });
+      continue;
+    }
     const store = await getStore(r.storeCode);
     if (store && isQuiet(vnMinutes(now), store.quietStart || '22:00', store.quietEnd || '06:00')) {
       await doc.ref.update(next);
@@ -1105,6 +1210,7 @@ export const every5Minutes = onSchedule({ schedule: 'every 5 minutes', timeZone:
   await Promise.all([
     ensureStorageCors().catch((e) => logger.error('ensureStorageCors', e)),
     announceScheduled(now).catch((e) => logger.error('announceScheduled', e)),
+    announceScheduledOthers(now).catch((e) => logger.error('announceScheduledOthers', e)),
     taskReminders(now).catch((e) => logger.error('taskReminders', e)),
     unseenRealerts(now).catch((e) => logger.error('unseenRealerts', e)),
     rollcallReminders(now).catch((e) => logger.error('rollcallReminders', e)),

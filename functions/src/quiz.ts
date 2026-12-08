@@ -38,6 +38,7 @@ interface QuizDoc {
   passPct?: number;
   attemptsAllowed?: number;
   timeLimitMin?: number;
+  questionCount?: number;
   shuffleQuestions?: boolean;
   shuffleOptions?: boolean;
   openAt?: number | null;
@@ -378,7 +379,11 @@ export async function quizTick(now: number) {
       const published = q.publishedAt || 0;
       if (q.openAt && q.openAt > published && now >= q.openAt && !q.reminded?.open) {
         await d.ref.update({ 'reminded.open': true });
-        await notes(await activeAssignees(q), q.storeCode, { title: `Bài test đã mở: ${q.title}`, body: q.dueAt ? `Làm trước ${hhmm(q.dueAt)}.` : 'Vào làm bài ngay.', link, level: 'high' });
+        // Hẹn giờ gửi: đến giờ mới báo bài test mới (người được giao chưa thấy bài trước giờ này)
+        const bits = [`${q.questionCount || 0} câu`];
+        if (q.timeLimitMin) bits.push(`${q.timeLimitMin} phút`);
+        if (q.dueAt) bits.push(`hạn ${hhmm(q.dueAt)} ${new Date(q.dueAt + 7 * 3600_000).toISOString().slice(8, 10)}/${new Date(q.dueAt + 7 * 3600_000).toISOString().slice(5, 7)}`);
+        await notes(await activeAssignees(q), q.storeCode, { title: `Bài test mới: ${q.title}`, body: bits.join(' · '), link, level: 'high' });
       }
       const started = Math.max(published, q.openAt || 0);
       if (q.dueAt && !q.reminded?.before && q.dueAt - now <= REMIND_BEFORE_MS && now - started >= 30 * 60_000) {

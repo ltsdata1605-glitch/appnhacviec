@@ -325,6 +325,8 @@ export interface Post {
   acks: Record<string, { at: number; v: number; name: string }>;
   effectiveFrom?: string | null;
   expiresOn?: string | null;
+  /** Hẹn giờ gửi: đến lúc này mới hiện và báo người nhận (máy chủ báo xong thì xoá mốc này) */
+  showAt?: number | null;
   createdBy: string;
   createdByName: string;
   createdAt: number;
@@ -448,6 +450,8 @@ export interface Rollcall {
   items: { id: string; text: string }[];
   audience: RollcallAudience;
   dueAt: number | null;
+  /** Hẹn giờ gửi: đến lúc này mới hiện và báo người nhận (máy chủ báo xong thì xoá mốc này) */
+  showAt?: number | null;
   remindBefore: number | null; // phút
   /** Nhắc lại người chưa xong mỗi chừng này phút (máy chủ gửi, tránh giờ yên lặng) */
   repeatMinutes?: number | null;
@@ -662,6 +666,8 @@ export interface InventorySession {
   /** Thời gian bắt đầu đợt kiểm kê (vd: Thứ 3 lúc 06:30) */
   startAt?: number | null;
   dueAt?: number | null;
+  /** Hẹn giờ gửi: đến lúc này mới hiện và báo người nhận (máy chủ báo xong thì xoá mốc này) */
+  showAt?: number | null;
   templateId?: string | null;
   areas: InventorySessionArea[];
   status: 'open' | 'closed';
@@ -743,6 +749,7 @@ export interface Quiz {
   timeLimitMin: number;
   shuffleQuestions: boolean;
   shuffleOptions: boolean;
+  /** Hẹn giờ gửi: bài đã mở nhưng người được giao chưa thấy, chưa được báo cho đến lúc này (cũng là giờ bắt đầu làm bài) */
   openAt: number | null;
   dueAt: number | null;
   questionCount: number;

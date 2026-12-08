@@ -13,6 +13,7 @@ import { NavActions } from '../shared';
 import { PostDetailScreen } from './PostDetail';
 import { PostEditor } from './PostEditor';
 import type { Post, PostCategory, UserProfile } from '../../lib/types';
+import { SendBadge } from '../../ui/Schedule';
 
 export function visibleTo(p: Post, me: UserProfile | null, manager: boolean): boolean {
   if (manager || !me) return true;
@@ -148,6 +149,7 @@ export function PostGroup({ posts, uid, onOpen }: { posts: Post[]; uid: string; 
                   {cat.label} · {dm(p.updatedAt)}
                 </span>
                 {p.version > 1 && <span>· Bản {p.version}</span>}
+                <SendBadge at={p.showAt} />
               </span>
             }
             trailing={need ? <Pill sm color="orange">Chưa đọc</Pill> : p.pinned ? <Icon name="flag" size={16} className="c-orange" /> : undefined}

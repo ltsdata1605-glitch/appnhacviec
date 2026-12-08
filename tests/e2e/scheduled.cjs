@@ -163,6 +163,18 @@ async function trigger(fn) {
   await put('quizAttempts/qzExp_s930_1', { ...qzAtt, id: 'qzExp_s930_1', uid: 's930', startedAt: now - 20 * 60000, deadlineAt: now - 5 * 60000, answers: { q1: ['b'], q2: ['Bộ ống đồng', '500k'] }, leftApp: 2 });
   await put('quizResults/qzExp_s930', { quizId: 'qzExp', storeCode: '930', uid: 's930', attempts: 0, started: 1, active: 'qzExp_s930_1' });
   await put('quizAttempts/qzExp_s930c_1', { ...qzAtt, id: 'qzExp_s930c_1', uid: 's930c', startedAt: now - 5 * 60000, deadlineAt: now + 10 * 60000, answers: { q1: ['a'] }, leftApp: 0 });
+  await put('quizzes/qzSched', { ...qzBase, title: 'Bài test hẹn giờ', assignees: ['s930'], dueAt: now + 864e5, publishedAt: now - 3600000, openAt: now - 60000 });
+  await put('quizzes/qzSchedLater', { ...qzBase, title: 'Bài test hẹn mai', assignees: ['s930'], dueAt: now + 2 * 3600000, publishedAt: now - 3600000, openAt: now + 864e5 });
+
+  // HẸN GIỜ GỬI: điểm danh, đợt kiểm kê, bài thư viện, bài test — tới giờ mới báo, còn hẹn thì im lặng
+  await put('rollcalls/rcSched', { ...rcBase, title: 'Điểm danh hẹn giờ', audience: { type: 'people', uids: ['s930'] }, dueAt: now + 3 * 3600000, owners: ['s930c'], showAt: now - 60000, createdBy: 'm930', createdByName: 'Quản Lý Ba' });
+  await put('rollcalls/rcSchedLater', { ...rcBase, title: 'Điểm danh hẹn mai', audience: { type: 'people', uids: ['s930'] }, dueAt: now + 20 * 60000, remindBefore: 30, repeatMinutes: 30, repeatNextAt: now - 1000, showAt: now + 864e5, createdBy: 'm930' });
+  const invBase = { storeCode: '930', status: 'open', startAt: now + 3600000, dueAt: now + 864e5, areas: [{ id: 'g1', name: 'Tivi', ownerUids: ['s930'] }], createdBy: 'm930', createdByName: 'Quản Lý Ba', createdAt: now - 3600000 };
+  await put('inventorySessions/invSched', { ...invBase, title: 'Kiểm kê hẹn giờ', showAt: now - 60000 });
+  await put('inventorySessions/invSchedLater', { ...invBase, title: 'Kiểm kê hẹn mai', showAt: now + 864e5 });
+  const postBase = { storeCode: '930', body: 'Nội dung', category: 'notice', requireAck: true, audience: { type: 'role', value: 'staff' }, createdBy: 'm930', createdByName: 'Quản Lý Ba', createdAt: now - 3600000 };
+  await put('posts/postSched', { ...postBase, title: 'Bài hẹn giờ', showAt: now - 60000 });
+  await put('posts/postSchedLater', { ...postBase, title: 'Bài hẹn mai', showAt: now + 864e5 });
 
   console.log('\n■ Hàm every5Minutes (chạy mỗi 5 phút)');
   await trigger('every5Minutes');
@@ -230,6 +242,21 @@ async function trigger(fn) {
   const qzR = await get('quizResults/qzExp_s930');
   check('Test CTKM: ghi kết quả cao nhất, số lượt, số lần rời app', qzR?.attempts === 1 && qzR?.bestPct === 100 && qzR?.active === null && qzR?.leftApp === 2 && qzR?.bestAttempt === 'qzExp_s930_1', JSON.stringify(qzR));
   check('Test CTKM: bài còn giờ làm thì chưa nộp hộ', (await get('quizAttempts/qzExp_s930c_1'))?.submittedAt === null);
+  // Hẹn giờ gửi
+  check('Hẹn giờ: điểm danh tới giờ gửi → báo người điểm danh', s.some((n) => n.title === 'Điểm danh mới · Điểm danh hẹn giờ' && n.link === 'rollcall:rcSched'));
+  check('Hẹn giờ: điểm danh tới giờ gửi → báo người phụ trách', (await notesOf('s930c')).some((n) => n.title === 'Bạn phụ trách điểm danh · Điểm danh hẹn giờ'));
+  check('Hẹn giờ: không báo người tạo điểm danh', !m.some((n) => n.link === 'rollcall:rcSched'));
+  check('Hẹn giờ: điểm danh đã báo thì bỏ mốc hẹn', (await get('rollcalls/rcSched'))?.showAt === null);
+  const rcLater = await get('rollcalls/rcSchedLater');
+  check('Hẹn giờ: điểm danh còn hẹn → chưa báo, chưa nhắc hạn, chưa nhắc lại', !s.some((n) => n.link === 'rollcall:rcSchedLater') && rcLater?.showAt > now && rcLater?.repeatNextAt > rcLater?.showAt);
+  check('Hẹn giờ: đợt kiểm kê tới giờ → báo người kiểm kê', s.some((n) => n.title === 'Đợt kiểm kê mới · Kiểm kê hẹn giờ' && n.link === 'inventory-session:invSched'));
+  check('Hẹn giờ: đợt kiểm kê đã báo bỏ mốc hẹn, đợt còn hẹn chưa báo', (await get('inventorySessions/invSched'))?.showAt === null && !s.some((n) => n.link === 'inventory-session:invSchedLater') && (await get('inventorySessions/invSchedLater'))?.showAt > now);
+  check('Hẹn giờ: bài thư viện tới giờ đăng → báo người đọc', s.some((n) => n.title === 'Bài mới cần xác nhận' && n.link === 'post:postSched' && n.level === 'high'));
+  check('Hẹn giờ: bài thư viện không báo nhóm khác (Quản lý)', !m.some((n) => n.link === 'post:postSched'));
+  check('Hẹn giờ: bài đã đăng bỏ mốc hẹn, bài còn hẹn chưa báo', (await get('posts/postSched'))?.showAt === null && !s.some((n) => n.link === 'post:postSchedLater') && (await get('posts/postSchedLater'))?.showAt > now);
+  const qzOpen = s.find((n) => n.link === 'quiz:qzSched');
+  check('Hẹn giờ: bài test tới giờ gửi → báo "Bài test mới"', qzOpen?.title === 'Bài test mới: Bài test hẹn giờ' && /2 câu · 15 phút · hạn \d\d:\d\d \d\d\/\d\d/.test(qzOpen?.body || ''), qzOpen?.body);
+  check('Hẹn giờ: bài test còn hẹn → chưa báo, chưa nhắc hạn', !s.some((n) => n.link === 'quiz:qzSchedLater'));
   const before = s.length;
   await trigger('every5Minutes');
   await sleep(300);
@@ -245,6 +272,7 @@ async function trigger(fn) {
   check('Chạy lần 2 không nhắc trùng việc', !dup.length && Object.keys(soonCount(s2)).length === 5, `số thông báo ${before} → ${s2.length}; thêm: ${added.join(', ') || 'không'}`);
   check('Không nhắc lại việc Khẩn dồn dập (cách 5 phút)', s2.filter((n) => n.title === 'Việc khẩn chưa xem').length === 1);
   check('Không nhắc lại điểm danh trước chu kỳ 30 phút', s2.filter((n) => n.link === 'rollcall:rcRepeat').length === 1);
+  check('Hẹn giờ: chạy lần 2 không báo lại', ['rollcall:rcSched', 'inventory-session:invSched', 'post:postSched', 'quiz:qzSched'].every((l) => s2.filter((n) => n.link === l).length === 1));
   check('Test CTKM: chạy lần 2 không nhắc trùng, không chấm lại', s2.filter((n) => n.link === 'quiz:qzSoon').length === 1 && (await get('quizResults/qzExp_s930'))?.attempts === 1);
 
   console.log('\n■ Hàm daily (0h05 hằng ngày)');

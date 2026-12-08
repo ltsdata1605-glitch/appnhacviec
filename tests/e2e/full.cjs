@@ -320,6 +320,19 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await tap(QM, '.glass-btn[aria-label="Tạm thoát"]');
     // Hạn chót ngày mai để không phụ thuộc giờ chạy thử
     await vis(QM, 'input[aria-label="Ngày hạn"]').fill(vnD(t0 + 864e5));
+    // Hẹn giờ gửi: bật thì hiện ngày/giờ gửi, ghi người được giao chưa thấy bài cho đến lúc đó
+    await vis(QM, 'input[aria-label="Hẹn giờ gửi"]').first().click();
+    await QM.waitForTimeout(300);
+    await vis(QM, '.send-date').first().fill(vnD(t0 + 864e5));
+    await vis(QM, '.send-time').first().fill('07:30');
+    await QM.waitForTimeout(300);
+    const qHint = await vis(QM, '.send-hint').first().innerText().catch(() => '');
+    check('Bài test: bật hẹn giờ gửi, ghi rõ người được giao chưa thấy cho đến 07:30 ngày mai', /Người được giao chưa thấy bài test cho đến 07:30 ngày mai/.test(qHint), qHint);
+    await shot(QM, 'quiz-send-time');
+    check('Bài test hẹn giờ: nút cuối đổi thành "Hẹn gửi"', (await vis(QM, '.bottom-bar .btn', 'Hẹn gửi').count()) === 1 && (await vis(QM, '.bottom-bar .btn', 'Mở bài test').count()) === 0);
+    // Tắt hẹn giờ: mở bài ngay như bình thường
+    await vis(QM, 'input[aria-label="Hẹn giờ gửi"]').first().click();
+    await QM.waitForTimeout(300);
     await tap(QM, '.bottom-bar .btn', 'Mở bài test');
     check('Hỏi lại trước khi mở bài test cho 2 người', await has(QM, 'Mở bài test cho 2 người?'));
     await alertBtn(QM, 'Mở bài test');
@@ -597,6 +610,32 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     check('Lưu nháp bài test nhập từ Excel', await has(QM, 'Đã lưu nháp', 8000));
     const keys = await fsQuery('quizKeys', 'storeCode', '940');
     check('Máy chủ: lưu đủ 4 câu nhập từ Excel (đáp án ô trống lưu đúng dạng)', keys.some((k) => (k.fields.items?.arrayValue?.values || []).length === 4 && JSON.stringify(k).includes('VP Bank') && JSON.stringify(k).includes('"alts"')));
+    // Bài test hẹn giờ gửi: người được giao chưa thấy; quản lý thấy giờ gửi, còn bao lâu và gửi ngay được
+    const tq = Date.now();
+    await fsPut('quizzes/e2e-qz-sched', {
+      id: 'e2e-qz-sched', storeCode: '940', title: 'CTKM hẹn giờ', promo: 'Giảm giá tủ lạnh', images: [], status: 'open', audience: { all: false, groups: [], uids: [U.qa] }, assignees: [U.qa],
+      passPct: 80, attemptsAllowed: 1, timeLimitMin: 10, shuffleQuestions: false, shuffleOptions: false, openAt: tq + 26 * 3600000, dueAt: tq + 3 * 864e5,
+      questionCount: 4, totalPoints: 4, createdBy: U.qm, createdByName: 'Quản Lý Bốn', createdAt: tq, updatedAt: tq, publishedAt: tq, reminded: {},
+    });
+    await homeOf(QM);
+    await vis(QM, '.quick button', 'Test CTKM').first().click();
+    await QM.waitForTimeout(900);
+    const qBadge = await vis(QM, '.quiz-mcard', 'CTKM hẹn giờ').first().locator('.send-badge').innerText().catch(() => '');
+    check('Thẻ bài test hẹn giờ ghi giờ gửi và còn bao lâu', /Gửi .+ · còn 1 ngày/.test(qBadge), qBadge);
+    await homeOf(QA);
+    await vis(QA, '.quick button', 'Test CTKM').first().click();
+    await QA.waitForTimeout(900);
+    check('Người được giao chưa thấy bài test hẹn giờ', await hasNot(QA, 'CTKM hẹn giờ'));
+    await vis(QM, '.quiz-mcard', 'CTKM hẹn giờ').first().click();
+    await QM.waitForTimeout(900);
+    check('Chi tiết bài test: nhãn "Hẹn gửi", khung giờ gửi, nút Gửi ngay', (await vis(QM, '.sched-notice', 'Hẹn gửi lúc').count()) === 1 && (await vis(QM, '.sched-notice .btn', 'Gửi ngay').count()) === 1);
+    await shot(QM, 'quiz-sched-notice');
+    await vis(QM, '.sched-notice .btn', 'Gửi ngay').first().click();
+    await QM.waitForTimeout(400);
+    await alertBtn(QM, 'Gửi ngay');
+    await QM.waitForTimeout(1200);
+    const qzRel = (await fsGet('quizzes/e2e-qz-sched')).fields;
+    check('Gửi ngay: bỏ giờ hẹn, người được giao thấy bài và được báo "Bài test mới"', !qzRel.openAt?.integerValue && (await has(QA, 'CTKM hẹn giờ', 10000)) && (await fsQuery('notifications', 'uid', U.qa)).some((n) => n.fields.title.stringValue === 'Bài test mới: CTKM hẹn giờ'));
     for (const P of [QM, QA, QB]) await P.context().close();
   }
 
@@ -983,7 +1022,11 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   check('Lưu thành mẫu: gợi ý sẵn tên mẫu là tiêu đề', (await A.locator('.alert-input').inputValue()) === 'Kiểm tra giá kệ');
   await alertBtn(A, 'Lưu');
   check('Lưu mẫu việc hay dùng', await has(A, 'Đã lưu mẫu'));
-  await sheetDone(A, 'Giao');
+  // Hạn sáng mai: app tự bật "Hẹn giờ gửi" lúc 07:00 ngày mai, nút đổi thành "Hẹn gửi"
+  check('Hạn ở ngày sau: tự hẹn giờ gửi 07:00 ngày mai, ghi còn bao lâu', (await ed.locator('.send-time').inputValue()) === '07:00' && (await ed.locator('.send-hint', { hasText: 'chưa thấy việc này cho đến 07:00 ngày mai' }).count()) === 1 && /còn \d+ (ngày|giờ)/.test(await ed.locator('.send-hint').innerText()));
+  check('Đang hẹn giờ: nút lưu ghi "Hẹn gửi"', (await ed.locator('.sheet-head .glass-btn', { hasText: 'Hẹn gửi' }).count()) === 1);
+  await shot(A, 'task-send-time');
+  await sheetDone(A, 'Hẹn gửi');
   await A.waitForTimeout(1500);
   const giaKe = (await fsQuery('tasks', 'title', 'Kiểm tra giá kệ'))[0];
   check('Máy chủ lưu hạn 09:00 sáng mai, nhãn, 1 ảnh mô tả', !!giaKe && vnHM(giaKe.fields.dueAt.integerValue) === '09:00' && vnD(giaKe.fields.dueAt.integerValue) === tomorrowVN && giaKe.fields.label.stringValue === 'Trưng bày' && giaKe.fields.brief.arrayValue.values.length === 1);
@@ -992,15 +1035,16 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   check('Mẫu lưu người nhận, hạn "Sáng mai 9:00", nhãn', !!preset && preset.fields.dueKey.stringValue === 'tmr09:00' && preset.fields.label.stringValue === 'Trưng bày' && preset.fields.assigneeUids.arrayValue.values[0].stringValue === hoaUid0);
   // Hạn sáng mai: việc được lên lịch, người nhận chưa thấy; người giao thấy nhãn "Hẹn"
   check('Hạn ở ngày sau: lên lịch, hiện cho người nhận lúc 07:00 ngày hạn', !!giaKe?.fields?.showAt?.integerValue && vnHM(giaKe.fields.showAt.integerValue) === '07:00' && vnD(giaKe.fields.showAt.integerValue) === tomorrowVN);
-  check('Người giao thấy nhãn "Hẹn" trên dòng việc', (await vis(A, '.cell', 'Kiểm tra giá kệ').first().locator('.task-sched').count()) === 1);
+  check('Thẻ việc ghi giờ gửi và còn bao lâu', /Gửi 07:00 ngày mai · còn \d+ (ngày|giờ)/.test(await vis(A, '.cell', 'Kiểm tra giá kệ').first().locator('.send-badge').innerText().catch(() => '')));
   await tab(C, 'Công việc');
   await C.waitForTimeout(800);
   check('Người nhận chưa thấy việc hẹn giờ (chưa tới lịch)', await hasNot(C, 'Kiểm tra giá kệ'));
   check('Việc hẹn giờ chưa báo cho người nhận', !(await fsQuery('notifications', 'uid', hoaUid0)).some((n) => (n.fields.title?.stringValue || '').includes('Kiểm tra giá kệ')));
   await vis(A, '.cell', 'Kiểm tra giá kệ').first().click();
   await A.waitForTimeout(800);
-  check('Chi tiết việc ghi rõ lịch hiện cho người nhận, có nút Giao ngay', (await has(A, 'Đã lên lịch')) && (await vis(A, '.btn', 'Giao ngay').count()) === 1);
-  await vis(A, '.btn', 'Giao ngay').first().click();
+  check('Chi tiết việc ghi giờ gửi, còn bao lâu, có nút Gửi ngay', (await vis(A, '.sched-notice', 'Hẹn gửi lúc 07:00 ngày mai').count()) === 1 && (await vis(A, '.sched-notice .btn', 'Gửi ngay').count()) === 1);
+  await shot(A, 'task-sched-notice');
+  await vis(A, '.sched-notice .btn', 'Gửi ngay').first().click();
   await A.waitForTimeout(1200);
   await back(A);
   check('Giao ngay: người nhận thấy việc và được báo', (await has(C, 'Kiểm tra giá kệ', 8000)) && (await fsQuery('notifications', 'uid', hoaUid0)).some((n) => (n.fields.title?.stringValue || '').includes('Kiểm tra giá kệ')));
@@ -1021,9 +1065,17 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await vis(A, '.cell', 'Kiểm tra giá kệ').first().click();
   await A.waitForTimeout(800);
   check('Chạm mẫu: điền sẵn tiêu đề, người nhận, hạn', (await sheet(A).locator('input[placeholder="Tiêu đề công việc"]').inputValue()) === 'Kiểm tra giá kệ' && (await sheet(A).locator('.cell', { hasText: 'Nguyễn Thị Hoa' }).count()) > 0 && (await sheet(A).locator('.due-sum', { hasText: '09:00 mai' }).count()) === 1);
-  await sheetDone(A, 'Giao');
+  // Tự chọn giờ gửi: sau hạn chót thì báo lỗi, không cho giao
+  await sheet(A).locator('.send-time').fill('09:30');
+  await A.waitForTimeout(300);
+  check('Giờ gửi sau hạn chót: báo lỗi, khoá nút', (await sheet(A).locator('.send-problem', { hasText: 'Giờ gửi phải trước hạn chót' }).count()) === 1 && (await sheet(A).locator('.sheet-head .glass-btn', { hasText: 'Hẹn gửi' }).isDisabled()));
+  await sheet(A).locator('.send-time').fill('08:15');
+  await A.waitForTimeout(300);
+  await sheetDone(A, 'Hẹn gửi');
   await A.waitForTimeout(1500);
-  check('Giao từ mẫu: thêm một việc, mẫu ghi 1 lần dùng', (await fsQuery('tasks', 'title', 'Kiểm tra giá kệ')).length === 2 && (await fsQuery('taskPresets', 'title', 'Kiểm tra giá kệ'))[0].fields.uses.integerValue === '1');
+  const giaKe2 = await fsQuery('tasks', 'title', 'Kiểm tra giá kệ');
+  check('Giao từ mẫu: thêm một việc, mẫu ghi 1 lần dùng', giaKe2.length === 2 && (await fsQuery('taskPresets', 'title', 'Kiểm tra giá kệ'))[0].fields.uses.integerValue === '1');
+  check('Tự chọn giờ gửi 08:15 ngày mai: máy chủ lưu đúng', giaKe2.some((x) => x.fields.showAt?.integerValue && vnHM(x.fields.showAt.integerValue) === '08:15' && vnD(x.fields.showAt.integerValue) === tomorrowVN));
   await back(A);
 
   // Việc theo nhân viên
@@ -2645,6 +2697,126 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await M.waitForTimeout(800);
     check('Trong đợt kiểm kê có nút Sửa ở trên cùng; báo cáo cũ vẫn hiện', (await vis(M, '.glass-btn[aria-label="Sửa đợt kiểm kê"]').count()) === 1 && (await vis(M, '.cell', 'Điện thoại').count()) === 1 && (await vis(M, '.cell', 'Laptop').count()) === 0);
     await M.context().close();
+  }
+
+  sec('18b. Hẹn giờ gửi: chưa tới giờ thì người nhận chưa thấy, thẻ ghi giờ gửi và còn bao lâu');
+  {
+    const adminUid = (await fsQuery('users', 'email', 'admin.son@test.vn'))[0].name.split('/').pop();
+    const hoaUid = (await fsQuery('users', 'email', 'hoa@test.vn'))[0].name.split('/').pop();
+    const vnD = (ms) => new Date(Number(ms) + 7 * 3600000).toISOString().slice(0, 10);
+    const tmr = vnD(Date.now() + 86400000);
+    const hoaNote = async (text) => (await fsQuery('notifications', 'uid', hoaUid)).some((n) => `${n.fields.title?.stringValue || ''} ${n.fields.body?.stringValue || ''}`.includes(text));
+    const M = await login('Quản lý 910 (hẹn giờ)', 'admin.son@test.vn', 'MT2 - AM - SƠN');
+    const H = await login('Nhân viên 910 (hẹn giờ)', 'hoa@test.vn', 'Hoa');
+    await M.locator('nav.tabbar').waitFor({ timeout: 10000 }).catch(() => {});
+    await H.locator('nav.tabbar').waitFor({ timeout: 10000 }).catch(() => {});
+
+    // --- Điểm danh: hạn 18:00 ngày mai, hẹn gửi 15:00 ngày mai ---
+    await M.locator('.quick button', { hasText: 'Điểm danh' }).click();
+    await M.waitForTimeout(800);
+    await tap(M, '.glass-btn[aria-label="Tạo điểm danh"]');
+    const rs = sheet(M);
+    await rs.locator('input[placeholder^="Tiêu đề"]').fill('Điểm danh hẹn giờ');
+    await rs.locator('input[placeholder="Việc 1"]').fill('Đọc thông báo mới');
+    await rs.locator('.field input[type="date"]').fill(tmr);
+    await rs.locator('.field input[type="time"]').fill('18:00');
+    check('Điểm danh mới: mặc định gửi ngay (hẹn giờ tắt)', (await rs.locator('.send-date').count()) === 0 && (await rs.locator('.sheet-head .glass-btn', { hasText: 'Tạo' }).count()) === 1);
+    await rs.locator('input[aria-label="Hẹn giờ gửi"]').click();
+    await M.waitForTimeout(300);
+    check('Bật hẹn giờ: hiện ngày, giờ gửi; nút đổi thành "Hẹn gửi"', (await rs.locator('.send-date').count()) === 1 && (await rs.locator('.sheet-head .glass-btn', { hasText: 'Hẹn gửi' }).count()) === 1);
+    await rs.locator('.send-date').fill(tmr);
+    await rs.locator('.send-time').fill('19:00');
+    await M.waitForTimeout(300);
+    check('Giờ gửi sau hạn chót: báo lỗi, khoá nút', (await rs.locator('.send-problem', { hasText: 'Giờ gửi phải trước hạn chót' }).count()) === 1 && (await rs.locator('.sheet-head .glass-btn', { hasText: 'Hẹn gửi' }).isDisabled()));
+    await rs.locator('.send-time').fill('15:00');
+    await M.waitForTimeout(300);
+    check('Ghi rõ người điểm danh chưa thấy cho đến 15:00 ngày mai, còn bao lâu', /Người điểm danh chưa thấy điểm danh này cho đến 15:00 ngày mai \(còn \d+ (ngày|giờ)/.test(await rs.locator('.send-hint').innerText().catch(() => '')));
+    await shot(M, 'rollcall-send-time');
+    await sheetDone(M, 'Hẹn gửi');
+    check('Tạo điểm danh hẹn giờ: báo "Đã hẹn gửi lúc 15:00 ngày mai"', await has(M, 'Đã hẹn gửi lúc 15:00 ngày mai'));
+    await M.waitForTimeout(800);
+    const rcSch = (await fsQuery('rollcalls', 'title', 'Điểm danh hẹn giờ'))[0];
+    const rcSchId = rcSch.name.split('/').pop();
+    check('Máy chủ lưu giờ gửi 15:00 ngày mai', new Date(Number(rcSch.fields.showAt?.integerValue) + 7 * 3600000).toISOString().slice(0, 16) === `${tmr}T15:00`);
+    check('Thẻ điểm danh ghi giờ gửi và còn bao lâu', /Gửi 15:00 ngày mai · còn \d+ (ngày|giờ)/.test(await vis(M, '.cell', 'Điểm danh hẹn giờ').first().locator('.send-badge').innerText().catch(() => '')));
+    await shot(M, 'rollcall-list-badge');
+    await H.waitForTimeout(800);
+    check('Người điểm danh chưa thấy, chưa được báo', (await hasNot(H, 'Điểm danh hẹn giờ')) && !(await hoaNote('Điểm danh hẹn giờ')));
+    // Mở link điểm danh trước giờ gửi: không lộ nội dung
+    await H.goto(`${new URL(H.url()).origin}/?open=rollcall:${rcSchId}`);
+    await H.waitForTimeout(2500);
+    check('Mở link điểm danh trước giờ gửi: "Chưa đến giờ gửi", không lộ nội dung', (await has(H, 'Chưa đến giờ gửi')) && (await hasNot(H, 'Đọc thông báo mới', 300)));
+    await back(H);
+    await H.locator('nav.tabbar').waitFor({ timeout: 15000 }).catch(() => {});
+    await vis(M, '.cell', 'Điểm danh hẹn giờ').first().click();
+    await M.waitForTimeout(900);
+    check('Chi tiết điểm danh: khung "Hẹn gửi lúc …", nút Gửi ngay', (await vis(M, '.sched-notice', 'Hẹn gửi lúc 15:00 ngày mai').count()) === 1 && (await vis(M, '.sched-notice .btn', 'Gửi ngay').count()) === 1);
+    await shot(M, 'rollcall-sched-notice');
+    await vis(M, '.sched-notice .btn', 'Gửi ngay').first().click();
+    await M.waitForTimeout(400);
+    await alertBtn(M, 'Gửi ngay');
+    check('Gửi ngay: báo đã gửi, bỏ khung hẹn giờ', (await has(M, 'Đã gửi điểm danh')) && (await vis(M, '.sched-notice').count()) === 0);
+    await M.waitForTimeout(1000);
+    check('Gửi ngay: máy chủ bỏ mốc hẹn, người điểm danh thấy và được báo', !(await fsGet(`rollcalls/${rcSchId}`)).fields.showAt?.integerValue && (await has(H, 'Điểm danh hẹn giờ', 10000)) && (await hoaNote('Điểm danh hẹn giờ')));
+    await back(M);
+    await back(M);
+
+    // --- Tự hiện đúng giờ, không cần tải lại app ---
+    const t0 = Date.now();
+    await fsPut(`rollcalls/e2e-rc-auto`, {
+      id: 'e2e-rc-auto', storeCode: '910', title: 'Điểm danh tự hiện', body: '', media: [], items: [{ id: 'i1', text: 'Xác nhận' }],
+      audience: { type: 'all' }, dueAt: t0 + 3 * 3600000, showAt: t0 + 12000, remindBefore: null, createdBy: adminUid, createdByName: 'Admin', createdAt: t0, updatedAt: t0, reminded: {},
+    });
+    await H.waitForTimeout(3000);
+    const hiddenBefore = await hasNot(H, 'Điểm danh tự hiện', 300);
+    check('Tới đúng giờ gửi: app người nhận tự hiện (không cần tải lại)', hiddenBefore && (await has(H, 'Điểm danh tự hiện', 20000)), `trước giờ: ${hiddenBefore ? 'ẩn' : 'đã hiện sớm'}`);
+
+    // --- Đợt kiểm kê hẹn giờ ---
+    const t1 = Date.now();
+    await fsPut('inventorySessions/e2e-kk-sched', {
+      id: 'e2e-kk-sched', storeCode: '910', title: 'Kiểm kê hẹn giờ', note: '', startAt: t1 + 2 * 86400000, dueAt: null, templateId: null,
+      areas: [{ id: 'ia-tv', name: 'Tivi', ownerUids: [hoaUid] }], status: 'open', showAt: t1 + 86400000,
+      createdBy: adminUid, createdByName: 'Admin', createdAt: t1, updatedAt: t1,
+    });
+    await vis(M, '.quick button', 'Kiểm kê').first().click();
+    await M.waitForTimeout(900);
+    check('Thẻ đợt kiểm kê ghi giờ gửi và còn bao lâu', /Gửi .+ · còn 1 ngày/.test(await vis(M, '.cell', 'Kiểm kê hẹn giờ').first().locator('.send-badge').innerText().catch(() => '')));
+    check('Người kiểm kê chưa thấy đợt hẹn giờ', await hasNot(H, 'Kiểm kê · Kiểm kê hẹn giờ'));
+    await vis(M, '.cell', 'Kiểm kê hẹn giờ').locator('button').first().click();
+    await M.waitForTimeout(900);
+    check('Trong đợt kiểm kê: khung hẹn giờ, nút Gửi ngay', (await vis(M, '.sched-notice', 'Hẹn gửi lúc').count()) === 1);
+    await vis(M, '.sched-notice .btn', 'Gửi ngay').first().click();
+    await M.waitForTimeout(400);
+    await alertBtn(M, 'Gửi ngay');
+    await M.waitForTimeout(1000);
+    check('Gửi ngay đợt kiểm kê: người kiểm kê thấy và được báo', (await has(H, 'Kiểm kê · Kiểm kê hẹn giờ', 10000)) && (await hoaNote('Kiểm kê hẹn giờ')));
+    await homeOf(M);
+
+    // --- Bài thư viện hẹn đăng ---
+    await tab(M, 'Thư viện');
+    await tap(M, '.glass-btn[aria-label="Đăng bài"]');
+    const ps = sheet(M);
+    await ps.locator('input[placeholder="Tiêu đề"]').fill('Bài hẹn giờ đăng');
+    await ps.locator('textarea').first().fill('Thông báo lịch họp tuần sau');
+    await ps.locator('input[aria-label="Hẹn giờ gửi"]').click();
+    await M.waitForTimeout(300);
+    await ps.locator('.send-date').fill(tmr);
+    await ps.locator('.send-time').fill('08:00');
+    await M.waitForTimeout(300);
+    check('Bài viết: khối "Thời gian đăng", nút "Hẹn đăng"', (await ps.getByText('Thời gian đăng').count()) >= 1 && (await ps.locator('.sheet-head .glass-btn', { hasText: 'Hẹn đăng' }).count()) === 1);
+    await sheetDone(M, 'Hẹn đăng');
+    await M.waitForTimeout(1000);
+    check('Thẻ bài viết ghi giờ đăng', /Gửi 08:00 ngày mai · còn \d+ (ngày|giờ)/.test(await vis(M, '.cell', 'Bài hẹn giờ đăng').first().locator('.send-badge').innerText().catch(() => '')));
+    await tab(H, 'Thư viện');
+    check('Người đọc chưa thấy bài hẹn giờ, chưa được báo', (await hasNot(H, 'Bài hẹn giờ đăng')) && !(await hoaNote('Bài hẹn giờ đăng')));
+    await cell(M, 'Bài hẹn giờ đăng');
+    await vis(M, '.sched-notice .btn', 'Đăng ngay').first().click();
+    await M.waitForTimeout(400);
+    await alertBtn(M, 'Đăng ngay');
+    await M.waitForTimeout(1000);
+    check('Đăng ngay: người đọc thấy bài và được báo', (await has(H, 'Bài hẹn giờ đăng', 10000)) && (await hoaNote('Bài hẹn giờ đăng')));
+    await M.context().close();
+    await H.context().close();
   }
 
   await quizSection();

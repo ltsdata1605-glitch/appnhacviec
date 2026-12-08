@@ -1,4 +1,5 @@
 // Các thao tác ghi dữ liệu theo nghiệp vụ.
+import { isPending } from './schedule';
 import { api, F, type BatchOp } from './backend';
 import { now, vnDate, vnTime } from './time';
 import { capitalizeCode, collapse, storeCodeOf, titleCase } from './text';
@@ -671,10 +672,12 @@ export async function removeLeave(l: Leave) {
 }
 
 // ---------------- Thư viện ----------------
-export async function savePost(post: Partial<Post> & { storeCode: string }, by: Actor, recipients: string[], bumpVersion: boolean) {
+export async function savePost(post: Partial<Post> & { storeCode: string }, by: Actor, recipients: string[], bumpVersion: boolean, wasPending = false) {
   const t = now();
   const id = post.id || api().newId();
   const isNew = !post.id;
+  // Hẹn giờ gửi: chưa báo ai, đến giờ máy chủ báo; tắt hẹn của bài đang hẹn = đăng ngay
+  const later = isPending(post.showAt, t + 60000);
   const data: Partial<Post> = {
     ...post,
     id,
@@ -685,17 +688,31 @@ export async function savePost(post: Partial<Post> & { storeCode: string }, by: 
     createdByName: post.createdByName || by.name,
     createdAt: post.createdAt || t,
     updatedAt: t,
+    ...(isNew || wasPending ? { showAt: later ? post.showAt : null } : {}),
   };
   await api().set('posts', id, data as Record<string, unknown>);
-  if (isNew || bumpVersion) {
+  if ((isNew || bumpVersion || wasPending) && !later) {
     await notify(recipients, post.storeCode, by, {
-      title: isNew ? (post.requireAck ? 'Bài mới cần xác nhận' : 'Bài mới trong Thư viện') : 'Bài đã được cập nhật',
+      title: isNew || wasPending ? (post.requireAck ? 'Bài mới cần xác nhận' : 'Bài mới trong Thư viện') : 'Bài đã được cập nhật',
       body: post.title || '',
       link: `post:${id}`,
       level: post.category === 'notice' ? 'high' : 'normal',
     });
   }
   return id;
+}
+
+/** Đăng ngay bài đang hẹn giờ: hiện và báo người đọc luôn */
+export async function releasePost(post: Post, by: Actor, recipients: string[]) {
+  await batchAll([
+    { type: 'update', col: 'posts', id: post.id, data: { showAt: null, updatedAt: now() } },
+    ...notifyOps(recipients, post.storeCode, by, {
+      title: post.requireAck ? 'Bài mới cần xác nhận' : 'Bài mới trong Thư viện',
+      body: post.title || '',
+      link: `post:${post.id}`,
+      level: post.category === 'notice' ? 'high' : 'normal',
+    }),
+  ]);
 }
 
 export async function ackPost(post: Post, by: Actor) {
@@ -835,7 +852,7 @@ export async function submitHandover(storeCode: string, by: Actor, shift: string
 export { inAudience, rollcallDone } from './rollcall';
 
 /** Phần quản lý được sửa; tiến độ (doneBy, progress) không bao giờ ghi đè từ máy người sửa */
-const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'remindBefore', 'reminded', 'owners', 'repeatMinutes', 'repeatNextAt'] as const;
+const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'showAt', 'remindBefore', 'reminded', 'owners', 'repeatMinutes', 'repeatNextAt'] as const;
 
 /**
  * Tạo / sửa điểm danh. Người phụ trách mới được báo riêng; người điểm danh được báo khi tạo.
@@ -847,7 +864,9 @@ export async function saveRollcall(rc: Partial<Rollcall> & { storeCode: string }
   const id = rc.id || newId || api().newId();
   const mentions = extractMentions(rc.body || '', members);
   const owners = (rc.owners || []).slice(0, 20);
-  const repeatNextAt = rc.repeatMinutes !== undefined ? firstRepeatAt(rc.repeatMinutes, t) : undefined;
+  // Hẹn giờ gửi: chưa báo ai, chưa nhắc; đến giờ máy chủ báo người điểm danh và người phụ trách
+  const showAt = isPending(rc.showAt, t + 60000) ? rc.showAt : null;
+  const repeatNextAt = rc.repeatMinutes !== undefined ? firstRepeatAt(rc.repeatMinutes, Math.max(t, showAt || 0)) : undefined;
   const due = rc.dueAt ? ` · Hạn ${dueText(rc.dueAt)}` : '';
   const audienceOf = (r: Rollcall) => members.filter((m) => inAudienceOf(r, m)).map((m) => m.uid);
   const tellOwners = async (uids: string[], title: string, audience: string[]) => {
@@ -862,10 +881,11 @@ export async function saveRollcall(rc: Partial<Rollcall> & { storeCode: string }
   if (!isNew) {
     const patch: Record<string, unknown> = { mentions, updatedAt: t, owners };
     for (const k of RC_EDITABLE) if (k !== 'owners' && rc[k] !== undefined) patch[k] = rc[k];
+    if (rc.showAt !== undefined) patch.showAt = showAt;
     if (repeatNextAt !== undefined) patch.repeatNextAt = rc.closed ? null : repeatNextAt;
     await api().update('rollcalls', id, patch);
     const added = owners.filter((u) => !prevOwners.includes(u));
-    if (added.length) await tellOwners(added, rc.title || '', audienceOf({ ...(rc as Rollcall), id }));
+    if (added.length && !showAt) await tellOwners(added, rc.title || '', audienceOf({ ...(rc as Rollcall), id }));
     return id;
   }
   const data = {
@@ -876,6 +896,7 @@ export async function saveRollcall(rc: Partial<Rollcall> & { storeCode: string }
     owners,
     repeatMinutes: rc.repeatMinutes ?? null,
     repeatNextAt: repeatNextAt ?? null,
+    showAt,
     id,
     doneBy: {},
     mentions,
@@ -886,18 +907,37 @@ export async function saveRollcall(rc: Partial<Rollcall> & { storeCode: string }
     reminded: {},
   };
   await api().set('rollcalls', id, data as Record<string, unknown>);
-  const audience = audienceOf(data as unknown as Rollcall);
-  const plainOwners = owners.filter((u) => u !== by.uid);
+  if (!showAt) await announceRollcall(data as unknown as Rollcall, by, members);
+  return id;
+}
+
+/** Báo điểm danh mới: người điểm danh, người phụ trách (báo riêng), người được gắn tên */
+async function announceRollcall(rc: Rollcall, by: Actor, members: UserProfile[]) {
+  const due = rc.dueAt ? ` · Hạn ${dueText(rc.dueAt)}` : '';
+  const audience = members.filter((m) => inAudienceOf(rc, m)).map((m) => m.uid);
+  const owners = (rc.owners || []).filter((u) => u !== by.uid);
   await notify(
-    audience.filter((u) => !plainOwners.includes(u)),
+    audience.filter((u) => !owners.includes(u)),
     rc.storeCode,
     by,
-    { title: `Điểm danh mới · ${data.title}`, body: `${(data.items as unknown[]).length} việc cần xác nhận${due}`, link: `rollcall:${id}`, level: 'high' },
+    { title: `Điểm danh mới · ${rc.title}`, body: `${rc.items.length} việc cần xác nhận${due}`, link: `rollcall:${rc.id}`, level: 'high' },
   );
-  if (plainOwners.length) await tellOwners(plainOwners, data.title as string, audience);
-  const extra = mentions.filter((u) => !audience.includes(u) && !owners.includes(u));
-  if (extra.length) await notifyMentions(extra, rc.storeCode, by, `điểm danh “${data.title}”`, (data.body as string) || '', `rollcall:${id}`);
-  return id;
+  for (const u of owners)
+    await notify([u], rc.storeCode, by, {
+      title: `Bạn phụ trách điểm danh · ${rc.title}`,
+      body: `Theo dõi, nhắc ${audience.length} người hoàn tất${due}${audience.includes(u) ? ' · Bạn cũng cần điểm danh' : ''}`,
+      link: `rollcall:${rc.id}`,
+      level: 'high',
+    });
+  const extra = (rc.mentions || []).filter((u) => !audience.includes(u) && !(rc.owners || []).includes(u));
+  if (extra.length) await notifyMentions(extra, rc.storeCode, by, `điểm danh “${rc.title}”`, rc.body || '', `rollcall:${rc.id}`);
+}
+
+/** Gửi ngay điểm danh đang hẹn giờ: hiện và báo mọi người luôn, nhắc lại tính từ bây giờ */
+export async function releaseRollcall(rc: Rollcall, by: Actor, members: UserProfile[]) {
+  const t = now();
+  await api().update('rollcalls', rc.id, { showAt: null, repeatNextAt: firstRepeatAt(rc.repeatMinutes, t), updatedAt: t });
+  await announceRollcall({ ...rc, showAt: null }, by, members);
 }
 
 const inAudienceOf = (rc: Rollcall, u: UserProfile) => isTarget(rc, u);
@@ -1060,11 +1100,13 @@ export async function deleteInventoryArea(id: string) {
 }
 
 export async function createInventorySession(
-  input: { storeCode: string; title: string; note?: string; startAt?: number | null; dueAt?: number | null; templateId?: string | null; areas: InventorySessionArea[] },
+  input: { storeCode: string; title: string; note?: string; startAt?: number | null; dueAt?: number | null; showAt?: number | null; templateId?: string | null; areas: InventorySessionArea[] },
   by: Actor,
 ) {
   const id = api().newId();
   const t = now();
+  // Hẹn giờ gửi: người kiểm kê chưa thấy đợt này, đến giờ máy chủ mới báo
+  const showAt = isPending(input.showAt, t + 60000) ? input.showAt : null;
   const data: InventorySession = {
     id,
     storeCode: input.storeCode,
@@ -1072,6 +1114,7 @@ export async function createInventorySession(
     note: input.note?.trim() || '',
     startAt: input.startAt || null,
     dueAt: input.dueAt || null,
+    showAt,
     templateId: input.templateId || null,
     areas: input.areas,
     status: 'open',
@@ -1080,19 +1123,26 @@ export async function createInventorySession(
     createdAt: t,
     updatedAt: t,
   };
-  const targets = [...new Set(input.areas.flatMap((a) => a.ownerUids).filter(Boolean))];
-  const start = input.startAt ? ` · Bắt đầu ${dueText(input.startAt)}` : '';
-  const due = input.dueAt ? ` · Hạn ${dueText(input.dueAt)}` : '';
-  await batchAll([
-    { type: 'set', col: 'inventorySessions', id, data: data as unknown as Record<string, unknown> },
-    ...notifyOps(targets, input.storeCode, by, {
-      title: `Đợt kiểm kê mới · ${data.title}`,
-      body: `${by.name} vừa mở đợt kiểm kê (${input.areas.length} nhóm hàng)${start}${due}.`,
-      link: `inventory-session:${id}`,
-      level: 'high',
-    }),
-  ]);
+  await batchAll([{ type: 'set', col: 'inventorySessions', id, data: data as unknown as Record<string, unknown> }, ...(showAt ? [] : inventoryNoteOps(data, by))]);
   return id;
+}
+
+/** Thông báo đợt kiểm kê mới cho người phụ trách các nhóm hàng */
+function inventoryNoteOps(ses: InventorySession, by: Actor): BatchOp[] {
+  const targets = [...new Set(ses.areas.flatMap((a) => a.ownerUids).filter(Boolean))];
+  const start = ses.startAt ? ` · Bắt đầu ${dueText(ses.startAt)}` : '';
+  const due = ses.dueAt ? ` · Hạn ${dueText(ses.dueAt)}` : '';
+  return notifyOps(targets, ses.storeCode, by, {
+    title: `Đợt kiểm kê mới · ${ses.title}`,
+    body: `${by.name} vừa mở đợt kiểm kê (${ses.areas.length} nhóm hàng)${start}${due}.`,
+    link: `inventory-session:${ses.id}`,
+    level: 'high',
+  });
+}
+
+/** Gửi ngay đợt kiểm kê đang hẹn giờ */
+export async function releaseInventorySession(ses: InventorySession, by: Actor) {
+  await batchAll([{ type: 'update', col: 'inventorySessions', id: ses.id, data: { showAt: null, updatedAt: now() } }, ...inventoryNoteOps({ ...ses, showAt: null }, by)]);
 }
 
 export async function updateInventorySession(id: string, patch: Partial<InventorySession>) {

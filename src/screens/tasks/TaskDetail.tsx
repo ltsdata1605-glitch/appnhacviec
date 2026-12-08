@@ -5,11 +5,11 @@ import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Check, Empty, Group, Img, Loading, Pill, Section } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
-import { dueLabel, friendly, stamp, dm, vnTime } from '../../lib/time';
-import { TASK_STATE_META, actorsOf, isActor, labelOf, myDone, taskState, targetLabel, isScheduled } from '../../lib/tasks';
+import { dueLabel, friendly, stamp } from '../../lib/time';
+import { TASK_STATE_META, actorsOf, isActor, labelOf, myDone, taskState, targetLabel } from '../../lib/tasks';
 import { PRIORITY_LABEL } from '../../lib/constants';
 import { uploadShots } from '../../lib/photos';
-import { approveTask, commentTask, completeTask, deleteTask, markSeen, nudgeTask, releaseScheduled, reopenTask, returnTask, toggleChecklist } from '../../lib/actions';
+import { approveTask, commentTask, completeTask, deleteTask, markSeen, nudgeTask, releaseScheduled, reopenTask, returnTask, saveErrorText, toggleChecklist } from '../../lib/actions';
 import { useActor } from '../shared';
 import { useProofCamera } from '../reports/Capture';
 import { MentionInput, MentionText } from '../../ui/Mention';
@@ -17,6 +17,8 @@ import { extractMentions } from '../../lib/mentions';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { TaskEditor } from './TaskEditor';
 import type { Activity, Photo, Task } from '../../lib/types';
+import { ScheduledNotice } from '../../ui/Schedule';
+import { isPending } from '../../lib/schedule';
 
 const ACT_TEXT: Record<Activity['type'], string> = {
   created: 'đã giao việc',
@@ -95,7 +97,7 @@ export function TaskDetailScreen({ id }: { id: string }) {
   const more = async () => {
     const items = [
       ...(manage ? [{ label: 'Sửa công việc', value: 'edit', icon: 'pencil' as const }] : []),
-      ...(manage && t.status !== 'done' ? [{ label: 'Nhắc người chưa làm', value: 'nudge', icon: 'bell' as const }] : []),
+      ...(manage && t.status !== 'done' && !isPending(t.showAt) ? [{ label: 'Nhắc người chưa làm', value: 'nudge', icon: 'bell' as const }] : []),
       ...(manage ? [{ label: 'Xoá công việc', value: 'delete', icon: 'trash' as const, destructive: true }] : []),
     ];
     const v = await ui.actions(items, t.title);
@@ -196,27 +198,23 @@ export function TaskDetailScreen({ id }: { id: string }) {
             ))}
           </div>
         )}
-        {isScheduled(t) && (
-          <div className="notice mt12">
-            <span className="notice-icon bg-purple">
-              <Icon name="clock" size={18} />
-            </span>
-            <div className="t-sub grow">
-              Đã lên lịch: người nhận sẽ thấy và được báo lúc <b>{vnTime(t.showAt!)} ngày {dm(t.showAt!)}</b>.
-              {manage && (
-                <button
-                  className="btn sm mt8"
-                  onClick={async () => {
+        <ScheduledNotice
+          at={t.showAt}
+          who={t.scope === 'personal' ? 'Người được giao' : 'Người nhận'}
+          sendLabel="Gửi ngay"
+          onSendNow={
+            manage
+              ? async () => {
+                  try {
                     await releaseScheduled(t, actor, d.active);
-                    ui.toast({ text: 'Đã giao ngay', icon: 'check', color: 'green' });
-                  }}
-                >
-                  Giao ngay
-                </button>
-              )}
-            </div>
-          </div>
-        )}
+                    ui.toast({ text: 'Đã gửi việc', icon: 'send', color: 'green' });
+                  } catch (e) {
+                    ui.alert({ title: 'Chưa gửi được', message: saveErrorText(e) });
+                  }
+                }
+              : undefined
+          }
+        />
         {t.handover && (
           <div className="notice mt12">
             <span className="notice-icon bg-orange">

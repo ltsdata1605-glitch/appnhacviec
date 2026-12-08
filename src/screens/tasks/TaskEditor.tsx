@@ -5,8 +5,10 @@ import { Cell, Check, Group, Section, Segmented, Switch } from '../../ui/control
 import { Icon } from '../../ui/Icon';
 import { PRIORITY_LABEL, REMIND_OPTIONS, ROLE_LABEL, SCOPE_LABEL, taskLabels } from '../../lib/constants';
 import { isScheduled, labelOf, rolesOf, scheduleShowAt } from '../../lib/tasks';
-import { addDays, dm, fromInputs, now, vnDate, vnTime, WEEKDAY_SHORT } from '../../lib/time';
-import { createTasks, markPresetUsed, savePreset, saveErrorText, saveTemplate, updateTaskFields } from '../../lib/actions';
+import { addDays, fromInputs, vnDate, vnTime, WEEKDAY_SHORT } from '../../lib/time';
+import { createTasks, markPresetUsed, releaseScheduled, savePreset, saveErrorText, saveTemplate, updateTaskFields } from '../../lib/actions';
+import { sendAtProblem, sendAtText } from '../../lib/schedule';
+import { SendTimeSection } from '../../ui/Schedule';
 import { generateForToday } from '../../lib/recurring';
 import { dueChoices, dueFromKey, dueText } from '../../lib/quickTask';
 import { BriefPicker, uploadBrief, type BriefItem } from './BriefPhotos';
@@ -68,15 +70,19 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
     setDueTime(vnTime(at));
   };
   const [remind, setRemind] = useState<number | null>(src?.remindBefore ?? pre?.remindBefore ?? 30);
-  // Hạn ở ngày sau: mặc định lưu lại, đến 07:00 ngày hạn (hoặc lúc nhắc trước hạn) mới hiện và báo người nhận
-  const [showNow, setShowNow] = useState(false);
   const [checklist, setChecklist] = useState<string[]>(task ? task.checklist.map((c) => c.text) : template?.checklist || pre?.checklist || []);
   const [requirePhoto, setRequirePhoto] = useState(src?.requirePhoto || pre?.requirePhoto || false);
   const [requireApproval, setRequireApproval] = useState(src?.requireApproval || pre?.requireApproval || false);
   const [each, setEach] = useState((src?.completionMode || pre?.completionMode) === 'each');
   const [repeat, setRepeat] = useState<Recurrence['type'] | 'none'>(template ? template.recurrence.type : forceRepeat ? 'daily' : 'none');
   const [repeatDays, setRepeatDays] = useState<number[]>(template?.recurrence.days || [1, 2, 3, 4, 5, 6, 7]);
+  // Hẹn giờ gửi: hạn ở ngày sau thì mặc định hẹn 07:00 ngày hạn (hoặc lúc nhắc trước hạn); người giao tự chọn giờ khác,
+  // hoặc tắt để gửi ngay. Việc đang hẹn khi sửa: đổi giờ hoặc tắt để gửi ngay. Việc đã gửi thì không hẹn lại.
   const plannedShow = !task && repeat === 'none' && hasDue ? scheduleShowAt(dueMs, remind) : null;
+  const wasPending = !!task && isScheduled(task);
+  const [sendPick, setSendPick] = useState<number | null | undefined>(wasPending ? task!.showAt! : undefined);
+  const showAtEff = repeat !== 'none' ? null : sendPick === undefined ? plannedShow : sendPick;
+  const sendProblem = sendAtProblem(showAtEff, hasDue ? dueMs : null);
   const [busy, setBusy] = useState(false);
   const [idSeed] = useState(() => api().newId());
   const [brief, setBrief] = useState<BriefItem[]>([]);
@@ -171,10 +177,11 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
           const old = task.checklist.find((c) => c.text === text);
           return old || { id: `c${i}${Date.now() % 1000}`, text: text.trim(), done: false };
         });
-        // Việc đang hẹn giờ: đổi hạn thì tính lại giờ hiện (hạn dời về hôm nay → hiện ngay, máy chủ báo trong ít phút)
-        const show = isScheduled(task) ? { showAt: scheduleShowAt(dueAt, remind) ?? now() } : {};
+        // Việc đang hẹn giờ: lưu giờ gửi mới; tắt hẹn giờ thì gửi ngay cho người nhận
+        const show = wasPending && showAtEff ? { showAt: showAtEff } : {};
         await updateTaskFields(task, actor, { title: title.trim(), note: note.trim(), label, priority, dueAt, remindBefore: remind, checklist: list, requirePhoto, requireApproval, reminded: {}, ...show });
-        ui.toast({ text: 'Đã lưu', icon: 'check' });
+        if (wasPending && !showAtEff) await releaseScheduled({ ...task, title: title.trim(), dueAt, priority }, actor, d.active);
+        ui.toast({ text: wasPending && showAtEff ? `Đã lưu · gửi lúc ${sendAtText(showAtEff)}` : wasPending ? 'Đã lưu và gửi ngay' : 'Đã lưu', icon: 'check' });
       } else if (repeat !== 'none') {
         const tplId = await saveTemplate(
           {
@@ -224,7 +231,7 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
             brand,
             priority,
             dueAt,
-            showAt: showNow ? null : plannedShow,
+            showAt: showAtEff,
             remindBefore: hasDue ? remind : null,
             checklist,
             requirePhoto,
@@ -237,8 +244,8 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
           d.active,
         );
         if (used) markPresetUsed(used);
-        const sched = !showNow && plannedShow;
-        ui.toast({ text: sched ? `Đã lên lịch · hiện cho người nhận ${vnTime(sched)} ngày ${dm(sched)}` : ids.length > 1 ? `Đã giao ${ids.length} việc` : 'Đã giao việc', icon: 'check', color: 'green' });
+        const sched = showAtEff;
+        ui.toast({ text: sched ? `Đã hẹn gửi lúc ${sendAtText(sched)}` : ids.length > 1 ? `Đã giao ${ids.length} việc` : 'Đã giao việc', icon: sched ? 'send' : 'check', color: 'green' });
       }
       close();
     } catch (e) {
@@ -253,7 +260,7 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
 
   return (
     <>
-      <SheetHead title={editing ? 'Sửa công việc' : template || forceRepeat ? 'Việc lặp lại' : 'Giao việc mới'} onCancel={close} onDone={save} doneLabel={editing || template ? 'Lưu' : 'Giao'} doneDisabled={!valid} busy={busy} />
+      <SheetHead title={editing ? 'Sửa công việc' : template || forceRepeat ? 'Việc lặp lại' : 'Giao việc mới'} onCancel={close} onDone={save} doneLabel={editing || template ? 'Lưu' : showAtEff ? 'Hẹn gửi' : 'Giao'} doneDisabled={!valid || !!sendProblem} busy={busy} />
       <div className="sheet-body">
         {fresh && presets.length > 0 && (
           <div className="preset-row" role="group" aria-label="Mẫu việc hay dùng">
@@ -427,25 +434,6 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
                 }}
               />
             )}
-            {plannedShow && !editing && (
-              <Cell
-                icon="clock"
-                iconColor="indigo"
-                title="Hiện cho người nhận"
-                detail={showNow ? 'Ngay khi giao' : `${vnTime(plannedShow)} · ${dm(plannedShow)}`}
-                chevron
-                onClick={async () => {
-                  const v = await ui.actions(
-                    [
-                      { label: `Theo lịch: ${vnTime(plannedShow)} ngày ${dm(plannedShow)}`, value: 'plan', icon: !showNow ? ('check' as const) : undefined },
-                      { label: 'Ngay khi giao', value: 'now', icon: showNow ? ('check' as const) : undefined },
-                    ],
-                    'Khi nào người nhận thấy việc này?',
-                  );
-                  if (v) setShowNow(v === 'now');
-                }}
-              />
-            )}
           </Group>
           {repeat === 'weekly' && (
             <div className="row gap6 mt12" style={{ justifyContent: 'space-between' }}>
@@ -471,6 +459,17 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
             </div>
           )}
         </Section>
+
+        {repeat === 'none' && (!editing || wasPending) && (
+          <SendTimeSection
+            value={showAtEff}
+            onChange={setSendPick}
+            dueAt={hasDue ? dueMs : null}
+            who={scope === 'personal' ? 'Người được giao' : 'Người nhận'}
+            what="việc này"
+            offText={editing ? 'Tắt hẹn giờ rồi bấm Lưu: gửi ngay cho người nhận.' : 'Gửi ngay khi bấm Giao: người nhận thấy việc và nhận thông báo liền.'}
+          />
+        )}
 
         <Section title="Mức ưu tiên" small>
           <Segmented fill value={priority} onChange={setPriority} options={(['normal', 'high', 'urgent'] as Priority[]).map((p) => ({ value: p, label: PRIORITY_LABEL[p], dot: p === 'urgent' ? ('red' as const) : p === 'high' ? ('orange' as const) : false }))} />

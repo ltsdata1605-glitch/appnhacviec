@@ -28,6 +28,7 @@ import {
 import {
   closeInventorySession,
   createInventorySession,
+  releaseInventorySession,
   deleteInventorySession,
   notify,
   saveErrorText,
@@ -41,6 +42,8 @@ import { InventoryAreasScreen, InventoryNamePicker } from './InventoryAreas';
 import { InventoryReportFormScreen } from './InventoryReportForm';
 import { InventoryReportDetailScreen } from './InventoryReportDetail';
 import type { InventoryReport, InventorySession, InventorySessionArea, InventoryTemplate } from '../../lib/types';
+import { isPending, sendAtProblem, sendAtText } from '../../lib/schedule';
+import { ScheduledNotice, SendBadge, SendTimeSection } from '../../ui/Schedule';
 
 export function InventoryHomeScreen() {
   const s = useSession();
@@ -54,7 +57,7 @@ export function InventoryHomeScreen() {
   const myPending = useMemo(() => {
     if (!me) return 0;
     let n = 0;
-    for (const ses of d.inventorySessions.filter((x) => x.status === 'open')) {
+    for (const ses of d.inventorySessions.filter((x) => x.status === 'open' && !isPending(x.showAt))) {
       for (const row of sessionBoard(ses, d.inventoryReports)) {
         if (row.area.ownerUids.includes(me.uid) && isInventoryPending(row.report)) n++;
       }
@@ -167,7 +170,12 @@ function SessionsList({ onNew }: { onNew: (template?: InventoryTemplate) => void
         <span className="t-cap2 semibold tnum">{k.progressPct}%</span>
       </Ring>
     );
-    const sub = (
+    const sub = isPending(ses.showAt) ? (
+      <span className="row gap6 wrap">
+        <SendBadge at={ses.showAt} />
+        {ses.startAt ? <span>Bắt đầu {vnTime(ses.startAt)} {dm(ses.startAt)}</span> : null}
+      </span>
+    ) : (
       <>
         Hoàn tất {k.done}/{k.total}
         {k.surplus > 0 ? ` · Dư ${k.surplus}` : ''}
@@ -317,7 +325,7 @@ function MyInventory() {
   const me = s.profile;
   if (!me) return null;
   if (d.loading) return <SkeletonList rows={2} />;
-  const openSessions = d.inventorySessions.filter((x) => x.status === 'open');
+  const openSessions = d.inventorySessions.filter((x) => x.status === 'open' && !isPending(x.showAt));
   const groups = openSessions
     .map((ses) => ({
       ses,
@@ -523,6 +531,14 @@ export function InventorySessionScreen({ id }: { id: string }) {
   if (!session && sesLoading) return <Page title="Đợt kiểm kê" large={false}><Loading /></Page>;
   if (!session) return <Page title="Đợt kiểm kê" large={false}><Empty icon="box" title="Không tìm thấy đợt kiểm kê" /></Page>;
 
+  // Còn hẹn giờ gửi: người kiểm kê chưa xem được (mở từ link gửi sớm)
+  if (isPending(session.showAt) && !s.isManager && session.createdBy !== s.auth?.uid)
+    return (
+      <Page title="Đợt kiểm kê" large={false}>
+        <Empty icon="clock" title="Chưa đến giờ gửi" text={`Đợt kiểm kê này sẽ hiện lúc ${sendAtText(session.showAt!)}.`} />
+      </Page>
+    );
+
   const reports = repsWatch.data;
   const rows = sessionBoard(session, reports);
   const k = sessionKpi(session, reports);
@@ -660,7 +676,7 @@ export function InventorySessionScreen({ id }: { id: string }) {
     }
     const acts = [
       ...(session.status === 'open' && (isOwner || s.isManager) ? [{ label: 'Gửi báo cáo kiểm kê', value: 'submit', icon: 'photo' }] : []),
-      ...(canReview && x.area.ownerUids.length ? [{ label: `Nhắc nhóm phụ trách (${x.area.ownerUids.length} người)`, value: 'nudge', icon: 'bell' }] : []),
+      ...(canReview && !isPending(session.showAt) && x.area.ownerUids.length ? [{ label: `Nhắc nhóm phụ trách (${x.area.ownerUids.length} người)`, value: 'nudge', icon: 'bell' }] : []),
       ...(s.isManager && session.status === 'open'
         ? [
             { label: 'Đổi nhóm người phụ trách', value: 'owners', icon: 'people' },
@@ -730,6 +746,27 @@ export function InventorySessionScreen({ id }: { id: string }) {
         </>
       }
     >
+      {isPending(session.showAt) && (
+        <Section>
+          <ScheduledNotice
+            at={session.showAt}
+            who="Người kiểm kê"
+            onSendNow={
+              s.isManager
+                ? async () => {
+                    if (!(await ui.confirm('Gửi đợt kiểm kê ngay?', 'Người phụ trách các nhóm hàng thấy đợt này và nhận thông báo liền.', 'Gửi ngay'))) return;
+                    try {
+                      await releaseInventorySession(session, actor);
+                      ui.toast({ text: 'Đã gửi đợt kiểm kê', icon: 'send', color: 'green' });
+                    } catch (e) {
+                      ui.alert({ title: 'Chưa gửi được', message: saveErrorText(e) });
+                    }
+                  }
+                : undefined
+            }
+          />
+        </Section>
+      )}
       {session.note && (
         <Section>
           <div className="card t-sub">{session.note}</div>
@@ -746,7 +783,7 @@ export function InventorySessionScreen({ id }: { id: string }) {
           </button>
         )}
         <div className="row gap8 mt12">
-          {canReview && session.status === 'open' && k.incomplete > 0 && (
+          {canReview && session.status === 'open' && !isPending(session.showAt) && k.incomplete > 0 && (
             <button className="btn tinted grow" onClick={nudgeIncomplete}>
               <Icon name="bell" size={18} />
               Nhắc chưa hoàn tất ({incUids.length})
@@ -922,6 +959,9 @@ export function NewSessionSheet({
   const [dueDate, setDueDate] = useState(editing?.dueAt ? vnDate(editing.dueAt) : initialStartDate);
   const [dueTime, setDueTime] = useState(editing?.dueAt ? vnTime(editing.dueAt) : '21:00');
   const [useDue, setUseDue] = useState(editing ? !!editing.dueAt : true);
+  // Hẹn giờ gửi: chỉ chọn khi mở đợt mới hoặc đợt còn đang hẹn
+  const wasPending = isPending(editing?.showAt);
+  const [showAt, setShowAt] = useState<number | null>(wasPending ? editing!.showAt! : null);
   const [items, setItems] = useState<(InventorySessionArea & { picked: boolean })[]>(() => {
     const byName = new Map(d.inventoryAreas.map((a) => [a.name.trim().toLowerCase(), a]));
     if (editing) return editing.areas.map((a) => ({ ...a, ownerUids: [...a.ownerUids], picked: true }));
@@ -1043,11 +1083,18 @@ export function NewSessionSheet({
       const startAt = startDate ? vnAt(startDate, startTime || '06:30') : null;
       const dueAt = useDue && dueDate ? vnAt(dueDate, dueTime || '21:00') : null;
       if (editing) {
-        await updateInventorySession(editing.id, { title: title.trim(), note: note.trim(), startAt, dueAt, areas: finalAreas });
-        // Báo cho người mới được phân công trong đợt
+        await updateInventorySession(editing.id, { title: title.trim(), note: note.trim(), startAt, dueAt, areas: finalAreas, ...(wasPending ? { showAt } : {}) });
+        // Tắt hẹn giờ của đợt đang hẹn: gửi ngay cho người phụ trách
+        if (wasPending && !showAt) {
+          await releaseInventorySession({ ...editing, title: title.trim(), note: note.trim(), startAt, dueAt, areas: finalAreas }, actor);
+          ui.toast({ text: 'Đã gửi đợt kiểm kê', icon: 'send', color: 'green' });
+          close();
+          return;
+        }
+        // Báo cho người mới được phân công trong đợt (đợt còn hẹn: đến giờ máy chủ báo chung)
         const before = new Set(editing.areas.flatMap((a) => a.ownerUids));
         const added = [...new Set(finalAreas.flatMap((a) => a.ownerUids))].filter((u) => u && !before.has(u));
-        if (added.length) {
+        if (added.length && !showAt) {
           void notify(added, s.storeCode, actor, {
             title: `Đợt kiểm kê · ${title.trim()}`,
             body: `${actor.name} vừa phân công bạn kiểm kê trong đợt này${startAt ? ` · Bắt đầu ${vnTime(startAt)} ${dm(startAt)}` : ''}.`,
@@ -1066,12 +1113,13 @@ export function NewSessionSheet({
           note,
           startAt,
           dueAt,
+          showAt,
           templateId: template?.id || null,
           areas: finalAreas,
         },
         actor,
       );
-      ui.toast({ text: `Đã mở đợt “${title.trim()}”`, icon: 'check', color: 'green' });
+      ui.toast({ text: showAt ? `Đã hẹn gửi lúc ${sendAtText(showAt)}` : `Đã mở đợt “${title.trim()}”`, icon: showAt ? 'send' : 'check', color: 'green' });
       close();
       onCreated?.(id);
     } catch (e) {
@@ -1086,8 +1134,8 @@ export function NewSessionSheet({
       <SheetHead
         title={editing ? 'Sửa đợt kiểm kê' : template ? 'Tạo từ kỳ kiểm kê mẫu' : 'Mở đợt kiểm kê mới'}
         onCancel={close}
-        doneLabel={editing ? 'Lưu' : 'Mở đợt'}
-        doneDisabled={!title.trim() || !selected.length}
+        doneLabel={editing ? 'Lưu' : showAt ? 'Hẹn gửi' : 'Mở đợt'}
+        doneDisabled={!title.trim() || !selected.length || !!sendAtProblem(showAt, useDue && dueDate ? vnAt(dueDate, dueTime || '21:00') : null, undefined, 'hạn hoàn tất')}
         busy={busy}
         onDone={save}
       />
@@ -1142,6 +1190,19 @@ export function NewSessionSheet({
             )}
           </Group>
         </Section>
+
+        {(!editing || wasPending) && (
+          <SendTimeSection
+            value={showAt}
+            onChange={setShowAt}
+            dueAt={useDue && dueDate ? vnAt(dueDate, dueTime || '21:00') : null}
+            dueWord="hạn hoàn tất"
+            defaultAt={startDate ? vnAt(startDate, startTime || '06:30') : null}
+            who="Người kiểm kê"
+            what="đợt kiểm kê này"
+            offText={editing ? 'Tắt hẹn giờ rồi bấm Lưu: gửi ngay cho người phụ trách.' : undefined}
+          />
+        )}
 
         <Section
           title={`Nhóm hàng kiểm kê (${selected.length}/${items.length})`}

@@ -22,6 +22,7 @@ import {
   quizEnded,
   quizReportText,
   quizSummary,
+  releaseQuiz,
   reopenQuiz,
   type MyQuizState,
   type QuizPersonRow,
@@ -29,6 +30,8 @@ import {
 import { decodeItems, splitItems } from '../../../functions/src/quizGrade';
 import type { Quiz, QuizAttempt, QuizKeyDoc, QuizResult } from '../../lib/types';
 import { useActor } from '../shared';
+import { isPending } from '../../lib/schedule';
+import { ScheduledNotice, SendBadge } from '../../ui/Schedule';
 import { downloadQuizFile, QuizEditorScreen } from './QuizEditor';
 import { QuizReviewScreen, QuizTakeScreen } from './QuizTake';
 
@@ -44,7 +47,6 @@ const STATE_META: Record<MyQuizState, { label: string; color: string }> = {
 const dueLine = (q: Quiz) => {
   const bits = [`${q.questionCount} câu`];
   if (q.timeLimitMin) bits.push(`${q.timeLimitMin} phút`);
-  if (q.openAt && q.openAt > now()) bits.push(`mở ${vnTime(q.openAt)} ${dm(q.openAt)}`);
   if (q.dueAt) bits.push(`${quizEnded(q) ? 'đã hết hạn' : 'hạn'} ${vnTime(q.dueAt)} ${dm(q.dueAt)}`);
   return bits.join(' · ');
 };
@@ -206,7 +208,12 @@ function ManagerQuizCard({ q, onOpen }: { q: Quiz; onOpen: () => void }) {
         <div className="grow" style={{ minWidth: 0 }}>
           <div className="t-headline ellipsis">{q.title}</div>
           <div className="t-foot c2 ellipsis">{dueLine(q)}</div>
-          {sum && (
+          {q.status === 'open' && isPending(q.openAt) && (
+            <div style={{ marginTop: 4 }}>
+              <SendBadge at={q.openAt} />
+            </div>
+          )}
+          {sum && !isPending(q.openAt) && (
             <div className="quiz-mini-kpi">
               <span className="c-green">Đạt {sum.passed}</span>
               <span className="c-red">Không đạt {sum.failed}</span>
@@ -309,10 +316,28 @@ export function QuizDetailScreen({ id }: { id: string }) {
         <div className="t-title2">{q.title}</div>
         <div className="t-foot c2">{dueLine(q)} · đạt từ {q.passPct}%</div>
         <div className="row gap8" style={{ marginTop: 6 }}>
-          {q.status === 'open' && !ended ? <Pill sm color="green">Đang mở</Pill> : <Pill sm>Đã kết thúc</Pill>}
+          {q.status === 'open' && isPending(q.openAt) ? <Pill sm color="purple">Hẹn gửi</Pill> : q.status === 'open' && !ended ? <Pill sm color="green">Đang mở</Pill> : <Pill sm>Đã kết thúc</Pill>}
           <Pill sm color="gray">{q.attemptsAllowed ? `${q.attemptsAllowed} lượt` : 'Không giới hạn lượt'}</Pill>
         </div>
       </div>
+
+      {q.status === 'open' && isPending(q.openAt) && (
+        <div style={{ padding: '0 16px 6px' }}>
+          <ScheduledNotice
+            at={q.openAt}
+            who="Người được giao"
+            onSendNow={async () => {
+              if (!(await ui.confirm('Gửi bài test ngay?', `${q.assignees.length} người nhận thông báo và làm bài được liền.`, 'Gửi ngay'))) return;
+              try {
+                await releaseQuiz(q, actor);
+                ui.toast({ text: 'Đã gửi bài test', icon: 'send', color: 'green' });
+              } catch (e) {
+                ui.alert({ title: 'Chưa gửi được', message: saveErrorText(e) });
+              }
+            }}
+          />
+        </div>
+      )}
 
       {groups.length > 1 && (
         <div className="chip-row" style={{ padding: '4px 16px 10px' }}>
@@ -383,7 +408,7 @@ export function QuizDetailScreen({ id }: { id: string }) {
             <div className="t-sub tint" style={{ marginTop: 10, fontWeight: 600 }}>Chép gửi Zalo</div>
           </button>
         </div>
-        {!ended && (!!todoUids.length || !!failedUids.length) && (
+        {!ended && !isPending(q.openAt) && (!!todoUids.length || !!failedUids.length) && (
           <div className="row gap8" style={{ marginTop: 12 }}>
             {!!todoUids.length && (
               <button className="btn sm tinted grow" onClick={() => nudge('todo')}>
@@ -529,7 +554,7 @@ function QuestionsTab({ keyDoc, attempts, results, rows }: { keyDoc: QuizKeyDoc 
 export function QuizKpiCard() {
   const d = useStoreData();
   const nav = useNav();
-  const open = d.quizzes.filter((q) => q.status === 'open' && !quizEnded(q));
+  const open = d.quizzes.filter((q) => q.status === 'open' && !quizEnded(q) && !isPending(q.openAt));
   const sums = open.map((q) => quizSummary(q, d.quizResults, d.byUid));
   const tot = sums.reduce((a, x) => ({ assigned: a.assigned + x.assigned, done: a.done + x.done, passed: a.passed + x.passed, failed: a.failed + x.failed, todo: a.todo + x.todo }), { assigned: 0, done: 0, passed: 0, failed: 0, todo: 0 });
   const target = open.length === 1 ? <QuizDetailScreen id={open[0].id} /> : <QuizHomeScreen />;

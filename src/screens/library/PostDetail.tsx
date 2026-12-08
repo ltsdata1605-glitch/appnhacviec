@@ -9,7 +9,9 @@ import { PhotoViewer } from '../../ui/PhotoViewer';
 import { ImageCarousel, useDownload } from '../../ui/ImageCarousel';
 import { POST_CATEGORIES } from '../../lib/constants';
 import { dmy, friendly } from '../../lib/time';
-import { ackPost, deletePost, notify } from '../../lib/actions';
+import { ackPost, deletePost, notify, releasePost, saveErrorText } from '../../lib/actions';
+import { isPending, sendAtText } from '../../lib/schedule';
+import { ScheduledNotice } from '../../ui/Schedule';
 import { useActor } from '../shared';
 import { Prose, audienceText, needsAck, visibleTo } from './Library';
 import { PostEditor } from './PostEditor';
@@ -37,12 +39,19 @@ export function PostDetailScreen({ id }: { id: string }) {
   const acked = audience.filter((m) => p.acks?.[m.uid] && p.acks[m.uid].v >= p.version);
   const notAcked = audience.filter((m) => !(p.acks?.[m.uid] && p.acks[m.uid].v >= p.version));
   const audienceLabel = audienceText(p.audience);
+  // Bài còn hẹn giờ đăng: người đọc chưa xem được (mở từ link gửi sớm)
+  if (isPending(p.showAt) && !canEdit && p.createdBy !== uid)
+    return (
+      <Page title="Thư viện" large={false}>
+        <Empty icon="clock" title="Chưa đến giờ đăng" text={`Bài viết này sẽ hiện lúc ${sendAtText(p.showAt)}.`} />
+      </Page>
+    );
 
   const more = async () => {
     const v = await ui.actions(
       [
         { label: 'Sửa bài viết', value: 'edit', icon: 'pencil' },
-        ...(p.requireAck && notAcked.length ? [{ label: `Nhắc ${notAcked.length} người chưa đọc`, value: 'nudge', icon: 'bell' as const }] : []),
+        ...(p.requireAck && notAcked.length && !isPending(p.showAt) ? [{ label: `Nhắc ${notAcked.length} người chưa đọc`, value: 'nudge', icon: 'bell' as const }] : []),
         { label: 'Xoá bài viết', value: 'delete', icon: 'trash', destructive: true },
       ],
       p.title,
@@ -90,6 +99,24 @@ export function PostDetailScreen({ id }: { id: string }) {
           {p.pinned && <Pill color="orange" icon="flag">Đã ghim</Pill>}
           {p.version > 1 && <Pill>Bản cập nhật {p.version}</Pill>}
         </div>
+        <ScheduledNotice
+          at={p.showAt}
+          who="Người đọc"
+          sendLabel="Đăng ngay"
+          onSendNow={
+            canEdit
+              ? async () => {
+                  if (!(await ui.confirm('Đăng bài ngay?', 'Mọi người thấy bài viết và nhận thông báo liền.', 'Đăng ngay'))) return;
+                  try {
+                    await releasePost(p, actor, audience.map((m) => m.uid));
+                    ui.toast({ text: 'Đã đăng bài', icon: 'send', color: 'green' });
+                  } catch (e) {
+                    ui.alert({ title: 'Chưa đăng được', message: saveErrorText(e) });
+                  }
+                }
+              : undefined
+          }
+        />
         <h1 className="t-title1" style={{ margin: '12px 0 6px', userSelect: 'text' }}>
           {p.title}
         </h1>

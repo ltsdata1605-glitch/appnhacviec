@@ -1,6 +1,7 @@
 // TEST CTKM — thao tác và tính toán phía app. Chấm điểm luôn do máy chủ làm (functions/src/quiz.ts).
 import { api, type BatchOp } from './backend';
 import { now, vnTime, dm } from './time';
+import { isPending } from './schedule';
 import { notifyOps, type Actor } from './actions';
 import { personGroup } from './constants';
 import { encodeItems, isExcellent, isPassed, splitItems, totalPoints, DEFAULT_PASS_PCT } from '../../functions/src/quizGrade';
@@ -89,10 +90,17 @@ export async function saveQuiz(params: { id?: string; storeCode: string; setting
     { type: 'set', col: 'quizzes', id, data, merge: true },
     { type: 'set', col: 'quizKeys', id, data: { id, storeCode, items: encodeItems(items) } },
   ];
-  // Bài đang mở: báo cho người mới được thêm
+  // Bài đang mở: báo cho người mới được thêm (bài còn hẹn giờ gửi: đến giờ máy chủ báo chung)
   if (existing && existing.status === 'open' && params.assignees) {
-    const added = params.assignees.filter((u) => !existing.assignees.includes(u));
-    if (added.length) ops.push(...notifyOps(added, storeCode, by, publishMsg(id, data as unknown as Quiz)));
+    const wasPending = isPending(existing.openAt, t);
+    if (wasPending && !isPending(st.openAt, t)) {
+      // Tắt hẹn giờ gửi: gửi ngay cho mọi người được giao
+      data.reminded = { ...(existing.reminded || {}), open: true };
+      ops.push(...notifyOps(params.assignees, storeCode, by, publishMsg(id, data as unknown as Quiz)));
+    } else if (!isPending(st.openAt, t)) {
+      const added = params.assignees.filter((u) => !existing.assignees.includes(u));
+      if (added.length) ops.push(...notifyOps(added, storeCode, by, publishMsg(id, data as unknown as Quiz)));
+    }
   }
   await api().batch(ops);
   return id;
@@ -101,17 +109,26 @@ export async function saveQuiz(params: { id?: string; storeCode: string; setting
 function publishMsg(id: string, q: Pick<Quiz, 'title' | 'dueAt' | 'openAt' | 'questionCount' | 'timeLimitMin'>) {
   const bits = [`${q.questionCount} câu`];
   if (q.timeLimitMin) bits.push(`${q.timeLimitMin} phút`);
-  if (q.openAt && q.openAt > now()) bits.push(`mở lúc ${vnTime(q.openAt)} ${dm(q.openAt)}`);
   if (q.dueAt) bits.push(`hạn ${vnTime(q.dueAt)} ${dm(q.dueAt)}`);
   return { title: `Bài test mới: ${q.title}`, body: bits.join(' · '), link: `quiz:${id}`, level: 'high' as const };
 }
 
-/** Mở bài test: chốt người được giao và báo cho họ */
+/** Mở bài test: chốt người được giao và báo cho họ (hẹn giờ gửi: chưa báo, đến giờ máy chủ báo và mở bài) */
 export async function publishQuiz(q: Quiz, assignees: string[], by: Actor) {
   const t = now();
+  const later = isPending(q.openAt, t + 60000);
   await api().batch([
     { type: 'update', col: 'quizzes', id: q.id, data: { status: 'open', assignees, publishedAt: t, updatedAt: t, closedAt: null, closedBy: null, reminded: {} } },
-    ...notifyOps(assignees, q.storeCode, by, publishMsg(q.id, q)),
+    ...(later ? [] : notifyOps(assignees, q.storeCode, by, publishMsg(q.id, q))),
+  ]);
+}
+
+/** Gửi ngay bài test đang hẹn giờ: mở bài và báo người được giao luôn */
+export async function releaseQuiz(q: Quiz, by: Actor) {
+  const t = now();
+  await api().batch([
+    { type: 'update', col: 'quizzes', id: q.id, data: { openAt: null, updatedAt: t, 'reminded.open': true } },
+    ...notifyOps(q.assignees, q.storeCode, by, publishMsg(q.id, { ...q, openAt: null })),
   ]);
 }
 

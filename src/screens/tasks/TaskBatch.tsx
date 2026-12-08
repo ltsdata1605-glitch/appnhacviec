@@ -6,12 +6,13 @@ import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
 import { Cell, Empty, Group, Section } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
-import { dm, dueLabel, vnTime } from '../../lib/time';
+import { dueLabel } from '../../lib/time';
 import { batchKey, batchStats, isScheduled, labelOf, sortTasks } from '../../lib/tasks';
 import { deleteTasks, nudgeTasks } from '../../lib/actions';
 import { TaskRow, useActor } from '../shared';
 import { TaskDetailScreen } from './TaskDetail';
 import type { Task } from '../../lib/types';
+import { SendBadge } from '../../ui/Schedule';
 
 /** Mọi việc của một lượt giao (kể cả việc đã xong, không nằm trong danh sách đang xem) */
 export function useBatch(key: string): Task[] {
@@ -47,11 +48,7 @@ export function BatchRow({ batchId, onOpen }: { batchId: string; onOpen: () => v
           <div className={`cell-title${allDone ? ' c2' : ''}`}>{t.title}</div>
         </div>
         <div className="row gap6 wrap" style={{ marginTop: 4 }}>
-          {isScheduled(t) && (
-            <span className="task-sched" title="Người nhận chưa thấy việc này">
-              Hẹn {vnTime(t.showAt!)} {dm(t.showAt!)}
-            </span>
-          )}
+          <SendBadge at={t.showAt} />
           {labelOf(t) && <span className="task-label">{labelOf(t)}</span>}
           {t.dueAt && <span className={`t-foot ${st.overdue ? 'c-red semibold' : 'c2'}`}>{dueLabel(t.dueAt)}</span>}
           <span className="t-foot c2">
@@ -126,7 +123,7 @@ export function TaskBatchScreen({ batchId }: { batchId: string }) {
             {finished}/{st.total} xong
           </span>
         </div>
-        {isScheduled(t) && <div className="t-foot c2 mt8">Người nhận chưa thấy việc này. Hiện lúc {vnTime(t.showAt!)} {dm(t.showAt!)}.</div>}
+        {isScheduled(t) && <div className="t-foot c2 mt8">Người nhận chưa thấy việc này cho đến giờ gửi.</div>}
       </div>
 
       {open.length > 0 && (

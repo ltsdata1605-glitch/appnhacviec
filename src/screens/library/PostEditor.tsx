@@ -9,6 +9,8 @@ import { saveErrorText, savePost } from '../../lib/actions';
 import { compressImageFile } from '../../lib/image';
 import { useActor } from '../shared';
 import { audienceText, visibleTo } from './Library';
+import { isPending, sendAtProblem, sendAtText } from '../../lib/schedule';
+import { SendTimeSection } from '../../ui/Schedule';
 import type { Attachment, Post, PostCategory } from '../../lib/types';
 
 export function PostEditor({ close, post }: { close: () => void; post?: Post }) {
@@ -27,6 +29,9 @@ export function PostEditor({ close, post }: { close: () => void; post?: Post }) 
   const [expiresOn, setExpiresOn] = useState(post?.expiresOn || '');
   const [attachments, setAttachments] = useState<Attachment[]>(post?.attachments || []);
   const [bump, setBump] = useState(true);
+  // Hẹn giờ gửi: chọn khi đăng bài mới hoặc bài còn đang hẹn
+  const wasPending = isPending(post?.showAt);
+  const [showAt, setShowAt] = useState<number | null>(wasPending ? post!.showAt! : null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -92,10 +97,11 @@ export function PostEditor({ close, post }: { close: () => void; post?: Post }) 
         effectiveFrom: effectiveFrom || null,
         expiresOn: expiresOn || null,
         attachments,
+        showAt,
       };
       const recipients = d.active.filter((m) => visibleTo(data as Post, m, false)).map((m) => m.uid);
-      await savePost(data, actor, recipients, !!post && bump);
-      ui.toast({ text: post ? 'Đã cập nhật bài viết' : 'Đã đăng bài', icon: 'check', color: 'green' });
+      await savePost(data, actor, recipients, !!post && bump && !wasPending, wasPending);
+      ui.toast({ text: showAt ? `Đã hẹn đăng lúc ${sendAtText(showAt)}` : post && !wasPending ? 'Đã cập nhật bài viết' : 'Đã đăng bài', icon: showAt ? 'send' : 'check', color: 'green' });
       close();
     } catch (e) {
       ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });
@@ -106,7 +112,7 @@ export function PostEditor({ close, post }: { close: () => void; post?: Post }) 
 
   return (
     <>
-      <SheetHead title={post ? 'Sửa bài viết' : 'Bài viết mới'} onCancel={close} onDone={save} doneLabel={post ? 'Lưu' : 'Đăng'} doneDisabled={title.trim().length < 3 || !body.trim() || uploading} busy={busy} />
+      <SheetHead title={post ? 'Sửa bài viết' : 'Bài viết mới'} onCancel={close} onDone={save} doneLabel={post ? 'Lưu' : showAt ? 'Hẹn đăng' : 'Đăng'} doneDisabled={title.trim().length < 3 || !body.trim() || uploading || !!sendAtProblem(showAt)} busy={busy} />
       <div className="sheet-body">
         <Section>
           <Group>
@@ -162,11 +168,14 @@ export function PostEditor({ close, post }: { close: () => void; post?: Post }) 
               <label>Hết hiệu lực</label>
               <input type="date" value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} />
             </div>
-            {post && (
+            {post && !wasPending && (
               <Cell title="Báo cập nhật mới" sub="Mọi người nhận thông báo và xác nhận lại" trailing={<Switch checked={bump} onChange={setBump} label="Báo cập nhật" />} />
             )}
           </Group>
         </Section>
+        {(!post || wasPending) && (
+          <SendTimeSection value={showAt} onChange={setShowAt} title="Thời gian đăng" who="Người đọc" what="bài viết này" offText={post ? 'Tắt hẹn giờ rồi bấm Lưu: đăng ngay và báo mọi người.' : 'Đăng ngay khi bấm Đăng: mọi người thấy bài và nhận thông báo liền.'} />
+        )}
       </div>
     </>
   );

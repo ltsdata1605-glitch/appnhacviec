@@ -2,6 +2,7 @@
 import { onLeave } from './reports';
 import { vnDate, vnTime } from './time';
 import type { Leave, Rollcall, RollcallAudience, RollcallProgress, UserProfile } from './types';
+import { isPending } from './schedule';
 
 /**
  * Người thuộc nhóm cần điểm danh. Quản lý, admin điểm danh như mọi người (kể cả người tạo):
@@ -124,7 +125,7 @@ export const rollcallDone = (rc: Rollcall, uid: string, mine?: RollcallProgress 
 /** Điểm danh tôi còn phải làm (chưa xong, chưa đóng) */
 export function myPendingRollcalls(list: Rollcall[], me: UserProfile | null, mine: Record<string, RollcallProgress> = {}): Rollcall[] {
   if (!me) return [];
-  return list.filter((r) => !r.closed && isTarget(r, me) && !rollcallDone(r, me.uid, mine[r.id]));
+  return list.filter((r) => !r.closed && !isPending(r.showAt) && isTarget(r, me) && !rollcallDone(r, me.uid, mine[r.id]));
 }
 
 /** Đếm người đã xong trong số người cần làm (không tính người nghỉ) */
