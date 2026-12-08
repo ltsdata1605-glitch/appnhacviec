@@ -11,6 +11,7 @@ import { batchKey, batchStats, isScheduled, labelOf, sortTasks } from '../../lib
 import { deleteTasks, nudgeTasks } from '../../lib/actions';
 import { TaskRow, useActor } from '../shared';
 import { TaskDetailScreen } from './TaskDetail';
+import { TaskEditor, presetFromTask } from './TaskEditor';
 import type { Task } from '../../lib/types';
 import { SendBadge } from '../../ui/Schedule';
 
@@ -145,6 +146,13 @@ export function TaskBatchScreen({ batchId }: { batchId: string }) {
       {canManage && (
         <Section footer="Mỗi người có một việc riêng và tự đánh dấu xong. Lần sau, nếu chỉ cần mọi người cùng nắm thông tin, hãy giao cho Nhóm hoặc Toàn siêu thị để chỉ tạo một việc chung.">
           <Group>
+            <Cell
+              icon="copy"
+              iconColor="indigo"
+              title={`Nhân bản lượt giao (${all.length} người)`}
+              chevron
+              onClick={() => ui.sheet((c) => <TaskEditor close={c} preset={presetFromTask(t, [...new Set(all.map((x) => x.assigneeUid).filter((u): u is string => !!u))])} />)}
+            />
             <Cell icon="trash" iconColor="red" title={`Xoá cả lượt giao (${all.length} việc)`} destructive onClick={removeAll} />
           </Group>
         </Section>

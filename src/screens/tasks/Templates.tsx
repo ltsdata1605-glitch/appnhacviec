@@ -41,7 +41,7 @@ export function TemplatesScreen() {
       {list.length === 0 ? (
         <Empty icon="repeat" title="Chưa có việc lặp lại" text="Tạo checklist mở cửa, đóng ca, kiểm quỹ… hệ thống sẽ tự giao mỗi ngày lúc 0h." />
       ) : (
-        <Section footer="Việc lặp lại được tự động giao lúc 0h mỗi ngày phù hợp. Vuốt trái để xoá.">
+        <Section footer="Việc lặp lại được tự động giao lúc 0h mỗi ngày phù hợp. Vuốt trái để nhân bản hoặc xoá.">
           <Group>
             {list.map((t) => (
               <SwipeRow
@@ -49,6 +49,7 @@ export function TemplatesScreen() {
                 actions={
                   s.isManager
                     ? [
+                        { label: 'Nhân bản', icon: 'copy', color: 'indigo', onClick: () => ui.sheet((c) => <TaskEditor close={c} template={t} copyTemplate />) },
                         {
                           label: 'Xoá',
                           icon: 'trash',

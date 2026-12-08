@@ -12,7 +12,7 @@ import { MentionInput, MentionText } from '../../ui/Mention';
 import { api } from '../../lib/backend';
 import { compressImageFile } from '../../lib/image';
 import { closeRollcall, confirmAllRollcall, deleteRollcall, nudgeRollcall, releaseRollcall, saveErrorText, saveRollcall, toggleRollcallItem } from '../../lib/actions';
-import { isPending, sendAtProblem, sendAtText } from '../../lib/schedule';
+import { isPending, rollForward, sendAtProblem, sendAtText } from '../../lib/schedule';
 import { ScheduledNotice, SendBadge, SendTimeSection } from '../../ui/Schedule';
 import {
   REPEAT_OPTIONS,
@@ -281,12 +281,15 @@ export function RollcallDetailScreen({ id }: { id: string }) {
     const v = await ui.actions(
       [
         ...(manage ? [{ label: 'Sửa', value: 'edit', icon: 'pencil' as const }] : []),
-        { label: r.closed ? 'Mở lại' : 'Đóng điểm danh', value: 'close', icon: 'lock' },
+        ...(s.can('assign') ? [{ label: 'Nhân bản', value: 'copy', icon: 'copy' as const }] : []),
+        ...(canClose ? [{ label: r.closed ? 'Mở lại' : 'Đóng điểm danh', value: 'close', icon: 'lock' as const }] : []),
         ...(manage ? [{ label: 'Xoá', value: 'delete', icon: 'trash' as const, destructive: true }] : []),
       ],
       r.title,
     );
     if (v === 'edit') ui.sheet((c) => <RollcallEditor close={c} rc={r} />);
+    // Nhân bản: tạo xong quay về danh sách để thấy bản mới
+    if (v === 'copy') ui.sheet((c) => <RollcallEditor close={c} copy={r} onCreated={() => nav.pop()} />);
     if (v === 'close') await setClosed(!r.closed);
     if (v === 'delete' && (await ui.confirm('Xoá điểm danh?', 'Xoá cả kết quả điểm danh của mọi người. Không thể hoàn tác.', 'Xoá', true))) {
       await deleteRollcall(r);
@@ -307,7 +310,7 @@ export function RollcallDetailScreen({ id }: { id: string }) {
       title={r.title}
       large={false}
       right={
-        canClose ? (
+        canClose || s.can('assign') ? (
           <button className="glass-btn icon" onClick={more} aria-label="Tuỳ chọn">
             <Icon name="ellipsis" size={22} />
           </button>
@@ -767,24 +770,28 @@ function LinkEditSheet({ media, close, onSave }: { media: Media; close: () => vo
   );
 }
 
-export function RollcallEditor({ close, rc }: { close: () => void; rc?: Rollcall }) {
+/** `rc`: sửa điểm danh này. `copy`: nhân bản (điền sẵn nội dung, việc, người, nhắc; hạn đã qua thì dời sang hôm nay / ngày mai cùng giờ) */
+export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => void; rc?: Rollcall; copy?: Rollcall; onCreated?: () => void }) {
   const s = useSession();
   const d = useStoreData();
   const ui = useUI();
   const actor = useActor();
   const store = s.store!;
-  const [title, setTitle] = useState(rc?.title || '');
-  const [body, setBody] = useState(rc?.body || '');
-  const [media, setMedia] = useState<Media[]>(rc?.media || []);
-  const [items, setItems] = useState<string[]>(rc ? rc.items.map((i) => i.text) : ['', '']);
-  const [audience, setAudience] = useState<RollcallAudience>(rc?.audience || { type: 'all' });
-  const [hasDue, setHasDue] = useState(rc ? !!rc.dueAt : true);
-  const initDue = rc?.dueAt || now() + 24 * 3600000;
+  const src = rc || copy;
+  const [title, setTitle] = useState(src?.title || '');
+  const [body, setBody] = useState(src?.body || '');
+  const [media, setMedia] = useState<Media[]>(src?.media || []);
+  const [items, setItems] = useState<string[]>(src ? src.items.map((i) => i.text) : ['', '']);
+  const [audience, setAudience] = useState<RollcallAudience>(src?.audience || { type: 'all' });
+  const [hasDue, setHasDue] = useState(src ? !!src.dueAt : true);
+  const srcDue = rc?.dueAt || (copy?.dueAt ? rollForward(copy.dueAt) : null);
+  const initDue = srcDue || now() + 24 * 3600000;
   const [dueDate, setDueDate] = useState(vnDate(initDue));
-  const [dueTime, setDueTime] = useState(rc?.dueAt ? vnTime(rc.dueAt) : '18:00');
-  const [remind, setRemind] = useState<number | null>(rc?.remindBefore ?? 60);
-  const [repeat, setRepeat] = useState<number | null>(rc?.repeatMinutes ?? null);
-  const [owners, setOwners] = useState<string[]>(rc?.owners || []);
+  const [dueTime, setDueTime] = useState(srcDue ? vnTime(srcDue) : '18:00');
+  const [remind, setRemind] = useState<number | null>(src?.remindBefore ?? 60);
+  const [repeat, setRepeat] = useState<number | null>(src?.repeatMinutes ?? null);
+  // Bản sao: bỏ người phụ trách đã nghỉ / chuyển kho
+  const [owners, setOwners] = useState<string[]>(copy ? (copy.owners || []).filter((u) => d.active.some((m) => m.uid === u)) : rc?.owners || []);
   // Hẹn giờ gửi: chỉ chọn khi tạo mới hoặc điểm danh còn đang hẹn (đã gửi thì không thu hồi được)
   const wasPending = isPending(rc?.showAt);
   const [showAt, setShowAt] = useState<number | null>(wasPending ? rc!.showAt! : null);
@@ -899,8 +906,9 @@ export function RollcallEditor({ close, rc }: { close: () => void; rc?: Rollcall
       );
       // Bỏ hẹn giờ của điểm danh đang hẹn: gửi ngay cho mọi người
       if (rc && wasPending && !showAt) await releaseRollcall({ ...rc, title: title.trim(), body: body.trim(), audience, owners, dueAt: dueMs, items: rc.items }, actor, d.active);
-      ui.toast({ text: showAt ? `Đã hẹn gửi lúc ${sendAtText(showAt)}` : rc ? 'Đã lưu' : 'Đã tạo điểm danh', icon: showAt ? 'send' : 'check', color: 'green' });
+      ui.toast({ text: showAt ? `Đã hẹn gửi lúc ${sendAtText(showAt)}` : rc ? 'Đã lưu' : copy ? 'Đã tạo bản sao điểm danh' : 'Đã tạo điểm danh', icon: showAt ? 'send' : 'check', color: 'green' });
       close();
+      if (!rc) onCreated?.();
     } catch (e) {
       ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });
     } finally {
@@ -914,7 +922,7 @@ export function RollcallEditor({ close, rc }: { close: () => void; rc?: Rollcall
 
   return (
     <>
-      <SheetHead title={rc ? 'Sửa điểm danh' : 'Điểm danh mới'} onCancel={close} onDone={save} doneLabel={rc ? 'Lưu' : showAt ? 'Hẹn gửi' : 'Tạo'} doneDisabled={!valid || uploading > 0} busy={busy} />
+      <SheetHead title={rc ? 'Sửa điểm danh' : copy ? 'Nhân bản điểm danh' : 'Điểm danh mới'} onCancel={close} onDone={save} doneLabel={rc ? 'Lưu' : showAt ? 'Hẹn gửi' : 'Tạo'} doneDisabled={!valid || uploading > 0} busy={busy} />
       <div className="sheet-body">
         <Section>
           <div className="group">

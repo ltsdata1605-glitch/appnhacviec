@@ -636,6 +636,23 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await QM.waitForTimeout(1200);
     const qzRel = (await fsGet('quizzes/e2e-qz-sched')).fields;
     check('Gửi ngay: bỏ giờ hẹn, người được giao thấy bài và được báo "Bài test mới"', !qzRel.openAt?.integerValue && (await has(QA, 'CTKM hẹn giờ', 10000)) && (await fsQuery('notifications', 'uid', U.qa)).some((n) => n.fields.title.stringValue === 'Bài test mới: CTKM hẹn giờ'));
+    // Nhân bản bài test: bản nháp mới "(bản sao)", đủ câu hỏi, chưa ai làm
+    const qOrig = (await fsQuery('quizzes', 'title', 'CTKM Máy lạnh T12'))[0];
+    await homeOf(QM);
+    await vis(QM, '.quick button', 'Test CTKM').first().click();
+    await QM.waitForTimeout(900);
+    if (qOrig.fields.status.stringValue === 'closed') await tap(QM, '.segmented button', 'Đã kết thúc');
+    await vis(QM, '.quiz-mcard', 'CTKM Máy lạnh T12').first().click();
+    await QM.waitForTimeout(900);
+    await tap(QM, '.glass-btn[aria-label="Thao tác bài test"]');
+    check('Bài test: menu có "Nhân bản"', (await QM.locator('.action-btn', { hasText: 'Nhân bản' }).count()) === 1);
+    await action(QM, 'Nhân bản');
+    await QM.waitForTimeout(1200);
+    const qCopyTitle = await vis(QM, 'input[aria-label="Tên bài test"]').first().inputValue().catch(() => '');
+    const qCards = await vis(QM, '.quiz-qcard').count();
+    check('Nhân bản bài test: tên "(bản sao)", đủ câu hỏi như bài gốc', qCopyTitle === 'CTKM Máy lạnh T12 (bản sao)' && qCards === Number(qOrig.fields.questionCount.integerValue), `${qCopyTitle} · ${qCards} câu`);
+    await tap(QM, '.bottom-bar .btn', 'Lưu nháp');
+    check('Lưu bản sao thành bài nháp mới, bài gốc giữ nguyên', (await has(QM, 'Đã lưu nháp', 8000)) && (await fsQuery('quizzes', 'title', 'CTKM Máy lạnh T12 (bản sao)')).some((x) => x.fields.status.stringValue === 'draft') && (await fsGet(qOrig.name.split('/documents/')[1])).fields.title.stringValue === 'CTKM Máy lạnh T12');
     for (const P of [QM, QA, QB]) await P.context().close();
   }
 
@@ -2817,6 +2834,223 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     check('Đăng ngay: người đọc thấy bài và được báo', (await has(H, 'Bài hẹn giờ đăng', 10000)) && (await hoaNote('Bài hẹn giờ đăng')));
     await M.context().close();
     await H.context().close();
+  }
+
+  sec('20. Nhân bản: điểm danh, giao việc, lượt giao, việc lặp lại, đợt kiểm kê');
+  {
+    const adminUid = (await fsQuery('users', 'email', 'admin.son@test.vn'))[0].name.split('/').pop();
+    const hoaUid = (await fsQuery('users', 'email', 'hoa@test.vn'))[0].name.split('/').pop();
+    const haUid = (await fsQuery('users', 'email', 'pg@test.vn'))[0].name.split('/').pop();
+    const vnD = (ms) => new Date(Number(ms) + 7 * 3600000).toISOString().slice(0, 10);
+    const vnHM = (ms) => new Date(Number(ms) + 7 * 3600000).toISOString().slice(11, 16);
+    const vnAt = (d, hm) => Date.parse(`${d}T${hm}:00+07:00`);
+    // Mốc đã qua: giữ giờ, dời sang hôm nay (nếu còn hơn 30 phút) hoặc ngày mai
+    const roll = (ms) => {
+      const n = Date.now();
+      if (ms > n + 30 * 60000) return ms;
+      const today = vnAt(vnD(n), vnHM(ms));
+      return today > n + 30 * 60000 ? today : vnAt(vnD(n + 86400000), vnHM(ms));
+    };
+    const t0 = Date.now();
+    // Ảnh thật trong kho lưu trữ: xoá điểm danh gốc không được xoá ảnh bản sao đang dùng chung
+    const ST = 'http://127.0.0.1:9199/v0/b/demo-nhacviec.appspot.com/o';
+    const imgPath = 'rollcalls/910/e2e-dup.png';
+    const upl = await fetch(`${ST}?name=${encodeURIComponent(imgPath)}`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer owner', 'Content-Type': 'image/png' },
+      body: fs.readFileSync(path.join(__dirname, '..', '..', 'public/icons/icon-512.png')),
+    }).catch(() => null);
+    const imgExists = async () => !!(await fetch(`${ST}/${encodeURIComponent(imgPath)}`, { headers: { Authorization: 'Bearer owner' } }).catch(() => null))?.ok;
+    const imgUrl = `${ST}/${encodeURIComponent(imgPath)}?alt=media`;
+    const rcDue = vnAt(vnD(t0 - 86400000), '17:30');
+    await fsPut('rollcalls/e2e-rc-dup', {
+      id: 'e2e-rc-dup', storeCode: '910', title: 'Họp triển khai ngày đôi', body: 'Mọi người đọc kỹ trước giờ họp',
+      media: [{ type: 'image', url: imgUrl, thumbUrl: imgUrl, path: imgPath }, { type: 'link', url: 'https://zalo.me/g/hop', name: 'Nhóm Zalo họp' }],
+      items: [{ id: 'a', text: 'Đọc thông báo' }, { id: 'b', text: 'Xác nhận tham gia' }],
+      audience: { type: 'all' }, dueAt: rcDue, showAt: null, remindBefore: 30, repeatMinutes: null, repeatNextAt: null, owners: [hoaUid],
+      doneBy: { [adminUid]: t0 - 86400000 }, createdBy: adminUid, createdByName: 'Admin', createdAt: t0 - 2 * 86400000, updatedAt: t0 - 2 * 86400000, reminded: { before: true, due: true },
+    });
+    const M = await login('Quản lý 910 (nhân bản)', 'admin.son@test.vn', 'MT2 - AM - SƠN');
+    await M.locator('nav.tabbar').waitFor({ timeout: 10000 }).catch(() => {});
+
+    // --- Điểm danh ---
+    await vis(M, '.quick button', 'Điểm danh').first().click();
+    await M.waitForTimeout(800);
+    await vis(M, '.cell', 'Họp triển khai ngày đôi').first().click();
+    await M.waitForTimeout(900);
+    await tap(M, '.glass-btn[aria-label="Tuỳ chọn"]');
+    check('Điểm danh: menu Tuỳ chọn có "Nhân bản"', (await M.locator('.action-btn', { hasText: 'Nhân bản' }).count()) === 1);
+    await action(M, 'Nhân bản');
+    await M.waitForTimeout(500);
+    const rs = sheet(M);
+    const rcPre = {
+      head: await rs.locator('.sheet-title').innerText().catch(() => ''),
+      title: await rs.locator('input[placeholder^="Tiêu đề"]').inputValue().catch(() => ''),
+      i1: await rs.locator('input[placeholder="Việc 1"]').inputValue().catch(() => ''),
+      i2: await rs.locator('input[placeholder="Việc 2"]').inputValue().catch(() => ''),
+      media: await rs.locator('.rc-media').count(),
+      date: await rs.locator('.field input[type="date"]').first().inputValue().catch(() => ''),
+      time: await rs.locator('.field input[type="time"]').first().inputValue().catch(() => ''),
+      owner: await rs.locator('.cell', { hasText: 'Người phụ trách' }).innerText().catch(() => ''),
+      sched: await rs.locator('.send-date').count(),
+    };
+    check('Mở bảng "Nhân bản điểm danh" điền sẵn tiêu đề, việc, ảnh + liên kết, người phụ trách', rcPre.head === 'Nhân bản điểm danh' && rcPre.title === 'Họp triển khai ngày đôi' && rcPre.i1 === 'Đọc thông báo' && rcPre.i2 === 'Xác nhận tham gia' && rcPre.media === 2 && rcPre.owner.includes('Nguyễn Thị Hoa'), JSON.stringify(rcPre));
+    check('Hạn đã qua: giữ giờ 17:30, dời sang ngày tới; hẹn giờ gửi tắt', rcPre.date === vnD(roll(rcDue)) && rcPre.time === '17:30' && rcPre.sched === 0, `${rcPre.date} ${rcPre.time}`);
+    await shot(M, 'rollcall-duplicate');
+    await rs.locator('input[placeholder^="Tiêu đề"]').fill('Họp triển khai ngày đôi 15.12');
+    await sheetDone(M, 'Tạo');
+    check('Tạo bản sao: báo "Đã tạo bản sao điểm danh", quay về danh sách thấy cả hai', (await has(M, 'Đã tạo bản sao điểm danh')) && (await has(M, 'Họp triển khai ngày đôi 15.12')) && (await vis(M, '.cell', 'Họp triển khai ngày đôi').count()) === 2);
+    await M.waitForTimeout(800);
+    const rcCopy = (await fsQuery('rollcalls', 'title', 'Họp triển khai ngày đôi 15.12'))[0]?.fields;
+    const rcCopyMedia = rcCopy?.media?.arrayValue?.values || [];
+    check(
+      'Máy chủ: bản sao là điểm danh mới, chưa ai điểm danh, cùng việc, ảnh, liên kết, người phụ trách, hạn mới',
+      !!rcCopy && rcCopy.id?.stringValue !== 'e2e-rc-dup' && (rcCopy.items?.arrayValue?.values || []).length === 2 && rcCopyMedia.length === 2 && rcCopyMedia[0].mapValue.fields.path?.stringValue === imgPath &&
+        rcCopy.owners?.arrayValue?.values?.[0]?.stringValue === hoaUid && Number(rcCopy.dueAt?.integerValue) === roll(rcDue) && !Object.keys(rcCopy.doneBy?.mapValue?.fields || {}).length && !rcCopy.closed?.booleanValue,
+      JSON.stringify({ due: rcCopy?.dueAt, media: rcCopyMedia.length, doneBy: rcCopy?.doneBy }),
+    );
+    // Xoá điểm danh gốc: ảnh vẫn còn vì bản sao đang dùng
+    await vis(M, '.cell', 'Họp triển khai ngày đôi').filter({ hasNotText: '15.12' }).first().click();
+    await M.waitForTimeout(900);
+    await tap(M, '.glass-btn[aria-label="Tuỳ chọn"]');
+    await action(M, 'Xoá');
+    await alertBtn(M, 'Xoá');
+    await M.waitForTimeout(1500);
+    const gone = !(await fsGet('rollcalls/e2e-rc-dup'));
+    if (upl?.ok) check('Xoá điểm danh gốc: ảnh bản sao đang dùng vẫn còn', gone && (await imgExists()));
+    else check('Xoá điểm danh gốc (không dựng được ảnh thử trong kho lưu trữ)', gone, `upload ${upl?.status}`);
+    await homeOf(M);
+
+    // --- Giao việc: nhân bản việc có ảnh mô tả ---
+    const giaKe = (await fsQuery('tasks', 'title', 'Kiểm tra giá kệ')).find((x) => (x.fields.brief?.arrayValue?.values || []).length);
+    const giaKeId = giaKe.name.split('/').pop();
+    const giaKePath = giaKe.fields.brief.arrayValue.values[0].mapValue.fields.path?.stringValue;
+    await M.goto(`${new URL(M.url()).origin}/?open=task:${giaKeId}`);
+    await M.waitForTimeout(2500);
+    await tap(M, '.glass-btn[aria-label="Tuỳ chọn"]');
+    check('Công việc: menu Tuỳ chọn có "Nhân bản"', (await M.locator('.action-btn', { hasText: 'Nhân bản' }).count()) === 1);
+    await action(M, 'Nhân bản');
+    await M.waitForTimeout(500);
+    const ts = sheet(M);
+    await ts.locator('.brief-th').first().waitFor({ timeout: 10000 }).catch(() => {});
+    const tPre = {
+      head: await ts.locator('.sheet-title').innerText().catch(() => ''),
+      title: await ts.locator('input[placeholder="Tiêu đề công việc"]').inputValue().catch(() => ''),
+      hoa: await ts.locator('.cell', { hasText: 'Nguyễn Thị Hoa' }).count(),
+      brief: await ts.locator('.brief-th').count(),
+    };
+    check('Mở bảng "Nhân bản công việc" điền sẵn tiêu đề, người nhận, chép ảnh mô tả', tPre.head === 'Nhân bản công việc' && tPre.title === 'Kiểm tra giá kệ' && tPre.hoa > 0 && tPre.brief === 1, JSON.stringify(tPre));
+    await shot(M, 'task-duplicate');
+    await ts.locator('input[placeholder="Tiêu đề công việc"]').fill('Kiểm tra giá kệ (lần 2)');
+    await ts.locator('.sheet-head .glass-btn.prominent').click();
+    await M.waitForTimeout(2000);
+    const tCopy = (await fsQuery('tasks', 'title', 'Kiểm tra giá kệ (lần 2)'))[0]?.fields;
+    const tBrief = tCopy?.brief?.arrayValue?.values || [];
+    check(
+      'Máy chủ: việc mới cùng người nhận, nhãn, 1 ảnh mô tả lưu thành tệp riêng (xoá việc gốc không mất ảnh)',
+      !!tCopy && tCopy.assigneeUid?.stringValue === hoaUid && tCopy.label?.stringValue === 'Trưng bày' && tBrief.length === 1 && !!tBrief[0].mapValue.fields.path?.stringValue && tBrief[0].mapValue.fields.path.stringValue !== giaKePath && tCopy.status?.stringValue !== 'done',
+      JSON.stringify({ brief: tBrief.map((b) => b.mapValue.fields.path?.stringValue), orig: giaKePath }),
+    );
+    await homeOf(M);
+
+    // --- Nhân bản cả lượt giao (nhiều người) ---
+    await tab(M, 'Công việc');
+    await vis(M, '.batch-row', 'Thông báo họp chiều').first().click();
+    await M.waitForTimeout(800);
+    await tap(M, '.cell', 'Nhân bản lượt giao (2 người)');
+    const bs = sheet(M);
+    const bPre = { head: await bs.locator('.sheet-title').innerText().catch(() => ''), people: (await bs.locator('.cell', { hasText: 'Nhân viên' }).first().innerText().catch(() => '')).replace(/\n/g, ' ') };
+    check('Lượt giao: "Nhân bản lượt giao (2 người)" điền sẵn đủ 2 người nhận', bPre.head === 'Nhân bản công việc' && bPre.people.includes('2 người') && (await has(M, 'Sẽ tạo 2 việc riêng')), JSON.stringify(bPre));
+    await bs.locator('input[placeholder="Tiêu đề công việc"]').fill('Thông báo họp chiều thứ 6');
+    await bs.locator('.sheet-head .glass-btn.prominent').click();
+    await M.waitForTimeout(2000);
+    const bCopy = await fsQuery('tasks', 'title', 'Thông báo họp chiều thứ 6');
+    const bUids = bCopy.map((x) => x.fields.assigneeUid?.stringValue).sort();
+    check('Máy chủ: lượt giao mới 2 việc cho đúng 2 người, cùng một lượt', bCopy.length === 2 && bUids.join() === [hoaUid, haUid].sort().join() && new Set(bCopy.map((x) => x.fields.groupId?.stringValue)).size === 1, JSON.stringify(bUids));
+    await homeOf(M);
+
+    // --- Việc lặp lại ---
+    await fsPut('taskTemplates/e2e-tpl-dup', {
+      id: 'e2e-tpl-dup', storeCode: '910', title: 'Checklist mở cửa', note: 'Làm trước 8h', scope: 'personal', assigneeUids: [hoaUid], role: null, roles: null, label: null, department: null, brand: null,
+      priority: 'normal', checklist: ['Bật đèn trưng bày', 'Mở cửa cuốn'], requirePhoto: false, requireApproval: false, completionMode: 'any', remindBefore: null,
+      recurrence: { type: 'weekly', days: [1, 3, 5], time: '08:00' }, active: false, lastGenerated: null, createdBy: adminUid, createdAt: t0,
+    });
+    await tab(M, 'Công việc');
+    await vis(M, '.cell', 'Việc lặp lại').first().click();
+    await M.waitForTimeout(900);
+    // Vuốt trái: nút Nhân bản (máy cảm ứng)
+    const swipeBtn = vis(M, '.swipe', 'Checklist mở cửa').first().locator('.swipe-actions button', { hasText: 'Nhân bản' });
+    check('Danh sách việc lặp lại: vuốt trái có nút "Nhân bản"', (await swipeBtn.count()) === 1);
+    await swipeBtn.dispatchEvent('click');
+    await M.waitForTimeout(600);
+    check('Vuốt → Nhân bản: mở bảng "Nhân bản việc lặp lại"', (await sheet(M).locator('.sheet-title').innerText().catch(() => '')) === 'Nhân bản việc lặp lại');
+    await sheet(M).locator('.sheet-head .glass-btn[aria-label="Đóng"]').first().click();
+    await M.waitForTimeout(700);
+    // Trong bảng sửa việc lặp lại (máy tính không vuốt được)
+    await vis(M, '.cell', 'Checklist mở cửa').first().click();
+    await M.waitForTimeout(700);
+    await sheet(M).locator('.cell', { hasText: 'Nhân bản việc lặp lại này' }).click();
+    await M.waitForTimeout(900);
+    const ps = sheet(M);
+    const pPre = {
+      head: await ps.locator('.sheet-title').innerText().catch(() => ''),
+      title: await ps.locator('input[placeholder="Tiêu đề công việc"]').inputValue().catch(() => ''),
+      steps: await ps.locator('input').evaluateAll((els) => els.map((e) => e.value).filter((v) => v === 'Bật đèn trưng bày' || v === 'Mở cửa cuốn').length),
+      done: await ps.locator('.sheet-head .glass-btn.prominent').innerText().catch(() => ''),
+    };
+    check('Trong bảng sửa có "Nhân bản việc lặp lại này": điền sẵn tiêu đề, các bước, nút "Tạo"', pPre.head === 'Nhân bản việc lặp lại' && pPre.title === 'Checklist mở cửa' && pPre.steps === 2 && pPre.done.includes('Tạo'), JSON.stringify(pPre));
+    await shot(M, 'template-duplicate');
+    await ps.locator('input[placeholder="Tiêu đề công việc"]').fill('Checklist đóng cửa');
+    await sheetDone(M, 'Tạo');
+    check('Tạo bản sao việc lặp lại', await has(M, 'Đã tạo việc lặp lại'));
+    await M.waitForTimeout(1200);
+    const tpl2 = (await fsQuery('taskTemplates', 'title', 'Checklist đóng cửa'))[0]?.fields;
+    const rec = tpl2?.recurrence?.mapValue?.fields;
+    check(
+      'Máy chủ: việc lặp lại mới cùng người nhận, các bước, giờ 08:00 thứ 2-4-6; việc gốc giữ nguyên',
+      !!tpl2 && tpl2.assigneeUids?.arrayValue?.values?.[0]?.stringValue === hoaUid && (tpl2.checklist?.arrayValue?.values || []).length === 2 && rec?.time?.stringValue === '08:00' && rec?.type?.stringValue === 'weekly' &&
+        (rec?.days?.arrayValue?.values || []).map((v) => v.integerValue).join() === '1,3,5' && (await fsGet('taskTemplates/e2e-tpl-dup'))?.fields?.title?.stringValue === 'Checklist mở cửa',
+      JSON.stringify(rec),
+    );
+    await homeOf(M);
+
+    // --- Đợt kiểm kê ---
+    const kk = (await fsGet('inventorySessions/e2e-kk1')).fields;
+    const kkStart = Number(kk.startAt.integerValue);
+    const kkDue = Number(kk.dueAt.integerValue);
+    await tab(M, 'Tổng quan');
+    await vis(M, '.quick button', 'Kiểm kê').first().click();
+    await M.waitForTimeout(800);
+    await vis(M, '.cell', 'Kiểm kê thử (đã sửa)').locator('button').first().click();
+    await M.waitForTimeout(900);
+    await tap(M, '.glass-btn[aria-label="Tuỳ chọn đợt kiểm kê"]');
+    check('Đợt kiểm kê: menu có "Nhân bản đợt này"', (await M.locator('.action-btn', { hasText: 'Nhân bản đợt này' }).count()) === 1);
+    await action(M, 'Nhân bản đợt này');
+    await M.waitForTimeout(600);
+    const ks = sheet(M);
+    const kPre = {
+      head: await ks.locator('.sheet-title').innerText().catch(() => ''),
+      title: await ks.locator('.field', { hasText: 'Tên đợt' }).locator('input').inputValue().catch(() => ''),
+      start: await ks.locator('.field', { hasText: 'Ngày bắt đầu' }).locator('input').inputValue().catch(() => ''),
+      area: await ks.locator('.cell', { hasText: 'Điện thoại' }).innerText().catch(() => ''),
+      sched: await ks.locator('.send-date').count(),
+    };
+    check('Mở bảng "Nhân bản đợt kiểm kê" điền sẵn tên, nhóm hàng, người phụ trách; ngày dời tới, không hẹn giờ', kPre.head === 'Nhân bản đợt kiểm kê' && kPre.title === 'Kiểm kê thử (đã sửa)' && kPre.area.includes('Nguyễn Thị Hoa') && kPre.start === vnD(roll(kkStart)) && kPre.sched === 0, JSON.stringify(kPre));
+    await shot(M, 'inventory-duplicate');
+    await ks.locator('.field', { hasText: 'Tên đợt' }).locator('input').fill('Kiểm kê thử (bản sao)');
+    await sheetDone(M, 'Mở đợt');
+    check('Tạo bản sao đợt kiểm kê: báo đã tạo, mở ngay đợt mới', (await has(M, 'Đã tạo bản sao đợt kiểm kê')) && (await has(M, 'Kiểm kê thử (bản sao)')));
+    await M.waitForTimeout(1000);
+    const kCopy = (await fsQuery('inventorySessions', 'title', 'Kiểm kê thử (bản sao)'))[0];
+    const kf = kCopy?.fields;
+    const kAreas = (kf?.areas?.arrayValue?.values || []).map((v) => v.mapValue.fields);
+    check(
+      'Máy chủ: đợt mới cùng nhóm hàng, người phụ trách; giữ giờ bắt đầu, hạn cách bắt đầu như đợt gốc; chưa có báo cáo',
+      !!kf && kf.status?.stringValue === 'open' && kAreas.length === 1 && kAreas[0].name.stringValue === 'Điện thoại' && kAreas[0].ownerUids.arrayValue.values[0].stringValue === hoaUid &&
+        Number(kf.startAt.integerValue) === roll(kkStart) && Number(kf.dueAt.integerValue) - Number(kf.startAt.integerValue) === kkDue - kkStart && !(await fsQuery('inventoryReports', 'sessionId', kCopy.name.split('/').pop())).length,
+      JSON.stringify({ start: kf?.startAt, due: kf?.dueAt, areas: kAreas.length }),
+    );
+    await M.context().close();
   }
 
   await quizSection();

@@ -60,3 +60,14 @@ export function nextPendingAt(times: (number | null | undefined)[], t = now()): 
   for (const x of times) if (x && x > t && (best === null || x < best)) best = x;
   return best;
 }
+
+/**
+ * Nhân bản: hạn của bản gốc còn ở phía trước thì giữ nguyên; đã qua thì dời sang ngày gần nhất cùng giờ
+ * (hôm nay nếu còn ít nhất 30 phút, không thì ngày mai).
+ */
+export function rollForward(at: number, t = now()): number {
+  if (at > t + 30 * 60000) return at;
+  const hm = vnTime(at);
+  const today = vnAt(vnDate(t), hm);
+  return today > t + 30 * 60000 ? today : vnAt(addDays(vnDate(t), 1), hm);
+}

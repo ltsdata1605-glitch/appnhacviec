@@ -42,7 +42,7 @@ import { InventoryAreasScreen, InventoryNamePicker } from './InventoryAreas';
 import { InventoryReportFormScreen } from './InventoryReportForm';
 import { InventoryReportDetailScreen } from './InventoryReportDetail';
 import type { InventoryReport, InventorySession, InventorySessionArea, InventoryTemplate } from '../../lib/types';
-import { isPending, sendAtProblem, sendAtText } from '../../lib/schedule';
+import { isPending, rollForward, sendAtProblem, sendAtText } from '../../lib/schedule';
 import { ScheduledNotice, SendBadge, SendTimeSection } from '../../ui/Schedule';
 
 export function InventoryHomeScreen() {
@@ -605,7 +605,12 @@ export function InventorySessionScreen({ id }: { id: string }) {
   const menu = async () => {
     const v = await ui.actions(
       [
-        ...(s.isManager ? [{ label: 'Sửa đợt kiểm kê', value: 'edit', icon: 'pencil' }] : []),
+        ...(s.isManager
+          ? [
+              { label: 'Sửa đợt kiểm kê', value: 'edit', icon: 'pencil' },
+              { label: 'Nhân bản đợt này', value: 'dup', icon: 'plusSquare' },
+            ]
+          : []),
         { label: 'Chép báo cáo KPI gửi Zalo', value: 'copy', icon: 'copy' },
         ...(s.isManager && session.status === 'open' ? [{ label: 'Thêm nhóm hàng vào đợt này', value: 'addArea', icon: 'plus' }] : []),
         ...(s.isManager
@@ -623,6 +628,7 @@ export function InventorySessionScreen({ id }: { id: string }) {
     );
     if (v === 'copy') void copyKpi();
     if (v === 'edit') editSession();
+    if (v === 'dup') ui.sheet((c) => <NewSessionSheet copy={session} close={c} onCreated={(id) => nav.push(<InventorySessionScreen id={id} />)} />);
     if (v === 'addArea') {
       ui.sheet((c) => (
         <InventoryNamePicker
@@ -933,11 +939,14 @@ function InventoryStatsTab() {
 export function NewSessionSheet({
   template,
   editing,
+  copy,
   reports = [],
   close,
   onCreated,
 }: {
   template?: InventoryTemplate;
+  /** Nhân bản một đợt đã có: chép tên, ghi chú, nhóm hàng, người phụ trách; ngày đã qua được dời sang hôm nay/ngày mai */
+  copy?: InventorySession;
   /** Sửa đợt kiểm kê đã mở (tên, ngày giờ, hạn, ghi chú, nhóm hàng, người phụ trách) */
   editing?: InventorySession;
   /** Báo cáo đã gửi của đợt đang sửa: cảnh báo trước khi bỏ nhóm hàng đã có báo cáo */
@@ -950,21 +959,45 @@ export function NewSessionSheet({
   const ui = useUI();
   const actor = useActor();
   const today = vnDate();
-  const initialStartDate = editing?.startAt ? vnDate(editing.startAt) : template ? suggestedTemplateDate(template, today) : today;
+  // Bản sao: giờ bắt đầu giữ nguyên, ngày đã qua dời sang hôm nay/ngày mai; hạn giữ khoảng cách so với lúc bắt đầu
+  const copyStart = copy?.startAt ? rollForward(copy.startAt) : null;
+  const copyDue = copy?.dueAt ? (copy.startAt && copyStart ? copyStart + Math.max(0, copy.dueAt - copy.startAt) : rollForward(copy.dueAt)) : null;
+  const initialStartDate = editing?.startAt
+    ? vnDate(editing.startAt)
+    : copyStart
+      ? vnDate(copyStart)
+      : copyDue
+        ? vnDate(copyDue)
+        : template
+          ? suggestedTemplateDate(template, today)
+          : today;
   const [startDate, setStartDate] = useState(initialStartDate);
-  const [startTime, setStartTime] = useState(editing?.startAt ? vnTime(editing.startAt) : template?.startTime || '06:30');
-  const [title, setTitle] = useState(() => (editing ? editing.title : template ? templateSessionTitle(template, initialStartDate) : `Kiểm kê ${dm(today)}`));
-  const [titleTouched, setTitleTouched] = useState(!!editing);
-  const [note, setNote] = useState(editing?.note || '');
-  const [dueDate, setDueDate] = useState(editing?.dueAt ? vnDate(editing.dueAt) : initialStartDate);
-  const [dueTime, setDueTime] = useState(editing?.dueAt ? vnTime(editing.dueAt) : '21:00');
-  const [useDue, setUseDue] = useState(editing ? !!editing.dueAt : true);
+  const [startTime, setStartTime] = useState(editing?.startAt ? vnTime(editing.startAt) : copyStart ? vnTime(copyStart) : template?.startTime || '06:30');
+  const [title, setTitle] = useState(() => {
+    if (editing) return editing.title;
+    if (copy) {
+      // Tên có ghi ngày cũ (VD "· 01/12"): đổi sang ngày mới
+      const oldDay = copy.startAt ? dm(copy.startAt) : copy.dueAt ? dm(copy.dueAt) : '';
+      return oldDay && copy.title.includes(oldDay) ? copy.title.split(oldDay).join(dm(initialStartDate)) : copy.title;
+    }
+    return template ? templateSessionTitle(template, initialStartDate) : `Kiểm kê ${dm(today)}`;
+  });
+  const [titleTouched, setTitleTouched] = useState(!!editing || !!copy);
+  const [note, setNote] = useState(editing?.note || copy?.note || '');
+  const [dueDate, setDueDate] = useState(editing?.dueAt ? vnDate(editing.dueAt) : copyDue ? vnDate(copyDue) : initialStartDate);
+  const [dueTime, setDueTime] = useState(editing?.dueAt ? vnTime(editing.dueAt) : copyDue ? vnTime(copyDue) : '21:00');
+  const [useDue, setUseDue] = useState(editing ? !!editing.dueAt : copy ? !!copy.dueAt : true);
   // Hẹn giờ gửi: chỉ chọn khi mở đợt mới hoặc đợt còn đang hẹn
   const wasPending = isPending(editing?.showAt);
   const [showAt, setShowAt] = useState<number | null>(wasPending ? editing!.showAt! : null);
   const [items, setItems] = useState<(InventorySessionArea & { picked: boolean })[]>(() => {
     const byName = new Map(d.inventoryAreas.map((a) => [a.name.trim().toLowerCase(), a]));
     if (editing) return editing.areas.map((a) => ({ ...a, ownerUids: [...a.ownerUids], picked: true }));
+    if (copy) {
+      // Người đã nghỉ/không còn trong kho thì bỏ khỏi danh sách phụ trách
+      const live = new Set(d.active.map((m) => m.uid));
+      return copy.areas.map((a) => ({ id: a.id, name: a.name, ownerUids: a.ownerUids.filter((u) => live.has(u)), picked: true }));
+    }
     if (template) {
       return template.areas.map((name, i) => {
         const matched = byName.get(name.trim().toLowerCase());
@@ -1114,12 +1147,16 @@ export function NewSessionSheet({
           startAt,
           dueAt,
           showAt,
-          templateId: template?.id || null,
+          templateId: template?.id || copy?.templateId || null,
           areas: finalAreas,
         },
         actor,
       );
-      ui.toast({ text: showAt ? `Đã hẹn gửi lúc ${sendAtText(showAt)}` : `Đã mở đợt “${title.trim()}”`, icon: showAt ? 'send' : 'check', color: 'green' });
+      ui.toast({
+        text: showAt ? `Đã hẹn gửi lúc ${sendAtText(showAt)}` : copy ? 'Đã tạo bản sao đợt kiểm kê' : `Đã mở đợt “${title.trim()}”`,
+        icon: showAt ? 'send' : 'check',
+        color: 'green',
+      });
       close();
       onCreated?.(id);
     } catch (e) {
@@ -1132,7 +1169,7 @@ export function NewSessionSheet({
   return (
     <>
       <SheetHead
-        title={editing ? 'Sửa đợt kiểm kê' : template ? 'Tạo từ kỳ kiểm kê mẫu' : 'Mở đợt kiểm kê mới'}
+        title={editing ? 'Sửa đợt kiểm kê' : copy ? 'Nhân bản đợt kiểm kê' : template ? 'Tạo từ kỳ kiểm kê mẫu' : 'Mở đợt kiểm kê mới'}
         onCancel={close}
         doneLabel={editing ? 'Lưu' : showAt ? 'Hẹn gửi' : 'Mở đợt'}
         doneDisabled={!title.trim() || !selected.length || !!sendAtProblem(showAt, useDue && dueDate ? vnAt(dueDate, dueTime || '21:00') : null, undefined, 'hạn hoàn tất')}
@@ -1146,9 +1183,11 @@ export function NewSessionSheet({
           footer={
             editing
               ? 'Báo cáo đã gửi của các nhóm hàng vẫn được giữ nguyên.'
-              : template
-                ? 'Kỳ kiểm kê mẫu vẫn được giữ nguyên để áp dụng lại cho các tháng sau.'
-                : undefined
+              : copy
+                ? 'Đợt gốc giữ nguyên. Bản sao là đợt mới, chưa có báo cáo nào.'
+                : template
+                  ? 'Kỳ kiểm kê mẫu vẫn được giữ nguyên để áp dụng lại cho các tháng sau.'
+                  : undefined
           }
         >
           <Group>

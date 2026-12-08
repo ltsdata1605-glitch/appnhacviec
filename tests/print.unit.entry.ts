@@ -19,3 +19,4 @@ export { buildOf } from '../src/lib/autoUpdate';
 export { normText, parseVnNumber, blankMatches, gradeQuiz, gradeQuestion, splitItems, itemProblem, parseQuizText, attemptQuestions, questionStats, isPassed, isExcellent, encodeItems, decodeItems } from '../functions/src/quizGrade';
 export { buildXlsx, readXlsx, readTableFile, parseDelimited, cellNumber, crc32, zipStore } from '../src/lib/xlsx';
 export { quizWorkbook, rowsToItems, itemToRow, QUIZ_SAMPLE_ROWS, QUIZ_FILE_HEADER, looksTabular } from '../src/lib/quizFile';
+export { rollForward, sendAtProblem, defaultSendAt } from '../src/lib/schedule';

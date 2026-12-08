@@ -1002,8 +1002,18 @@ export async function closeRollcall(rc: Rollcall, closed: boolean, by?: Actor) {
 
 /** Xoá điểm danh; máy chủ tự xoá các bản ghi tiến độ đi kèm */
 export async function deleteRollcall(rc: Rollcall) {
-  for (const m of rc.media) if (m.path) await api().removeFile(m.path);
+  const paths = (rc.media || []).map((m) => m.path).filter((p): p is string => !!p);
+  // Ảnh, video dùng chung với bản nhân bản: chỉ xoá tệp khi không điểm danh nào khác còn dùng
+  const inUse = new Set<string>();
+  if (paths.length) {
+    const others = await api()
+      .query<Rollcall>('rollcalls', [['storeCode', '==', rc.storeCode]])
+      .catch(() => null);
+    if (!others) paths.forEach((p) => inUse.add(p)); // không kiểm tra được thì giữ tệp
+    else for (const o of others) if (o.id !== rc.id) for (const m of o.media || []) if (m.path) inUse.add(m.path);
+  }
   await api().remove('rollcalls', rc.id);
+  for (const p of paths) if (!inUse.has(p)) await api().removeFile(p).catch(() => {});
 }
 
 // ---------------- Báo cáo khai thác ----------------

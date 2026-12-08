@@ -15,7 +15,7 @@ import { useProofCamera } from '../reports/Capture';
 import { MentionInput, MentionText } from '../../ui/Mention';
 import { extractMentions } from '../../lib/mentions';
 import { PhotoViewer } from '../../ui/PhotoViewer';
-import { TaskEditor } from './TaskEditor';
+import { TaskEditor, presetFromTask } from './TaskEditor';
 import type { Activity, Photo, Task } from '../../lib/types';
 import { ScheduledNotice } from '../../ui/Schedule';
 import { isPending } from '../../lib/schedule';
@@ -97,11 +97,13 @@ export function TaskDetailScreen({ id }: { id: string }) {
   const more = async () => {
     const items = [
       ...(manage ? [{ label: 'Sửa công việc', value: 'edit', icon: 'pencil' as const }] : []),
+      ...(manage ? [{ label: 'Nhân bản', value: 'copy', icon: 'copy' as const }] : []),
       ...(manage && t.status !== 'done' && !isPending(t.showAt) ? [{ label: 'Nhắc người chưa làm', value: 'nudge', icon: 'bell' as const }] : []),
       ...(manage ? [{ label: 'Xoá công việc', value: 'delete', icon: 'trash' as const, destructive: true }] : []),
     ];
     const v = await ui.actions(items, t.title);
     if (v === 'edit') ui.sheet((close) => <TaskEditor close={close} task={t} />);
+    if (v === 'copy') ui.sheet((close) => <TaskEditor close={close} preset={presetFromTask(t)} />);
     if (v === 'nudge') {
       const uids = t.scope === 'personal' ? [t.assigneeUid!] : notYet.map((m) => m.uid);
       await nudgeTask(t, actor, uids);

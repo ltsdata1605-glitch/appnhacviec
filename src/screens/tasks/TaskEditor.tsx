@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSession, useStoreData, useWatch } from '../../state/session';
 import { useUI, SheetHead } from '../../ui/Overlay';
 import { Cell, Check, Group, Section, Segmented, Switch } from '../../ui/controls';
@@ -7,7 +7,8 @@ import { PRIORITY_LABEL, REMIND_OPTIONS, ROLE_LABEL, SCOPE_LABEL, taskLabels } f
 import { isScheduled, labelOf, rolesOf, scheduleShowAt } from '../../lib/tasks';
 import { addDays, fromInputs, vnDate, vnTime, WEEKDAY_SHORT } from '../../lib/time';
 import { createTasks, markPresetUsed, releaseScheduled, savePreset, saveErrorText, saveTemplate, updateTaskFields } from '../../lib/actions';
-import { sendAtProblem, sendAtText } from '../../lib/schedule';
+import { fetchBlob } from '../../lib/download';
+import { rollForward, sendAtProblem, sendAtText } from '../../lib/schedule';
 import { SendTimeSection } from '../../ui/Schedule';
 import { generateForToday } from '../../lib/recurring';
 import { dueChoices, dueFromKey, dueText } from '../../lib/quickTask';
@@ -15,28 +16,65 @@ import { BriefPicker, uploadBrief, type BriefItem } from './BriefPhotos';
 import { api } from '../../lib/backend';
 import { PersonPicker, useActor } from '../shared';
 import { MentionInput } from '../../ui/Mention';
-import type { Priority, Recurrence, Role, Task, TaskPreset, TaskScope, TaskTemplate } from '../../lib/types';
+import type { Photo, Priority, Recurrence, Role, Task, TaskPreset, TaskScope, TaskTemplate } from '../../lib/types';
 
-/** Điền sẵn từ mẫu việc hay dùng hoặc từ thanh giao nhanh một dòng */
-export type EditorPreset = Partial<Omit<TaskPreset, 'id' | 'storeCode' | 'createdBy' | 'createdAt'>> & { dueAt?: number; presetId?: string };
+/** Điền sẵn từ mẫu việc hay dùng, từ thanh giao nhanh một dòng, hoặc nhân bản một việc */
+export type EditorPreset = Partial<Omit<TaskPreset, 'id' | 'storeCode' | 'createdBy' | 'createdAt'>> & {
+  dueAt?: number;
+  presetId?: string;
+  /** Việc gốc không có hạn chót */
+  noDue?: boolean;
+  /** Ảnh mô tả của việc gốc: chép thành ảnh mới (việc gốc bị xoá ảnh thì bản sao không mất ảnh) */
+  brief?: Photo[];
+  /** Nhân bản: tiêu đề màn soạn ghi "Nhân bản công việc" */
+  copy?: boolean;
+};
+
+/** Nhân bản việc: giữ nội dung, người nhận, nhãn, checklist, yêu cầu; hạn đã qua thì dời sang hôm nay / ngày mai cùng giờ */
+export function presetFromTask(t: Task, assigneeUids?: string[]): EditorPreset {
+  return {
+    copy: true,
+    title: t.title,
+    note: t.note || '',
+    scope: t.scope === 'department' ? 'store' : t.scope,
+    assigneeUids: assigneeUids || (t.assigneeUid ? [t.assigneeUid] : []),
+    role: t.role || null,
+    roles: t.roles || null,
+    brand: t.brand || null,
+    label: labelOf(t),
+    priority: t.priority,
+    dueAt: t.dueAt ? rollForward(t.dueAt) : undefined,
+    noDue: !t.dueAt,
+    remindBefore: t.remindBefore ?? null,
+    checklist: t.checklist.map((c) => c.text),
+    requirePhoto: !!t.requirePhoto,
+    requireApproval: !!t.requireApproval,
+    completionMode: t.completionMode || 'any',
+    brief: t.brief || [],
+  };
+}
 
 interface Props {
   close: () => void;
   task?: Task; // sửa việc
   template?: TaskTemplate; // sửa mẫu lặp lại
+  copyTemplate?: boolean; // nhân bản mẫu lặp lại `template` thành mẫu mới
   forceRepeat?: boolean;
   presetAssignee?: string;
   preset?: EditorPreset;
 }
 
-export function TaskEditor({ close, task, template, forceRepeat, presetAssignee, preset }: Props) {
+export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceRepeat, presetAssignee, preset }: Props) {
   const s = useSession();
   const d = useStoreData();
   const ui = useUI();
   const actor = useActor();
   const store = s.store!;
   const editing = !!task;
-  const src = task || template || undefined;
+  // Nhân bản việc lặp lại: điền sẵn từ mẫu gốc nhưng lưu thành mẫu mới
+  const template = copyTemplate ? undefined : tplSrc;
+  const tplCopy = copyTemplate ? tplSrc : undefined;
+  const src = task || tplSrc || undefined;
   const pre = src ? undefined : preset;
 
   const [title, setTitle] = useState(src?.title || pre?.title || '');
@@ -44,7 +82,7 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
   // Việc cũ giao theo bộ phận: nay là việc toàn siêu thị có nhãn
   const [scope, setScope] = useState<TaskScope>(src ? (src.scope === 'department' ? 'store' : src.scope) : pre?.scope || 'personal');
   const [assignees, setAssignees] = useState<string[]>(
-    template?.assigneeUids || (task?.assigneeUid ? [task.assigneeUid] : pre?.assigneeUids?.length ? pre.assigneeUids : presetAssignee ? [presetAssignee] : []),
+    tplSrc?.assigneeUids || (task?.assigneeUid ? [task.assigneeUid] : pre?.assigneeUids?.length ? pre.assigneeUids : presetAssignee ? [presetAssignee] : []),
   );
   // Giao cho một hoặc nhiều nhóm (Nhân viên AIO, PG, Quản lý)
   const [groups, setGroups] = useState<Role[]>(() => {
@@ -58,9 +96,9 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
   const [priority, setPriority] = useState<Priority>(src?.priority || pre?.priority || 'normal');
   // mặc định 3 giờ nữa (làm tròn 15 phút); mẫu việc có mốc hạn riêng (17:00, sáng mai…)
   const initialDue = task?.dueAt ?? pre?.dueAt ?? (pre?.dueKey ? dueFromKey(pre.dueKey) : null) ?? dueFromKey('+180')!;
-  const [hasDue, setHasDue] = useState(task ? !!task.dueAt : true);
+  const [hasDue, setHasDue] = useState(task ? !!task.dueAt : !pre?.noDue);
   const [dueDate, setDueDate] = useState(vnDate(initialDue));
-  const [dueTime, setDueTime] = useState(template?.recurrence.time || vnTime(initialDue));
+  const [dueTime, setDueTime] = useState(tplSrc?.recurrence.time || vnTime(initialDue));
   // Chọn hạn bằng nút (1 giờ nữa, 17:00, Sáng mai…); "Chọn ngày giờ" mới mở ô ngày, giờ
   const choices = useMemo(() => dueChoices(), []);
   const [customDue, setCustomDue] = useState(!!task?.dueAt || (!!pre?.dueAt && !choices.some((c) => c.at === pre.dueAt)));
@@ -70,12 +108,12 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
     setDueTime(vnTime(at));
   };
   const [remind, setRemind] = useState<number | null>(src?.remindBefore ?? pre?.remindBefore ?? 30);
-  const [checklist, setChecklist] = useState<string[]>(task ? task.checklist.map((c) => c.text) : template?.checklist || pre?.checklist || []);
+  const [checklist, setChecklist] = useState<string[]>(task ? task.checklist.map((c) => c.text) : tplSrc?.checklist || pre?.checklist || []);
   const [requirePhoto, setRequirePhoto] = useState(src?.requirePhoto || pre?.requirePhoto || false);
   const [requireApproval, setRequireApproval] = useState(src?.requireApproval || pre?.requireApproval || false);
   const [each, setEach] = useState((src?.completionMode || pre?.completionMode) === 'each');
-  const [repeat, setRepeat] = useState<Recurrence['type'] | 'none'>(template ? template.recurrence.type : forceRepeat ? 'daily' : 'none');
-  const [repeatDays, setRepeatDays] = useState<number[]>(template?.recurrence.days || [1, 2, 3, 4, 5, 6, 7]);
+  const [repeat, setRepeat] = useState<Recurrence['type'] | 'none'>(tplSrc ? tplSrc.recurrence.type : forceRepeat ? 'daily' : 'none');
+  const [repeatDays, setRepeatDays] = useState<number[]>(tplSrc?.recurrence.days || [1, 2, 3, 4, 5, 6, 7]);
   // Hẹn giờ gửi: hạn ở ngày sau thì mặc định hẹn 07:00 ngày hạn (hoặc lúc nhắc trước hạn); người giao tự chọn giờ khác,
   // hoặc tắt để gửi ngay. Việc đang hẹn khi sửa: đổi giờ hoặc tắt để gửi ngay. Việc đã gửi thì không hẹn lại.
   const plannedShow = !task && repeat === 'none' && hasDue ? scheduleShowAt(dueMs, remind) : null;
@@ -86,6 +124,33 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
   const [busy, setBusy] = useState(false);
   const [idSeed] = useState(() => api().newId());
   const [brief, setBrief] = useState<BriefItem[]>([]);
+  // Nhân bản: tải ảnh mô tả của việc gốc về máy để giao kèm như ảnh mới
+  const [copying, setCopying] = useState(!!pre?.brief?.length);
+  useEffect(() => {
+    const photos = pre?.brief || [];
+    if (!photos.length) return;
+    let live = true;
+    (async () => {
+      const got: BriefItem[] = [];
+      let miss = 0;
+      for (const [i, p] of photos.entries()) {
+        try {
+          const [blob, thumb] = await Promise.all([fetchBlob(p.url), fetchBlob(p.thumbUrl || p.url)]);
+          got.push({ key: `copy${i}_${idSeed}`, blob, thumb, preview: URL.createObjectURL(thumb) });
+        } catch {
+          miss++;
+        }
+      }
+      if (!live) return got.forEach((x) => URL.revokeObjectURL(x.preview));
+      if (got.length) setBrief((b) => [...got, ...b]);
+      setCopying(false);
+      if (miss) ui.toast({ text: `Không chép được ${miss} ảnh mô tả`, icon: 'photo', color: 'orange' });
+    })();
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const canBroad = s.can('assign'); // giao cho nhóm / hãng / toàn siêu thị, việc lặp lại
   const canRepeat = !editing && canBroad;
@@ -93,7 +158,7 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
   if (!canBroad && scope !== 'personal' && !editing) setScope('personal');
 
   // Mẫu việc hay dùng: chạm là điền sẵn; mẫu dùng nhiều lên đầu
-  const fresh = !editing && !template && !forceRepeat;
+  const fresh = !editing && !template && !tplCopy && !forceRepeat;
   const presetsW = useWatch<TaskPreset>('taskPresets', fresh && s.storeCode ? [['storeCode', '==', s.storeCode]] : null);
   const presets = useMemo(() => [...presetsW.data].sort((a, b) => (b.uses || 0) - (a.uses || 0) || a.title.localeCompare(b.title, 'vi')), [presetsW.data]);
   const [used, setUsed] = useState<Pick<TaskPreset, 'id' | 'uses'> | null>(pre?.presetId ? { id: pre.presetId, uses: pre.uses } : null);
@@ -260,9 +325,16 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
 
   return (
     <>
-      <SheetHead title={editing ? 'Sửa công việc' : template || forceRepeat ? 'Việc lặp lại' : 'Giao việc mới'} onCancel={close} onDone={save} doneLabel={editing || template ? 'Lưu' : showAtEff ? 'Hẹn gửi' : 'Giao'} doneDisabled={!valid || !!sendProblem} busy={busy} />
+      <SheetHead
+        title={editing ? 'Sửa công việc' : tplCopy ? 'Nhân bản việc lặp lại' : template || forceRepeat ? 'Việc lặp lại' : pre?.copy ? 'Nhân bản công việc' : 'Giao việc mới'}
+        onCancel={close}
+        onDone={save}
+        doneLabel={editing || template ? 'Lưu' : tplCopy ? 'Tạo' : showAtEff ? 'Hẹn gửi' : 'Giao'}
+        doneDisabled={!valid || !!sendProblem || copying}
+        busy={busy}
+      />
       <div className="sheet-body">
-        {fresh && presets.length > 0 && (
+        {fresh && !pre?.copy && presets.length > 0 && (
           <div className="preset-row" role="group" aria-label="Mẫu việc hay dùng">
             <span className="preset-k">
               <Icon name="star" size={14} stroke={2.2} />
@@ -503,6 +575,22 @@ export function TaskEditor({ close, task, template, forceRepeat, presetAssignee,
           <Section small footer="Lưu cách giao này (người nhận, hạn, nhãn, checklist…) để lần sau chạm một lần là xong.">
             <Group>
               <Cell icon="star" iconColor="indigo" title="Lưu thành mẫu việc hay dùng" onClick={() => (title.trim().length < 2 ? ui.toast({ text: 'Nhập tiêu đề trước', icon: 'info', color: 'orange' }) : saveAsPreset())} />
+            </Group>
+          </Section>
+        )}
+        {template && (
+          <Section footer="Tạo một việc lặp lại mới với cùng nội dung, người nhận, giờ và ngày lặp. Việc này giữ nguyên.">
+            <Group>
+              <Cell
+                icon="copy"
+                iconColor="indigo"
+                title="Nhân bản việc lặp lại này"
+                chevron
+                onClick={() => {
+                  close();
+                  ui.sheet((c) => <TaskEditor close={c} template={template} copyTemplate />);
+                }}
+              />
             </Group>
           </Section>
         )}
