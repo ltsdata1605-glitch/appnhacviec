@@ -9,6 +9,9 @@ import { Icon } from '../../ui/Icon';
 import { api } from '../../lib/backend';
 import { compressImageFile } from '../../lib/image';
 import { saveErrorText } from '../../lib/actions';
+import { saveFiles } from '../../lib/download';
+import { FileReadError, parseDelimited, readTableFile, XLSX_MIME } from '../../lib/xlsx';
+import { looksTabular, quizFileName, quizWorkbook, rowsToItems, type QuizFileResult } from '../../lib/quizFile';
 import { personGroup } from '../../lib/constants';
 import { vnAt, vnDate, vnTime, now } from '../../lib/time';
 import {
@@ -59,6 +62,34 @@ function newItem(type: QuizQType = 'single'): QuizItem {
   return { id, type, text: '', points: 1, options: [0, 1, 2, 3].map(() => ({ id: `o${rid()}`, text: '' })), correct: [] };
 }
 
+/** Tải file Excel: file mẫu (có dòng ví dụ) hoặc các câu đang có. Gọi ngay trong lượt bấm (iPhone chặn chia sẻ nếu chờ lâu). */
+export async function downloadQuizFile(ui: ReturnType<typeof useUI>, items: QuizItem[], title: string) {
+  const sample = !items.length;
+  const file = new File([quizWorkbook(items) as BlobPart], quizFileName(title, sample), { type: XLSX_MIME });
+  const done = (r: string) => {
+    if (r === 'downloaded') ui.toast({ text: sample ? 'Đã tải file mẫu về máy' : `Đã xuất ${items.length} câu ra file Excel`, icon: 'check', color: 'green' });
+  };
+  try {
+    done(await saveFiles([file]));
+  } catch {
+    if (!(await ui.confirm(`Đã tạo xong ${file.name}`, 'Bấm Lưu để chọn nơi lưu trên máy.', 'Lưu'))) return;
+    try {
+      done(await saveFiles([file]));
+    } catch {
+      ui.alert({ title: 'Chưa lưu được file', message: 'Thử lại trên máy tính, hoặc dùng mục Dán đề.' });
+    }
+  }
+}
+
+/** Đọc file Excel / CSV câu hỏi */
+export async function readQuizFile(f: File): Promise<QuizFileResult> {
+  const rows = await readTableFile(f, (n) => n.includes('cau hoi'));
+  return rowsToItems(rows, () => `q${rid()}`);
+}
+
+export const quizFileErrorText = (e: unknown) =>
+  e instanceof FileReadError ? e.message : 'Không đọc được file. Chọn file Excel (.xlsx) hoặc CSV theo đúng file mẫu.';
+
 async function uploadQuizImage(storeCode: string, f: File): Promise<string> {
   const { blob } = await compressImageFile(f, 1600);
   return api().upload(`quizzes/${storeCode}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`, blob, 'image/jpeg');
@@ -99,6 +130,7 @@ function QuizEditorForm({ existing, source, sourceItems, copy }: { existing: Qui
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const xlsRef = useRef<HTMLInputElement>(null);
 
   // Đã có người làm: khoá câu hỏi (sửa câu hỏi làm sai lệch điểm đã chấm)
   const results = useWatch<QuizResult>('quizResults', existing && s.storeCode ? [['storeCode', '==', s.storeCode], ['quizId', '==', existing.id]] : null);
@@ -164,9 +196,45 @@ function QuizEditorForm({ existing, source, sourceItems, copy }: { existing: Qui
     if (v === 'del' && (await ui.confirm(`Xoá câu ${idx + 1}?`, undefined, 'Xoá', true))) setItems((xs) => xs.filter((_, k) => k !== idx));
   };
 
+  const addParsed = (add: QuizItem[], replace: boolean) => setItems((xs) => (replace ? add : [...xs, ...add].slice(0, QUIZ_LIMITS.questions)));
   const pasteImport = () => {
     if (locked) return void ui.toast({ text: 'Đã có người làm bài: không sửa câu hỏi được', icon: 'lock' });
-    ui.sheet((c) => <PasteSheet close={c} hasItems={items.length > 0} onAdd={(add, replace) => setItems((xs) => (replace ? add : [...xs, ...add].slice(0, QUIZ_LIMITS.questions)))} />);
+    ui.sheet((c) => <PasteSheet close={c} hasItems={items.length > 0} onAdd={addParsed} />);
+  };
+
+  // File Excel: tải file mẫu / xuất các câu đang có; nhập câu hỏi từ file
+  const fileMenu = async () => {
+    if (!items.length) return downloadQuizFile(ui, [], title);
+    const v = await ui.actions(
+      [
+        { label: 'Tải file mẫu (có ví dụ, hướng dẫn)', icon: 'doc', value: 'sample' },
+        { label: `Xuất ${items.length} câu đang có ra Excel`, icon: 'download', value: 'items' },
+      ],
+      'File Excel câu hỏi',
+    );
+    if (v) await downloadQuizFile(ui, v === 'items' ? items : [], title);
+  };
+  const pickFile = () => {
+    if (locked) return void ui.toast({ text: 'Đã có người làm bài: không sửa câu hỏi được', icon: 'lock' });
+    xlsRef.current?.click();
+  };
+  const onQuizFile = async (f: File | undefined) => {
+    if (xlsRef.current) xlsRef.current.value = '';
+    if (!f) return;
+    let r: QuizFileResult;
+    try {
+      r = await readQuizFile(f);
+    } catch (e) {
+      return void ui.alert({ title: 'Chưa đọc được file', message: quizFileErrorText(e) });
+    }
+    if (!r.items.length)
+      return void ui.alert({
+        title: 'File chưa có câu hỏi nào',
+        message: r.skipped
+          ? `File chỉ có ${r.skipped} dòng ví dụ (STT bắt đầu bằng VD). Điền câu hỏi của bạn vào các dòng bên dưới (hoặc đổi STT thành số) rồi nhập lại.`
+          : 'Kiểm tra file theo đúng file mẫu: cột Câu hỏi, Phương án A–H, Đáp án đúng.',
+      });
+    ui.sheet((c) => <ImportSheet close={c} name={f.name} result={r} hasItems={items.length > 0} onAdd={addParsed} />);
   };
 
   const pickAudience = () =>
@@ -293,17 +361,43 @@ function QuizEditorForm({ existing, source, sourceItems, copy }: { existing: Qui
         footer={locked ? 'Đã có người làm bài nên không sửa câu hỏi được. Muốn đổi câu hỏi, hãy nhân bản bài test.' : 'Bấm vào câu hỏi để sửa. Câu x2 được tính gấp đôi điểm.'}
       >
         {!locked && (
-          <div className="row gap8" style={{ marginBottom: 10 }}>
-            <button className="btn sm tinted grow" onClick={pasteImport}>
-              <Icon name="doc" size={16} />
-              Dán đề
-            </button>
-            <button className="btn sm tinted grow" onClick={() => editItem(null)}>
-              <Icon name="plus" size={16} />
-              Thêm câu hỏi
-            </button>
-          </div>
+          <>
+            <div className="row gap8" style={{ marginBottom: 8 }}>
+              <button className="btn sm tinted grow" onClick={pasteImport}>
+                <Icon name="doc" size={16} />
+                Dán đề
+              </button>
+              <button className="btn sm tinted grow" onClick={() => editItem(null)}>
+                <Icon name="plus" size={16} />
+                Thêm câu hỏi
+              </button>
+            </div>
+            <div className="row gap8" style={{ marginBottom: 10 }}>
+              <button className="btn sm gray grow" onClick={pickFile}>
+                <Icon name="arrowUp" size={16} />
+                Nhập file Excel
+              </button>
+              <button className="btn sm gray grow" onClick={fileMenu}>
+                <Icon name="download" size={16} />
+                Tải file mẫu
+              </button>
+            </div>
+          </>
         )}
+        {locked && items.length > 0 && (
+          <button className="btn sm gray" style={{ marginBottom: 10 }} onClick={() => downloadQuizFile(ui, items, title)}>
+            <Icon name="download" size={16} />
+            Xuất đề ra Excel
+          </button>
+        )}
+        <input
+          ref={xlsRef}
+          type="file"
+          accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+          hidden
+          aria-label="Chọn file câu hỏi"
+          onChange={(e) => onQuizFile(e.target.files?.[0])}
+        />
         {items.length ? (
           <div className="quiz-qlist">
             {items.map((it, i) => (
@@ -363,7 +457,7 @@ function QuizEditorForm({ existing, source, sourceItems, copy }: { existing: Qui
           </div>
         ) : (
           <div className="card center">
-            <div className="t-sub c2">Chưa có câu hỏi. Dán đề từ Zalo / Word (đánh dấu * trước đáp án đúng) hoặc thêm từng câu.</div>
+            <div className="t-sub c2">Chưa có câu hỏi. Dán đề từ Zalo / Word (đánh dấu * trước đáp án đúng), nhập file Excel theo file mẫu, hoặc thêm từng câu.</div>
           </div>
         )}
       </Section>
@@ -645,13 +739,12 @@ function QuestionSheet({ item, index, storeCode, close, onSave }: { item: QuizIt
   );
 }
 
-// ---------------- Dán đề ----------------
-function PasteSheet({ close, onAdd, hasItems }: { close: () => void; onAdd: (items: QuizItem[], replace: boolean) => void; hasItems: boolean }) {
+// ---------------- Dán đề / nhập file ----------------
+/** Hỏi thêm vào cuối hay thay toàn bộ (khi bài đã có câu hỏi), rồi thêm */
+function useAddParsed(hasItems: boolean, onAdd: (items: QuizItem[], replace: boolean) => void, close: () => void) {
   const ui = useUI();
-  const [text, setText] = useState('');
-  const parsed = useMemo(() => parseQuizText(text, () => `q${rid()}`), [text]);
-  const n = parsed.items.length;
-  const add = async () => {
+  return async (list: QuizItem[]) => {
+    const n = list.length;
     if (!n) return;
     let replace = false;
     if (hasItems) {
@@ -665,17 +758,71 @@ function PasteSheet({ close, onAdd, hasItems }: { close: () => void; onAdd: (ite
       if (!v) return;
       replace = v === 'replace';
     }
-    onAdd(parsed.items, replace);
+    onAdd(list, replace);
     ui.toast({ text: `Đã thêm ${n} câu hỏi`, icon: 'check', color: 'green' });
     close();
   };
+}
+
+/** Xem trước các câu đọc được và lỗi từng câu */
+function ParsedPreview({ items, problems, title }: { items: QuizItem[]; problems: string[]; title: string }) {
+  return (
+    <Section title={title} small>
+      {problems.map((p) => (
+        <div key={p} className="quiz-qbad" style={{ marginBottom: 6 }}>
+          <Icon name="warning" size={14} />
+          {p}
+        </div>
+      ))}
+      <div className="quiz-qlist">
+        {items.map((it, i) => (
+          <div key={it.id} className={`quiz-qcard${itemProblem(it) ? ' bad' : ''}`}>
+            <div className="row gap8">
+              <span className="quiz-qnum">{i + 1}</span>
+              <Pill sm color="gray">
+                {TYPE_LABEL[it.type]}
+              </Pill>
+              {it.points === 2 && (
+                <Pill sm color="orange">
+                  x2
+                </Pill>
+              )}
+            </div>
+            <div className="quiz-qtext">{it.text}</div>
+            <div className="quiz-qkey">
+              {it.type === 'blank'
+                ? (it.answers || []).map((a, k) => (
+                    <span key={k} className="quiz-key-chip ok">
+                      {a.join(' / ') || '…'}
+                    </span>
+                  ))
+                : (it.options || []).map((o, k) => (
+                    <span key={o.id} className={`quiz-key-chip${it.correct?.includes(o.id) ? ' ok' : ''}`}>
+                      {it.type === 'truefalse' ? '' : `${LETTER[k]}. `}
+                      {o.text}
+                    </span>
+                  ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+function PasteSheet({ close, onAdd, hasItems }: { close: () => void; onAdd: (items: QuizItem[], replace: boolean) => void; hasItems: boolean }) {
+  const [text, setText] = useState('');
+  // Chép các dòng từ Excel / Google Sheets (cột cách nhau dấu tab) cũng đọc được như file mẫu
+  const parsed = useMemo(() => (looksTabular(text) ? rowsToItems(parseDelimited(text, '\t'), () => `q${rid()}`) : parseQuizText(text, () => `q${rid()}`)), [text]);
+  const n = parsed.items.length;
+  const add = useAddParsed(hasItems, onAdd, close);
   return (
     <>
-      <SheetHead title="Dán đề" onCancel={close} onDone={add} doneLabel={n ? `Thêm ${n} câu` : 'Thêm'} doneDisabled={!n} />
+      <SheetHead title="Dán đề" onCancel={close} onDone={() => add(parsed.items)} doneLabel={n ? `Thêm ${n} câu` : 'Thêm'} doneDisabled={!n} />
       <div className="sheet-body">
         <Section
           small
-          footer="Mỗi câu bắt đầu bằng “Câu 1:” hoặc “1.”; phương án “A. B. C.”; đánh dấu * trước đáp án đúng (nhiều dấu * = câu chọn nhiều). Điền chỗ trống: dùng ___ và dòng “Đáp án: …”, nhiều ô cách nhau bởi |. Thêm (x2) để câu được gấp đôi điểm."
+          footer="Mỗi câu bắt đầu bằng “Câu 1:” hoặc “1.”; phương án “A. B. C.”; đánh dấu * trước đáp án đúng (nhiều dấu * = câu chọn nhiều). Điền chỗ trống: dùng ___ và dòng “Đáp án: …”, nhiều ô cách nhau bởi |. Thêm (x2) để câu được gấp đôi điểm. Trên máy tính có thể chép các dòng trong file Excel mẫu rồi dán vào đây."
         >
           <Group>
             <textarea className="textarea quiz-paste" rows={10} value={text} onChange={(e) => setText(e.target.value)} placeholder={SAMPLE_PASTE} aria-label="Nội dung đề" />
@@ -686,48 +833,30 @@ function PasteSheet({ close, onAdd, hasItems }: { close: () => void; onAdd: (ite
             </button>
           )}
         </Section>
-        {!!text.trim() && (
-          <Section title={n ? `Đọc được ${n} câu` : 'Chưa đọc được câu nào'} small>
-            {parsed.problems.map((p) => (
-              <div key={p} className="quiz-qbad" style={{ marginBottom: 6 }}>
-                <Icon name="warning" size={14} />
-                {p}
-              </div>
-            ))}
-            <div className="quiz-qlist">
-              {parsed.items.map((it, i) => (
-                <div key={it.id} className={`quiz-qcard${itemProblem(it) ? ' bad' : ''}`}>
-                  <div className="row gap8">
-                    <span className="quiz-qnum">{i + 1}</span>
-                    <Pill sm color="gray">
-                      {TYPE_LABEL[it.type]}
-                    </Pill>
-                    {it.points === 2 && (
-                      <Pill sm color="orange">
-                        x2
-                      </Pill>
-                    )}
-                  </div>
-                  <div className="quiz-qtext">{it.text}</div>
-                  <div className="quiz-qkey">
-                    {it.type === 'blank'
-                      ? (it.answers || []).map((a, k) => (
-                          <span key={k} className="quiz-key-chip ok">
-                            {a.join(' / ') || '…'}
-                          </span>
-                        ))
-                      : (it.options || []).map((o, k) => (
-                          <span key={o.id} className={`quiz-key-chip${it.correct?.includes(o.id) ? ' ok' : ''}`}>
-                            {it.type === 'truefalse' ? '' : `${LETTER[k]}. `}
-                            {o.text}
-                          </span>
-                        ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </Section>
-        )}
+        {!!text.trim() && <ParsedPreview items={parsed.items} problems={parsed.problems} title={n ? `Đọc được ${n} câu` : 'Chưa đọc được câu nào'} />}
+      </div>
+    </>
+  );
+}
+
+function ImportSheet({ close, onAdd, hasItems, name, result }: { close: () => void; onAdd: (items: QuizItem[], replace: boolean) => void; hasItems: boolean; name: string; result: QuizFileResult }) {
+  const n = result.items.length;
+  const bad = result.items.filter((it) => itemProblem(it)).length;
+  const add = useAddParsed(hasItems, onAdd, close);
+  const notes = [
+    result.skipped ? `Đã bỏ qua ${result.skipped} dòng ví dụ (STT bắt đầu bằng VD).` : '',
+    bad ? `${bad} câu cần sửa (viền đỏ): thêm vào rồi bấm vào câu để sửa, hoặc sửa trong file rồi nhập lại.` : 'Các câu đều hợp lệ.',
+  ].filter(Boolean);
+  return (
+    <>
+      <SheetHead title="Nhập file Excel" onCancel={close} onDone={() => add(result.items)} doneLabel={`Thêm ${n} câu`} />
+      <div className="sheet-body">
+        <Section small footer={notes.join(' ')}>
+          <Group>
+            <Cell icon="doc" iconColor="green" title={name} sub={`Đọc được ${n} câu`} />
+          </Group>
+        </Section>
+        <ParsedPreview items={result.items} problems={result.problems} title={`Đọc được ${n} câu`} />
       </div>
     </>
   );

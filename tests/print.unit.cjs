@@ -4,7 +4,7 @@ const path = require('path');
 const out = buildSync({ entryPoints: [path.join(__dirname, 'print.unit.entry.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent' });
 const m = { exports: {} };
 new Function('module', 'exports', 'require', out.outputFiles[0].text)(m, m.exports, require);
-const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt, collapseBatches, batchStats, mediaLabel, fmtDur, videoExt, videoMime, deviceFileProblem, lensStops, zoomLabel, ultraWideOf, tinyShape, roundShape, arrowHead, wrapText, markedPhotos, failNoteFromMarks, slug, markFileName, failCount, personStats, sumStats, groupStats, byIssues, submittedOf, weekRange, addDays, vnAt, personGroup, mergePersonStats, monthPeople, COUNT_KEYS, reportStatsText, imageLines, pastCounts, weekdayName, healTarget, KEYBOARD_MIN, buildOf, normText, parseVnNumber, blankMatches, gradeQuiz, gradeQuestion, splitItems, itemProblem, parseQuizText, attemptQuestions, questionStats, isPassed, isExcellent, encodeItems, decodeItems } = m.exports;
+const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt, collapseBatches, batchStats, mediaLabel, fmtDur, videoExt, videoMime, deviceFileProblem, lensStops, zoomLabel, ultraWideOf, tinyShape, roundShape, arrowHead, wrapText, markedPhotos, failNoteFromMarks, slug, markFileName, failCount, personStats, sumStats, groupStats, byIssues, submittedOf, weekRange, addDays, vnAt, personGroup, mergePersonStats, monthPeople, COUNT_KEYS, reportStatsText, imageLines, pastCounts, weekdayName, healTarget, KEYBOARD_MIN, buildOf, normText, parseVnNumber, blankMatches, gradeQuiz, gradeQuestion, splitItems, itemProblem, parseQuizText, attemptQuestions, questionStats, isPassed, isExcellent, encodeItems, decodeItems, buildXlsx, readXlsx, readTableFile, parseDelimited, cellNumber, crc32, zipStore, quizWorkbook, rowsToItems, itemToRow, QUIZ_SAMPLE_ROWS, QUIZ_FILE_HEADER, looksTabular } = m.exports;
 
 let pass = 0, fail = 0;
 const t = async (name, fn) => {
@@ -358,6 +358,95 @@ B. 6 triệu`;
       await t('Test dán đề: "1." đánh số câu, "Đáp án: A, C" cho câu chọn nhiều', () => {
         const r = parseQuizText('1. Chọn quà tặng\nA. Ấm\nB. Nồi\nC. Quạt\nĐáp án: A, C\n2. Câu hai\nA. x\n*B. y');
         return r.items.length === 2 && r.items[0].type === 'multi' && r.items[0].correct.join() === 'a,c' && r.items[1].correct.join() === 'b';
+      });
+      // ----- File Excel câu hỏi -----
+      const zlib = require('zlib');
+      const nid = (i) => `x${i}`;
+      const prefer = (n) => n.includes('cau hoi');
+      const sem = (list) => JSON.stringify(list.map((it) => ({
+        type: it.type, text: it.text, points: it.points || 1, explain: it.explain || '', partial: !!it.partial,
+        options: it.type === 'blank' ? null : (it.options || []).map((o) => o.text),
+        correct: it.type === 'blank' ? null : (it.options || []).filter((o) => (it.correct || []).includes(o.id)).map((o) => o.text),
+        answers: it.type === 'blank' ? it.answers : null,
+      })));
+      await t('Excel: CRC32 chuẩn', () => crc32(new TextEncoder().encode('123456789')) === 0xcbf43926);
+      await t('Excel: số trong ô viết kiểu Việt Nam', () => cellNumber('8490000') === '8.490.000' && cellNumber('0.5') === '0,5' && cellNumber('12') === '12' && cellNumber('-1500') === '-1.500');
+      const tpl = await readXlsx(quizWorkbook(), prefer);
+      await t('Excel: file mẫu có dòng tiêu đề và 4 dòng ví dụ', () => JSON.stringify(tpl[0]) === JSON.stringify(QUIZ_FILE_HEADER) && tpl.length === 5 && tpl[1][0] === 'VD1');
+      await t('Excel: nhập lại file mẫu chưa sửa thì bỏ qua các dòng ví dụ', () => {
+        const r = rowsToItems(tpl, nid);
+        return r.items.length === 0 && r.skipped === 4 && !r.problems.length;
+      });
+      await t('Excel: dòng ví dụ đổi STT thành số thì nhận đủ 4 câu, đúng loại, đúng đáp án', () => {
+        const rows = tpl.map((r, i) => (i ? [String(i), ...r.slice(1)] : r));
+        const r = rowsToItems(rows, nid);
+        const [a, b, c, d] = r.items;
+        return r.items.length === 4 && !r.problems.length && r.items.map((x) => x.type).join() === 'single,multi,truefalse,blank'
+          && a.correct.join() === 'b' && a.points === 2 && a.options[1].text === '8.490.000' && a.explain.startsWith('Giảm')
+          && b.correct.join() === 'a,c' && c.correct.join() === 'sai' && d.answers.length === 2 && d.answers[0].join('|') === 'VPBank|VP Bank';
+      });
+      await t('Excel: xuất đề rồi nhập lại giữ nguyên câu hỏi, phương án, đáp án, điểm, giải thích', async () => {
+        const ok = items.slice(0, 5);
+        const back = rowsToItems(await readXlsx(quizWorkbook(ok), prefer), nid);
+        return back.items.length === 5 && sem(back.items) === sem(ok);
+      });
+      await t('Excel: câu chọn nhiều chấm từng phần và chữ có ký tự đặc biệt giữ nguyên', async () => {
+        const it = [{ id: 'q', type: 'multi', partial: true, text: 'Giá <tủ> & "máy"\ndòng 2', points: 1, options: [{ id: 'o1', text: "A'1" }, { id: 'o2', text: 'B&2' }, { id: 'o3', text: 'C<3>' }], correct: ['o1', 'o3'] }];
+        const back = rowsToItems(await readXlsx(quizWorkbook(it), prefer), nid).items;
+        return sem(back) === sem(it) && back[0].partial === true;
+      });
+      // File do Excel / Google Sheets lưu: nén deflate, chuỗi dùng chung, ô số, ô đúng/sai, chữ nhiều định dạng, thẻ có tiền tố
+      const zipDeflate = (files) => {
+        const parts = []; const cen = []; let off = 0;
+        for (const [name, text] of Object.entries(files)) {
+          const raw = Buffer.from(text); const comp = zlib.deflateRawSync(raw); const nb = Buffer.from(name); const crc = zlib.crc32(raw);
+          const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(8, 8); lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(comp.length, 18); lh.writeUInt32LE(raw.length, 22); lh.writeUInt16LE(nb.length, 26);
+          const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(8, 10); ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(comp.length, 20); ch.writeUInt32LE(raw.length, 24); ch.writeUInt16LE(nb.length, 28); ch.writeUInt32LE(off, 42);
+          parts.push(lh, nb, comp); cen.push(ch, nb); off += 30 + nb.length + comp.length;
+        }
+        const cd = Buffer.concat(cen); const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(Object.keys(files).length, 8); end.writeUInt16LE(Object.keys(files).length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
+        return new Uint8Array(Buffer.concat([...parts, cd, end]));
+      };
+      const ext = zipDeflate({
+        'xl/workbook.xml': '<x:workbook xmlns:x="m" xmlns:r="r"><x:sheets><x:sheet name="Ghi chú" sheetId="1" r:id="rId1"/><x:sheet name="Cau hoi" sheetId="2" r:id="rId2"/></x:sheets></x:workbook>',
+        'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/></Relationships>',
+        'xl/sharedStrings.xml': '<sst><si><t>Câu hỏi</t></si><si><t>Đáp án</t></si><si><r><rPr><b/></rPr><t>Giá </t></r><r><t xml:space="preserve">tủ lạnh &amp; quà?</t></r><rPh><t>X</t></rPh></si><si><t>C</t></si><si><t>Loại</t></si></sst>',
+        'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>không dùng</t></is></c></row></sheetData></worksheet>',
+        'xl/worksheets/sheet2.xml': '<x:worksheet><x:sheetData><x:row r="1"><x:c r="A1" t="s"><x:v>0</x:v></x:c><x:c r="B1" t="inlineStr"><x:is><x:t>A</x:t></x:is></x:c><x:c r="C1" t="inlineStr"><x:is><x:t>B</x:t></x:is></x:c><x:c r="D1" t="inlineStr"><x:is><x:t>C</x:t></x:is></x:c><x:c r="E1" t="s"><x:v>1</x:v></x:c><x:c r="F1" t="s"><x:v>4</x:v></x:c></x:row>'
+          + '<x:row r="3"><x:c r="A3" t="s"><x:v>2</x:v></x:c><x:c r="B3"><x:v>7990000</x:v></x:c><x:c r="C3"><x:v>8490000</x:v></x:c><x:c r="D3" s="2"/><x:c r="E3" t="str"><x:f>"B"</x:f><x:v>B</x:v></x:c></x:row>'
+          + '<x:row r="4"><x:c r="A4" t="inlineStr"><x:is><x:t>Trả góp được giảm thêm?</x:t></x:is></x:c><x:c r="E4" t="b"><x:v>0</x:v></x:c></x:row>'
+          + '<x:row r="5"><x:c t="inlineStr"><x:is><x:t>Tặng ___ khi mua</x:t></x:is></x:c><x:c/><x:c/><x:c/><x:c t="inlineStr"><x:is><x:t>ống đồng/ống</x:t></x:is></x:c></x:row></x:sheetData></x:worksheet>',
+      });
+      const extRows = await readXlsx(ext, prefer);
+      await t('Excel: đọc file nén của Excel / Google Sheets (chuỗi dùng chung, số, đúng/sai, thẻ tiền tố, ô thiếu địa chỉ)', () =>
+        extRows.length === 5 && extRows[0][4] === 'Đáp án' && extRows[2][0] === 'Giá tủ lạnh & quà?' && extRows[2][1] === '7.990.000' && extRows[2][4] === 'B' && extRows[3][4] === 'FALSE' && extRows[4][0] === 'Tặng ___ khi mua' && extRows[4][4] === 'ống đồng/ống');
+      await t('Excel: cột theo tiêu đề (thứ tự khác mẫu), tự nhận loại câu', () => {
+        const r = rowsToItems(extRows, nid);
+        return r.items.length === 3 && r.items.map((x) => x.type).join() === 'single,truefalse,blank' && r.items[0].options.length === 2 && r.items[0].correct.join() === 'b'
+          && r.items[1].correct.join() === 'sai' && r.items[2].answers[0].join('|') === 'ống đồng|ống' && !r.problems.length;
+      });
+      await t('Excel: đáp án ghi "AC", ghi nội dung phương án, Đúng/Sai ghi chữ cái; báo lỗi theo số dòng', () => {
+        const r = rowsToItems([
+          ['Câu hỏi', 'A', 'B', 'C', 'Đáp án đúng'],
+          ['Quà tặng?', 'Ấm', 'Nồi', 'Quạt', 'AC'],
+          ['Màu?', 'Đỏ', 'Xanh', 'Vàng', 'Xanh'],
+          ['Trả góp 0%?', 'Đúng', 'Sai', '', 'A'],
+          ['Giá?', '1', '2', '', ''],
+        ], nid);
+        return r.items.map((x) => x.type).join() === 'multi,single,truefalse,single' && r.items[0].correct.join() === 'a,c' && r.items[1].correct.join() === 'b'
+          && r.items[2].correct.join() === 'dung' && r.problems.length === 1 && r.problems[0].startsWith('Dòng 5');
+      });
+      await t('CSV: dấu chấm phẩy, ngoặc kép, xuống dòng trong ô, BOM; chép từ bảng tính (tab)', () => {
+        const a = parseDelimited('﻿Câu hỏi;A;B;Đáp án\r\n"Giá ""sốc""\nmới?";1,5 triệu;2 triệu;A\r\n');
+        const b = parseDelimited('Câu hỏi\tA\tB\tĐáp án\nGiá?\t1\t2\tB');
+        return a.length === 2 && a[1][0] === 'Giá "sốc"\nmới?' && a[1][1] === '1,5 triệu' && b[1][3] === 'B' && looksTabular('Câu hỏi\tA\tB\tĐáp án\nGiá?\t1\t2\tB') && !looksTabular('Câu 1: Giá?\nA. 1\n*B. 2');
+      });
+      await t('Nhập file: báo rõ file .xls đời cũ', async () => {
+        try { await readTableFile(new Blob([new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0, 0])])); return false; } catch (e) { return /\.xls/.test(e.message); }
+      });
+      await t('Nhập file: CSV lưu bảng mã Windows tiếng Việt', async () => {
+        const rows = await readTableFile(new Blob([new Uint8Array([0x43, 0xe2, 0x75, 0x20, 0x68, 0xf4, 0x69, 0x3b, 0x41, 0x0a])]));
+        return rows[0][0] === 'Câu hôi' && rows[0][1] === 'A';
       });
     }
     await t('Tự lên bản mới: đọc đúng tệp mã chính trong trang', () => buildOf('<script type="module" crossorigin src="/assets/index-CsRGyLoF.js"></script>') === '/assets/index-CsRGyLoF.js' && buildOf('<html></html>') === null);

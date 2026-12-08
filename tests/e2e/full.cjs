@@ -481,6 +481,78 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await tap(QB, '.bottom-bar .btn', 'Xem đáp án và giải thích');
     check('Xem đáp án: đúng/sai từng câu, đáp án đúng, giải thích', (await has(QB, 'Giảm 500.000đ so với giá niêm yết', 10000)) && (await vis(QB, '.quiz-rq.bad').count()) === 3 && (await vis(QB, '.quiz-rq.ok').count()) === 1 && (await has(QB, 'Đáp án: ống đồng / bộ ống đồng')));
     await shot(QB, 'quiz-answers');
+
+    // ---- File Excel câu hỏi: xuất đề, tải file mẫu, nhập file đã điền
+    const zlib = require('zlib');
+    const unzipAny = (buf) => {
+      const out = {};
+      const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+      let p = buf.readUInt32LE(eocd + 16);
+      for (let i = 0; i < buf.readUInt16LE(eocd + 10); i++) {
+        const method = buf.readUInt16LE(p + 10), size = buf.readUInt32LE(p + 20), nl = buf.readUInt16LE(p + 28), el = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32), off = buf.readUInt32LE(p + 42);
+        const name = buf.slice(p + 46, p + 46 + nl).toString();
+        const start = off + 30 + buf.readUInt16LE(off + 26) + buf.readUInt16LE(off + 28);
+        const raw = buf.slice(start, start + size);
+        out[name] = method === 8 ? zlib.inflateRawSync(raw) : raw;
+        p += 46 + nl + el + cl;
+      }
+      return out;
+    };
+    // Gói lại có nén như Excel lưu file
+    const zipDeflate = (files) => {
+      const parts = [], cen = [];
+      let off = 0;
+      for (const [name, raw] of Object.entries(files)) {
+        const comp = zlib.deflateRawSync(raw), nb = Buffer.from(name), crc = zlib.crc32(raw);
+        const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(8, 8); lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(comp.length, 18); lh.writeUInt32LE(raw.length, 22); lh.writeUInt16LE(nb.length, 26);
+        const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(8, 10); ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(comp.length, 20); ch.writeUInt32LE(raw.length, 24); ch.writeUInt16LE(nb.length, 28); ch.writeUInt32LE(off, 42);
+        parts.push(lh, nb, comp); cen.push(ch, nb); off += 30 + nb.length + comp.length;
+      }
+      const cd = Buffer.concat(cen), end = Buffer.alloc(22);
+      end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(Object.keys(files).length, 8); end.writeUInt16LE(Object.keys(files).length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
+      return Buffer.concat([...parts, cd, end]);
+    };
+    const download = async (page, doClick) => {
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), doClick()]);
+      return { name: dl.suggestedFilename(), files: unzipAny(require('fs').readFileSync(await dl.path())) };
+    };
+    const sheetText = (f) => (f['xl/worksheets/sheet1.xml'] || '').toString();
+    // Xuất đề của bài test đã có
+    const exp1 = await download(QM, async () => {
+      await tap(QM, '.glass-btn[aria-label="Thao tác bài test"]');
+      await action(QM, 'Xuất đề ra Excel');
+    });
+    check('Xuất đề bài test ra file Excel (đủ câu hỏi, đáp án)', exp1.name === 'De-test-CTKM-May-lanh-T12.xlsx' && sheetText(exp1.files).includes('Giá máy lạnh Daikin 1HP') && sheetText(exp1.files).includes('ống đồng / bộ ống đồng | 500.000'), exp1.name);
+    // Bài mới: tải file mẫu
+    await back(QM);
+    await vis(QM, '.quick button', 'Test CTKM').first().click();
+    await QM.waitForTimeout(700);
+    await tap(QM, '.glass-btn[aria-label="Tạo bài test"]');
+    await vis(QM, 'input[aria-label="Tên bài test"]').fill('CTKM từ Excel');
+    const tplFile = await download(QM, () => tap(QM, '.btn', 'Tải file mẫu'));
+    const wbXml = (tplFile.files['xl/workbook.xml'] || '').toString();
+    check('Tải file mẫu: có trang Câu hỏi (4 dòng ví dụ, danh sách chọn loại câu) và trang Hướng dẫn', tplFile.name === 'Mau-cau-hoi-Test-CTKM.xlsx' && wbXml.includes('Câu hỏi') && wbXml.includes('Hướng dẫn') && sheetText(tplFile.files).includes('>VD4<') && sheetText(tplFile.files).includes('dataValidation'), tplFile.name);
+    const fileInput = QM.locator('input[aria-label="Chọn file câu hỏi"]');
+    const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    await fileInput.setInputFiles({ name: tplFile.name, mimeType: XLSX, buffer: zipDeflate(tplFile.files) });
+    check('Nhập file mẫu chưa điền: báo chỉ có dòng ví dụ', await has(QM, 'File chưa có câu hỏi nào', 8000));
+    await alertBtn(QM, 'OK');
+    // Điền file: dùng các dòng ví dụ làm câu hỏi thật, lưu lại (nén như Excel)
+    const filled = { ...tplFile.files, 'xl/worksheets/sheet1.xml': Buffer.from(sheetText(tplFile.files).replace(/>VD(\d)</g, '>$1<')) };
+    await fileInput.setInputFiles({ name: 'de-ctkm.xlsx', mimeType: XLSX, buffer: zipDeflate(filled) });
+    check('Nhập file Excel đã điền: đọc được 4 câu, đều hợp lệ', (await has(QM, 'Đọc được 4 câu', 8000)) && (await has(QM, 'Các câu đều hợp lệ')));
+    await shot(QM, 'quiz-import');
+    await sheetDone(QM, 'Thêm 4 câu');
+    check('Thêm câu từ file: 4 câu, đúng loại và đáp án', (await vis(QM, '.quiz-qcard').count()) === 4 && (await vis(QM, '.quiz-qcard .quiz-key-chip.ok').count()) === 6 && (await vis(QM, '.quiz-qcard.bad').count()) === 0);
+    const exp2 = await download(QM, async () => {
+      await tap(QM, '.btn', 'Tải file mẫu');
+      await action(QM, 'Xuất 4 câu đang có ra Excel');
+    });
+    check('Xuất các câu đang soạn ra Excel', exp2.name === 'De-test-CTKM-tu-Excel.xlsx' && sheetText(exp2.files).includes('Mua máy lạnh được tặng kèm những gì?') && !sheetText(exp2.files).includes('>VD1<'), exp2.name);
+    await tap(QM, '.bottom-bar .btn', 'Lưu nháp');
+    check('Lưu nháp bài test nhập từ Excel', await has(QM, 'Đã lưu nháp', 8000));
+    const keys = await fsQuery('quizKeys', 'storeCode', '940');
+    check('Máy chủ: lưu đủ 4 câu nhập từ Excel (đáp án ô trống lưu đúng dạng)', keys.some((k) => (k.fields.items?.arrayValue?.values || []).length === 4 && JSON.stringify(k).includes('VP Bank') && JSON.stringify(k).includes('"alts"')));
     for (const P of [QM, QA, QB]) await P.context().close();
   }
 
@@ -574,7 +646,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
       }
       const cards = [...grid.querySelectorAll(':scope > .stat')].filter((el) => el.getBoundingClientRect().width > 0);
       const rs = cards.map((el) => el.getBoundingClientRect());
-      const out = { n: rs.length, vw: innerWidth, maxRight: Math.max(...rs.map((r) => Math.round(r.right))), widths: [...new Set(rs.map((r) => Math.round(r.width)))] };
+      const out = { n: rs.length, vw: innerWidth, maxRight: Math.max(...rs.map((r) => Math.round(r.right))), widths: [...new Set(cards.filter((el) => getComputedStyle(el).gridColumnEnd !== '-1').map((el) => Math.round(el.getBoundingClientRect().width)))] };
       extra.forEach((el) => el.remove());
       return out;
     });

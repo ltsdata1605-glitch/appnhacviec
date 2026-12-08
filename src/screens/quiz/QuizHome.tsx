@@ -29,7 +29,7 @@ import {
 import { decodeItems, splitItems } from '../../../functions/src/quizGrade';
 import type { Quiz, QuizAttempt, QuizKeyDoc, QuizResult } from '../../lib/types';
 import { useActor } from '../shared';
-import { QuizEditorScreen } from './QuizEditor';
+import { downloadQuizFile, QuizEditorScreen } from './QuizEditor';
 import { QuizReviewScreen, QuizTakeScreen } from './QuizTake';
 
 const STATE_META: Record<MyQuizState, { label: string; color: string }> = {
@@ -248,6 +248,7 @@ export function QuizDetailScreen({ id }: { id: string }) {
         { label: 'Sửa bài test', icon: 'pencil', value: 'edit' },
         { label: 'Làm thử', icon: 'play', value: 'try' },
         { label: 'Nhân bản', icon: 'copy', value: 'copy' },
+        { label: 'Xuất đề ra Excel', icon: 'download', value: 'xlsx' },
         q.status === 'open' ? { label: 'Kết thúc bài test ngay', icon: 'lock', value: 'close' } : { label: 'Mở lại, gia hạn 1 ngày', icon: 'repeat', value: 'reopen' },
         { label: 'Xoá bài test', icon: 'trash', destructive: true, value: 'del' },
       ],
@@ -256,6 +257,7 @@ export function QuizDetailScreen({ id }: { id: string }) {
     try {
       if (v === 'edit') nav.push(<QuizEditorScreen id={q.id} />);
       if (v === 'copy') nav.push(<QuizEditorScreen copyOf={q.id} />);
+      if (v === 'xlsx' && keyDoc.data) await downloadQuizFile(ui, decodeItems(keyDoc.data.items), q.title);
       if (v === 'try' && keyDoc.data) nav.push(<QuizTakeScreen preview={{ title: q.title, items: decodeItems(keyDoc.data.items), passPct: q.passPct, timeLimitMin: q.timeLimitMin }} />);
       if (v === 'close' && (await ui.confirm('Kết thúc bài test?', 'Bài đang làm dở được nộp tự động. Mọi người xem được đáp án và giải thích.', 'Kết thúc'))) {
         await closeQuiz(q, actor);
