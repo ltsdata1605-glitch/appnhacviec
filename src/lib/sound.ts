@@ -242,3 +242,20 @@ export function playQuizCount(step: number) {
     /* thiết bị không hỗ trợ âm thanh */
   }
 }
+
+/** Âm chúc mừng khi báo nghỉ: dãy nốt lên vui tươi, kết bằng một hợp âm ngân dài */
+export function playCelebrate() {
+  const s = getSoundSettings();
+  if (!s.enabled) return;
+  try {
+    const c = audio();
+    if (!c || !master) return;
+    if (c.state === 'suspended') c.resume().catch(() => {});
+    const t = c.currentTime + 0.03;
+    [659.25, 783.99, 987.77, 1318.5].forEach((f, i) => bell(c, t + i * 0.09, f, 0.45, 0.6, 'triangle'));
+    [1318.5, 1567.98, 1975.53].forEach((f) => bell(c, t + 0.42, f, 1.6, 0.45, 'triangle'));
+    (window as unknown as { __nvSoundLog?: string[] }).__nvSoundLog?.push('celebrate');
+  } catch {
+    /* thiết bị không hỗ trợ âm thanh */
+  }
+}
