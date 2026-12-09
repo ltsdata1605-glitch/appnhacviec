@@ -35,6 +35,7 @@ import { NotificationCenter } from './screens/notify/Notifications';
 import { QuizHomeScreen, quizScreenFor } from './screens/quiz/QuizHome';
 import { quizzesToDo } from './lib/quiz';
 import { isPending } from './lib/schedule';
+import { CelebrationLayer } from './ui/Celebration';
 
 type TabKey = 'home' | 'tasks' | 'sales' | 'library' | 'people';
 
@@ -244,6 +245,7 @@ function Main() {
   return (
     <LinkCtx.Provider value={openLink}>
       <NotificationCenter />
+      <CelebrationLayer />
       <PushRequired />
       <div className={`app${entering ? ' entering' : ''}`}>
         <div className="app-frame">

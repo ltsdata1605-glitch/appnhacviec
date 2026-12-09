@@ -1,13 +1,25 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { useSession, useStoreData } from '../../state/session';
 import { Page } from '../../ui/Page';
 import { useUI, SheetHead } from '../../ui/Overlay';
 import { Avatar, Cell, Empty, Group, Pill, Section, SwipeRow } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
+import { celebrate } from '../../ui/Celebration';
 import { addDays, dm, longDate, vnAt, vnDate } from '../../lib/time';
 import { addLeave, decideLeave, removeLeave } from '../../lib/actions';
+import { LEAVE_KINDS, kindInfo, leaveKindOf, leaveStats, needsRest, NO_DEPT, pickWish } from '../../lib/leaves';
 import { PersonPicker, useActor } from '../shared';
-import type { Leave } from '../../lib/types';
+import type { Leave, LeaveKind } from '../../lib/types';
+
+/** Nhãn Off nổi bật theo loại nghỉ */
+export function KindTag({ kind, reason }: { kind?: LeaveKind; reason?: string }) {
+  const info = kindInfo(kind ?? leaveKindOf({ reason }));
+  return (
+    <span className="kind-tag" style={{ background: info.grad }}>
+      {info.short}
+    </span>
+  );
+}
 
 export function LeaveSheet({ close, presetUid, onSave, self }: { close: () => void; presetUid?: string; onSave: (l: Omit<Leave, 'id' | 'createdAt'>) => Promise<void>; self?: boolean }) {
   const s = useSession();
@@ -15,6 +27,7 @@ export function LeaveSheet({ close, presetUid, onSave, self }: { close: () => vo
   const ui = useUI();
   const actor = useActor();
   const [uid, setUid] = useState(presetUid || '');
+  const [kind, setKind] = useState<LeaveKind | null>(null);
   const [from, setFrom] = useState(vnDate());
   const [to, setTo] = useState(vnDate());
   const [reason, setReason] = useState('');
@@ -22,6 +35,7 @@ export function LeaveSheet({ close, presetUid, onSave, self }: { close: () => vo
   const person = d.byUid(uid) || (self ? s.profile : undefined);
   const days: string[] = [];
   for (let x = from; x <= to && days.length < 31; x = addDays(x, 1)) days.push(x);
+  const otherMissing = kind === 'other' && !reason.trim();
 
   return (
     <>
@@ -29,18 +43,42 @@ export function LeaveSheet({ close, presetUid, onSave, self }: { close: () => vo
         title={self ? 'Xin nghỉ' : 'Báo nghỉ'}
         onCancel={close}
         doneLabel={self ? 'Gửi' : 'Lưu'}
-        doneDisabled={!person || !days.length}
+        doneDisabled={!person || !days.length || !kind || otherMissing}
         busy={busy}
         onDone={async () => {
+          if (!person || !kind) return;
           setBusy(true);
+          const info = kindInfo(kind);
+          const reasonText = kind === 'other' ? reason.trim() : info.label;
+          // Câu chúc: mỗi người không nhận lại câu đã dùng trong tháng
+          const wish = pickWish(kind, person.fullName, person.uid, d.leaves);
           for (const date of days)
-            await onSave({ storeCode: s.storeCode!, uid: person!.uid, userName: person!.fullName, date, reason: reason.trim(), status: self ? 'pending' : 'approved', createdBy: actor.uid });
-          ui.toast({ text: self ? 'Đã gửi đơn xin nghỉ' : `Đã báo nghỉ ${days.length} ngày (Off Phép)`, icon: 'calendar', color: 'orange' });
+            await onSave({
+              storeCode: s.storeCode!,
+              uid: person.uid,
+              userName: person.fullName,
+              date,
+              reason: reasonText,
+              kind,
+              wish,
+              status: self ? 'pending' : 'approved',
+              createdBy: actor.uid,
+            });
+          const dates = days.length > 1 ? `${dm(days[0])} – ${dm(days[days.length - 1])} (${days.length} ngày)` : dm(days[0]);
+          celebrate({
+            variant: 'leave',
+            kind,
+            title: self ? 'Đã gửi đơn xin nghỉ' : 'Đã báo nghỉ',
+            name: person.fullName,
+            dates,
+            wish,
+            sound: true,
+          });
           close();
         }}
       />
       <div className="sheet-body">
-        <Section footer={self ? 'Quản lý sẽ duyệt. Ngày nghỉ được duyệt sẽ hiển thị “Off Phép”, không bị nhắc nhở và không tính vào báo cáo ngày đó.' : 'Ngày nghỉ sẽ hiển thị “Off Phép”, không bị nhắc nhở và không tính vào báo cáo ngày đó.'}>
+        <Section footer={self ? 'Quản lý sẽ duyệt. Ngày nghỉ được duyệt sẽ hiển thị nhãn Off, không bị nhắc nhở và không tính vào báo cáo ngày đó.' : 'Ngày nghỉ sẽ hiển thị nhãn Off, không bị nhắc nhở và không tính vào báo cáo ngày đó.'}>
           <Group>
             {!self && (
               <Cell
@@ -51,6 +89,41 @@ export function LeaveSheet({ close, presetUid, onSave, self }: { close: () => vo
                 onClick={() => ui.sheet((c) => <PersonPicker title="Nhân viên nghỉ" people={d.active} selected={uid ? [uid] : []} close={c} onDone={(u) => setUid(u[0])} />)}
               />
             )}
+          </Group>
+        </Section>
+        <Section title="Lý do nghỉ" small>
+          <div className="leave-kinds" role="radiogroup" aria-label="Lý do nghỉ">
+            {LEAVE_KINDS.map((k) => {
+              const on = kind === k.key;
+              return (
+                <button
+                  key={k.key}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  className={`leave-kind${on ? ' on' : ''}`}
+                  style={{ '--kg': k.grad } as CSSProperties}
+                  onClick={() => setKind(k.key)}
+                >
+                  <span className="leave-kind-ico">
+                    <Icon name={k.icon} size={20} stroke={2.1} />
+                  </span>
+                  <span className="leave-kind-label">{k.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          {kind === 'other' && (
+            <Group>
+              <div className="field">
+                <label>Nhập lý do</label>
+                <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ví dụ: việc gia đình" autoFocus />
+              </div>
+            </Group>
+          )}
+        </Section>
+        <Section title="Thời gian" small>
+          <Group>
             <div className="field">
               <label>Từ ngày</label>
               <input type="date" value={from} onChange={(e) => { setFrom(e.target.value); if (e.target.value > to) setTo(e.target.value); }} />
@@ -58,10 +131,6 @@ export function LeaveSheet({ close, presetUid, onSave, self }: { close: () => vo
             <div className="field">
               <label>Đến ngày</label>
               <input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
-            </div>
-            <div className="field">
-              <label>Lý do</label>
-              <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Tuỳ chọn" />
             </div>
           </Group>
         </Section>
@@ -71,15 +140,24 @@ export function LeaveSheet({ close, presetUid, onSave, self }: { close: () => vo
   );
 }
 
+const monthOf = (date: string) => date.slice(0, 7);
+
 export function LeavesScreen() {
   const d = useStoreData();
   const ui = useUI();
   const actor = useActor();
   const today = vnDate();
+  const [ym, setYm] = useState(monthOf(today));
   const upcoming = d.leaves.filter((l) => l.date >= today && l.status !== 'rejected').sort((a, b) => a.date.localeCompare(b.date));
   const past = d.leaves.filter((l) => l.date < today && l.status === 'approved').sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30);
   const byDate = new Map<string, Leave[]>();
   upcoming.forEach((l) => byDate.set(l.date, [...(byDate.get(l.date) || []), l]));
+
+  // Thống kê: dữ liệu lịch nghỉ tải 40 ngày gần nhất nên chỉ cho chọn tháng trong khoảng đó
+  const st = leaveStats(d.leaves, d.active, ym);
+  const minYm = monthOf(addDays(today, -40));
+  const maxPct = Math.max(1, ...st.perDept.map((x) => x.days));
+  const resting = d.active.filter((m) => needsRest(d.leaves, m.uid, today));
 
   const row = (l: Leave) => (
     <SwipeRow key={l.id} actions={[{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => removeLeave(l) }]}>
@@ -88,7 +166,7 @@ export function LeavesScreen() {
         sepInset={64}
         title={l.userName}
         sub={l.reason || undefined}
-        trailing={l.status === 'pending' ? <Pill sm color="orange">Chờ duyệt</Pill> : <Pill sm color="gray">Off Phép</Pill>}
+        trailing={l.status === 'pending' ? <Pill sm color="orange">Chờ duyệt</Pill> : <KindTag kind={l.kind} reason={l.reason} />}
         onClick={
           l.status === 'pending'
             ? async () => {
@@ -117,8 +195,73 @@ export function LeavesScreen() {
         </button>
       }
     >
+      <Section title="Thống kê ngày nghỉ" small footer="Chỉ tính đơn đã duyệt. Số liệu 40 ngày gần nhất.">
+        <Group>
+          <div className="leave-stat-head">
+            <div>
+              <b className="leave-stat-num">{st.total}</b> ngày nghỉ · {st.people} người
+            </div>
+            <input type="month" aria-label="Chọn tháng" value={ym} min={minYm} max={monthOf(today)} onChange={(e) => e.target.value && setYm(e.target.value)} />
+          </div>
+          <div className="leave-kind-totals">
+            {LEAVE_KINDS.map((k) => (
+              <span key={k.key} className="kind-tag" style={{ background: k.grad }}>
+                {k.short} · {st.byKind[k.key]}
+              </span>
+            ))}
+          </div>
+        </Group>
+      </Section>
+      <Section title="Theo bộ phận" small>
+        <Group>
+          {st.perDept.length ? (
+            st.perDept.map((x) => (
+              <div key={x.dept} className="leave-bar-row">
+                <div className="leave-bar-top">
+                  <span className="t-body">{x.dept}</span>
+                  <span className="c2">
+                    <b>{x.days}</b> ngày · {x.people} người
+                  </span>
+                </div>
+                <div className="leave-bar" aria-hidden="true">
+                  <span style={{ width: `${Math.round((x.days / maxPct) * 100)}%` }} />
+                </div>
+              </div>
+            ))
+          ) : (
+            <Empty icon="calendar" title="Chưa có ngày nghỉ" text="Tháng này chưa có ngày nghỉ được duyệt." />
+          )}
+        </Group>
+      </Section>
+      <Section title="Theo cá nhân" small>
+        <Group>
+          {st.perPerson.length ? (
+            st.perPerson.map((p) => (
+              <Cell
+                key={p.uid}
+                leading={<Avatar name={p.name} src={d.byUid(p.uid)?.photoURL} size={32} />}
+                sepInset={60}
+                title={p.name}
+                sub={[p.dept === NO_DEPT ? '' : p.dept, ...LEAVE_KINDS.filter((k) => p.byKind[k.key]).map((k) => `${k.short} ${p.byKind[k.key]}`)].filter(Boolean).join(' · ')}
+                detail={`${p.days} ngày`}
+              />
+            ))
+          ) : (
+            <Empty icon="person" title="Chưa có dữ liệu" text="Không có nhân viên nghỉ được duyệt trong tháng này." />
+          )}
+        </Group>
+      </Section>
+      <Section title="Cần nghỉ ngơi" small footer="Trong 7 ngày gần nhất chưa nghỉ ngày nào và chưa có lịch nghỉ. Nhân viên sẽ thấy lời nhắc trên trang Hôm nay.">
+        <Group>
+          {resting.length ? (
+            resting.map((m) => <Cell key={m.uid} leading={<Avatar name={m.fullName} src={m.photoURL} size={32} />} sepInset={60} title={m.fullName} sub={m.department || NO_DEPT} />)
+          ) : (
+            <Empty icon="sparkles" title="Mọi người đều đã nghỉ" text="Trong 7 ngày gần nhất ai cũng có ít nhất một ngày nghỉ." />
+          )}
+        </Group>
+      </Section>
       {byDate.size === 0 && !past.length ? (
-        <Empty icon="calendar" title="Chưa có lịch nghỉ" text="Báo nghỉ để trạng thái hiển thị Off Phép, không bị nhắc nhở và không tính vào báo cáo ngày đó." />
+        <Empty icon="calendar" title="Chưa có lịch nghỉ" text="Báo nghỉ để trạng thái hiển thị nhãn Off, không bị nhắc nhở và không tính vào báo cáo ngày đó." />
       ) : (
         [...byDate.entries()].map(([date, list]) => (
           <Section key={date} title={date === today ? 'Hôm nay' : longDate(vnAt(date, '12:00'))} small>

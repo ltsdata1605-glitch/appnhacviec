@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
@@ -23,6 +23,10 @@ import { itemsOf, myPendingRollcalls } from '../../lib/rollcall';
 import { quizzesToDo } from '../../lib/quiz';
 import { QuizTakeScreen } from '../quiz/QuizTake';
 import { isPending } from '../../lib/schedule';
+import { actorOf, addLeave } from '../../lib/actions';
+import { needsRest, restSnoozedUntil, snoozeRest } from '../../lib/leaves';
+import { LeaveSheet } from '../people/Leaves';
+import { useUI } from '../../ui/Overlay';
 
 /** Các việc của riêng tôi hôm nay — dùng cho Nhân viên, PG và mục "Của tôi" của Quản lý */
 function useMyDay() {
@@ -217,6 +221,43 @@ export function MyDaySections(_props: { goTab?: (k: string) => void }) {
   );
 }
 
+/** Nhắc nghỉ ngơi: 7 ngày gần nhất chưa nghỉ ngày nào thì gợi ý báo nghỉ để lấy lại năng lượng */
+function RestReminder() {
+  const s = useSession();
+  const d = useStoreData();
+  const ui = useUI();
+  const me = s.profile!;
+  const today = vnDate();
+  const [, refresh] = useState(0);
+  if (restSnoozedUntil(me.uid) > today || !needsRest(d.leaves, me.uid, today)) return null;
+  const managers = d.active.filter((m) => m.role === 'manager' || m.permissions?.approve).map((m) => m.uid);
+  return (
+    <div className="rest-card" role="status">
+      <div className="rest-ico">
+        <Icon name="sparkles" size={22} stroke={2} />
+      </div>
+      <div className="rest-body">
+        <div className="rest-title">Đã một tuần bạn chưa nghỉ ngày nào</div>
+        <div className="rest-text">Hãy nghỉ một chút để lấy lại năng lượng, dành thời gian cho gia đình và chính mình nhé.</div>
+        <div className="rest-actions">
+          <button className="btn tinted md" onClick={() => ui.sheet((c) => <LeaveSheet close={c} self onSave={(l) => addLeave(l, actorOf(me, s.auth), managers)} />)}>
+            Báo nghỉ
+          </button>
+          <button
+            className="btn gray md"
+            onClick={() => {
+              snoozeRest(me.uid, 3, today);
+              refresh((x) => x + 1);
+            }}
+          >
+            Để sau
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function TodayScreen({ goTab }: { goTab: (k: string) => void }) {
   const s = useSession();
   const me = s.profile!;
@@ -224,6 +265,7 @@ export function TodayScreen({ goTab }: { goTab: (k: string) => void }) {
     <Page title="Hôm nay" kicker={`${greeting()}, ${shortName(me.fullName)} · ${longDate()}`} right={<NavActions />}>
       <InstallBanner />
       <PushBanner />
+      <RestReminder />
       <QuickActions />
       <MyDaySections goTab={goTab} />
     </Page>
