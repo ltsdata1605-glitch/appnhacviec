@@ -285,7 +285,6 @@ ${f.vip ? `<div class="ifull">SỐ TIỀN TRẢ TRƯỚC ĐÃ BAO GỒM GÓI ${e
 <div class="istaff">
   <b>NHÂN VIÊN TƯ VẤN:</b>
   <div class="iline iname"><span class="ilbl">Tên:</span><span class="inamev">${f.staff.trim() ? oneLine(f.staff.trim(), 52, 3.6, 2.4, 'l') : '<span class="dots"></span>'}</span></div>
-  ${irow('Thời gian tư vấn:', fitVal(when(m.at)), 'plain')}
   ${irow('Điện thoại/Zalo:', fitVal(f.staffPhone.trim()), 'plain')}
 </div>
 <div class="inote">Giá sản phẩm áp dụng mua trong hôm nay. Giá sẽ đổi theo ngày.</div>
