@@ -1,10 +1,11 @@
 // Phiếu tính trả chậm (trả góp): nhập sản phẩm, giá làm hồ sơ, trả trước, lãi suất, số tháng, phí thu hộ.
 // Mỗi tháng, tổng tiền, chênh lệch tự tính. Bản xem trước dùng đúng trang sẽ in.
-import { Cell, Group, Section } from '../../ui/controls';
-import { calcInstallment, digits, downAmount, installmentProblem, INSTALLMENT_MAX_MONTHS, type InstallmentForm } from '../../lib/installment';
+import { Cell, Group, Section, Segmented, Switch } from '../../ui/controls';
+import { calcInstallment, digits, downAmount, installmentProblem, INSTALLMENT_MAX_MONTHS, VIP_PACKAGES, type InstallmentForm } from '../../lib/installment';
 import { installmentDocHtml } from '../../lib/printDocs';
 import { fmt } from '../../lib/money';
 import { HtmlPreview } from './target';
+import { vnTime } from '../../lib/time';
 
 /** Số đã nhập hiện có dấu chấm nghìn: 12000 → 12.000 */
 const shown = (v: string) => (digits(v) ? fmt(digits(v)) : '');
@@ -85,6 +86,37 @@ export function InstallmentFields({ value, onChange, storeName, storeCode }: { v
             {problem}
           </div>
         ) : null}
+      </Section>
+
+      <Section title="Nhân viên tư vấn" small>
+        <Group>
+          <div className="field">
+            <label htmlFor="inst-staff">Tên</label>
+            <input id="inst-staff" className="slip-input" value={value.staff} onChange={(e) => set('staff')(e.target.value)} placeholder="Tên nhân viên" autoComplete="off" maxLength={80} />
+          </div>
+          <div className="field">
+            <label htmlFor="inst-staff-phone">Điện thoại/Zalo</label>
+            <input id="inst-staff-phone" className="slip-input" value={value.staffPhone} onChange={(e) => set('staffPhone')(e.target.value.slice(0, 20))} placeholder="SĐT khách" inputMode="tel" autoComplete="off" />
+          </div>
+          <Cell title="Thời gian tư vấn" trailing={<span>{vnTime(Date.now())}</span>} sub="Tự ghi theo giờ in phiếu" />
+        </Group>
+      </Section>
+
+      <Section title="Gói bảo vệ VIP" small>
+        <Group>
+          <Cell title="Có gói bảo vệ VIP" trailing={<Switch checked={!!value.vip} onChange={(on) => set('vip')(on ? VIP_PACKAGES[0] : '')} label="Có gói bảo vệ VIP" />} />
+          {value.vip ? (
+            <div className="field" style={{ display: 'block' }}>
+              <Segmented fill value={value.vip} onChange={set('vip')} options={VIP_PACKAGES.map((x) => ({ value: x, label: x }))} />
+            </div>
+          ) : null}
+          {value.vip ? (
+            <div className="field">
+              <label htmlFor="inst-vip-value">Trị giá gói</label>
+              <input id="inst-vip-value" className="slip-input" value={shown(value.vipValue)} onChange={setNum('vipValue', 12)} placeholder="0" inputMode="numeric" autoComplete="off" />
+            </div>
+          ) : null}
+        </Group>
       </Section>
 
       <Section title="Xem trước phiếu in" small>

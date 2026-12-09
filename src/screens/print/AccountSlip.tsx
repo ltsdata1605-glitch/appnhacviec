@@ -34,7 +34,8 @@ export function AccountSlipScreen() {
   // Số Zalo tự lấy theo số Facebook cho tới khi người nhập sửa riêng ô Zalo
   const [zaloLinked, setZaloLinked] = useState(true);
   const [kind, setKind] = useState<'account' | 'installment'>('account');
-  const [inst, setInst] = useState<InstallmentForm>(EMPTY_INSTALLMENT);
+  // Tên nhân viên tư vấn lấy theo người đang đăng nhập (sửa được)
+  const [inst, setInst] = useState<InstallmentForm>(() => ({ ...EMPTY_INSTALLMENT, staff: actor.name }));
 
   const blank = slipIsBlank(slip);
   const instProblem = installmentProblem(inst);
@@ -94,7 +95,7 @@ export function AccountSlipScreen() {
       footer={
         kind === 'installment' ? (
           <>
-            <button className="btn gray" style={{ flex: 1 }} onClick={() => setInst(EMPTY_INSTALLMENT)}>
+            <button className="btn gray" style={{ flex: 1 }} onClick={() => setInst({ ...EMPTY_INSTALLMENT, staff: actor.name })}>
               Xoá
             </button>
             <button className="btn" style={{ flex: 2 }} disabled={!!instProblem} onClick={printInst}>

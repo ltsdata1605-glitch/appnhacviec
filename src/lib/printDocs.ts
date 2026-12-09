@@ -1,7 +1,7 @@
 // Mẫu in khổ 80mm cho máy in nhiệt: phiếu kiểm quỹ, báo cáo khai thác.
 // Điện thoại dựng trang, xem trước, rồi gửi nguyên trang (mã hoá) cho app Cầu nối in ra đúng như xem trước.
 import { DENOMS, cashBalance, fmt, toWords } from './money';
-import { calcInstallment, decimal, type InstallmentForm } from './installment';
+import { calcInstallment, decimal, digits, type InstallmentForm } from './installment';
 import { fmtTr, GROUP_META, type SalesDraft, type SalesSummary } from './sales';
 import { SLIP_FONT_MARK, SLIP_PAPER_MM } from './slip';
 import { stamp } from './time';
@@ -219,6 +219,13 @@ const INSTALLMENT_CSS = `
 .dotw { display: inline-block; width: 24mm; border-bottom: .35mm dotted #000; }
 .iline { display: flex; align-items: baseline; gap: 1.5mm; padding: .9mm 0; font-size: 4mm; }
 .ifee { font-size: 3.2mm; margin-top: 1.4mm; }
+.istaff { margin-top: 2mm; }
+.istaff > b { display: block; font-size: 3.6mm; border-bottom: .35mm solid #000; padding-bottom: .4mm; margin-bottom: .6mm; }
+.istaff .iline { font-size: 3.6mm; padding: .6mm 0; }
+.ival.txt { font-family: inherit; font-weight: 700; white-space: normal; }
+.ival.nw { white-space: nowrap; font-size: 3.2mm; }
+.inote { font-size: 3.2mm; font-style: italic; margin-top: 1.4mm; }
+.ifoot { text-align: center; font-size: 2.8mm; margin-top: 2mm; }
 `;
 
 const dotsOr = (v: string) => (v ? esc(v) : '<span class="dots"></span>');
@@ -245,8 +252,15 @@ ${irow('SỐ THÁNG:', r ? `${r.months} tháng` : '<span class="dots"></span>')}
 ${irow('TỔNG TIỀN:', r ? money(r.total) : '<span class="dots"></span>')}
 ${irow('CHÊNH LỆCH:', r ? money(r.diff) : '<span class="dots"></span>')}
 <div class="rule"></div>
+<div class="istaff">
+  <b>NHÂN VIÊN TƯ VẤN:</b>
+  ${irow('Tên:', dotsOr(f.staff.trim()), 'txt')}
+  ${irow('Thời gian tư vấn:', when(m.at), 'nw')}
+  ${irow('Điện thoại/Zalo:', dotsOr(f.staffPhone.trim()))}
+</div>
+<div class="inote">Giá sản phẩm áp dụng mua trong hôm nay. Giá sẽ đổi theo ngày.</div>
 ${r ? `<div class="ifee">${r.downPct !== null ? `Trả trước ${r.downPct.toLocaleString('vi-VN')}% giá làm hồ sơ. ` : ''}Mỗi tháng đã gồm phí thu hộ ${fmt(r.fee)} đ.</div>` : ''}
-<div class="ifull">SỐ TIỀN TRẢ TRƯỚC ĐÃ BAO GỒM GÓI BẢO VỆ KHOẢN VAY TRỊ GIÁ <span class="dotw"></span> TRONG THỜI GIAN ${r ? `<b>${r.months}</b>` : '<span class="dotw" style="width:12mm"></span>'} THÁNG.</div>
-${footer(m)}`;
+${f.vip ? `<div class="ifull">SỐ TIỀN TRẢ TRƯỚC ĐÃ BAO GỒM GÓI ${esc(f.vip)} TRỊ GIÁ ${digits(f.vipValue) ? `<b>${fmt(digits(f.vipValue))} đ</b>` : '<span class="dotw"></span>'}.</div>` : ''}
+<div class="ifoot">In lúc ${when(m.printedAt || Date.now())}</div>`;
   return shell('Phiếu tính trả chậm', body, INSTALLMENT_CSS, fontCss);
 }

@@ -13,7 +13,14 @@ export interface InstallmentForm {
   down: string; // trả trước: số tiền, hoặc % của giá làm hồ sơ (vd 30%)
   months: string; // số tháng trả góp
   fee: string; // phí thu hộ mỗi tháng (đồng)
+  staff: string; // nhân viên tư vấn
+  staffPhone: string; // điện thoại / Zalo của khách
+  vip: string; // gói đã chọn (rỗng = không chọn gói)
+  vipValue: string; // trị giá gói (đồng)
 }
+
+/** Các gói bảo vệ kèm theo khi khách chọn */
+export const VIP_PACKAGES = ['Bảo hành VIP', 'Bảo dưỡng VIP'] as const;
 
 export const EMPTY_INSTALLMENT: InstallmentForm = {
   product: '',
@@ -22,6 +29,10 @@ export const EMPTY_INSTALLMENT: InstallmentForm = {
   down: '',
   months: '',
   fee: String(INSTALLMENT_FEE_DEFAULT),
+  staff: '',
+  staffPhone: '',
+  vip: '',
+  vipValue: '',
 };
 
 export interface InstallmentResult {
