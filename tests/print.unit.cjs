@@ -63,6 +63,7 @@ const throws = async (p) => {
   await t('Chênh lệch = tổng tiền − giá làm hồ sơ (gồm phí thu hộ)', () => { const r = calcInstallment(inst({ down: '5000000' })); return r.diff === r.total - 20000000; });
   await t('Chênh lệch khi lãi 0% chỉ là phí thu hộ × số tháng (sai số làm tròn dưới 12 đ)', () => { const r = calcInstallment(inst({ down: '5000000' })); return r.diff >= 12 * 12000 && r.diff - 12 * 12000 < 12; });
   await t('Trả trước nhập %: 30% × giá làm hồ sơ', () => { const r = calcInstallment(inst({ down: '30%' })); return r.down === 6000000 && r.downPct === 30; });
+  await t('Trả trước có dấu chấm nghìn (41.900.000) vẫn tính đúng số tiền', () => downAmount('10.000.000', 41900000).amount === 10000000 && calcInstallment(inst({ price: '41900000', down: '10.000.000' })).down === 10000000);
   await t('Trả trước nhập % có thập phân và dấu phẩy: 12,5%', () => downAmount('12,5%', 20000000).amount === 2500000);
   await t('Lãi suất theo tháng, tính trên số tiền trả góp ban đầu', () => { const r = calcInstallment(inst({ rate: '1', down: '5000000' })); return r.interest === 15000000 * 0.01 * 12 && r.monthly === Math.ceil((15000000 + r.interest) / 12) + 12000; });
   await t('Lãi suất nhập dấu phẩy: 0,8', () => calcInstallment(inst({ rate: '0,8' })).rate === 0.8);

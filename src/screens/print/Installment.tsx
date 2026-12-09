@@ -53,7 +53,15 @@ export function InstallmentFields({ value, onChange, storeName, storeCode }: { v
               id="inst-down"
               className="slip-input"
               value={value.down}
-              onChange={(e) => set('down')(e.target.value.replace(/[^\d.,%]/g, '').slice(0, 14))}
+              onChange={(e) => {
+                // Nhập % thì giữ nguyên; nhập số tiền thì tự thêm dấu chấm nghìn (41.900.000)
+                const v = e.target.value;
+                if (v.includes('%')) set('down')(v.replace(/[^\d.,%]/g, '').slice(0, 10));
+                else {
+                  const d = v.replace(/\D/g, '').slice(0, 12);
+                  set('down')(d ? fmt(Number(d)) : '');
+                }
+              }}
               placeholder="0 đ hoặc 30%"
               inputMode="decimal"
               autoComplete="off"
