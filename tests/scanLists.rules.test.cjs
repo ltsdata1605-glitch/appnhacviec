@@ -6,7 +6,8 @@ const { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, get
 let pass = 0, fail = 0;
 async function t(name, p) { try { await p; pass++; console.log('  ✓', name); } catch (e) { fail++; console.log('  ✗', name, '—', e.message.split('\n')[0]); } }
 
-const base = (uid, over = {}) => ({ uid, name: 'Kiểm kho', qtyMode: false, items: [{ id: 'i1', code: 'SP-1', qty: 2, at: 1 }], createdAt: 1, updatedAt: 1, ...over });
+// Giống dữ liệu app thật gửi: backend tự thêm trường id (firebaseBackend.set)
+const base = (uid, over = {}) => ({ id: 'doc', uid, name: 'Kiểm kho', qtyMode: false, items: [{ id: 'i1', code: 'SP-1', qty: 2, at: 1 }], createdAt: 1, updatedAt: 1, ...over });
 
 (async () => {
   const env = await initializeTestEnvironment({ projectId: 'demo-nhacviec', firestore: { rules: fs.readFileSync(__dirname + '/../firestore.rules', 'utf8'), host: '127.0.0.1', port: 8080 } });

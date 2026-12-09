@@ -144,6 +144,34 @@ function checkCode(raw: string): string {
 export const getScanList = (id: string) => state.lists.find((l) => l.id === id);
 export const listTotals = (l: ScanList) => ({ codes: l.items.length, qty: l.items.reduce((a, it) => a + it.qty, 0) });
 
+export interface ScanHit {
+  list: ScanList;
+  item: ScanItem;
+}
+
+/** Tìm đúng một mã trong mọi danh sách (không phân biệt hoa thường) */
+export function findScanCode(raw: string): ScanHit[] {
+  const code = normalizeCode(raw).toLowerCase();
+  if (!code) return [];
+  return state.lists.flatMap((list) => list.items.filter((it) => it.code.toLowerCase() === code).map((item) => ({ list, item })));
+}
+
+/** Tìm mã chứa chuỗi `q` trong mọi danh sách (không phân biệt hoa thường) */
+export function searchScanCodes(q: string, limit = 60): ScanHit[] {
+  const needle = normalizeCode(q).toLowerCase();
+  if (!needle) return [];
+  const out: ScanHit[] = [];
+  for (const list of state.lists) {
+    for (const item of list.items) {
+      if (item.code.toLowerCase().includes(needle)) {
+        out.push({ list, item });
+        if (out.length >= limit) return out;
+      }
+    }
+  }
+  return out;
+}
+
 /** Danh sách của tài khoản đang đăng nhập. `ready` = đã nhận dữ liệu từ máy chủ. */
 export function useScanLists(uid: string | null | undefined): State {
   useEffect(() => {
