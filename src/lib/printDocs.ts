@@ -301,14 +301,16 @@ export const HOTLINE_BAOHANH = '1900.232.465';
 export interface ContactCard {
   staff: string;
   phone: string;
+  /** Có in khung thông tin nhân viên tư vấn không (mặc định có) */
+  withStaff?: boolean;
 }
 
 const CONTACT_CSS = `
 .brand { background: #000; color: #fff; text-align: center; font-size: 6.5mm; letter-spacing: .8mm; padding: 2.2mm 0 2mm; margin-top: 1.2mm; }
-.sub { text-align: center; font-size: 4.2mm; letter-spacing: .7mm; margin-top: 2.2mm; }
-.hotbox { border: .9mm double #000; margin: 2.4mm 0 1.6mm; padding: 2.4mm 1.5mm 2mm; text-align: center; }
+.sub { text-align: center; font-size: 5mm; letter-spacing: .7mm; margin-top: 2.2mm; }
+.hotbox { border: .9mm double #000; margin: 2.4mm 0 1.6mm; padding: 3.2mm 1.5mm 2.8mm; text-align: center; }
 .hotbox .hot { font-size: 13mm; line-height: 1.1; white-space: nowrap; }
-.hotnote { text-align: center; font-size: 3.4mm; font-weight: 400; letter-spacing: .2mm; }
+.hotnote { text-align: center; font-size: 3.7mm; margin-top: .6mm; font-weight: 400; letter-spacing: .2mm; }
 .card { border: .35mm solid #000; margin-top: 3.2mm; }
 .bar { background: #000; color: #fff; text-align: center; font-size: 4mm; letter-spacing: .7mm; padding: .9mm 0; }
 .cbody { padding: 2mm 2.5mm 2.4mm; text-align: center; }
@@ -326,13 +328,10 @@ const CONTACT_CSS = `
 export function contactDocHtml(c: ContactCard, m: DocMeta, fontCss = ''): string {
   const staff = c.staff.trim();
   const phone = cleanPhone(c.phone);
-  const body = `<div class="brand">ĐIỆN MÁY XANH</div>
-<div class="sub">TỔNG ĐÀI BẢO HÀNH</div>
-<div class="hotbox">
-  <div class="hot">${oneLine(HOTLINE_BAOHANH, 56, 12, 6, 'c')}</div>
-  <div class="hotnote">Hỗ trợ bảo hành và sau bán hàng</div>
-</div>
-<div class="card">
+  const card =
+    c.withStaff === false
+      ? ''
+      : `<div class="card">
   <div class="bar">NHÂN VIÊN TƯ VẤN</div>
   <div class="cbody">
     <div class="cval">${staff ? oneLine(staff, 62, 7.6, 3, 'c') : '<span class="dots"></span>'}</div>
@@ -340,7 +339,14 @@ export function contactDocHtml(c: ContactCard, m: DocMeta, fontCss = ''): string
     <div class="clbl">ĐIỆN THOẠI / ZALO</div>
     <div class="cval">${phone ? oneLine(phone, 62, 9, 3, 'c') : '<span class="dots"></span>'}</div>
   </div>
+</div>`;
+  const body = `<div class="brand">ĐIỆN MÁY XANH</div>
+<div class="sub">TỔNG ĐÀI BẢO HÀNH</div>
+<div class="hotbox">
+  <div class="hot">${oneLine(HOTLINE_BAOHANH, 60, 15, 6, 'c')}</div>
+  <div class="hotnote">Hỗ trợ bảo hành và sau bán hàng</div>
 </div>
+${card}
 <div class="thanks">Cảm ơn quý khách đã tin tưởng</div>
 <div class="cfoot">In lúc ${when(m.printedAt || Date.now())}</div>`;
   return shell('Thông tin liên hệ', body, CONTACT_CSS, fontCss);
