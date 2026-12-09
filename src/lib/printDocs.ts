@@ -228,8 +228,9 @@ const INSTALLMENT_CSS = `
 .iprodlbl { font-size: 3.6mm; margin-top: 1.2mm; }
 .ipct { display: block; font-family: 'Slip Label', Arial, sans-serif; font-size: 3.2mm; font-weight: 700; text-align: right; }
 .iname { padding: .6mm 0; font-size: 3.6mm; }
-.iname .ilbl { width: auto; padding-bottom: .4mm; }
-.inamev { font-size: 3.6mm; white-space: nowrap; }
+.iname .ilbl { width: auto; margin-right: 2mm; }
+.inamev { flex: 1; min-width: 0; font-size: 3.6mm; white-space: nowrap; }
+.title { margin-bottom: 3mm; }
 .iprodval { font-size: 4.2mm; padding: .4mm 0 .8mm; }
 .inote { font-size: 3.2mm; font-style: italic; margin-top: 1.4mm; }
 .ifoot { text-align: center; font-size: 2.8mm; margin-top: 2mm; }
@@ -267,7 +268,7 @@ export function installmentDocHtml(f: InstallmentForm, m: DocMeta, fontCss = '')
 <div class="iprodval">${product ? oneLine(product, 66, 4.2, 2.6, 'l') : '<span class="dots"></span>'}</div>
 ${irow('GIÁ LÀM HỒ SƠ:', r ? money(r.price) : '<span class="dots"></span>')}
 ${irow('LÃI SUẤT:', rateText)}
-${irow('TRẢ TRƯỚC:', r ? `${fmt(r.down)} đ${r.downPct !== null ? `<span class="ipct">(${r.downPct.toLocaleString('vi-VN')}%)</span>` : ''}` : '<span class="dots"></span>')}
+${irow('TRẢ TRƯỚC:', r ? `${fmt(r.down)} đ${r.downPct !== null ? `<span class="ipct">${r.downPct.toLocaleString('vi-VN')}%</span>` : ''}` : '<span class="dots"></span>')}
 ${irow('MỖI THÁNG:', r ? money(r.monthly) : '<span class="dots"></span>')}
 ${irow('SỐ THÁNG:', r ? `${r.months} tháng` : '<span class="dots"></span>')}
 ${irow('TỔNG TIỀN:', r ? money(r.total) : '<span class="dots"></span>')}
@@ -277,7 +278,7 @@ ${f.vip ? `<div class="ifull">SỐ TIỀN TRẢ TRƯỚC ĐÃ BAO GỒM GÓI ${e
 <div class="rule"></div>
 <div class="istaff">
   <b>NHÂN VIÊN TƯ VẤN:</b>
-  <div class="iname"><div class="ilbl">Tên:</div><div class="inamev">${f.staff.trim() ? oneLine(f.staff.trim(), 66, 3.6, 2.4, 'l') : '<span class="dots"></span>'}</div></div>
+  <div class="iline iname"><span class="ilbl">Tên:</span><span class="inamev">${f.staff.trim() ? oneLine(f.staff.trim(), 52, 3.6, 2.4, 'l') : '<span class="dots"></span>'}</span></div>
   ${irow('Thời gian tư vấn:', fitVal(when(m.at)), 'plain')}
   ${irow('Điện thoại/Zalo:', fitVal(f.staffPhone.trim()), 'plain')}
 </div>
