@@ -1313,6 +1313,30 @@ body {
   color: var(--red-text);
   font-weight: 600;
 }
+/* Doanh thu trả góp / Ví (hiện khi bật cờ) */
+.sales-slow {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+}
+.sales-slow-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+}
+.sales-slow-row > span:first-child {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--label-2);
+}
+.sales-slow-row .money-field {
+  width: 150px;
+}
+.sales-hero-line {
+  margin-top: 2px;
+}
 .sales-flags {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1784,7 +1808,7 @@ body {
   grid-column: 1 / -1;
 }
 .money-field {
-  width: 120px;
+  width: 150px;
 }
 
 /* =========================================================

@@ -3,7 +3,7 @@
 import { DENOMS, cashBalance, fmt, toWords } from './money';
 import { calcInstallment, decimal, digits, type InstallmentForm } from './installment';
 import { cleanPhone } from './contact';
-import { fmtTr, GROUP_META, type SalesDraft, type SalesSummary } from './sales';
+import { fmtTr, GROUP_META, pct, slowParts, slowTotal, type SalesDraft, type SalesSummary } from './sales';
 import { SLIP_FONT_MARK, SLIP_PAPER_MM } from './slip';
 import { stamp } from './time';
 import type { CashCount, SalesGroup } from './types';
@@ -166,10 +166,7 @@ const SALES_CSS = `
 .qty span { flex: 1; font-size: 4.4mm; }
 `;
 
-export function salesDocHtml(sum: SalesSummary, d: Pick<SalesDraft, 'flags' | 'note' | 'revenueExpr'>, catalog: SalesGroup[], m: DocMeta, fontCss = ''): string {
-  const expr = d.revenueExpr.replace(/\s+/g, '');
-  const showExpr = /[+-]/.test(expr.replace(/^[+-]/, ''));
-  const flags = [d.flags.traGop && 'Trả góp', d.flags.moVi && 'Mở Ví', d.flags.chienGia && 'Chiến giá'].filter(Boolean) as string[];
+export function salesDocHtml(sum: SalesSummary, d: Pick<SalesDraft, 'flags' | 'note'>, catalog: SalesGroup[], m: DocMeta, fontCss = ''): string {
   const groups: string[] = [];
   for (const g of catalog) {
     const rows: string[] = [];
@@ -178,7 +175,6 @@ export function salesDocHtml(sum: SalesSummary, d: Pick<SalesDraft, 'flags' | 'n
       else if (!x.money && sum.items[x.key]) rows.push(`<div class="it"><span>${esc(x.name)}</span><span class="lead"></span><span class="num">${sum.items[x.key]}</span></div>`);
     }
     for (const e of sum.extras.filter((e) => e.group === g.key)) rows.push(`<div class="it"><span>${esc(e.name)}</span><span class="lead"></span><span class="num">${e.qty}</span></div>`);
-    // Mặt hàng đã báo cáo nhưng nay không còn trong danh mục
     if (rows.length) groups.push(`<div class="grp"><span>${esc(GROUP_META[g.key].name.toUpperCase())}</span><b class="num">${sum.groupQty[g.key] || 0}</b></div>${rows.join('')}`);
   }
   const known = new Set(catalog.flatMap((g) => g.items.map((x) => x.key)));
@@ -190,14 +186,18 @@ export function salesDocHtml(sum: SalesSummary, d: Pick<SalesDraft, 'flags' | 'n
         .join('')}`,
     );
 
+  // Dòng hình thức: trả chậm (%) kèm từng ô đang bật, rồi chiến giá
+  const slowPartsList = slowParts(d.flags, sum.slow);
+  const slowPct = pct(slowTotal(sum.slow), sum.revenue);
+  const flagLine = [...(slowPartsList.length ? [`Trả chậm ${slowPct}%`, ...slowPartsList] : []), d.flags.chienGia ? 'Chiến giá' : ''].filter(Boolean).join(' · ');
+
   const body = `${header('BÁO CÁO KHAI THÁC', m)}
 <div class="meta">
   <div><span>Nhân viên</span><b>${staffLine(m)}</b></div>
   <div><span>Thời gian</span><b>${when(m.at)}</b></div>
 </div>
 <div class="rev"><span>DOANH THU</span><b class="num big">${fmtTr(sum.revenue)} Tr</b></div>
-${showExpr ? `<div class="expr num">(${esc(expr.replace(/\./g, ','))})</div>` : ''}
-${flags.length ? `<div class="flags">Hình thức: ${flags.join(' · ')}</div>` : ''}
+${flagLine ? `<div class="flags">${esc(flagLine)}</div>` : ''}
 ${groups.join('\n')}
 <div class="rule"></div>
 <div class="qty"><span>TỔNG SỐ MÓN</span><b class="num big">${sum.qty}</b></div>

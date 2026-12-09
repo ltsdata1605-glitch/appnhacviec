@@ -536,6 +536,7 @@ export interface SalesReport {
   revenue: number; // triệu đồng
   revenueExpr: string; // phép tính đã nhập, ví dụ "5+3+4"
   flags: SalesFlags;
+  slow?: { traGop: number; moVi: number }; // doanh thu trả góp / Ví, triệu đồng (báo cáo cũ không có)
   items: Record<string, number>; // khoá mặt hàng → số lượng
   amounts: Record<string, number>; // khoá mặt hàng tính tiền → triệu đồng
   extras: SalesExtra[];
@@ -559,13 +560,14 @@ export interface SalesAgg {
   ym?: string;
   orders: number;
   rev100: number; // doanh thu × 100 (đơn vị 10.000đ) để cộng không sai số
+  slow100?: number; // doanh thu trả góp + Ví × 100
   qty: number;
   groupQty: Partial<Record<SalesGroupKey, number>>;
   items: Record<string, number>;
   amounts100: Record<string, number>;
   names: Record<string, string>;
   flags: { traGop: number; moVi: number; chienGia: number };
-  attach: { main: number; accessory: number; insurance: number; sim: number; vas: number; appliance: number };
+  attach: { main: number; accessory: number; insurance: number; sim: number; vas: number; appliance?: number };
   updatedAt: number;
 }
 

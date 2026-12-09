@@ -1,5 +1,5 @@
 // Nhập báo cáo khai thác (một đơn hàng): doanh thu gõ được phép tính, bấm −/+ số lượng, xem trước tin gửi Zalo.
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { useSession, useStoreData } from '../../state/session';
 import { useUI, SheetHead } from '../../ui/Overlay';
@@ -8,7 +8,7 @@ import { MentionInput } from '../../ui/Mention';
 import { api } from '../../lib/backend';
 import { saveErrorText, saveSalesReport } from '../../lib/actions';
 import { extractMentions } from '../../lib/mentions';
-import { catalogOf, cleanExpr, draftFromReport, emptyDraft, evalRevenue, fmtTr, GROUP_META, salesText, summarize, type SalesDraft } from '../../lib/sales';
+import { catalogOf, cleanExpr, draftFromReport, emptyDraft, evalRevenue, fmtTr, fmtVnd, GROUP_META, pct, SLOW_KEYS, salesText, slowTotal, summarize, type SalesDraft, type SlowKey } from '../../lib/sales';
 import { now, stamp, vnTime, dm } from '../../lib/time';
 import { shareImage, shareText } from '../../lib/cashExport';
 import { salesCard } from './salesCard';
@@ -38,20 +38,38 @@ function Stepper({ value, onChange, label }: { value: number; onChange: (v: numb
   );
 }
 
-/** Ô nhập số tiền (Tr) — bàn phím số iPhone có dấu phẩy */
+/**
+ * Ô nhập doanh thu theo triệu, gõ rút gọn: 9 = 9.000.000 đ, 0,56 = 560.000 đ.
+ * Khi đang gõ hiện đúng chữ đã gõ; rời ô thì hiện đủ số đồng có dấu chấm.
+ */
+function RevInput({ value, onChange, label, inputRef, invalid }: { value: string; onChange: (v: string) => void; label: string; inputRef?: Ref<HTMLInputElement>; invalid?: boolean }) {
+  const [focus, setFocus] = useState(false);
+  const v = evalRevenue(value);
+  const shown = !focus && value && v !== null ? fmtVnd(v) : value;
+  return (
+    <input
+      ref={inputRef}
+      type="text"
+      inputMode="decimal"
+      autoComplete="off"
+      enterKeyHint="done"
+      placeholder="0"
+      aria-label={label}
+      aria-invalid={invalid || undefined}
+      value={shown}
+      onFocus={() => setFocus(true)}
+      onBlur={() => setFocus(false)}
+      onChange={(e) => onChange(cleanExpr(e.target.value).slice(0, 60))}
+    />
+  );
+}
+
+/** Ô tiền một mục (ưu tiên, phụ kiện): đơn vị đồng */
 function MoneyField({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
   return (
     <span className="money-field">
-      <input
-        type="text"
-        inputMode="decimal"
-        autoComplete="off"
-        value={value}
-        placeholder="0"
-        aria-label={`${label} (triệu đồng)`}
-        onChange={(e) => onChange(e.target.value.replace(/[^0-9.,]/g, '').slice(0, 8))}
-      />
-      <span className="money-unit">Tr</span>
+      <RevInput value={value} onChange={onChange} label={`${label} (triệu đồng)`} invalid={evalRevenue(value) === null} />
+      <span className="money-unit">đ</span>
     </span>
   );
 }
@@ -93,6 +111,10 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
 
   const revenue = evalRevenue(draft.revenueExpr);
   const sum = useMemo(() => summarize(draft, catalog), [draft, catalog]);
+  // Trả chậm = doanh thu trả góp + Ví, không được vượt tổng doanh thu
+  const slowBad = SLOW_KEYS.some((k) => draft.flags[k] && evalRevenue(draft.slowText[k]) === null);
+  const slowSum = slowTotal(sum.slow);
+  const slowOver = slowSum > sum.revenue;
   const at = report?.createdAt || now();
   const text = useMemo(
     () =>
@@ -104,17 +126,14 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
         timeText: `${vnTime(at)} · ${stamp(at).slice(0, 10)}`,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sum, draft.flags, draft.note, draft.revenueExpr, catalog, report, s.profile?.userCode, actor.name, s.storeCode],
+    [sum, draft, catalog, report, s.profile?.userCode, actor.name, s.storeCode],
   );
-  const canSave = revenue !== null && (sum.revenue > 0 || sum.qty > 0) && !busy;
+  const canSave = revenue !== null && !slowBad && !slowOver && (sum.revenue > 0 || sum.qty > 0) && !busy;
 
   const set = (patch: Partial<SalesDraft>) => setDraft((x) => ({ ...x, ...patch }));
   const setQty = (k: string, v: number) => setDraft((x) => ({ ...x, items: { ...x.items, [k]: v } }));
-  const setMoney = (k: string, txt: string) =>
-    setDraft((x) => {
-      const v = Number(txt.replace(/,/g, '.'));
-      return { ...x, amountText: { ...x.amountText, [k]: txt }, amounts: { ...x.amounts, [k]: Number.isFinite(v) ? Math.max(0, Math.min(10000, v)) : 0 } };
-    });
+  const setMoney = (k: string, txt: string) => setDraft((x) => ({ ...x, amountText: { ...x.amountText, [k]: txt }, amounts: { ...x.amounts, [k]: evalRevenue(txt) ?? 0 } }));
+  const setSlow = (k: SlowKey, txt: string) => setDraft((x) => ({ ...x, slowText: { ...x.slowText, [k]: txt } }));
   const extrasOf = (g: SalesGroupKey) => draft.extras.map((e, i) => ({ e, i })).filter((x) => x.e.group === g);
   const setExtra = (i: number, patch: Partial<SalesDraft['extras'][number]>) =>
     setDraft((x) => ({ ...x, extras: x.extras.map((e, j) => (j === i ? { ...e, ...patch } : e)) }));
@@ -159,6 +178,7 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
           revenue: sum.revenue,
           revenueExpr: draft.revenueExpr.trim(),
           flags: draft.flags,
+          slow: sum.slow,
           items: sum.items,
           amounts: sum.amounts,
           extras: sum.extras,
@@ -208,7 +228,6 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
     }
   };
 
-  const showResult = /[+-]/.test(draft.revenueExpr.replace(/^[+-]/, ''));
 
   return (
     <div className="sales">
@@ -226,18 +245,8 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
           <span className="sales-card-title">Doanh thu đơn hàng</span>
         </div>
         <div className="sales-rev">
-          <input
-            ref={revRef}
-            type="text"
-            inputMode="decimal"
-            autoComplete="off"
-            enterKeyHint="done"
-            placeholder="VD: 8,5 hoặc 5+3+4"
-            aria-label="Tổng doanh thu thực (triệu đồng)"
-            value={draft.revenueExpr}
-            onChange={(e) => set({ revenueExpr: cleanExpr(e.target.value).slice(0, 60) })}
-          />
-          <span className="money-unit">Tr</span>
+          <RevInput inputRef={revRef} value={draft.revenueExpr} onChange={(v) => set({ revenueExpr: v })} label="Tổng doanh thu thực (triệu đồng)" invalid={revenue === null} />
+          <span className="money-unit">đ</span>
           <button
             type="button"
             className="sales-plus"
@@ -252,7 +261,7 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
           </button>
         </div>
         <div className={`sales-rev-hint${revenue === null ? ' bad' : ''}`}>
-          {revenue === null ? 'Phép tính chưa đúng, ví dụ 5+3+4' : showResult ? `= ${fmtTr(revenue)} Tr` : 'Gõ được phép tính, chạm + để cộng thêm'}
+          {revenue === null ? 'Phép tính chưa đúng, ví dụ 5+3+4' : draft.revenueExpr ? `= ${fmtVnd(revenue)} đ` : 'Gõ theo triệu: 9 = 9.000.000 đ · 0,56 = 560.000 đ'}
         </div>
         <div className="sales-flags">
           {(
@@ -269,6 +278,26 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
             </button>
           ))}
         </div>
+        {(draft.flags.traGop || draft.flags.moVi) && (
+          <div className="sales-slow">
+            {SLOW_KEYS.filter((k) => draft.flags[k]).map((k) => (
+              <label className="sales-slow-row" key={k}>
+                <span>{k === 'traGop' ? 'Doanh thu trả góp' : 'Doanh thu Ví'}</span>
+                <span className="money-field">
+                  <RevInput value={draft.slowText[k]} onChange={(v) => setSlow(k, v)} label={`${k === 'traGop' ? 'Doanh thu trả góp' : 'Doanh thu Ví'} (triệu đồng)`} invalid={evalRevenue(draft.slowText[k]) === null} />
+                  <span className="money-unit">đ</span>
+                </span>
+              </label>
+            ))}
+            {slowBad ? (
+              <div className="sales-rev-hint bad">Số tiền trả góp / Ví chưa đúng, ví dụ 3 hoặc 0,56</div>
+            ) : slowOver ? (
+              <div className="sales-rev-hint bad">Trả góp + Ví ({fmtTr(slowSum)} Tr) lớn hơn tổng doanh thu</div>
+            ) : (
+              <div className="sales-rev-hint">Trả chậm: {pct(slowSum, sum.revenue)}% doanh thu</div>
+            )}
+          </div>
+        )}
       </section>
 
       {catalog.map((g) => {
