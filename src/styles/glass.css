@@ -3968,6 +3968,9 @@ html.vp-stuck:not(.kb-fit) .app {
 .quiz-result.still .quiz-result-badge, .quiz-result.still .quiz-result-badge svg, .quiz-result.still .quiz-result-glow { animation: none; }
 
 /* ---------- Quét & tạo mã (QR / Barcode) ---------- */
+.search input[type='search']::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
+.scan-toolbar { display: flex; gap: 10px; align-items: center; }
+.scan-toolbar .grow { min-width: 0; }
 .scan-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; font-size: 15px; }
 .scan-actions { display: flex; gap: 8px; margin-bottom: 10px; }
 .scan-manual { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }

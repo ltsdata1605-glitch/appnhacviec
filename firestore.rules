@@ -584,7 +584,8 @@ service cloud.firestore {
           && d.qtyMode is bool
           && d.items is list && d.items.size() <= 2000
           && d.createdAt is int && d.updatedAt is int
-          && d.keys().hasOnly(['uid', 'name', 'qtyMode', 'items', 'createdAt', 'updatedAt']);
+          && d.id is string
+          && d.keys().hasOnly(['id', 'uid', 'name', 'qtyMode', 'items', 'createdAt', 'updatedAt']);
       }
       allow read, delete: if signedIn() && resource.data.uid == request.auth.uid;
       allow create: if signedIn() && validScanList();

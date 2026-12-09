@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { SheetHead, useUI } from '../../ui/Overlay';
-import { Cell, Empty, Group, Loading, Pill, Section, SwipeRow, Switch } from '../../ui/controls';
+import { Cell, Empty, Group, Loading, Pill, Section, SearchBar, SwipeRow, Switch } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { dm, vnTime } from '../../lib/time';
 import { saveFiles } from '../../lib/download';
@@ -13,11 +13,13 @@ import {
   createScanList,
   deleteScanList,
   duplicateScanList,
+  findScanCode,
   getScanList,
   listTotals,
   removeScanItem,
   renameScanList,
   ScanError,
+  searchScanCodes,
   setScanItemQty,
   setScanQtyMode,
   SCAN_LIMITS,
@@ -148,6 +150,8 @@ export function ScanHomeScreen() {
   const { lists, ready } = useScanLists(s.auth?.uid);
   const nav = useNav();
   const ui = useUI();
+  const [q, setQ] = useState('');
+  const query = q.trim();
 
   const create = () =>
     ui.sheet((close) => (
@@ -171,6 +175,22 @@ export function ScanHomeScreen() {
     }
   };
 
+  // Quét nhanh để tra cứu: mã đã có trong danh sách nào thì hiện ở đó, không thay đổi danh sách
+  const quickScan = () =>
+    ui.sheet((close) => (
+      <ScannerSheet
+        close={close}
+        onCode={(code) => {
+          const hits = findScanCode(code);
+          if (!hits.length) return `Chưa có trong danh sách nào: ${code}`;
+          return `Có trong: ${hits.map((h) => `${h.list.name} (SL ${h.item.qty})`).join(', ')}`;
+        }}
+      />
+    ));
+
+  const hits = query ? searchScanCodes(query) : [];
+  const matchedLists = query ? lists.filter((l) => l.name.toLowerCase().includes(query.toLowerCase())) : lists;
+
   return (
     <Page
       title="Quét & tạo mã"
@@ -181,19 +201,50 @@ export function ScanHomeScreen() {
       }
     >
       <Section>
+        <div className="scan-toolbar">
+          <div className="grow">
+            <SearchBar value={q} onChange={setQ} placeholder="Tìm mã hoặc tên danh sách" />
+          </div>
+          <button className="glass-btn icon prominent" onClick={quickScan} aria-label="Quét nhanh để tra cứu">
+            <Icon name="camera" size={21} stroke={2.2} />
+          </button>
+        </div>
+      </Section>
+      <Section>
         <Group cards>
           <Cell icon="grid" iconColor="purple" title="Tạo mã QR / Barcode" sub="Từ một mã, nhiều mã hoặc từ danh sách đã quét" chevron onClick={() => nav.push(<CodeGenScreen />)} />
         </Group>
       </Section>
+      {query && ready && (
+        <Section title={`Mã khớp “${query}” (${hits.length}${hits.length >= 60 ? '+' : ''})`}>
+          {!hits.length ? (
+            <Empty icon="search" title="Không có mã khớp" text="Thử từ khoá khác, hoặc mã chưa được quét vào danh sách nào." />
+          ) : (
+            <Group cards>
+              {hits.map((h) => (
+                <Cell
+                  key={`${h.list.id}-${h.item.id}`}
+                  icon="box"
+                  iconColor="teal"
+                  title={h.item.code}
+                  sub={`${h.list.name} · SL ${h.item.qty}`}
+                  chevron
+                  onClick={() => nav.push(<ScanListScreen id={h.list.id} />)}
+                />
+              ))}
+            </Group>
+          )}
+        </Section>
+      )}
       {!ready ? (
         <Loading />
-      ) : (
-        <Section title={`Danh sách đã quét${lists.length ? ` (${lists.length})` : ''}`}>
+      ) : query && !matchedLists.length ? null : (
+        <Section title={`${query ? 'Danh sách khớp' : 'Danh sách đã quét'}${lists.length ? ` (${query ? matchedLists.length : lists.length})` : ''}`}>
           {!lists.length ? (
             <Empty icon="box" title="Chưa có danh sách nào" text="Bấm + để tạo danh sách, rồi quét mã bằng camera hoặc nhập tay. Số lượng sẽ được cộng dồn." />
           ) : (
             <Group cards>
-              {lists.map((l) => {
+              {matchedLists.map((l) => {
                 const t = listTotals(l);
                 return (
                   <SwipeRow key={l.id} actions={[{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => remove(l) }]}>
