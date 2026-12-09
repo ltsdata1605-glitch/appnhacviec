@@ -2,18 +2,20 @@
 // Điện thoại dựng trang, xem trước, rồi gửi nguyên trang (mã hoá) cho app Cầu nối in ra đúng như xem trước.
 import { DENOMS, cashBalance, fmt, toWords } from './money';
 import { calcInstallment, decimal, digits, type InstallmentForm } from './installment';
+import { cleanPhone } from './contact';
 import { fmtTr, GROUP_META, type SalesDraft, type SalesSummary } from './sales';
 import { SLIP_FONT_MARK, SLIP_PAPER_MM } from './slip';
 import { stamp } from './time';
 import type { CashCount, SalesGroup } from './types';
 
-export type PrintKind = 'accountSlip' | 'salesReport' | 'cashCount' | 'installment';
+export type PrintKind = 'accountSlip' | 'salesReport' | 'cashCount' | 'installment' | 'contact';
 
 export const PRINT_KIND_LABEL: Record<PrintKind, string> = {
   accountSlip: 'Phiếu tài khoản',
   salesReport: 'Báo cáo khai thác',
   cashCount: 'Phiếu kiểm quỹ',
   installment: 'Phiếu trả góp',
+  contact: 'Thông tin liên hệ',
 };
 
 export interface DocMeta {
@@ -225,6 +227,7 @@ const INSTALLMENT_CSS = `
 .one { display: inline-block; white-space: nowrap; font-family: inherit; font-weight: 700; }
 .one.r { transform-origin: right center; }
 .one.l { transform-origin: left center; }
+.one.c { transform-origin: center; }
 .iprodlbl { font-size: 3.6mm; margin-top: 1.2mm; }
 .ipct { display: block; font-family: 'Slip Label', Arial, sans-serif; font-size: 3.2mm; font-weight: 700; text-align: right; }
 .iname { padding: .6mm 0; font-size: 3.6mm; }
@@ -241,7 +244,7 @@ const INSTALLMENT_CSS = `
  * Một dòng chữ vừa ô rộng `wMm`: chọn cỡ chữ theo độ dài; chuỗi quá dài so với cỡ nhỏ nhất thì ép hẹp chữ.
  * Không bao giờ xuống dòng (phiếu khổ nhỏ, xuống dòng là vỡ bố cục).
  */
-function oneLine(text: string, wMm: number, max: number, min: number, side: 'l' | 'r'): string {
+function oneLine(text: string, wMm: number, max: number, min: number, side: 'l' | 'r' | 'c'): string {
   const n = Math.max(1, [...text].length);
   const ideal = wMm / (n * 0.56);
   const size = Math.round(Math.max(min, Math.min(max, ideal)) * 100) / 100;
@@ -286,3 +289,46 @@ ${f.vip ? `<div class="ifull">SỐ TIỀN TRẢ TRƯỚC ĐÃ BAO GỒM GÓI ${e
 <div class="ifoot">In lúc ${when(m.printedAt || Date.now())}</div>`;
   return shell('Phiếu tính trả chậm', body, INSTALLMENT_CSS, fontCss);
 }
+
+// ---------------- Thông tin liên hệ (tổng đài bảo hành + nhân viên) ----------------
+/** Số tổng đài bảo hành in đầu phiếu */
+export const HOTLINE_BAOHANH = '1900.232.465';
+
+/** Thông tin liên hệ nhân viên in dưới tổng đài */
+export interface ContactCard {
+  staff: string;
+  phone: string;
+}
+
+const CONTACT_CSS = `
+.chot { text-align: center; margin-top: 3mm; }
+.chot .l1 { font-size: 4.6mm; line-height: 1.3; }
+.chot .hot { font-size: 11mm; line-height: 1.15; margin: 1.6mm 0 2.4mm; white-space: nowrap; }
+.cinfo { text-align: center; margin-top: 3mm; }
+.cinfo .clbl { font-size: 3.6mm; }
+.cinfo .cval { font-size: 5.6mm; margin: .6mm 0 2.2mm; }
+.cfoot { text-align: center; font-size: 2.8mm; margin-top: 2mm; }
+.one { display: inline-block; white-space: nowrap; font-family: inherit; font-weight: 700; }
+.one.c { transform-origin: center; }
+`;
+
+/** Trang phiếu thông tin liên hệ khổ 80mm: tổng đài bảo hành, rồi thông tin nhân viên tư vấn */
+export function contactDocHtml(c: ContactCard, m: DocMeta, fontCss = ''): string {
+  const staff = c.staff.trim();
+  const phone = cleanPhone(c.phone);
+  const body = `<div class="chot">
+  <div class="l1">TỔNG ĐÀI BẢO HÀNH</div>
+  <div class="l1">ĐIỆN MÁY XANH</div>
+  <div class="hot">${oneLine(HOTLINE_BAOHANH, 66, 11, 6, 'c')}</div>
+</div>
+<div class="rule"></div>
+<div class="cinfo">
+  <div class="clbl">NHÂN VIÊN TƯ VẤN</div>
+  <div class="cval">${staff ? oneLine(staff, 66, 6, 3, 'c') : '<span class="dots"></span>'}</div>
+  <div class="clbl">ĐIỆN THOẠI / ZALO</div>
+  <div class="cval">${phone ? oneLine(phone, 66, 6.5, 3, 'c') : '<span class="dots"></span>'}</div>
+</div>
+<div class="cfoot">In lúc ${when(m.printedAt || Date.now())}</div>`;
+  return shell('Thông tin liên hệ', body, CONTACT_CSS, fontCss);
+}
+

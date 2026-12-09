@@ -13,10 +13,11 @@ import { useActor } from '../shared';
 import { EMPTY_SLIP, slipHtml, slipIsBlank, type AccountSlip } from '../../lib/slip';
 import { sendSlip } from '../../lib/printing';
 import { EMPTY_INSTALLMENT, calcInstallment, installmentProblem, type InstallmentForm } from '../../lib/installment';
-import { installmentDocHtml } from '../../lib/printDocs';
+import { contactDocHtml, installmentDocHtml, type ContactCard } from '../../lib/printDocs';
 import { PrintersScreen } from './Printers';
 import { HtmlPreview, PrintProgress, PrinterRow, openPrintDoc, usePrintTarget } from './target';
 import { InstallmentFields } from './Installment';
+import { ContactFields } from './ContactSlip';
 
 export { usePrinters, useTick } from './target';
 
@@ -33,12 +34,20 @@ export function AccountSlipScreen() {
   const [shown, setShown] = useState(true);
   // Số Zalo tự lấy theo số Facebook cho tới khi người nhập sửa riêng ô Zalo
   const [zaloLinked, setZaloLinked] = useState(true);
-  const [kind, setKind] = useState<'account' | 'installment'>('account');
+  const [kind, setKind] = useState<'account' | 'installment' | 'contact'>('account');
   // Tên nhân viên tư vấn lấy theo người đang đăng nhập (sửa được)
   const [inst, setInst] = useState<InstallmentForm>(() => ({ ...EMPTY_INSTALLMENT, staff: actor.name }));
+  // Thông tin liên hệ: tên và SĐT của người đang đăng nhập (sửa được trước khi in)
+  const emptyCard = (): ContactCard => ({ staff: actor.name, phone: s.profile?.phone || '' });
+  const [card, setCard] = useState<ContactCard>(emptyCard);
 
   const blank = slipIsBlank(slip);
   const instProblem = installmentProblem(inst);
+  const printCard = () => {
+    if (!card.staff.trim() && !card.phone) return;
+    const html = contactDocHtml(card, { storeName: '', storeCode: s.storeCode || '', staffName: '', at: Date.now() });
+    openPrintDoc(ui, nav, 'contact', 'Thông tin liên hệ', html);
+  };
   const printInst = () => {
     if (instProblem || !calcInstallment(inst)) return;
     const html = installmentDocHtml(inst, { storeName: s.store?.name || '', storeCode: s.storeCode || '', staffName: '', at: Date.now() });
@@ -93,7 +102,17 @@ export function AccountSlipScreen() {
         ) : undefined
       }
       footer={
-        kind === 'installment' ? (
+        kind === 'contact' ? (
+          <>
+            <button className="btn gray" style={{ flex: 1 }} onClick={() => setCard(emptyCard())}>
+              Xoá
+            </button>
+            <button className="btn" style={{ flex: 2 }} disabled={!card.staff.trim() && !card.phone} onClick={printCard}>
+              <Icon name="printer" size={19} stroke={2} />
+              In phiếu
+            </button>
+          </>
+        ) : kind === 'installment' ? (
           <>
             <button className="btn gray" style={{ flex: 1 }} onClick={() => setInst({ ...EMPTY_INSTALLMENT, staff: actor.name })}>
               Xoá
@@ -124,10 +143,13 @@ export function AccountSlipScreen() {
           options={[
             { value: 'account', label: 'Tài khoản' },
             { value: 'installment', label: 'Trả góp' },
+            { value: 'contact', label: 'Liên hệ' },
           ]}
         />
       </Section>
-      {kind === 'installment' ? (
+      {kind === 'contact' ? (
+        <ContactFields value={card} onChange={setCard} />
+      ) : kind === 'installment' ? (
         <InstallmentFields value={inst} onChange={setInst} storeName={s.store?.name || ''} storeCode={s.storeCode || ''} />
       ) : !t.loading && !printer ? (
         <Empty

@@ -388,7 +388,7 @@ service cloud.firestore {
       function validJob(d) {
         return d.keys().hasOnly(['id', 'storeCode', 'printerId', 'kind', 'createdBy', 'createdByName', 'createdAt', 'status', 'enc', 'osPrinter'])
           && (!('osPrinter' in d) || (d.osPrinter is string && d.osPrinter.size() <= 120))
-          && d.kind in ['accountSlip', 'salesReport', 'cashCount', 'installment'] && d.status == 'queued'
+          && d.kind in ['accountSlip', 'salesReport', 'cashCount', 'installment', 'contact'] && d.status == 'queued'
           && d.createdBy == request.auth.uid && recent(d.createdAt)
           && d.createdByName is string && d.createdByName.size() <= 80
           && d.enc is map && d.enc.keys().hasOnly(['v', 'epk', 'salt', 'iv', 'ct'])

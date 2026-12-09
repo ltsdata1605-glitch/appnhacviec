@@ -36,7 +36,7 @@ interface BridgeApi {
 const bridge = (window as unknown as { bridge: BridgeApi }).bridge;
 
 const HEARTBEAT_MS = 60_000;
-const KIND_LABEL: Record<string, string> = { accountSlip: 'Phiếu tài khoản', salesReport: 'Báo cáo khai thác', cashCount: 'Phiếu kiểm quỹ', installment: 'Phiếu trả góp' };
+const KIND_LABEL: Record<string, string> = { accountSlip: 'Phiếu tài khoản', salesReport: 'Báo cáo khai thác', cashCount: 'Phiếu kiểm quỹ', installment: 'Phiếu trả góp', contact: 'Thông tin liên hệ' };
 /** Laptop nhận lệnh trễ quá mức này (khách đã đi) thì không in nữa */
 const MAX_AGE_MS = 5 * 60_000;
 const FONT_CSS = slipFontCss((f: SlipFontFile) => __SLIP_FONTS__[f]);

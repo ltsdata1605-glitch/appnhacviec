@@ -1,7 +1,7 @@
 export * from '../src/lib/printCrypto';
 export * from '../src/lib/slip';
 export * from '../src/lib/money';
-export { cashDocHtml, installmentDocHtml } from '../src/lib/printDocs';
+export { cashDocHtml, installmentDocHtml, contactDocHtml, HOTLINE_BAOHANH } from '../src/lib/printDocs';
 export * from '../src/lib/installment';
 export { cashText } from '../src/lib/cashExport';
 export * from '../src/lib/cashStats';
