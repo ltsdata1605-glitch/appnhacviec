@@ -1,4 +1,5 @@
-// In phiếu thông tin tài khoản cho khách: nhập Gmail, mật khẩu (Facebook, Zalo nếu có) → in ra máy in nhiệt ở quầy.
+// In phiếu cho khách, gồm hai loại: phiếu thông tin tài khoản (Gmail, mật khẩu; Facebook, Zalo nếu có)
+// và phiếu tính trả chậm (trả góp). Cả hai in ra máy in nhiệt ở quầy.
 // Thông tin khách chỉ nằm trong bộ nhớ màn hình này: không lưu nháp, không lưu máy, tự xoá sau khi in
 // hoặc khi app nằm nền quá 3 phút. Lệnh in được mã hoá trên iPhone trước khi gửi đi.
 import { useEffect, useState } from 'react';
@@ -6,13 +7,16 @@ import { useSession } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Empty, Group, Section } from '../../ui/controls';
+import { Empty, Group, Section, Segmented } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { useActor } from '../shared';
 import { EMPTY_SLIP, slipHtml, slipIsBlank, type AccountSlip } from '../../lib/slip';
 import { sendSlip } from '../../lib/printing';
+import { EMPTY_INSTALLMENT, calcInstallment, installmentProblem, type InstallmentForm } from '../../lib/installment';
+import { installmentDocHtml } from '../../lib/printDocs';
 import { PrintersScreen } from './Printers';
-import { HtmlPreview, PrintProgress, PrinterRow, usePrintTarget } from './target';
+import { HtmlPreview, PrintProgress, PrinterRow, openPrintDoc, usePrintTarget } from './target';
+import { InstallmentFields } from './Installment';
 
 export { usePrinters, useTick } from './target';
 
@@ -29,8 +33,16 @@ export function AccountSlipScreen() {
   const [shown, setShown] = useState(true);
   // Số Zalo tự lấy theo số Facebook cho tới khi người nhập sửa riêng ô Zalo
   const [zaloLinked, setZaloLinked] = useState(true);
+  const [kind, setKind] = useState<'account' | 'installment'>('account');
+  const [inst, setInst] = useState<InstallmentForm>(EMPTY_INSTALLMENT);
 
   const blank = slipIsBlank(slip);
+  const instProblem = installmentProblem(inst);
+  const printInst = () => {
+    if (instProblem || !calcInstallment(inst)) return;
+    const html = installmentDocHtml(inst, { storeName: s.store?.name || '', storeCode: s.storeCode || '', staffName: '', at: Date.now() });
+    openPrintDoc(ui, nav, 'installment', 'Phiếu tính trả chậm', html);
+  };
   const set = (k: keyof AccountSlip) => (v: string) => setSlip((x) => ({ ...x, [k]: v }));
   const clearSlip = () => {
     setSlip(EMPTY_SLIP);
@@ -70,7 +82,7 @@ export function AccountSlipScreen() {
 
   return (
     <Page
-      title="In phiếu tài khoản"
+      title="In phiếu"
       large={false}
       right={
         s.isManager ? (
@@ -80,7 +92,17 @@ export function AccountSlipScreen() {
         ) : undefined
       }
       footer={
-        printer ? (
+        kind === 'installment' ? (
+          <>
+            <button className="btn gray" style={{ flex: 1 }} onClick={() => setInst(EMPTY_INSTALLMENT)}>
+              Xoá
+            </button>
+            <button className="btn" style={{ flex: 2 }} disabled={!!instProblem} onClick={printInst}>
+              <Icon name="printer" size={19} stroke={2} />
+              In phiếu
+            </button>
+          </>
+        ) : printer ? (
           <>
             <button className="btn gray" style={{ flex: 1 }} disabled={blank} onClick={clearSlip}>
               Xoá
@@ -93,7 +115,20 @@ export function AccountSlipScreen() {
         ) : undefined
       }
     >
-      {!t.loading && !printer ? (
+      <Section>
+        <Segmented
+          fill
+          value={kind}
+          onChange={setKind}
+          options={[
+            { value: 'account', label: 'Tài khoản' },
+            { value: 'installment', label: 'Trả góp' },
+          ]}
+        />
+      </Section>
+      {kind === 'installment' ? (
+        <InstallmentFields value={inst} onChange={setInst} storeName={s.store?.name || ''} storeCode={s.storeCode || ''} />
+      ) : !t.loading && !printer ? (
         <Empty
           icon="printer"
           title="Kho chưa kết nối máy in"

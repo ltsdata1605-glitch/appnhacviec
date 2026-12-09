@@ -4,7 +4,7 @@ const path = require('path');
 const out = buildSync({ entryPoints: [path.join(__dirname, 'print.unit.entry.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent' });
 const m = { exports: {} };
 new Function('module', 'exports', 'require', out.outputFiles[0].text)(m, m.exports, require);
-const { seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt, collapseBatches, batchStats, mediaLabel, fmtDur, videoExt, videoMime, deviceFileProblem, lensStops, zoomLabel, ultraWideOf, tinyShape, roundShape, arrowHead, wrapText, markedPhotos, failNoteFromMarks, slug, markFileName, failCount, personStats, sumStats, groupStats, byIssues, submittedOf, weekRange, addDays, vnAt, personGroup, mergePersonStats, monthPeople, COUNT_KEYS, reportStatsText, imageLines, pastCounts, weekdayName, healTarget, KEYBOARD_MIN, buildOf, normText, parseVnNumber, blankMatches, gradeQuiz, gradeQuestion, splitItems, itemProblem, parseQuizText, attemptQuestions, questionStats, isPassed, isExcellent, encodeItems, decodeItems, buildXlsx, readXlsx, readTableFile, parseDelimited, cellNumber, crc32, zipStore, quizWorkbook, rowsToItems, itemToRow, QUIZ_SAMPLE_ROWS, QUIZ_FILE_HEADER, looksTabular, rollForward, sendAtProblem } = m.exports;
+const { calcInstallment, installmentProblem, downAmount, installmentDocHtml, EMPTY_INSTALLMENT, INSTALLMENT_FEE_DEFAULT, seal, unseal, sealContext, newPrinterKeys, keyFingerprint, encodeSlip, decodeSlip, decodePrint, encodeDoc, slipHtml, slipEmail, withSlipFonts, EMPTY_SLIP, cashBalance, cashDocHtml, cashText, statsByStaff, searchCash, passDiff, cashTotals, statsText, parseQuick, dueChoices, dueFromKey, dueText, workload, scheduleShowAt, collapseBatches, batchStats, mediaLabel, fmtDur, videoExt, videoMime, deviceFileProblem, lensStops, zoomLabel, ultraWideOf, tinyShape, roundShape, arrowHead, wrapText, markedPhotos, failNoteFromMarks, slug, markFileName, failCount, personStats, sumStats, groupStats, byIssues, submittedOf, weekRange, addDays, vnAt, personGroup, mergePersonStats, monthPeople, COUNT_KEYS, reportStatsText, imageLines, pastCounts, weekdayName, healTarget, KEYBOARD_MIN, buildOf, normText, parseVnNumber, blankMatches, gradeQuiz, gradeQuestion, splitItems, itemProblem, parseQuizText, attemptQuestions, questionStats, isPassed, isExcellent, encodeItems, decodeItems, buildXlsx, readXlsx, readTableFile, parseDelimited, cellNumber, crc32, zipStore, quizWorkbook, rowsToItems, itemToRow, QUIZ_SAMPLE_ROWS, QUIZ_FILE_HEADER, looksTabular, rollForward, sendAtProblem } = m.exports;
 
 let pass = 0, fail = 0;
 const t = async (name, fn) => {
@@ -55,6 +55,27 @@ const throws = async (p) => {
   await t('App Cầu nối chèn phông chữ vào trang phiếu', () => withSlipFonts(decodeSlip(text).html, '@font-face{x}').includes('@font-face{x}'));
   await t('Lệnh in phiếu kiểm quỹ: laptop nhận đúng trang', () => { const p = decodePrint(encodeDoc('cashCount', 'Phiếu kiểm quỹ', '<div class="slip doc">x</div>', 'Hoa', 1)); return p.kind === 'cashCount' && p.html.includes('slip doc') && p.by === 'Hoa'; });
   await t('Lệnh in không phải trang phiếu bị từ chối', () => throws(Promise.resolve().then(() => decodePrint(encodeDoc('cashCount', 'x', '<script>x</script>', 'Hoa', 1)))));
+  console.log('Phiếu trả góp');
+  const inst = (o) => ({ ...EMPTY_INSTALLMENT, product: 'iPhone 17', price: '20000000', months: '12', ...o });
+  await t('Mặc định: lãi 0%, trả trước 0 đ, phí thu hộ 12.000 đ', () => EMPTY_INSTALLMENT.rate === '0' && EMPTY_INSTALLMENT.down === '' && Number(EMPTY_INSTALLMENT.fee) === INSTALLMENT_FEE_DEFAULT && INSTALLMENT_FEE_DEFAULT === 12000);
+  await t('Không trả trước, lãi 0%: mỗi tháng = giá/số tháng + phí thu hộ', () => { const r = calcInstallment(inst({})); return r.down === 0 && r.interest === 0 && r.monthly === Math.ceil(20000000 / 12) + 12000; });
+  await t('Tổng tiền = trả trước + mỗi tháng × số tháng', () => { const r = calcInstallment(inst({ down: '5000000' })); return r.total === 5000000 + r.monthly * 12; });
+  await t('Chênh lệch = tổng tiền − giá làm hồ sơ (gồm phí thu hộ)', () => { const r = calcInstallment(inst({ down: '5000000' })); return r.diff === r.total - 20000000; });
+  await t('Chênh lệch khi lãi 0% chỉ là phí thu hộ × số tháng (sai số làm tròn dưới 12 đ)', () => { const r = calcInstallment(inst({ down: '5000000' })); return r.diff >= 12 * 12000 && r.diff - 12 * 12000 < 12; });
+  await t('Trả trước nhập %: 30% × giá làm hồ sơ', () => { const r = calcInstallment(inst({ down: '30%' })); return r.down === 6000000 && r.downPct === 30; });
+  await t('Trả trước nhập % có thập phân và dấu phẩy: 12,5%', () => downAmount('12,5%', 20000000).amount === 2500000);
+  await t('Lãi suất theo tháng, tính trên số tiền trả góp ban đầu', () => { const r = calcInstallment(inst({ rate: '1', down: '5000000' })); return r.interest === 15000000 * 0.01 * 12 && r.monthly === Math.ceil((15000000 + r.interest) / 12) + 12000; });
+  await t('Lãi suất nhập dấu phẩy: 0,8', () => calcInstallment(inst({ rate: '0,8' })).rate === 0.8);
+  await t('Phí thu hộ đổi được', () => calcInstallment(inst({ fee: '0' })).monthly === Math.ceil(20000000 / 12));
+  await t('Thiếu giá hoặc số tháng thì chưa tính', () => calcInstallment(inst({ price: '' })) === null && calcInstallment(inst({ months: '' })) === null);
+  await t('Trả trước lớn hơn giá: báo lỗi, không in', () => installmentProblem(inst({ down: '25000000' })) !== '' && installmentProblem(inst({ down: '150%' })) !== '');
+  await t('Quá số tháng tối đa: báo lỗi', () => installmentProblem(inst({ months: '61' })) !== '');
+  await t('Đủ thông tin thì không báo lỗi', () => installmentProblem(inst({ down: '30%' })) === '');
+  const ptra = installmentDocHtml(inst({ down: '30%', rate: '0' }), { storeName: 'ĐMX', storeCode: '910', staffName: '', at: 1 }, '');
+  await t('Phiếu in có đủ mục và số tiền đã tính', () => ['SẢN PHẨM:', 'iPhone 17', 'GIÁ LÀM HỒ SƠ:', '20.000.000 đ', 'TRẢ TRƯỚC:', '6.000.000 đ', 'Trả trước 30% giá làm hồ sơ', 'MỖI THÁNG:', 'SỐ THÁNG:', '12 tháng', 'TỔNG TIỀN:', 'CHÊNH LỆCH:', 'TRỊ GIÁ', 'TRONG THỜI GIAN'].every((x) => ptra.includes(x)));
+  await t('Phiếu in có class slip (máy in nhận được)', () => ptra.includes('class="slip doc"') && ptra.includes('PHIẾU TÍNH TRẢ CHẬM'));
+  await t('Phiếu chưa nhập thì in dòng chấm', () => { const h = installmentDocHtml(EMPTY_INSTALLMENT, { storeName: '', storeCode: '1', staffName: '', at: 1 }, ''); return h.includes('class="dots"') && !h.includes('NaN'); });
+  await t('Tên sản phẩm có ký tự HTML được mã hoá', () => !installmentDocHtml(inst({ product: '<b>x</b>' }), { storeName: '', storeCode: '1', staffName: '', at: 1 }, '').includes('<b>x</b>'));
   await t('Phiếu tài khoản vẫn đọc được qua bộ đọc chung', () => decodePrint(text).slip.password === slip.password);
   await t('Trang phiếu lạ (không phải phiếu) bị bỏ qua', () => decodeSlip(JSON.stringify({ ...JSON.parse(text), html: '<b>x</b>' })).html === undefined);
   const html = slipHtml(slip, '');

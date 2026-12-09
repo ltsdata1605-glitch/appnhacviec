@@ -1,17 +1,19 @@
 // Mẫu in khổ 80mm cho máy in nhiệt: phiếu kiểm quỹ, báo cáo khai thác.
 // Điện thoại dựng trang, xem trước, rồi gửi nguyên trang (mã hoá) cho app Cầu nối in ra đúng như xem trước.
 import { DENOMS, cashBalance, fmt, toWords } from './money';
+import { calcInstallment, decimal, type InstallmentForm } from './installment';
 import { fmtTr, GROUP_META, type SalesDraft, type SalesSummary } from './sales';
 import { SLIP_FONT_MARK, SLIP_PAPER_MM } from './slip';
 import { stamp } from './time';
 import type { CashCount, SalesGroup } from './types';
 
-export type PrintKind = 'accountSlip' | 'salesReport' | 'cashCount';
+export type PrintKind = 'accountSlip' | 'salesReport' | 'cashCount' | 'installment';
 
 export const PRINT_KIND_LABEL: Record<PrintKind, string> = {
   accountSlip: 'Phiếu tài khoản',
   salesReport: 'Báo cáo khai thác',
   cashCount: 'Phiếu kiểm quỹ',
+  installment: 'Phiếu trả góp',
 };
 
 export interface DocMeta {
@@ -200,4 +202,51 @@ ${groups.join('\n')}
 ${d.note.trim() ? `<div class="note">Ghi chú: ${esc(d.note.trim())}</div>` : ''}
 ${footer(m)}`;
   return shell('Báo cáo khai thác', body, SALES_CSS, fontCss);
+}
+
+// ---------------- Phiếu tính trả chậm (trả góp) ----------------
+const INSTALLMENT_CSS = `
+.ilbl { flex: none; width: 33mm; }
+.ival { flex: 1; min-width: 0; text-align: right; overflow-wrap: anywhere; }
+.ival.prod { text-align: left; white-space: normal; font-family: inherit; font-weight: 700; font-size: 4.2mm; }
+.ival.num { white-space: nowrap; }
+.dots { display: inline-block; width: 36mm; border-bottom: .35mm dotted #000; height: 1px; vertical-align: baseline; }
+.ival .dots { width: 100%; }
+.ifull { font-size: 3.4mm; line-height: 1.3; margin-top: 1.2mm; }
+.imonth { display: flex; align-items: baseline; gap: 1.5mm; margin-top: 1.2mm; }
+.imonth span { flex: none; font-size: 4mm; }
+.imonth b { flex: 1; text-align: right; font-size: 6mm; white-space: nowrap; }
+.dotw { display: inline-block; width: 24mm; border-bottom: .35mm dotted #000; }
+.iline { display: flex; align-items: baseline; gap: 1.5mm; padding: .9mm 0; font-size: 4mm; }
+.ifee { font-size: 3.2mm; margin-top: 1.4mm; }
+`;
+
+const dotsOr = (v: string) => (v ? esc(v) : '<span class="dots"></span>');
+
+/** Số tiền dạng "1.234.567 đ"; chưa có thì in dòng chấm */
+const money = (n: number | null) => (n === null ? '<span class="dots"></span>' : `${fmt(n)} đ`);
+
+/** Dòng nhãn — giá trị, căn phải, có dòng chấm nối như phiếu giấy */
+const irow = (label: string, value: string, cls = '') =>
+  `<div class="iline"><span class="ilbl">${label}</span><span class="ival ${cls || 'num'}">${value}</span></div>`;
+
+/** Trang phiếu tính trả chậm khổ 80mm: xem trước trên điện thoại và bản in đều dùng trang này. */
+export function installmentDocHtml(f: InstallmentForm, m: DocMeta, fontCss = ''): string {
+  const r = calcInstallment(f);
+  const product = f.product.trim();
+  const rateText = f.rate.trim() ? `${decimal(f.rate).toLocaleString('vi-VN')}%/tháng` : '<span class="dots"></span>';
+  const body = `${header('PHIẾU TÍNH TRẢ CHẬM', m)}
+${irow('SẢN PHẨM:', dotsOr(product), 'prod')}
+${irow('GIÁ LÀM HỒ SƠ:', r ? money(r.price) : '<span class="dots"></span>')}
+${irow('LÃI SUẤT:', rateText)}
+${irow('TRẢ TRƯỚC:', r ? money(r.down) : '<span class="dots"></span>')}
+${irow('MỖI THÁNG:', r ? money(r.monthly) : '<span class="dots"></span>')}
+${irow('SỐ THÁNG:', r ? `${r.months} tháng` : '<span class="dots"></span>')}
+${irow('TỔNG TIỀN:', r ? money(r.total) : '<span class="dots"></span>')}
+${irow('CHÊNH LỆCH:', r ? money(r.diff) : '<span class="dots"></span>')}
+<div class="rule"></div>
+${r ? `<div class="ifee">${r.downPct !== null ? `Trả trước ${r.downPct.toLocaleString('vi-VN')}% giá làm hồ sơ. ` : ''}Mỗi tháng đã gồm phí thu hộ ${fmt(r.fee)} đ.</div>` : ''}
+<div class="ifull">SỐ TIỀN TRẢ TRƯỚC ĐÃ BAO GỒM GÓI BẢO VỆ KHOẢN VAY TRỊ GIÁ <span class="dotw"></span> TRONG THỜI GIAN ${r ? `<b>${r.months}</b>` : '<span class="dotw" style="width:12mm"></span>'} THÁNG.</div>
+${footer(m)}`;
+  return shell('Phiếu tính trả chậm', body, INSTALLMENT_CSS, fontCss);
 }
