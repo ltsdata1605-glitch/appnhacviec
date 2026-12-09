@@ -1285,28 +1285,6 @@ body {
   background: var(--inset-field);
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.06);
 }
-.sales-rev:focus-within {
-  background: var(--bg-2);
-  box-shadow: inset 0 0 0 2px var(--tint), 0 0 0 4px color-mix(in srgb, var(--tint) 14%, transparent);
-}
-.sales-rev input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: 0;
-  background: none;
-  outline: none;
-  font: inherit;
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--label);
-  font-variant-numeric: tabular-nums;
-}
-.sales-rev input::placeholder {
-  font-size: 17px;
-  font-weight: 500;
-  color: var(--label-3);
-}
 .money-unit {
   font-size: 13px;
   font-weight: 700;
@@ -1410,29 +1388,6 @@ body {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
-.sales-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 44px;
-  padding: 0 4px 0 10px;
-  border-radius: 14px;
-  background: var(--fill-4);
-  transition: background 0.2s;
-}
-.sales-item.has {
-  background: color-mix(in srgb, var(--tint) 10%, var(--bg-2));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 25%, transparent);
-}
-.sales-name {
-  flex: 1;
-  min-width: 0;
-  font-size: 14.5px;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .stepper {
   display: inline-flex;
   align-items: center;
@@ -1468,57 +1423,11 @@ body {
 .stepper.has .stepper-n {
   color: var(--label);
 }
-.money-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  width: 92px;
-  height: 34px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: var(--bg-2);
-  box-shadow: inset 0 0 0 1px var(--pill-border);
-}
-.money-field input {
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  background: none;
-  outline: none;
-  font: inherit;
-  font-size: 16px;
-  font-weight: 700;
-  text-align: right;
-  color: var(--label);
-  font-variant-numeric: tabular-nums;
-}
-.money-field:focus-within {
-  box-shadow: inset 0 0 0 2px var(--tint);
-}
 .sales-extra {
   display: flex;
   align-items: center;
   gap: 6px;
   margin-top: 6px;
-}
-.sales-extra input {
-  flex: 1;
-  min-width: 0;
-  height: 44px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 14px;
-  background: var(--fill-4);
-  box-shadow: inset 0 0 0 1px var(--pill-border);
-  font: inherit;
-  font-size: 16px;
-  color: var(--label);
-  outline: none;
-}
-.sales-extra input:focus {
-  background: var(--bg-2);
-  box-shadow: inset 0 0 0 2px var(--tint);
 }
 .sales-note {
   min-height: 72px !important;
@@ -1828,12 +1737,6 @@ body {
 }
 
 /* Mặt hàng nhập số tiền (bảo hiểm) chiếm trọn hàng để đọc đủ tên */
-.sales-item.money {
-  grid-column: 1 / -1;
-}
-.money-field {
-  width: 150px;
-}
 
 /* =========================================================
    In phiếu tài khoản (máy in nhiệt)
@@ -4050,3 +3953,155 @@ html.vp-stuck:not(.kb-fit) .app {
 .gen-code { font-size: 13px; text-align: center; }
 .gen-tools { display: flex; gap: 8px; align-items: center; justify-content: center; }
 .gen-error { padding: 12px; font-size: 13px; color: var(--red); }
+
+/* ---------- Khai thác: chạm dòng để nhập bằng bàn phím của app ---------- */
+.sales-rev {
+  cursor: pointer;
+}
+.sales-rev.on {
+  background: var(--bg-2);
+  box-shadow: inset 0 0 0 2px var(--tint), 0 0 0 4px color-mix(in srgb, var(--tint) 14%, transparent);
+}
+.sales-rev-v {
+  flex: 1;
+  min-width: 0;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sales-rev-v.ph,
+.sales-val.ph {
+  color: var(--label-4, var(--label-3));
+}
+.sales-rev-v.bad,
+.sales-val.bad {
+  color: var(--red, #ff3b30);
+}
+.sales-line,
+.sales-slow-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 12px 0 14px;
+  border-radius: 14px;
+  background: var(--fill-4);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.sales-line + .sales-line,
+.sales-line + .sales-extra {
+  margin-top: 6px;
+}
+.sales-line.has {
+  background: color-mix(in srgb, var(--tint) 10%, var(--bg-2));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 25%, transparent);
+}
+.sales-line.on,
+.sales-slow-row.on,
+.sales-rev.on {
+  box-shadow: inset 0 0 0 2px var(--tint);
+}
+.sales-line .sales-name,
+.sales-slow-row > span:first-child {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  color: var(--label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sales-val {
+  min-width: 56px;
+  text-align: right;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--label);
+}
+.sales-val.on {
+  color: var(--tint);
+}
+.sales-extra {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.sales-extra input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--fill-4);
+  box-shadow: inset 0 0 0 1px var(--pill-border);
+  font: inherit;
+  font-size: 16px;
+  color: var(--label);
+  outline: none;
+}
+.sales-extra input:focus {
+  background: var(--bg-2);
+  box-shadow: inset 0 0 0 2px var(--tint);
+}
+.sales-extra .sales-val {
+  flex: none;
+  min-width: 64px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 12px;
+  border-radius: 14px;
+  background: var(--fill-4);
+  cursor: pointer;
+}
+.sales-extra .sales-val.on {
+  box-shadow: inset 0 0 0 2px var(--tint);
+}
+.sales-del {
+  flex: none;
+  width: 34px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--label-3);
+  cursor: pointer;
+}
+.sales-slow-row {
+  margin-top: 6px;
+}
+.sales-slow-row:first-child {
+  margin-top: 0;
+}
+.sales-pad-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  background: color-mix(in srgb, var(--bg-1, var(--bg-2)) 92%, transparent);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+.sales-pad-dock .cash-pad-cap {
+  padding: 0 6px 6px;
+}
+/* Bàn phím mở: ẩn tab bar và thanh báo cáo cho gọn, chừa chỗ cho danh sách cuộn tới ô đang nhập */
+.sales-pad-open .tabbar,
+.sales-pad-open .float-slot {
+  display: none !important;
+}
+.sales.pad-on {
+  padding-bottom: 300px;
+}

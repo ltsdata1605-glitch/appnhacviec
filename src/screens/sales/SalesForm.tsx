@@ -1,14 +1,15 @@
 // Nhập báo cáo khai thác (một đơn hàng): doanh thu gõ được phép tính, bấm −/+ số lượng, xem trước tin gửi Zalo.
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useSession, useStoreData } from '../../state/session';
 import { useUI, SheetHead } from '../../ui/Overlay';
 import { Icon, type IconName } from '../../ui/Icon';
+import { NumPad } from '../../ui/NumPad';
 import { MentionInput } from '../../ui/Mention';
 import { api } from '../../lib/backend';
 import { saveErrorText, saveSalesReport } from '../../lib/actions';
 import { extractMentions } from '../../lib/mentions';
-import { catalogOf, cleanExpr, draftFromReport, emptyDraft, evalRevenue, fmtTr, fmtVnd, GROUP_META, pct, SLOW_KEYS, salesText, slowTotal, summarize, type SalesDraft, type SlowKey } from '../../lib/sales';
+import { catalogOf, draftFromReport, emptyDraft, evalRevenue, fmtTr, fmtVnd, GROUP_META, pct, SLOW_KEYS, salesText, slowTotal, summarize, type SalesDraft, type SlowKey } from '../../lib/sales';
 import { now, stamp, vnTime, dm } from '../../lib/time';
 import { shareImage, shareText } from '../../lib/cashExport';
 import { salesCard } from './salesCard';
@@ -17,61 +18,20 @@ import { salesDocHtml } from '../../lib/printDocs';
 import { openPrintDoc } from '../print/target';
 import { useOptionalNav } from '../../ui/Nav';
 import { FloatSlotCtx } from '../../ui/Page';
-import type { SalesGroupKey, SalesReport } from '../../lib/types';
+import type { SalesGroup, SalesGroupKey, SalesReport } from '../../lib/types';
 
 const MAX_QTY = 999;
 const EXTRA_DEFAULT: SalesGroupKey[] = ['main', 'accessory', 'appliance', 'vas'];
 
-function Stepper({ value, onChange, label }: { value: number; onChange: (v: number) => void; label: string }) {
-  return (
-    <span className={`stepper${value ? ' has' : ''}`}>
-      <button type="button" onClick={() => onChange(Math.max(0, value - 1))} disabled={!value} aria-label={`Bớt ${label}`}>
-        <Icon name="minus" size={15} stroke={2.4} />
-      </button>
-      <span className="stepper-n tnum" aria-label={`${label}: ${value}`}>
-        {value}
-      </span>
-      <button type="button" onClick={() => onChange(Math.min(MAX_QTY, value + 1))} aria-label={`Thêm ${label}`}>
-        <Icon name="plus" size={15} stroke={2.4} />
-      </button>
-    </span>
-  );
-}
+const SLOW_LABEL: Record<SlowKey, string> = { traGop: 'Doanh thu trả góp', moVi: 'Doanh thu Ví' };
+const isCountId = (id: string) => id.startsWith('qty:') || id.startsWith('extra:');
 
-/**
- * Ô nhập doanh thu theo triệu, gõ rút gọn: 9 = 9.000.000 đ, 0,56 = 560.000 đ.
- * Khi đang gõ hiện đúng chữ đã gõ; rời ô thì hiện đủ số đồng có dấu chấm.
- */
-function RevInput({ value, onChange, label, inputRef, invalid }: { value: string; onChange: (v: string) => void; label: string; inputRef?: Ref<HTMLInputElement>; invalid?: boolean }) {
-  const [focus, setFocus] = useState(false);
-  const v = evalRevenue(value);
-  const shown = !focus && value && v !== null ? fmtVnd(v) : value;
-  return (
-    <input
-      ref={inputRef}
-      type="text"
-      inputMode="decimal"
-      autoComplete="off"
-      enterKeyHint="done"
-      placeholder="0"
-      aria-label={label}
-      aria-invalid={invalid || undefined}
-      value={shown}
-      onFocus={() => setFocus(true)}
-      onBlur={() => setFocus(false)}
-      onChange={(e) => onChange(cleanExpr(e.target.value).slice(0, 60))}
-    />
-  );
-}
-
-/** Ô tiền một mục (ưu tiên, phụ kiện): đơn vị đồng */
-function MoneyField({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
-  return (
-    <span className="money-field">
-      <RevInput value={value} onChange={onChange} label={`${label} (triệu đồng)`} invalid={evalRevenue(value) === null} />
-      <span className="money-unit">đ</span>
-    </span>
-  );
+/** Tiền đang gõ (triệu, rút gọn) → hiện đủ số đồng: 9 → 9.000.000 đ. Đang gõ dở (0, hoặc 5+) thì hiện nguyên chữ. */
+function shownMoney(raw: string): { text: string; bad: boolean } {
+  if (!raw) return { text: '', bad: false };
+  if (/[,+-]$/.test(raw)) return { text: raw, bad: false };
+  const v = evalRevenue(raw);
+  return v === null ? { text: raw, bad: true } : { text: `${fmtVnd(v)} đ`, bad: false };
 }
 
 export function SalesForm({ report, onSaved }: { report?: SalesReport | null; onSaved?: () => void }) {
@@ -99,7 +59,9 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
   const [id, setId] = useState(() => report?.id || api().newId());
   const [busy, setBusy] = useState(false);
   const [openGroups, setOpenGroups] = useState<Partial<Record<SalesGroupKey, boolean>>>({});
-  const revRef = useRef<HTMLInputElement>(null);
+  // Ô đang nhập bằng bàn phím của app (chạm dòng để chọn); fresh: số gõ đầu tiên thay số cũ
+  const [active, setActive] = useState<string | null>(null);
+  const fresh = useRef(true);
 
   useEffect(() => {
     if (editing) return;
@@ -140,6 +102,105 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
     setDraft((x) => ({ ...x, extras: x.extras.map((e, j) => (j === i ? { ...e, ...patch } : e)) }));
   const addExtra = (g: SalesGroupKey) => setDraft((x) => ({ ...x, extras: [...x.extras, { group: g, name: '', qty: 0 }] }));
   const removeExtra = (i: number) => setDraft((x) => ({ ...x, extras: x.extras.filter((_, j) => j !== i) }));
+
+  const activate = (id: string | null) => {
+    fresh.current = true;
+    setActive(id);
+  };
+  const visibleItems = (g: SalesGroup) => g.items.filter((x) => !x.hidden || draft.items[x.key] || draft.amounts[x.key]);
+  const openOf = (g: SalesGroupKey, n: number) => openGroups[g] ?? (g === 'main' || n > 0);
+  const rawOf = (id: string): string => {
+    if (id === 'rev') return draft.revenueExpr;
+    if (id.startsWith('slow:')) return draft.slowText[id.slice(5) as SlowKey];
+    if (id.startsWith('money:')) return draft.amountText[id.slice(6)] || '';
+    if (id.startsWith('qty:')) {
+      const n = draft.items[id.slice(4)];
+      return n ? String(n) : '';
+    }
+    const q = draft.extras[Number(id.slice(6))]?.qty;
+    return q ? String(q) : '';
+  };
+  const setRaw = (id: string, raw: string) => {
+    if (id === 'rev') return set({ revenueExpr: raw });
+    if (id.startsWith('slow:')) return setSlow(id.slice(5) as SlowKey, raw);
+    if (id.startsWith('money:')) return setMoney(id.slice(6), raw);
+    if (id.startsWith('qty:')) return setQty(id.slice(4), Math.min(MAX_QTY, Number(raw) || 0));
+    setExtra(Number(id.slice(6)), { qty: Math.min(MAX_QTY, Number(raw) || 0) });
+  };
+  const shownOf = (id: string): { text: string; bad: boolean; empty: boolean } => {
+    const raw = rawOf(id);
+    if (isCountId(id)) return { text: raw || '0', bad: false, empty: !raw };
+    if (!raw) return { text: '0', bad: false, empty: true };
+    return { ...shownMoney(raw), empty: false };
+  };
+
+  // Các ô đang hiện theo thứ tự trên màn: doanh thu, trả góp/Ví, rồi từng nhóm đang mở
+  const fields = useMemo(() => {
+    const out: { id: string; label: string; sep: ',' | '00' }[] = [{ id: 'rev', label: 'Doanh thu đơn hàng', sep: ',' }];
+    for (const k of SLOW_KEYS) if (draft.flags[k]) out.push({ id: `slow:${k}`, label: SLOW_LABEL[k], sep: ',' });
+    for (const g of catalog) {
+      if (!openOf(g.key, sum.groupQty[g.key] || 0)) continue;
+      for (const x of visibleItems(g)) out.push({ id: `${x.money ? 'money' : 'qty'}:${x.key}`, label: x.name, sep: x.money ? ',' : '00' });
+      draft.extras.forEach((e, i) => {
+        if (e.group === g.key) out.push({ id: `extra:${i}`, label: e.name || `${GROUP_META[g.key].short} khác`, sep: '00' });
+      });
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, catalog, openGroups, sum]);
+  const order = fields.map((f) => f.id);
+  const cur = active !== null && order.includes(active) ? active : null;
+  const curField = fields.find((f) => f.id === cur);
+
+  const press = (k: string) => {
+    if (cur === null) return;
+    if (k === 'done') return activate(null);
+    if (k === 'next' || k === 'prev') {
+      const j = order.indexOf(cur) + (k === 'next' ? 1 : -1);
+      if (j >= order.length) return activate(null);
+      if (j >= 0) activate(order[j]);
+      return;
+    }
+    const before = rawOf(cur);
+    const base = fresh.current ? '' : before;
+    let next: string;
+    if (k === 'clear') next = '';
+    else if (k === 'back') next = fresh.current ? '' : before.slice(0, -1);
+    else if (/^\d+$/.test(k)) next = (base + k).replace(/^0+(?=\d)/, '').slice(0, isCountId(cur) ? 4 : 12);
+    else if (k === ',') {
+      if (isCountId(cur) || (base.split(/[+-]/).pop() || '').includes(',')) return;
+      next = (base && !/[+-]$/.test(base) ? base : `${base}0`) + ',';
+    } else return;
+    fresh.current = false;
+    setRaw(cur, next);
+  };
+
+  // Laptop / bàn phím rời: gõ số, Enter hoặc Tab sang ô tiếp, Esc đóng
+  const pressRef = useRef(press);
+  pressRef.current = press;
+  useEffect(() => {
+    if (cur === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      const map: Record<string, string> = { Backspace: 'back', Delete: 'clear', Enter: 'next', ArrowDown: 'next', ArrowUp: 'prev', Escape: 'done', ',': ',', '.': ',' };
+      const k = /^\d$/.test(e.key) ? e.key : e.key === 'Tab' ? (e.shiftKey ? 'prev' : 'next') : map[e.key];
+      if (!k) return;
+      e.preventDefault();
+      pressRef.current(k);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [cur]);
+
+  // Ô đang nhập luôn hiện trên màn; bàn phím mở thì ẩn tab bar và thanh báo cáo (class trên thẻ html)
+  useEffect(() => {
+    if (cur !== null) document.querySelector(`[data-field="${cur}"]`)?.scrollIntoView({ block: 'center' });
+  }, [cur]);
+  useEffect(() => {
+    document.documentElement.classList.toggle('sales-pad-open', cur !== null);
+  }, [cur]);
+  useEffect(() => () => document.documentElement.classList.remove('sales-pad-open'), []);
 
   const reset = async () => {
     if (!sum.qty && !draft.revenueExpr && !draft.note) return;
@@ -231,7 +292,7 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
 
 
   return (
-    <div className="sales">
+    <div className={`sales${cur !== null ? ' pad-on' : ''}`}>
       {editing && (
         <div className="sales-who">
           <span className="pill orange sm">Đang sửa · {vnTime(report!.createdAt)}</span>
@@ -245,24 +306,25 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
           </span>
           <span className="sales-card-title">Doanh thu đơn hàng</span>
         </div>
-        <div className="sales-rev">
-          <RevInput inputRef={revRef} value={draft.revenueExpr} onChange={(v) => set({ revenueExpr: v })} label="Tổng doanh thu thực (triệu đồng)" invalid={revenue === null} />
+        <div className={`sales-rev${cur === 'rev' ? ' on' : ''}`} role="button" tabIndex={0} data-field="rev" onClick={() => activate('rev')}>
+          <span className={`sales-rev-v tnum${revenue === null ? ' bad' : ''}${draft.revenueExpr ? '' : ' ph'}`}>{revenue === null ? draft.revenueExpr : draft.revenueExpr ? fmtVnd(revenue) : '0'}</span>
           <span className="money-unit">đ</span>
           <button
             type="button"
             className="sales-plus"
             aria-label="Thêm dấu cộng"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               set({ revenueExpr: draft.revenueExpr && !/[+-]$/.test(draft.revenueExpr) ? `${draft.revenueExpr}+` : draft.revenueExpr });
-              revRef.current?.focus();
+              activate('rev');
             }}
           >
             +
           </button>
         </div>
         <div className={`sales-rev-hint${revenue === null ? ' bad' : ''}`}>
-          {revenue === null ? 'Phép tính chưa đúng, ví dụ 5+3+4' : draft.revenueExpr ? `= ${fmtVnd(revenue)} đ` : 'Gõ theo triệu: 9 = 9.000.000 đ · 0,56 = 560.000 đ'}
+          {revenue === null ? 'Phép tính chưa đúng, ví dụ 5+3+4' : draft.revenueExpr ? '' : 'Chạm ô rồi bấm số, gõ theo triệu: 9 = 9.000.000 đ · 0,56 = 560.000 đ'}
         </div>
         <div className="sales-flags">
           {(
@@ -281,15 +343,16 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
         </div>
         {(draft.flags.traGop || draft.flags.moVi) && (
           <div className="sales-slow">
-            {SLOW_KEYS.filter((k) => draft.flags[k]).map((k) => (
-              <label className="sales-slow-row" key={k}>
-                <span>{k === 'traGop' ? 'Doanh thu trả góp' : 'Doanh thu Ví'}</span>
-                <span className="money-field">
-                  <RevInput value={draft.slowText[k]} onChange={(v) => setSlow(k, v)} label={`${k === 'traGop' ? 'Doanh thu trả góp' : 'Doanh thu Ví'} (triệu đồng)`} invalid={evalRevenue(draft.slowText[k]) === null} />
-                  <span className="money-unit">đ</span>
-                </span>
-              </label>
-            ))}
+            {SLOW_KEYS.filter((k) => draft.flags[k]).map((k) => {
+              const id = `slow:${k}`;
+              const v = shownOf(id);
+              return (
+                <div className={`sales-slow-row${cur === id ? ' on' : ''}`} key={k} role="button" tabIndex={0} data-field={id} onClick={() => activate(id)}>
+                  <span>{SLOW_LABEL[k]}</span>
+                  <span className={`sales-val tnum${v.bad ? ' bad' : ''}${v.empty ? ' ph' : ''}${cur === id ? ' on' : ''}`}>{v.text}</span>
+                </div>
+              );
+            })}
             {slowBad ? (
               <div className="sales-rev-hint bad">Số tiền trả góp / Ví chưa đúng, ví dụ 3 hoặc 0,56</div>
             ) : slowOver ? (
@@ -303,12 +366,12 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
 
       {catalog.map((g) => {
         const meta = GROUP_META[g.key];
-        const items = g.items.filter((x) => !x.hidden || draft.items[x.key] || draft.amounts[x.key]);
+        const items = visibleItems(g);
         const extras = extrasOf(g.key);
         const showBlankExtra = EXTRA_DEFAULT.includes(g.key) && extras.length === 0;
         const n = sum.groupQty[g.key] || 0;
         // Mặc định: chỉ mở Sản phẩm chính; nhóm khác mở khi đã có số liệu. Người dùng chạm tiêu đề để đổi.
-        const isOpen = openGroups[g.key] ?? (g.key === 'main' || n > 0);
+        const isOpen = openOf(g.key, n);
         return (
           <section className="sales-card" key={g.key} aria-label={g.name}>
             <div className={`sales-card-head${isOpen ? '' : ' closed'}`}>
@@ -333,50 +396,65 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
               </button>
             </div>
             {isOpen && (
-            <>
-            <div className="sales-grid">
-              {items.map((x) => (
-                <div className={`sales-item${x.money ? ' money' : ''}${(x.money ? draft.amounts[x.key] : draft.items[x.key]) ? ' has' : ''}`} key={x.key}>
-                  <span className="sales-name">{x.name}</span>
-                  {x.money ? (
-                    <MoneyField value={draft.amountText[x.key] || ''} onChange={(v) => setMoney(x.key, v)} label={x.name} />
-                  ) : (
-                    <Stepper value={draft.items[x.key] || 0} onChange={(v) => setQty(x.key, v)} label={x.name} />
-                  )}
+              <>
+                <div className="sales-list">
+                  {items.map((x) => {
+                    const id = `${x.money ? 'money' : 'qty'}:${x.key}`;
+                    const v = shownOf(id);
+                    return (
+                      <div
+                        key={x.key}
+                        className={`sales-line${cur === id ? ' on' : ''}${(x.money ? draft.amounts[x.key] : draft.items[x.key]) ? ' has' : ''}`}
+                        role="button"
+                        tabIndex={0}
+                        data-field={id}
+                        onClick={() => activate(id)}
+                      >
+                        <span className="sales-name">{x.name}</span>
+                        <span className={`sales-val tnum${v.bad ? ' bad' : ''}${v.empty ? ' ph' : ''}`}>{v.text}</span>
+                      </div>
+                    );
+                  })}
                 </div>
-              ))}
-            </div>
-            {/* khoá theo vị trí trong nhóm: dòng trống biến thành dòng thật vẫn giữ con trỏ đang gõ */}
-            {[...extras, ...(showBlankExtra ? [{ e: null, i: -1 }] : [])].map(({ e, i }, pos) => (
-              <div className="sales-extra" key={`${g.key}-${pos}`}>
-                <input
-                  type="text"
-                  value={e?.name || ''}
-                  placeholder={`${meta.short} khác…`}
-                  aria-label={`Tên ${meta.short.toLowerCase()} khác`}
-                  onChange={(ev) => {
-                    if (i < 0) setDraft((x) => ({ ...x, extras: [...x.extras, { group: g.key, name: ev.target.value, qty: 1 }] }));
-                    else setExtra(i, { name: ev.target.value });
-                  }}
-                />
-                <Stepper
-                  value={e?.qty || 0}
-                  label={e?.name || `${meta.short} khác`}
-                  onChange={(v) => {
-                    if (i < 0) setDraft((x) => ({ ...x, extras: [...x.extras, { group: g.key, name: '', qty: v }] }));
-                    else if (v === 0 && !e?.name) removeExtra(i);
-                    else setExtra(i, { qty: v });
-                  }}
-                />
-              </div>
-            ))}
-            </>
+                {/* khoá theo vị trí trong nhóm: dòng trống biến thành dòng thật vẫn giữ con trỏ đang gõ */}
+                {[...extras, ...(showBlankExtra ? [{ e: null, i: -1 }] : [])].map(({ e, i }, pos) => {
+                  const id = `extra:${i}`;
+                  const v = shownOf(id);
+                  return (
+                    <div className="sales-extra" key={`${g.key}-${pos}`}>
+                      <input
+                        type="text"
+                        value={e?.name || ''}
+                        placeholder={`${meta.short} khác…`}
+                        aria-label={`Tên ${meta.short.toLowerCase()} khác`}
+                        onFocus={() => setActive(null)}
+                        onChange={(ev) => {
+                          if (i < 0) setDraft((x) => ({ ...x, extras: [...x.extras, { group: g.key, name: ev.target.value, qty: 1 }] }));
+                          else setExtra(i, { name: ev.target.value });
+                        }}
+                      />
+                      {e ? (
+                        <>
+                          <span className={`sales-val tnum${v.empty ? ' ph' : ''}${cur === id ? ' on' : ''}`} role="button" tabIndex={0} data-field={id} onClick={() => activate(id)}>
+                            {v.text}
+                          </span>
+                          <button type="button" className="sales-del" aria-label="Xoá mục này" onClick={() => removeExtra(i)}>
+                            <Icon name="xmark" size={14} stroke={2.4} />
+                          </button>
+                        </>
+                      ) : (
+                        <span className="sales-val tnum ph">0</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </>
             )}
           </section>
         );
       })}
 
-      <section className="sales-card">
+      <section className="sales-card" onFocusCapture={() => setActive(null)}>
         <div className="sales-card-head">
           <span className="cell-icon bg-gray sales-gi">
             <Icon name="pencil" size={17} stroke={2} />
@@ -399,6 +477,14 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
         <pre className="sales-preview">{text}</pre>
       </section>
 
+      {curField && (
+        <div className="sales-pad-dock">
+          <div className="cash-pad-cap t-foot c2">
+            <span className="semibold c1">{curField.label}</span>
+          </div>
+          <NumPad sep={curField.sep} last={order.indexOf(curField.id) === order.length - 1} onKey={press} />
+        </div>
+      )}
       {/* Chừa chỗ để ô cuối không bị thanh tổng che */}
       <div className="sales-bar-space" aria-hidden="true" />
       {portal(
