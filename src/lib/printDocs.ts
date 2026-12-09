@@ -226,6 +226,10 @@ const INSTALLMENT_CSS = `
 .one.r { transform-origin: right center; }
 .one.l { transform-origin: left center; }
 .iprodlbl { font-size: 3.6mm; margin-top: 1.2mm; }
+.ipct { display: block; font-family: 'Slip Label', Arial, sans-serif; font-size: 3.2mm; font-weight: 700; text-align: right; }
+.iname { padding: .6mm 0; font-size: 3.6mm; }
+.iname .ilbl { width: auto; padding-bottom: .4mm; }
+.inamev { font-size: 3.6mm; white-space: nowrap; }
 .iprodval { font-size: 4.2mm; padding: .4mm 0 .8mm; }
 .inote { font-size: 3.2mm; font-style: italic; margin-top: 1.4mm; }
 .ifoot { text-align: center; font-size: 2.8mm; margin-top: 2mm; }
@@ -263,21 +267,21 @@ export function installmentDocHtml(f: InstallmentForm, m: DocMeta, fontCss = '')
 <div class="iprodval">${product ? oneLine(product, 66, 4.2, 2.6, 'l') : '<span class="dots"></span>'}</div>
 ${irow('GIÁ LÀM HỒ SƠ:', r ? money(r.price) : '<span class="dots"></span>')}
 ${irow('LÃI SUẤT:', rateText)}
-${irow('TRẢ TRƯỚC:', r ? money(r.down) : '<span class="dots"></span>')}
+${irow('TRẢ TRƯỚC:', r ? `${fmt(r.down)} đ${r.downPct !== null ? `<span class="ipct">(${r.downPct.toLocaleString('vi-VN')}%)</span>` : ''}` : '<span class="dots"></span>')}
 ${irow('MỖI THÁNG:', r ? money(r.monthly) : '<span class="dots"></span>')}
 ${irow('SỐ THÁNG:', r ? `${r.months} tháng` : '<span class="dots"></span>')}
 ${irow('TỔNG TIỀN:', r ? money(r.total) : '<span class="dots"></span>')}
 ${irow('CHÊNH LỆCH:', r ? money(r.diff) : '<span class="dots"></span>')}
+${r ? `<div class="ifee">${r.downPct !== null ? `Trả trước ${r.downPct.toLocaleString('vi-VN')}% giá làm hồ sơ. ` : ''}Mỗi tháng đã gồm phí thu hộ ${fmt(r.fee)} đ.</div>` : ''}
+${f.vip ? `<div class="ifull">SỐ TIỀN TRẢ TRƯỚC ĐÃ BAO GỒM GÓI ${esc(f.vip)} TRỊ GIÁ ${digits(f.vipValue) ? `<b>${fmt(digits(f.vipValue))} đ</b>` : '<span class="dotw"></span>'}.</div>` : ''}
 <div class="rule"></div>
 <div class="istaff">
   <b>NHÂN VIÊN TƯ VẤN:</b>
-  ${irow('Tên:', fitVal(f.staff.trim()), 'plain')}
+  <div class="iname"><div class="ilbl">Tên:</div><div class="inamev">${f.staff.trim() ? oneLine(f.staff.trim(), 66, 3.6, 2.4, 'l') : '<span class="dots"></span>'}</div></div>
   ${irow('Thời gian tư vấn:', fitVal(when(m.at)), 'plain')}
   ${irow('Điện thoại/Zalo:', fitVal(f.staffPhone.trim()), 'plain')}
 </div>
 <div class="inote">Giá sản phẩm áp dụng mua trong hôm nay. Giá sẽ đổi theo ngày.</div>
-${r ? `<div class="ifee">${r.downPct !== null ? `Trả trước ${r.downPct.toLocaleString('vi-VN')}% giá làm hồ sơ. ` : ''}Mỗi tháng đã gồm phí thu hộ ${fmt(r.fee)} đ.</div>` : ''}
-${f.vip ? `<div class="ifull">SỐ TIỀN TRẢ TRƯỚC ĐÃ BAO GỒM GÓI ${esc(f.vip)} TRỊ GIÁ ${digits(f.vipValue) ? `<b>${fmt(digits(f.vipValue))} đ</b>` : '<span class="dotw"></span>'}.</div>` : ''}
 <div class="ifoot">In lúc ${when(m.printedAt || Date.now())}</div>`;
   return shell('Phiếu tính trả chậm', body, INSTALLMENT_CSS, fontCss);
 }
