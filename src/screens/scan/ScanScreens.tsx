@@ -446,23 +446,30 @@ export function ScanListScreen({ id }: { id: string }) {
           <Group cards>
             {list.items.map((it) => (
               <SwipeRow key={it.id} actions={[{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => removeItem(it) }]}>
-                <Cell
-                  title={<span className="scan-code">{it.code}</span>}
-                  sub={`Lúc ${vnTime(it.at)}`}
-                  sepInset={16}
-                  onClick={() => ui.sheet((close) => <ItemSheet listId={id} item={it} close={close} />)}
-                  trailing={
-                    list.qtyMode ? (
-                      <span onClick={(e) => e.stopPropagation()}>
-                        <QtyStepper value={it.qty} onChange={(n) => setQty(it.id, n)} label={`Số lượng ${it.code}`} />
-                      </span>
-                    ) : (
-                      <Pill sm color="blue">
-                        × {it.qty}
-                      </Pill>
-                    )
-                  }
-                />
+                <div className="scan-item">
+                  <div className="grow scan-item-cell">
+                    <Cell
+                      title={<span className="scan-code">{it.code}</span>}
+                      sub={`Lúc ${vnTime(it.at)}`}
+                      sepInset={16}
+                      onClick={() => ui.sheet((close) => <ItemSheet listId={id} item={it} close={close} />)}
+                      trailing={
+                        list.qtyMode ? (
+                          <span onClick={(e) => e.stopPropagation()}>
+                            <QtyStepper value={it.qty} onChange={(n) => setQty(it.id, n)} label={`Số lượng ${it.code}`} />
+                          </span>
+                        ) : (
+                          <Pill sm color="blue">
+                            × {it.qty}
+                          </Pill>
+                        )
+                      }
+                    />
+                  </div>
+                  <button className="scan-del" aria-label={`Xoá mã ${it.code}`} onClick={() => removeItem(it)}>
+                    <Icon name="trash" size={17} stroke={2} />
+                  </button>
+                </div>
               </SwipeRow>
             ))}
           </Group>
