@@ -98,6 +98,7 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
   });
   const [id, setId] = useState(() => report?.id || api().newId());
   const [busy, setBusy] = useState(false);
+  const [openGroups, setOpenGroups] = useState<Partial<Record<SalesGroupKey, boolean>>>({});
   const revRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -306,19 +307,33 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
         const extras = extrasOf(g.key);
         const showBlankExtra = EXTRA_DEFAULT.includes(g.key) && extras.length === 0;
         const n = sum.groupQty[g.key] || 0;
+        // Mặc định: chỉ mở Sản phẩm chính; nhóm khác mở khi đã có số liệu. Người dùng chạm tiêu đề để đổi.
+        const isOpen = openGroups[g.key] ?? (g.key === 'main' || n > 0);
         return (
           <section className="sales-card" key={g.key} aria-label={g.name}>
-            <div className="sales-card-head">
-              <span className={`cell-icon bg-${meta.color} sales-gi`}>
-                <Icon name={meta.icon as IconName} size={18} stroke={2} />
-              </span>
-              <span className="sales-card-title">{g.name}</span>
-              {n > 0 && <span className="pill blue sm tnum">{n}</span>}
-              <button type="button" className="sales-add" onClick={() => addExtra(g.key)}>
+            <div className={`sales-card-head${isOpen ? '' : ' closed'}`}>
+              <button type="button" className="sales-card-toggle" aria-expanded={isOpen} onClick={() => setOpenGroups((x) => ({ ...x, [g.key]: !isOpen }))}>
+                <span className={`cell-icon bg-${meta.color} sales-gi`}>
+                  <Icon name={meta.icon as IconName} size={18} stroke={2} />
+                </span>
+                <span className="sales-card-title">{g.name}</span>
+                {n > 0 && <span className="pill blue sm tnum">{n}</span>}
+                <Icon name="chevronDown" size={16} stroke={2.4} className="sales-chev" />
+              </button>
+              <button
+                type="button"
+                className="sales-add"
+                onClick={() => {
+                  setOpenGroups((x) => ({ ...x, [g.key]: true }));
+                  addExtra(g.key);
+                }}
+              >
                 <Icon name="plus" size={15} stroke={2.4} />
                 Thêm mục
               </button>
             </div>
+            {isOpen && (
+            <>
             <div className="sales-grid">
               {items.map((x) => (
                 <div className={`sales-item${x.money ? ' money' : ''}${(x.money ? draft.amounts[x.key] : draft.items[x.key]) ? ' has' : ''}`} key={x.key}>
@@ -355,6 +370,8 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
                 />
               </div>
             ))}
+            </>
+            )}
           </section>
         );
       })}
