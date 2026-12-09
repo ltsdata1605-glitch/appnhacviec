@@ -49,6 +49,7 @@ import { ReportDetailScreen } from './ReportDetail';
 import { PersonReportsScreen, PersonYearScreen, MonthCalendar } from './PersonReports';
 import { AreasScreen } from '../people/Areas';
 import type { Leave, Report, ReportKind } from '../../lib/types';
+import { contactItems, runContact } from '../profile/contactActions';
 
 export function ReportsScreen({ kind = '8nttt' }: { kind?: ReportKind }) {
   const s = useSession();
@@ -353,10 +354,12 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
         [
           { label: 'Xem báo cáo', value: 'open', icon: 'photo' },
           { label: targets.length > 1 ? `Nhắc nhóm phụ trách (${targets.length} người) chụp lại` : `Nhắc ${d.nameOf(x.report.uid)} chụp lại`, value: 'nudge', icon: 'bell' },
+          ...contactItems(targets, d.byUid),
         ],
         `${x.area.name} · Không đạt`,
       );
       if (v === 'open') nav.push(<ReportDetailScreen id={x.report.id} />);
+      if (runContact(v, d.byUid)) return;
       if (v === 'nudge') {
         await notify(targets, store.code, actor, { title: `Báo cáo ${meta.name} chưa đạt`, body: `Khu vực ${x.area.name} cần chụp lại: ${failReason(x.report)}`, link: meta.link, level: 'high' });
         ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
@@ -376,7 +379,8 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
       return;
     }
     const label = x.responsibles.length > 1 ? `Nhắc nhóm phụ trách (${x.responsibles.length} người)` : `Nhắc ${d.nameOf(x.responsibles[0])}`;
-    const v = await ui.actions([{ label, value: 'nudge', icon: 'bell' }], `${x.area.name} · ${STATUS_META[x.status].label}`);
+    const v = await ui.actions([{ label, value: 'nudge', icon: 'bell' }, ...contactItems(x.responsibles, d.byUid)], `${x.area.name} · ${STATUS_META[x.status].label}`);
+    if (runContact(v, d.byUid)) return;
     if (v === 'nudge') {
       await notify(x.responsibles, store.code, actor, { title: `Nhắc báo cáo ${meta.name}`, body: `Khu vực ${x.area.name} chưa có báo cáo ${meta.name} hôm nay. Hạn ${deadline}.`, link: meta.link, level: 'high' });
       ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });

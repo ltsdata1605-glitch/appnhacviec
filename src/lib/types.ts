@@ -29,6 +29,8 @@ export interface UserProfile {
   storeCode: string;
   department?: string;
   position?: string; // Chức danh hiển thị (tuỳ chọn)
+  phone?: string; // Số điện thoại / Zalo (tự sửa)
+  birthDate?: string; // Ngày sinh YYYY-MM-DD (tự sửa)
   permissions?: Permissions;
   // Đăng ký quản lý cho kho chưa tồn tại
   storeName?: string;

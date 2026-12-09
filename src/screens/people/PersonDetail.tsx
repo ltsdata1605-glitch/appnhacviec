@@ -15,6 +15,8 @@ import { PersonTasksScreen } from '../tasks/Workload';
 import { PersonReportsScreen } from '../reports/PersonReports';
 import { LeaveSheet } from './Leaves';
 import type { Permissions, ReportKind, Role } from '../../lib/types';
+import { Icon } from '../../ui/Icon';
+import { birthText, cleanPhone, telLink, validBirth, validPhone, zaloLink } from '../../lib/contact';
 
 export function PersonDetailScreen({ uid }: { uid: string }) {
   const s = useSession();
@@ -120,6 +122,26 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
         {u.status !== 'active' && <div className="pill red mt8">{u.status === 'disabled' ? 'Đã vô hiệu hoá' : u.status === 'pending' ? 'Chờ duyệt' : 'Bị từ chối'}</div>}
         {u.status === 'active' && isOffToday && <div className="pill gray mt8">Off Phép hôm nay</div>}
       </div>
+
+      {/* Liên hệ nhanh: gọi hoặc nhắn Zalo; ngày sinh chỉ quản lý thấy */}
+      {validPhone(u.phone || '') && (
+        <div className="center" style={{ padding: '12px 20px 0' }}>
+          <div className="t-sub c2">
+            {cleanPhone(u.phone!)}
+            {s.isManager && validBirth(u.birthDate || '') ? ` · Sinh ${birthText(u.birthDate)}` : ''}
+          </div>
+          <div className="row gap8 mt8" style={{ justifyContent: 'center' }}>
+            <a className="btn tinted sm" href={telLink(u.phone!)}>
+              <Icon name="phone" size={16} stroke={2} />
+              Gọi
+            </a>
+            <a className="btn tinted sm" href={zaloLink(u.phone!)} target="_blank" rel="noopener">
+              <Icon name="message" size={16} stroke={2} />
+              Nhắn Zalo
+            </a>
+          </div>
+        </div>
+      )}
 
       {/* Việc chờ duyệt của người này (mở từ thông báo là xử lý được ngay) */}
       {canDecideReg && (

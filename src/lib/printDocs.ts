@@ -208,7 +208,6 @@ ${footer(m)}`;
 const INSTALLMENT_CSS = `
 .ilbl { flex: none; width: 33mm; }
 .ival { flex: 1; min-width: 0; text-align: right; overflow-wrap: anywhere; }
-.ival.prod { text-align: left; white-space: normal; font-family: inherit; font-weight: 700; font-size: 4.2mm; }
 .ival.num { white-space: nowrap; }
 .dots { display: inline-block; width: 36mm; border-bottom: .35mm dotted #000; height: 1px; vertical-align: baseline; }
 .ival .dots { width: 100%; }
@@ -222,13 +221,30 @@ const INSTALLMENT_CSS = `
 .istaff { margin-top: 2mm; }
 .istaff > b { display: block; font-size: 3.6mm; border-bottom: .35mm solid #000; padding-bottom: .4mm; margin-bottom: .6mm; }
 .istaff .iline { font-size: 3.6mm; padding: .6mm 0; }
-.ival.txt { font-family: inherit; font-weight: 700; white-space: normal; }
-.ival.nw { white-space: nowrap; font-size: 3.2mm; }
+.ival.plain { font-family: inherit; font-weight: 700; }
+.one { display: inline-block; white-space: nowrap; font-family: inherit; font-weight: 700; }
+.one.r { transform-origin: right center; }
+.one.l { transform-origin: left center; }
+.iprodlbl { font-size: 3.6mm; margin-top: 1.2mm; }
+.iprodval { font-size: 4.2mm; padding: .4mm 0 .8mm; }
 .inote { font-size: 3.2mm; font-style: italic; margin-top: 1.4mm; }
 .ifoot { text-align: center; font-size: 2.8mm; margin-top: 2mm; }
 `;
 
-const dotsOr = (v: string) => (v ? esc(v) : '<span class="dots"></span>');
+
+/**
+ * Một dòng chữ vừa ô rộng `wMm`: chọn cỡ chữ theo độ dài; chuỗi quá dài so với cỡ nhỏ nhất thì ép hẹp chữ.
+ * Không bao giờ xuống dòng (phiếu khổ nhỏ, xuống dòng là vỡ bố cục).
+ */
+function oneLine(text: string, wMm: number, max: number, min: number, side: 'l' | 'r'): string {
+  const n = Math.max(1, [...text].length);
+  const ideal = wMm / (n * 0.56);
+  const size = Math.round(Math.max(min, Math.min(max, ideal)) * 100) / 100;
+  const sx = ideal < min ? Math.max(0.6, ideal / min) : 1;
+  return `<span class="one ${side}" style="font-size:${size}mm${sx < 1 ? `;transform:scaleX(${Math.round(sx * 1000) / 1000})` : ''}">${esc(text)}</span>`;
+}
+/** Ô giá trị bên phải nhãn (rộng 33mm); trống thì in dòng chấm */
+const fitVal = (text: string) => (text ? oneLine(text, 33, 3.6, 2.4, 'r') : '<span class="dots"></span>');
 
 /** Số tiền dạng "1.234.567 đ"; chưa có thì in dòng chấm */
 const money = (n: number | null) => (n === null ? '<span class="dots"></span>' : `${fmt(n)} đ`);
@@ -243,7 +259,8 @@ export function installmentDocHtml(f: InstallmentForm, m: DocMeta, fontCss = '')
   const product = f.product.trim();
   const rateText = f.rate.trim() ? `${decimal(f.rate).toLocaleString('vi-VN')}%/tháng` : '<span class="dots"></span>';
   const body = `${header('PHIẾU TÍNH TRẢ CHẬM', m)}
-${irow('SẢN PHẨM:', dotsOr(product), 'prod')}
+<div class="iprodlbl"><b>SẢN PHẨM:</b></div>
+<div class="iprodval">${product ? oneLine(product, 66, 4.2, 2.6, 'l') : '<span class="dots"></span>'}</div>
 ${irow('GIÁ LÀM HỒ SƠ:', r ? money(r.price) : '<span class="dots"></span>')}
 ${irow('LÃI SUẤT:', rateText)}
 ${irow('TRẢ TRƯỚC:', r ? money(r.down) : '<span class="dots"></span>')}
@@ -254,9 +271,9 @@ ${irow('CHÊNH LỆCH:', r ? money(r.diff) : '<span class="dots"></span>')}
 <div class="rule"></div>
 <div class="istaff">
   <b>NHÂN VIÊN TƯ VẤN:</b>
-  ${irow('Tên:', dotsOr(f.staff.trim()), 'txt')}
-  ${irow('Thời gian tư vấn:', when(m.at), 'nw')}
-  ${irow('Điện thoại/Zalo:', dotsOr(f.staffPhone.trim()))}
+  ${irow('Tên:', fitVal(f.staff.trim()), 'plain')}
+  ${irow('Thời gian tư vấn:', fitVal(when(m.at)), 'plain')}
+  ${irow('Điện thoại/Zalo:', fitVal(f.staffPhone.trim()), 'plain')}
 </div>
 <div class="inote">Giá sản phẩm áp dụng mua trong hôm nay. Giá sẽ đổi theo ngày.</div>
 ${r ? `<div class="ifee">${r.downPct !== null ? `Trả trước ${r.downPct.toLocaleString('vi-VN')}% giá làm hồ sơ. ` : ''}Mỗi tháng đã gồm phí thu hộ ${fmt(r.fee)} đ.</div>` : ''}

@@ -2,6 +2,7 @@
 import { isPending } from './schedule';
 import { api, F, type BatchOp } from './backend';
 import { now, vnDate, vnTime } from './time';
+import { cleanPhone } from './contact';
 import { capitalizeCode, collapse, storeCodeOf, titleCase } from './text';
 import { defaultStore, ROLE_LABEL } from './constants';
 import { groupOf } from './tasks';
@@ -191,10 +192,12 @@ export async function rejectUser(u: UserProfile, by: Actor, reason: string) {
 }
 
 /** Người dùng tự sửa họ tên, ảnh đại diện của mình */
-export async function updateMyProfile(uid: string, patch: { fullName?: string; photoURL?: string }) {
+export async function updateMyProfile(uid: string, patch: { fullName?: string; photoURL?: string; phone?: string; birthDate?: string }) {
   const p: Record<string, unknown> = { updatedAt: now() };
   if (patch.fullName !== undefined) p.fullName = titleCase(collapse(patch.fullName)).slice(0, 80);
   if (patch.photoURL !== undefined) p.photoURL = patch.photoURL;
+  if (patch.phone !== undefined) p.phone = cleanPhone(patch.phone);
+  if (patch.birthDate !== undefined) p.birthDate = patch.birthDate;
   await api().update('users', uid, p);
 }
 

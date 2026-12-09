@@ -21,3 +21,4 @@ export { normText, parseVnNumber, blankMatches, gradeQuiz, gradeQuestion, splitI
 export { buildXlsx, readXlsx, readTableFile, parseDelimited, cellNumber, crc32, zipStore } from '../src/lib/xlsx';
 export { quizWorkbook, rowsToItems, itemToRow, QUIZ_SAMPLE_ROWS, QUIZ_FILE_HEADER, looksTabular } from '../src/lib/quizFile';
 export { rollForward, sendAtProblem, defaultSendAt } from '../src/lib/schedule';
+export * from '../src/lib/contact';

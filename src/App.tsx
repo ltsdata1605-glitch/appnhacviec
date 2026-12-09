@@ -36,6 +36,7 @@ import { QuizHomeScreen, quizScreenFor } from './screens/quiz/QuizHome';
 import { quizzesToDo } from './lib/quiz';
 import { isPending } from './lib/schedule';
 import { CelebrationLayer } from './ui/Celebration';
+import { ProfileNudge } from './screens/profile/ProfileNudge';
 
 type TabKey = 'home' | 'tasks' | 'sales' | 'library' | 'people';
 
@@ -246,6 +247,7 @@ function Main() {
     <LinkCtx.Provider value={openLink}>
       <NotificationCenter />
       <CelebrationLayer />
+      <ProfileNudge />
       <PushRequired />
       <div className={`app${entering ? ' entering' : ''}`}>
         <div className="app-frame">

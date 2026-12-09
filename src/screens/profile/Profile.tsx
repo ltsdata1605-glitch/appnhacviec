@@ -10,6 +10,9 @@ import { APP_NAME } from '../../lib/constants';
 import { CHAIN_LABEL } from '../../lib/criteria';
 import { InstallGuide, isIOS, isStandalone, roleLine, useActor } from '../shared';
 import { LeaveSheet } from '../people/Leaves';
+import { birthText, cleanPhone, validBirth, validPhone } from '../../lib/contact';
+import { ContactForm } from './ContactForm';
+import { contactItems, runContact } from './contactActions';
 
 export function ProfileSheet({ close, onScan }: { close: () => void; onScan: () => void }) {
   const s = useSession();
@@ -106,6 +109,15 @@ export function ProfileSheet({ close, onScan }: { close: () => void; onScan: () 
     }
   };
 
+  // Số điện thoại, ngày sinh: tự sửa; người khác thì chạm để gọi / nhắn Zalo
+  const editContact = () => p && ui.sheet((c) => <ContactForm profile={p} close={c} />);
+  const contactOther = async () => {
+    if (!p) return;
+    const v = await ui.actions(contactItems([p.uid], d.byUid), p.fullName);
+    runContact(v, d.byUid);
+  };
+  const showBirth = !!p && validBirth(p.birthDate || '') && (canEditSelf || s.isManager);
+
   return (
     <>
       <SheetHead title="Tài khoản" onCancel={close} />
@@ -133,6 +145,29 @@ export function ProfileSheet({ close, onScan }: { close: () => void; onScan: () 
           <div className="t-sub c2">{p ? roleLine(p) : 'Admin'}</div>
           <div className="t-foot c3">{s.auth?.email}</div>
         </div>
+
+        <Section>
+          <Group>
+            <Cell
+              icon="phone"
+              iconColor="green"
+              title="Điện thoại / Zalo"
+              sub={p?.phone && validPhone(p.phone) ? cleanPhone(p.phone) : 'Chưa có, bấm để cập nhật'}
+              chevron={canEditSelf || !!p?.phone}
+              onClick={canEditSelf ? editContact : p?.phone ? contactOther : undefined}
+            />
+            {(canEditSelf || showBirth) && (
+              <Cell
+                icon="calendar"
+                iconColor="orange"
+                title="Ngày sinh"
+                sub={showBirth ? birthText(p!.birthDate) : 'Chưa có'}
+                chevron={canEditSelf}
+                onClick={canEditSelf ? editContact : undefined}
+              />
+            )}
+          </Group>
+        </Section>
 
         {viewingOther && (
           <Section>
