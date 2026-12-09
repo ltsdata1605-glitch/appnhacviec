@@ -13,6 +13,7 @@ import { useActor } from '../shared';
 import { EMPTY_SLIP, slipHtml, slipIsBlank, type AccountSlip } from '../../lib/slip';
 import { sendSlip } from '../../lib/printing';
 import { EMPTY_INSTALLMENT, calcInstallment, installmentProblem, type InstallmentForm } from '../../lib/installment';
+import { cleanPhone } from '../../lib/contact';
 import { contactDocHtml, installmentDocHtml, type ContactCard } from '../../lib/printDocs';
 import { PrintersScreen } from './Printers';
 import { HtmlPreview, PrintProgress, PrinterRow, openPrintDoc, usePrintTarget } from './target';
@@ -36,7 +37,9 @@ export function AccountSlipScreen() {
   const [zaloLinked, setZaloLinked] = useState(true);
   const [kind, setKind] = useState<'account' | 'installment' | 'contact'>('account');
   // Tên nhân viên tư vấn lấy theo người đang đăng nhập (sửa được)
-  const [inst, setInst] = useState<InstallmentForm>(() => ({ ...EMPTY_INSTALLMENT, staff: actor.name }));
+  // Điện thoại/Zalo mặc định là số đã đăng ký của người đang đăng nhập
+  const ownPhone = s.profile?.phone ? cleanPhone(s.profile.phone) : '';
+  const [inst, setInst] = useState<InstallmentForm>(() => ({ ...EMPTY_INSTALLMENT, staff: actor.name, staffPhone: ownPhone }));
   // Thông tin liên hệ: tên và SĐT của người đang đăng nhập (sửa được trước khi in)
   const emptyCard = (): ContactCard => ({ staff: actor.name, phone: s.profile?.phone || '' });
   const [card, setCard] = useState<ContactCard>(emptyCard);
@@ -150,7 +153,7 @@ export function AccountSlipScreen() {
       {kind === 'contact' ? (
         <ContactFields value={card} onChange={setCard} />
       ) : kind === 'installment' ? (
-        <InstallmentFields value={inst} onChange={setInst} storeName={s.store?.name || ''} storeCode={s.storeCode || ''} />
+        <InstallmentFields value={inst} onChange={setInst} storeName={s.store?.name || ''} storeCode={s.storeCode || ''} ownUid={s.profile?.uid || ''} ownPhone={ownPhone} />
       ) : !t.loading && !printer ? (
         <Empty
           icon="printer"

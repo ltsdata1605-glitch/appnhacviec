@@ -1,8 +1,12 @@
 // Phiếu tính trả chậm (trả góp): nhập sản phẩm, giá làm hồ sơ, trả trước, lãi suất, số tháng, phí thu hộ.
 // Mỗi tháng, tổng tiền, chênh lệch tự tính. Bản xem trước dùng đúng trang sẽ in.
+import { useState } from 'react';
 import { Cell, Group, Section, Segmented, Switch } from '../../ui/controls';
+import { useUI } from '../../ui/Overlay';
 import { calcInstallment, digits, downAmount, installmentProblem, INSTALLMENT_MAX_MONTHS, VIP_PACKAGES, type InstallmentForm } from '../../lib/installment';
 import { installmentDocHtml } from '../../lib/printDocs';
+import { cleanPhone, validPhone } from '../../lib/contact';
+import { saveErrorText, updateMyProfile } from '../../lib/actions';
 import { fmt } from '../../lib/money';
 import { HtmlPreview } from './target';
 import { vnTime } from '../../lib/time';
@@ -10,13 +14,49 @@ import { vnTime } from '../../lib/time';
 /** Số đã nhập hiện có dấu chấm nghìn: 12000 → 12.000 */
 const shown = (v: string) => (digits(v) ? fmt(digits(v)) : '');
 
-export function InstallmentFields({ value, onChange, storeName, storeCode }: { value: InstallmentForm; onChange: (v: InstallmentForm) => void; storeName: string; storeCode: string }) {
+export function InstallmentFields({
+  value,
+  onChange,
+  storeName,
+  storeCode,
+  ownUid,
+  ownPhone,
+}: {
+  value: InstallmentForm;
+  onChange: (v: InstallmentForm) => void;
+  storeName: string;
+  storeCode: string;
+  /** Người đang đăng nhập và số đã đăng ký của họ: mặc định in số này */
+  ownUid: string;
+  ownPhone: string;
+}) {
+  const ui = useUI();
   const set = (k: keyof InstallmentForm) => (v: string) => onChange({ ...value, [k]: v });
   const setNum = (k: keyof InstallmentForm, max = 12) => (e: { target: { value: string } }) => set(k)(e.target.value.replace(/\D/g, '').slice(0, max));
+  // Số khác với số đã đăng ký: mở ô nhập; bấm lại để về số đăng ký
+  const [custom, setCustom] = useState(() => !!value.staffPhone && value.staffPhone !== ownPhone);
   const r = calcInstallment(value);
   const problem = installmentProblem(value);
   const down = downAmount(value.down, digits(value.price));
   const html = installmentDocHtml(value, { storeName, storeCode, staffName: '', at: Date.now() });
+
+  const toggleCustom = () => {
+    if (custom) {
+      setCustom(false);
+      onChange({ ...value, staffPhone: ownPhone });
+    } else setCustom(true);
+  };
+  // Số khác được nhập thì lưu lại vào hồ sơ để các lần sau tự điền
+  const saveCustomPhone = async () => {
+    const p = cleanPhone(value.staffPhone);
+    if (!custom || !validPhone(p) || p === ownPhone || !ownUid) return;
+    try {
+      await updateMyProfile(ownUid, { phone: p });
+      ui.toast({ text: 'Đã lưu số điện thoại', icon: 'check', color: 'green' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa lưu được số', message: saveErrorText(e) });
+    }
+  };
 
   return (
     <>
@@ -104,7 +144,25 @@ export function InstallmentFields({ value, onChange, storeName, storeCode }: { v
           </div>
           <div className="field">
             <label htmlFor="inst-staff-phone">Điện thoại/Zalo</label>
-            <input id="inst-staff-phone" className="slip-input" value={value.staffPhone} onChange={(e) => set('staffPhone')(e.target.value.slice(0, 20))} placeholder="SĐT khách" inputMode="tel" autoComplete="off" />
+            {custom ? (
+              <input
+                id="inst-staff-phone"
+                className="slip-input"
+                value={value.staffPhone}
+                onChange={(e) => set('staffPhone')(cleanPhone(e.target.value))}
+                onBlur={saveCustomPhone}
+                placeholder="Nhập số khác"
+                inputMode="tel"
+                autoComplete="off"
+              />
+            ) : (
+              <div className="slip-input" style={{ color: value.staffPhone ? undefined : 'var(--muted, #888)' }}>
+                {value.staffPhone || 'Chưa có số trên hồ sơ'}
+              </div>
+            )}
+            <button type="button" className="btn tinted sm" style={{ marginTop: 6 }} onClick={toggleCustom}>
+              {custom ? 'Số điện thoại nhân viên' : 'SĐT khác'}
+            </button>
           </div>
           <Cell title="Thời gian tư vấn" trailing={<span>{vnTime(Date.now())}</span>} sub="Tự ghi theo giờ in phiếu" />
         </Group>

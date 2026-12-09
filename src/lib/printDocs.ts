@@ -82,8 +82,8 @@ ${body}
 </div></body></html>`;
 }
 
-function header(title: string, m: DocMeta): string {
-  return `<div class="hd"><div class="store">${esc(m.storeName || `Siêu thị ${m.storeCode}`)}</div><div class="sub">Mã kho ${esc(m.storeCode)}</div></div>
+function header(title: string, m: DocMeta, showCode = true): string {
+  return `<div class="hd"><div class="store">${esc(m.storeName || `Siêu thị ${m.storeCode}`)}</div>${showCode ? `<div class="sub">Mã kho ${esc(m.storeCode)}</div>` : ''}</div>
 <div class="title">${esc(title)}</div>`;
 }
 
@@ -229,7 +229,8 @@ const INSTALLMENT_CSS = `
 .one.l { transform-origin: left center; }
 .one.c { transform-origin: center; }
 .iprodlbl { font-size: 3.6mm; margin-top: 1.2mm; }
-.ipct { display: block; font-family: 'Slip Label', Arial, sans-serif; font-size: 3.2mm; font-weight: 700; text-align: right; }
+.ival.tp { font-size: 3.2mm; }
+.ipct { display: inline-block; margin-left: 1mm; font-family: 'Slip Label', Arial, sans-serif; font-size: 3.2mm; font-weight: 700; white-space: nowrap; }
 .iname { padding: .6mm 0; font-size: 3.6mm; }
 .iname .ilbl { width: auto; margin-right: 2mm; }
 .inamev { flex: 1; min-width: 0; font-size: 3.6mm; white-space: nowrap; }
@@ -266,18 +267,20 @@ export function installmentDocHtml(f: InstallmentForm, m: DocMeta, fontCss = '')
   const r = calcInstallment(f);
   const product = f.product.trim();
   const rateText = f.rate.trim() ? `${decimal(f.rate).toLocaleString('vi-VN')}%/tháng` : '<span class="dots"></span>';
-  const body = `${header('PHIẾU TÍNH TRẢ CHẬM', m)}
+  // Trả trước theo %: in "30%" ngay sau số tiền, cùng một dòng
+  const downVal = r ? `${fmt(r.down)} đ${r.downPct !== null ? `<span class="ipct">${r.downPct.toLocaleString('vi-VN')}%</span>` : ''}` : '<span class="dots"></span>';
+  const body = `${header('PHIẾU TÍNH TRẢ CHẬM', m, false)}
 <div class="iprodlbl"><b>SẢN PHẨM:</b></div>
 <div class="iprodval">${product ? oneLine(product, 66, 4.2, 2.6, 'l') : '<span class="dots"></span>'}</div>
 ${irow('GIÁ LÀM HỒ SƠ:', r ? money(r.price) : '<span class="dots"></span>')}
 ${irow('LÃI SUẤT:', rateText)}
-${irow('TRẢ TRƯỚC:', r ? `${fmt(r.down)} đ${r.downPct !== null ? `<span class="ipct">${r.downPct.toLocaleString('vi-VN')}%</span>` : ''}` : '<span class="dots"></span>')}
+${irow('TRẢ TRƯỚC:', downVal, r && r.downPct !== null ? 'num tp' : '')}
 ${irow('MỖI THÁNG:', r ? money(r.monthly) : '<span class="dots"></span>')}
 ${irow('SỐ THÁNG:', r ? `${r.months} tháng` : '<span class="dots"></span>')}
 ${irow('TỔNG TIỀN:', r ? money(r.total) : '<span class="dots"></span>')}
 ${irow('CHÊNH LỆCH:', r ? money(r.diff) : '<span class="dots"></span>')}
 ${r ? `<div class="ifee">${r.downPct !== null ? `Trả trước ${r.downPct.toLocaleString('vi-VN')}% giá làm hồ sơ. ` : ''}Mỗi tháng đã gồm phí thu hộ ${fmt(r.fee)} đ.</div>` : ''}
-${f.vip ? `<div class="ifull">SỐ TIỀN TRẢ TRƯỚC ĐÃ BAO GỒM GÓI ${esc(f.vip)} TRỊ GIÁ ${digits(f.vipValue) ? `<b>${fmt(digits(f.vipValue))} đ</b>` : '<span class="dotw"></span>'}.</div>` : ''}
+${f.vip ? `<div class="ifull">SỐ TIỀN TRẢ TRƯỚC ĐÃ BAO GỒM GÓI ${esc(f.vip.toUpperCase())} TRỊ GIÁ ${digits(f.vipValue) ? `<b>${fmt(digits(f.vipValue))} đ</b>` : '<span class="dotw"></span>'}.</div>` : ''}
 <div class="rule"></div>
 <div class="istaff">
   <b>NHÂN VIÊN TƯ VẤN:</b>
