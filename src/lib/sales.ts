@@ -1,9 +1,10 @@
 // Báo cáo khai thác: danh mục mặt hàng, tính doanh thu, soạn tin gửi Zalo, cộng dồn thống kê.
 import type { SalesAgg, SalesExtra, SalesFlags, SalesGroup, SalesGroupKey, SalesItem, SalesReport } from './types';
 
-/** Nhóm hiển thị. Gia dụng và VAS (nhóm cũ) không còn; VAS là một mặt hàng trong nhóm Ưu tiên. */
-export const GROUP_ORDER: SalesGroupKey[] = ['main', 'priority', 'accessory'];
-const LEGACY_GROUPS: SalesGroupKey[] = ['appliance', 'vas'];
+/** Nhóm hiển thị. Nhóm VAS cũ không còn; VAS là một mặt hàng trong nhóm Ưu tiên. */
+export const GROUP_ORDER: SalesGroupKey[] = ['main', 'priority', 'accessory', 'appliance'];
+/** Bản danh mục lưu từ phiên bản cũ có nhóm VAS: thay bằng mặc định mới */
+const LEGACY_GROUPS: SalesGroupKey[] = ['vas'];
 
 export const GROUP_META: Record<SalesGroupKey, { name: string; short: string; icon: string; color: string; emoji: string }> = {
   main: { name: 'Sản phẩm chính', short: 'SP chính', icon: 'box', color: 'blue', emoji: '📦' },
@@ -52,6 +53,22 @@ export const DEFAULT_CATALOG: SalesGroup[] = [
     key: 'accessory',
     name: 'Phụ kiện',
     items: [rev('loa', 'Loa'), rev('camera', 'Camera'), rev('the_nho', 'Thẻ nhớ'), rev('den_nlmt', 'Đèn NLMT'), rev('sac_du_phong', 'Sạc dự phòng'), rev('tai_nghe', 'Tai nghe')],
+  },
+  {
+    key: 'appliance',
+    name: 'Gia dụng',
+    items: [
+      it('may_loc_nuoc', 'Máy lọc nước'),
+      it('robot_hut_bui', 'Robot hút bụi'),
+      it('quat_dieu_hoa', 'Quạt điều hoà'),
+      it('quat_gio', 'Quạt gió'),
+      it('noi_com', 'Nồi cơm'),
+      it('noi_chien', 'Nồi chiên'),
+      it('may_loc_kk', 'Máy lọc KK'),
+      it('bep_dien', 'Bếp điện'),
+      it('bep_gas', 'Bếp gas'),
+      it('dcnb', 'DCNB'),
+    ],
   },
 ];
 
