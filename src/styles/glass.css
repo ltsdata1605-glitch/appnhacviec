@@ -3993,9 +3993,13 @@ html.vp-stuck:not(.kb-fit) .app {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
-.sales-line + .sales-line,
-.sales-line + .sales-extra {
-  margin-top: 6px;
+.sales-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.sales-line.money {
+  grid-column: 1 / -1;
 }
 .sales-line.has {
   background: color-mix(in srgb, var(--tint) 10%, var(--bg-2));
@@ -4052,7 +4056,7 @@ html.vp-stuck:not(.kb-fit) .app {
 }
 .sales-extra .sales-val {
   flex: none;
-  min-width: 64px;
+  min-width: 120px;
   height: 44px;
   display: flex;
   align-items: center;
@@ -4097,9 +4101,11 @@ html.vp-stuck:not(.kb-fit) .app {
 .sales-pad-dock .cash-pad-cap {
   padding: 0 6px 6px;
 }
-/* Bàn phím mở: ẩn tab bar và thanh báo cáo cho gọn, chừa chỗ cho danh sách cuộn tới ô đang nhập */
+/* Bàn phím mở (bàn phím iPhone hoặc bàn phím của app): ẩn tab bar và thanh chức năng cho gọn */
 .sales-pad-open .tabbar,
-.sales-pad-open .float-slot {
+.sales-pad-open .float-slot,
+.kb-open .tabbar,
+.kb-open .float-slot {
   display: none !important;
 }
 .sales.pad-on {

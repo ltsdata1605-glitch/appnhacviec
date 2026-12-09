@@ -411,7 +411,7 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
                     return (
                       <div
                         key={x.key}
-                        className={`sales-line${cur === id ? ' on' : ''}${(x.money ? draft.amounts[x.key] : draft.items[x.key]) ? ' has' : ''}`}
+                        className={`sales-line${x.money ? ' money' : ''}${cur === id ? ' on' : ''}${(x.money ? draft.amounts[x.key] : draft.items[x.key]) ? ' has' : ''}`}
                         role="button"
                         tabIndex={0}
                         data-field={id}
