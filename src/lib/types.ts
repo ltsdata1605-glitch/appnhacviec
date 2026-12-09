@@ -333,6 +333,9 @@ export interface Post {
   updatedAt: number;
 }
 
+/** Loại báo nghỉ: Off Phép tuần, Bận việc cá nhân, Off Nạp năng lượng, lý do khác */
+export type LeaveKind = 'phep' | 'busy' | 'energy' | 'other';
+
 export interface Leave {
   id: string;
   storeCode: string;
@@ -340,6 +343,9 @@ export interface Leave {
   userName: string;
   date: string;
   reason?: string;
+  kind?: LeaveKind;
+  /** Câu chúc đã hiện khi báo nghỉ (để không lặp lại trong tháng) */
+  wish?: string;
   /** Người làm báo cáo 8NTTT thay trong ngày nghỉ (bắt buộc chọn khi người nghỉ đang phụ trách khu vực) */
   substituteUid?: string | null;
   substituteName?: string | null;
