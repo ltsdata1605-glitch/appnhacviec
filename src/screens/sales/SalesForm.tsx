@@ -1,4 +1,4 @@
-// Nhập báo cáo khai thác (một đơn hàng): doanh thu gõ được phép tính, bấm −/+ số lượng, xem trước tin gửi Zalo.
+// Nhập báo cáo khai thác (một đơn hàng): mọi mục nhập doanh thu (số đồng đầy đủ), xem trước tin gửi Zalo.
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useSession, useStoreData } from '../../state/session';
@@ -20,11 +20,9 @@ import { useOptionalNav } from '../../ui/Nav';
 import { FloatSlotCtx } from '../../ui/Page';
 import type { SalesGroup, SalesGroupKey, SalesReport } from '../../lib/types';
 
-const MAX_QTY = 999;
 const EXTRA_DEFAULT: SalesGroupKey[] = ['main', 'accessory', 'appliance', 'vas'];
 
 const SLOW_LABEL: Record<SlowKey, string> = { traGop: 'Doanh thu trả góp', moVi: 'Doanh thu Ví' };
-const isCountId = (id: string) => id.startsWith('qty:') || id.startsWith('extra:');
 
 /** Số tiền đang gõ (đồng, có dấu chấm ngăn nghìn). Sai cú pháp hoặc quá lớn thì báo đỏ. */
 function shownMoney(raw: string): { text: string; bad: boolean } {
@@ -94,55 +92,47 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
   const canSave = revenue !== null && !slowBad && !slowOver && (sum.revenue > 0 || sum.qty > 0) && !busy;
 
   const set = (patch: Partial<SalesDraft>) => setDraft((x) => ({ ...x, ...patch }));
-  const setQty = (k: string, v: number) => setDraft((x) => ({ ...x, items: { ...x.items, [k]: v } }));
   const setMoney = (k: string, txt: string) => setDraft((x) => ({ ...x, amountText: { ...x.amountText, [k]: txt }, amounts: { ...x.amounts, [k]: evalRevenue(txt) ?? 0 } }));
   const setSlow = (k: SlowKey, txt: string) => setDraft((x) => ({ ...x, slowText: { ...x.slowText, [k]: txt } }));
   const extrasOf = (g: SalesGroupKey) => draft.extras.map((e, i) => ({ e, i })).filter((x) => x.e.group === g);
   const setExtra = (i: number, patch: Partial<SalesDraft['extras'][number]>) =>
     setDraft((x) => ({ ...x, extras: x.extras.map((e, j) => (j === i ? { ...e, ...patch } : e)) }));
-  const addExtra = (g: SalesGroupKey) => setDraft((x) => ({ ...x, extras: [...x.extras, { group: g, name: '', qty: 0 }] }));
+  const addExtra = (g: SalesGroupKey) => setDraft((x) => ({ ...x, extras: [...x.extras, { group: g, name: '', text: '' }] }));
   const removeExtra = (i: number) => setDraft((x) => ({ ...x, extras: x.extras.filter((_, j) => j !== i) }));
 
   const activate = (id: string | null) => {
     fresh.current = true;
     setActive(id);
   };
-  const visibleItems = (g: SalesGroup) => g.items.filter((x) => !x.hidden || draft.items[x.key] || draft.amounts[x.key]);
+  const visibleItems = (g: SalesGroup) => g.items.filter((x) => !x.hidden || draft.amounts[x.key]);
   const openOf = (g: SalesGroupKey, n: number) => openGroups[g] ?? (g === 'main' || n > 0);
   const rawOf = (id: string): string => {
     if (id === 'rev') return draft.revenueExpr;
     if (id.startsWith('slow:')) return draft.slowText[id.slice(5) as SlowKey];
     if (id.startsWith('money:')) return draft.amountText[id.slice(6)] || '';
-    if (id.startsWith('qty:')) {
-      const n = draft.items[id.slice(4)];
-      return n ? String(n) : '';
-    }
-    const q = draft.extras[Number(id.slice(6))]?.qty;
-    return q ? String(q) : '';
+    return draft.extras[Number(id.slice(6))]?.text || '';
   };
   const setRaw = (id: string, raw: string) => {
     if (id === 'rev') return set({ revenueExpr: raw });
     if (id.startsWith('slow:')) return setSlow(id.slice(5) as SlowKey, raw);
     if (id.startsWith('money:')) return setMoney(id.slice(6), raw);
-    if (id.startsWith('qty:')) return setQty(id.slice(4), Math.min(MAX_QTY, Number(raw) || 0));
-    setExtra(Number(id.slice(6)), { qty: Math.min(MAX_QTY, Number(raw) || 0) });
+    setExtra(Number(id.slice(6)), { text: raw });
   };
   const shownOf = (id: string): { text: string; bad: boolean; empty: boolean } => {
     const raw = rawOf(id);
-    if (isCountId(id)) return { text: raw || '0', bad: false, empty: !raw };
     if (!raw) return { text: '0', bad: false, empty: true };
     return { ...shownMoney(raw), empty: false };
   };
 
   // Các ô đang hiện theo thứ tự trên màn: doanh thu, trả góp/Ví, rồi từng nhóm đang mở
   const fields = useMemo(() => {
-    const out: { id: string; label: string; sep: '000' | '00' }[] = [{ id: 'rev', label: 'Doanh thu đơn hàng', sep: '000' }];
+    const out: { id: string; label: string; sep: '000' }[] = [{ id: 'rev', label: 'Doanh thu đơn hàng', sep: '000' }];
     for (const k of SLOW_KEYS) if (draft.flags[k]) out.push({ id: `slow:${k}`, label: SLOW_LABEL[k], sep: '000' });
     for (const g of catalog) {
       if (!openOf(g.key, sum.groupQty[g.key] || 0)) continue;
-      for (const x of visibleItems(g)) out.push({ id: `${x.money ? 'money' : 'qty'}:${x.key}`, label: x.name, sep: x.money ? '000' : '00' });
+      for (const x of visibleItems(g)) out.push({ id: `money:${x.key}`, label: x.name, sep: '000' });
       draft.extras.forEach((e, i) => {
-        if (e.group === g.key) out.push({ id: `extra:${i}`, label: e.name || `${GROUP_META[g.key].short} khác`, sep: '00' });
+        if (e.group === g.key) out.push({ id: `extra:${i}`, label: e.name || `${GROUP_META[g.key].short} khác`, sep: '000' });
       });
     }
     return out;
@@ -163,8 +153,7 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
     }
     const before = rawOf(cur);
     const base = fresh.current ? '' : before;
-    const count = isCountId(cur);
-    const maxDigits = count ? 4 : 12;
+    const maxDigits = 12;
     // giới hạn theo từng khoản (sau dấu cộng/trừ), tổng được kiểm ở evalRevenue
     const termLen = (t: string) => (t.split(/[+-]/).pop() || '').length;
     let next: string | null = null;
@@ -173,7 +162,7 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
     else if (/^(\d|000|00)$/.test(k)) {
       const t = (base + k).replace(/^0+(?=\d)/, '');
       if (termLen(t) <= maxDigits) next = t;
-    } else if ((k === '+' || k === '-') && !count) {
+    } else if (k === '+' || k === '-') {
       // dấu cộng/trừ giữ số đang có và nối thêm khoản mới
       if (before && !/[+-]$/.test(before)) next = before + k;
     }
@@ -406,12 +395,12 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
               <>
                 <div className="sales-list">
                   {items.map((x) => {
-                    const id = `${x.money ? 'money' : 'qty'}:${x.key}`;
+                    const id = `money:${x.key}`;
                     const v = shownOf(id);
                     return (
                       <div
                         key={x.key}
-                        className={`sales-line${x.money ? ' money' : ''}${cur === id ? ' on' : ''}${(x.money ? draft.amounts[x.key] : draft.items[x.key]) ? ' has' : ''}`}
+                        className={`sales-line${cur === id ? ' on' : ''}${draft.amounts[x.key] ? ' has' : ''}`}
                         role="button"
                         tabIndex={0}
                         data-field={id}
@@ -422,7 +411,6 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
                       </div>
                     );
                   })}
-                </div>
                 {/* khoá theo vị trí trong nhóm: dòng trống biến thành dòng thật vẫn giữ con trỏ đang gõ */}
                 {[...extras, ...(showBlankExtra ? [{ e: null, i: -1 }] : [])].map(({ e, i }, pos) => {
                   const id = `extra:${i}`;
@@ -436,7 +424,7 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
                         aria-label={`Tên ${meta.short.toLowerCase()} khác`}
                         onFocus={() => setActive(null)}
                         onChange={(ev) => {
-                          if (i < 0) setDraft((x) => ({ ...x, extras: [...x.extras, { group: g.key, name: ev.target.value, qty: 1 }] }));
+                          if (i < 0) setDraft((x) => ({ ...x, extras: [...x.extras, { group: g.key, name: ev.target.value, text: '' }] }));
                           else setExtra(i, { name: ev.target.value });
                         }}
                       />
@@ -455,6 +443,7 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
                     </div>
                   );
                 })}
+                </div>
               </>
             )}
           </section>

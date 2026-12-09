@@ -438,8 +438,8 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
         if (at > t) continue;
         const draft = emptyDraft();
         const main = pick(DEFAULT_CATALOG[0].items);
-        draft.items[main.key] = 1;
         let revenue = [6.5, 8.9, 12.4, 15.9, 9.5, 21.9, 4.8, 32][Math.floor(r() * 8)];
+        draft.amounts[main.key] = revenue;
         // Ưu tiên và phụ kiện đều nhập doanh thu (triệu)
         if (r() < 0.45) {
           const acc = pick(DEFAULT_CATALOG[2].items).key;

@@ -59,18 +59,10 @@ export function SalesCatalogScreen() {
     const g = cat[gi];
     const name = (await ui.prompt(`Thêm vào ${g.name}`, undefined, 'Tên mặt hàng', 'Tiếp'))?.trim();
     if (!name) return;
-    const kind = await ui.actions(
-      [
-        { label: 'Nhập số lượng (−/+)', value: 'qty', icon: 'plus' },
-        { label: 'Nhập số tiền (Tr), ví dụ bảo hiểm', value: 'money', icon: 'banknote' },
-      ],
-      name,
-    );
-    if (!kind) return;
     const used = new Set(cat.flatMap((gg) => gg.items.map((x) => x.key)));
     let key = slugKey(name);
     for (let n = 2; used.has(key); n++) key = `${slugKey(name)}_${n}`;
-    const item = kind === 'money' ? { key, name, money: true } : { key, name };
+    const item = { key, name, money: true };
     await save(cat.map((gg, j) => (j === gi ? { ...gg, items: [...gg.items, item] } : gg)), `Đã thêm ${name}`);
   };
 

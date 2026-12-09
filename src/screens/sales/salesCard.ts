@@ -9,7 +9,7 @@ export function salesCard(_text: string, sum: SalesSummary, d: Pick<SalesDraft, 
     const rows: [string, string][] = [];
     for (const [k, n] of Object.entries(sum.items)) if (n && sum.groupOf[k] === g) rows.push([sum.names[k] || k, `× ${n}`]);
     for (const [k, v] of Object.entries(sum.amounts)) if (v && sum.groupOf[k] === g) rows.push([sum.names[k] || k, `${fmtTr(v)} Tr`]);
-    for (const e of sum.extras) if (e.group === g) rows.push([e.name, `× ${e.qty}`]);
+    for (const e of sum.extras) if (e.group === g) rows.push([e.name, `${fmtTr(e.amount || 0)} Tr`]);
     if (rows.length) sections.push({ title: `${GROUP_META[g].name} · ${sum.groupQty[g] || 0}`, rows });
   }
   const slow = slowTotal(sum.slow);

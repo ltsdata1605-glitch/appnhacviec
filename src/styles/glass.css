@@ -1423,12 +1423,6 @@ body {
 .stepper.has .stepper-n {
   color: var(--label);
 }
-.sales-extra {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-}
 .sales-note {
   min-height: 72px !important;
   border-radius: 14px;
@@ -3980,7 +3974,35 @@ html.vp-stuck:not(.kb-fit) .app {
 .sales-val.bad {
   color: var(--red, #ff3b30);
 }
-.sales-line,
+.sales-line {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-height: 60px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--fill-4);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  min-width: 0;
+}
+.sales-line .sales-name {
+  font-size: 13.5px;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sales-line .sales-val {
+  min-width: 0;
+  text-align: left;
+  font-size: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .sales-slow-row {
   display: flex;
   align-items: center;
@@ -3998,9 +4020,6 @@ html.vp-stuck:not(.kb-fit) .app {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
-.sales-line.money {
-  grid-column: 1 / -1;
-}
 .sales-line.has {
   background: color-mix(in srgb, var(--tint) 10%, var(--bg-2));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 25%, transparent);
@@ -4010,7 +4029,6 @@ html.vp-stuck:not(.kb-fit) .app {
 .sales-rev.on {
   box-shadow: inset 0 0 0 2px var(--tint);
 }
-.sales-line .sales-name,
 .sales-slow-row > span:first-child {
   flex: 1;
   min-width: 0;
@@ -4029,57 +4047,6 @@ html.vp-stuck:not(.kb-fit) .app {
 }
 .sales-val.on {
   color: var(--tint);
-}
-.sales-extra {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-}
-.sales-extra input {
-  flex: 1;
-  min-width: 0;
-  height: 44px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 14px;
-  background: var(--fill-4);
-  box-shadow: inset 0 0 0 1px var(--pill-border);
-  font: inherit;
-  font-size: 16px;
-  color: var(--label);
-  outline: none;
-}
-.sales-extra input:focus {
-  background: var(--bg-2);
-  box-shadow: inset 0 0 0 2px var(--tint);
-}
-.sales-extra .sales-val {
-  flex: none;
-  min-width: 120px;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 0 12px;
-  border-radius: 14px;
-  background: var(--fill-4);
-  cursor: pointer;
-}
-.sales-extra .sales-val.on {
-  box-shadow: inset 0 0 0 2px var(--tint);
-}
-.sales-del {
-  flex: none;
-  width: 34px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 12px;
-  background: none;
-  color: var(--label-3);
-  cursor: pointer;
 }
 .sales-slow-row {
   margin-top: 6px;
@@ -4110,4 +4077,60 @@ html.vp-stuck:not(.kb-fit) .app {
 }
 .sales.pad-on {
   padding-bottom: 300px;
+}
+
+/* Mục thêm: một ô như các mặt hàng, tên ở trên, số tiền ở dưới */
+.sales-extra {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-height: 60px;
+  padding: 8px 30px 8px 12px;
+  border-radius: 14px;
+  background: var(--fill-4);
+  min-width: 0;
+}
+.sales-extra input {
+  width: 100%;
+  min-width: 0;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--label-2);
+  outline: none;
+}
+.sales-extra input::placeholder {
+  color: var(--label-3);
+}
+.sales-extra .sales-val {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  text-align: left;
+  font-size: 16px;
+  background: none;
+  cursor: pointer;
+}
+.sales-extra .sales-val.on {
+  color: var(--tint);
+}
+.sales-del {
+  position: absolute;
+  top: 6px;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--label-3);
+  cursor: pointer;
 }

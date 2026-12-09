@@ -501,7 +501,7 @@ export type SalesGroupKey = 'main' | 'priority' | 'accessory' | 'appliance' | 'v
 export interface SalesItem {
   key: string; // a-z0-9_ — dùng làm khoá thống kê
   name: string;
-  money?: boolean; // nhập số tiền (Tr) thay vì số lượng, ví dụ bảo hiểm
+  money?: boolean; // mọi mặt hàng đều nhập doanh thu (Tr); cờ giữ để đọc danh mục cũ
   hidden?: boolean;
 }
 
@@ -514,7 +514,8 @@ export interface SalesGroup {
 export interface SalesExtra {
   group: SalesGroupKey;
   name: string;
-  qty: number;
+  amount?: number; // doanh thu (triệu) — mục thêm nhập tiền như các mặt hàng khác
+  qty?: number; // báo cáo cũ nhập số lượng, chỉ để đọc lại
 }
 
 export interface SalesFlags {

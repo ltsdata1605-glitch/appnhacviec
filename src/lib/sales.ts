@@ -18,22 +18,22 @@ const it = (key: string, name: string, money?: boolean): SalesItem => (money ? {
 /** Mục nhập doanh thu (triệu đồng) */
 const rev = (key: string, name: string): SalesItem => it(key, name, true);
 
-/** Danh mục mặc định. Nhóm Ưu tiên và Phụ kiện đều nhập doanh thu; Sản phẩm chính nhập số lượng. */
+/** Danh mục mặc định: mọi mặt hàng đều nhập doanh thu (triệu đồng). */
 export const DEFAULT_CATALOG: SalesGroup[] = [
   {
     key: 'main',
     name: 'Sản phẩm chính',
     items: [
-      it('tivi', 'Tivi'),
-      it('loa_karaoke', 'Loa Karaoke'),
-      it('tu_lanh', 'Tủ lạnh'),
-      it('tu_dong', 'Tủ đông'),
-      it('may_giat', 'Máy giặt'),
-      it('may_say', 'Máy sấy'),
-      it('may_lanh', 'Máy lạnh'),
-      it('smartphone', 'Smartphone'),
-      it('tablet', 'Tablet'),
-      it('laptop', 'Laptop'),
+      rev('tivi', 'Tivi'),
+      rev('loa_karaoke', 'Loa Karaoke'),
+      rev('tu_lanh', 'Tủ lạnh'),
+      rev('tu_dong', 'Tủ đông'),
+      rev('may_giat', 'Máy giặt'),
+      rev('may_say', 'Máy sấy'),
+      rev('may_lanh', 'Máy lạnh'),
+      rev('smartphone', 'Smartphone'),
+      rev('tablet', 'Tablet'),
+      rev('laptop', 'Laptop'),
     ],
   },
   {
@@ -75,7 +75,9 @@ export const DEFAULT_CATALOG: SalesGroup[] = [
 /** Danh mục của kho: dùng bản quản lý đã chỉnh. Bản lưu có nhóm cũ (Gia dụng/VAS) thì thay bằng mặc định mới. */
 export function catalogOf(stored?: SalesGroup[] | null): SalesGroup[] {
   const usable = stored && !stored.some((g) => LEGACY_GROUPS.includes(g.key)) ? stored : null;
-  return GROUP_ORDER.map((k) => usable?.find((g) => g.key === k) || DEFAULT_CATALOG.find((g) => g.key === k)!);
+  // mọi mặt hàng nhập doanh thu, kể cả danh mục đã lưu trước đây có mặt hàng nhập số lượng
+  const all = (g: SalesGroup): SalesGroup => ({ ...g, items: g.items.map((x) => ({ ...x, money: true })) });
+  return GROUP_ORDER.map((k) => all(usable?.find((g) => g.key === k) || DEFAULT_CATALOG.find((g) => g.key === k)!));
 }
 
 /** Tạo khoá ổn định từ tên mặt hàng (bỏ dấu tiếng Việt) */
@@ -129,6 +131,13 @@ export const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) 
 export type SlowKey = 'traGop' | 'moVi';
 export const SLOW_KEYS: SlowKey[] = ['traGop', 'moVi'];
 
+/** Mục thêm đang gõ: tên + số đồng đang nhập */
+export interface SalesDraftExtra {
+  group: SalesGroupKey;
+  name: string;
+  text: string;
+}
+
 export interface SalesDraft {
   revenueExpr: string;
   flags: SalesFlags;
@@ -136,7 +145,7 @@ export interface SalesDraft {
   items: Record<string, number>;
   amounts: Record<string, number>; // triệu đồng
   amountText: Record<string, string>; // ô đang gõ số tiền (số đồng)
-  extras: SalesExtra[];
+  extras: SalesDraftExtra[];
   note: string;
 }
 
@@ -186,7 +195,7 @@ export function draftFromReport(r: SalesReport): SalesDraft {
     items: { ...r.items },
     amounts: { ...r.amounts },
     amountText: Object.fromEntries(Object.entries(r.amounts).map(([k, v]) => [k, vndText(v)])),
-    extras: r.extras.map((x) => ({ ...x })),
+    extras: r.extras.filter((x) => x.amount).map((x) => ({ group: x.group, name: x.name, text: vndText(x.amount || 0) })),
     note: r.note || '',
   };
 }
@@ -210,29 +219,23 @@ export function summarize(d: SalesDraft, catalog: SalesGroup[]): SalesSummary {
   for (const g of catalog) {
     for (const x of g.items) groupOf[x.key] = g.key;
     for (const x of g.items) {
-      if (x.money) {
-        const v = Math.round((d.amounts[x.key] || 0) * 100) / 100;
-        if (v > 0) {
-          amounts[x.key] = v;
-          names[x.key] = x.name;
-          groupQty[g.key] = (groupQty[g.key] || 0) + 1; // mỗi mục nhập tiền tính là 1 món
-          qty += 1;
-        }
-      } else {
-        const n = d.items[x.key] || 0;
-        if (n > 0) {
-          items[x.key] = n;
-          names[x.key] = x.name;
-          groupQty[g.key] = (groupQty[g.key] || 0) + n;
-          qty += n;
-        }
+      // mọi mặt hàng nhập doanh thu; mỗi mục có doanh thu tính là 1 món
+      const v = Math.round((d.amounts[x.key] || 0) * 100) / 100;
+      if (v > 0) {
+        amounts[x.key] = v;
+        names[x.key] = x.name;
+        groupQty[g.key] = (groupQty[g.key] || 0) + 1;
+        qty += 1;
       }
     }
   }
-  const extras = d.extras.filter((e) => e.name.trim() && e.qty > 0).map((e) => ({ group: e.group, name: e.name.trim(), qty: e.qty }));
-  for (const e of extras) {
-    groupQty[e.group] = (groupQty[e.group] || 0) + e.qty;
-    qty += e.qty;
+  const extras: SalesExtra[] = [];
+  for (const e of d.extras) {
+    const v = evalRevenue(e.text || '') ?? 0;
+    if (!e.name.trim() || v <= 0) continue;
+    extras.push({ group: e.group, name: e.name.trim(), amount: Math.round(v * 100) / 100 });
+    groupQty[e.group] = (groupQty[e.group] || 0) + 1;
+    qty += 1;
   }
   return { groupOf, revenue: evalRevenue(d.revenueExpr) ?? 0, slow: slowOf(d), items, amounts, extras, groupQty, qty, names };
 }
@@ -272,11 +275,8 @@ export function salesText(sum: SalesSummary, d: Pick<SalesDraft, 'flags' | 'note
   const lines: string[] = [];
   for (const g of catalog) {
     const list: string[] = [];
-    for (const x of g.items) {
-      if (x.money && sum.amounts[x.key]) list.push(`${x.name} ${fmtTr(sum.amounts[x.key])} Tr`);
-      else if (!x.money && sum.items[x.key]) list.push(`${x.name} ${sum.items[x.key]}`);
-    }
-    for (const e of sum.extras.filter((e) => e.group === g.key)) list.push(`${e.name} ${e.qty}`);
+    for (const x of g.items) if (sum.amounts[x.key]) list.push(`${x.name} ${fmtTr(sum.amounts[x.key])} Tr`);
+    for (const e of sum.extras.filter((e) => e.group === g.key)) list.push(`${e.name} ${fmtTr(e.amount || 0)} Tr`);
     if (list.length) lines.push(`${GROUP_META[g.key].emoji} ${list.join(', ')}`);
   }
   if (lines.length) {

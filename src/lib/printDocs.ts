@@ -174,7 +174,7 @@ export function salesDocHtml(sum: SalesSummary, d: Pick<SalesDraft, 'flags' | 'n
       if (x.money && sum.amounts[x.key]) rows.push(`<div class="it"><span>${esc(x.name)}</span><span class="lead"></span><span class="num">${fmtTr(sum.amounts[x.key])} Tr</span></div>`);
       else if (!x.money && sum.items[x.key]) rows.push(`<div class="it"><span>${esc(x.name)}</span><span class="lead"></span><span class="num">${sum.items[x.key]}</span></div>`);
     }
-    for (const e of sum.extras.filter((e) => e.group === g.key)) rows.push(`<div class="it"><span>${esc(e.name)}</span><span class="lead"></span><span class="num">${e.qty}</span></div>`);
+    for (const e of sum.extras.filter((e) => e.group === g.key)) rows.push(`<div class="it"><span>${esc(e.name)}</span><span class="lead"></span><span class="num">${fmtTr(e.amount || 0)} Tr</span></div>`);
     if (rows.length) groups.push(`<div class="grp"><span>${esc(GROUP_META[g.key].name.toUpperCase())}</span><b class="num">${sum.groupQty[g.key] || 0}</b></div>${rows.join('')}`);
   }
   const known = new Set(catalog.flatMap((g) => g.items.map((x) => x.key)));
