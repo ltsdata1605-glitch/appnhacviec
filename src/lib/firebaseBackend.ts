@@ -576,9 +576,11 @@ export async function createFirebaseBackend(): Promise<Backend> {
     },
     async enablePush(uid) {
       try {
-        if (!('Notification' in window) || !('serviceWorker' in navigator) || !(await isSupported())) return 'unsupported';
-        const perm = await Notification.requestPermission();
+        if (!('Notification' in window) || !('serviceWorker' in navigator)) return 'unsupported';
+        // Xin quyền trước, ngay khi còn lượt chạm của người dùng (Safari bỏ qua lời xin nếu chờ quá lâu)
+        const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
         if (perm !== 'granted') return 'denied';
+        if (!(await isSupported())) return 'unsupported';
         if (!vapidKey) return 'error';
         const reg = await navigator.serviceWorker.ready;
         const token = await withTimeout(getToken(getMessaging(app), { vapidKey, serviceWorkerRegistration: reg }), 20000);

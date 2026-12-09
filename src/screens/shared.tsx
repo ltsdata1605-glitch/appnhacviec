@@ -394,6 +394,8 @@ const PUSH_AWAY_MS = 60_000;
 /** Cách bật lại thông báo đã bị chặn, theo loại máy */
 export function pushSettingsSteps(): string[] {
   if (isIOS()) return ['Mở app Cài đặt của iPhone', 'Chọn Thông báo › Nhắc việc', 'Bật Cho phép thông báo, rồi quay lại app'];
+  // Máy Mac: app ghim trên Dock không có thanh địa chỉ, nên hướng dẫn qua Cài đặt hệ thống
+  if (/Macintosh/i.test(navigator.userAgent)) return ['Mở Cài đặt hệ thống › Thông báo', 'Tìm app Nhắc việc (hoặc Safari, Chrome nếu mở bằng trình duyệt), bật Cho phép thông báo', 'Mở lại app rồi bấm Bật thông báo'];
   if (/Android/i.test(navigator.userAgent)) {
     return isStandalone()
       ? ['Chạm giữ biểu tượng app Nhắc việc', 'Chọn Thông tin ứng dụng › Thông báo', 'Bật Cho phép thông báo, rồi quay lại app']
@@ -487,7 +489,10 @@ function PushAsk({ uid, close, onGone }: { uid: string; close: () => void; onGon
       close();
       ui.toast({ text: 'Đã bật thông báo', icon: 'bell', color: 'green' });
     } else if (r === 'denied') setDenied(true);
-    else if (r === 'error') {
+    else if (r === 'unsupported') {
+      close();
+      ui.alert({ title: 'Chưa hỗ trợ', message: 'Máy hoặc trình duyệt này chưa nhận thông báo đẩy. Hãy mở app từ biểu tượng trên Màn hình chính (hoặc Dock), rồi thử lại.' });
+    } else if (r === 'error') {
       close();
       ui.toast({ text: 'Chưa kết nối được thông báo, app sẽ thử lại lần mở sau', icon: 'warning', color: 'orange' });
     } else close();
@@ -598,7 +603,9 @@ export function PushBanner() {
                 const r = await api().enablePush(s.auth!.uid);
                 setStatus(api().pushStatus());
                 if (r === 'granted') ui.toast({ text: 'Đã bật thông báo', icon: 'bell', color: 'green' });
-                else if (r === 'error') ui.toast({ text: 'Chưa bật được thông báo, thử lại sau', icon: 'warning', color: 'orange' });
+                else if (r === 'denied') ui.toast({ text: 'Thông báo đang bị tắt: làm theo hướng dẫn bên dưới', icon: 'warning', color: 'orange' });
+                else if (r === 'unsupported') ui.alert({ title: 'Chưa hỗ trợ', message: 'Máy hoặc trình duyệt này chưa nhận thông báo đẩy. Hãy mở app từ biểu tượng trên Màn hình chính (hoặc Dock), rồi thử lại.' });
+                else ui.toast({ text: 'Chưa bật được thông báo, thử lại sau', icon: 'warning', color: 'orange' });
               }}
             >
               Bật thông báo

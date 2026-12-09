@@ -1,6 +1,9 @@
-// Danh sách mã quét (QR / Barcode) lưu trên máy này (localStorage): tên, các mã, số lượng.
-// Quét trùng một mã thì tự cộng thêm (mặc định +1). Mọi thao tác đều trả về danh sách mới, không sửa trực tiếp.
-import { useSyncExternalStore } from 'react';
+// Danh sách mã quét (QR / Barcode) của TỪNG TÀI KHOẢN: lưu trên Firestore, collection scanLists, mỗi danh sách một tài liệu.
+// Chỉ chủ tài khoản đọc / ghi được (luật Firestore kiểm tra trường uid). Không chia sẻ giữa các nhân viên.
+// Khi mở danh sách, app đọc theo thời gian thực; thay đổi hiện ngay trên máy và được ghi lên máy chủ.
+// Quét trùng một mã thì tự cộng thêm (mặc định +1). Mỗi thao tác trả về Promise; ghi lỗi thì hoàn lại trạng thái cũ.
+import { useEffect, useSyncExternalStore } from 'react';
+import { api } from './backend';
 
 export interface ScanItem {
   id: string;
@@ -30,10 +33,9 @@ export const SCAN_LIMITS = {
 
 export class ScanError extends Error {}
 
-const KEY = 'scan.lists.v1';
-const subs = new Set<() => void>();
+const COL = 'scanLists';
 
-const uid = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+const uid6 = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const clampQty = (n: number) => Math.min(SCAN_LIMITS.qty, Math.max(1, Math.floor(Number.isFinite(n) ? n : 1)));
 
 /** Mã quét: bỏ khoảng trắng, xuống dòng đầu/cuối; không đổi hoa thường (mã có thể phân biệt hoa/thường) */
@@ -43,52 +45,85 @@ export function normalizeCode(raw: string): string {
     .trim();
 }
 
-function parse(raw: string | null): ScanList[] {
-  if (!raw) return [];
-  try {
-    const v = JSON.parse(raw);
-    if (!Array.isArray(v)) return [];
-    return v
-      .filter((l) => l && typeof l.id === 'string' && Array.isArray(l.items))
-      .map((l) => ({
-        id: l.id,
-        name: String(l.name || 'Danh sách'),
-        qtyMode: !!l.qtyMode,
-        items: l.items
-          .filter((it: ScanItem) => it && typeof it.id === 'string' && typeof it.code === 'string')
-          .map((it: ScanItem) => ({ id: it.id, code: it.code, qty: clampQty(Number(it.qty)), at: Number(it.at) || 0 })),
-        createdAt: Number(l.createdAt) || 0,
-        updatedAt: Number(l.updatedAt) || 0,
-      }));
-  } catch {
-    return [];
-  }
+// ---------- Trạng thái trên máy ----------
+interface State {
+  lists: ScanList[];
+  /** Đã nhận dữ liệu lần đầu từ máy chủ */
+  ready: boolean;
 }
 
-let lists: ScanList[] = (() => {
-  try {
-    return parse(localStorage.getItem(KEY));
-  } catch {
-    return [];
-  }
-})();
+let state: State = { lists: [], ready: false };
+let owner: string | null = null;
+let stopWatch: (() => void) | null = null;
+const subs = new Set<() => void>();
 
-function commit(next: ScanList[]) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(next));
-  } catch {
-    throw new ScanError('Bộ nhớ máy đã đầy, hãy xuất Excel rồi xoá bớt danh sách.');
-  }
-  lists = next;
+const setState = (next: State) => {
+  state = next;
   subs.forEach((f) => f());
+};
+
+function fromDoc(d: Record<string, unknown> & { id: string }): ScanList {
+  const items = Array.isArray(d.items) ? (d.items as ScanItem[]) : [];
+  return {
+    id: String(d.id),
+    name: String(d.name || 'Danh sách'),
+    qtyMode: !!d.qtyMode,
+    items: items
+      .filter((it) => it && typeof it.id === 'string' && typeof it.code === 'string')
+      .map((it) => ({ id: it.id, code: it.code, qty: clampQty(Number(it.qty)), at: Number(it.at) || 0 })),
+    createdAt: Number(d.createdAt) || 0,
+    updatedAt: Number(d.updatedAt) || 0,
+  };
+}
+
+const toDoc = (l: ScanList) => ({
+  uid: owner,
+  name: l.name,
+  qtyMode: l.qtyMode,
+  items: l.items,
+  createdAt: l.createdAt,
+  updatedAt: l.updatedAt,
+});
+
+/** Bắt đầu đọc danh sách của tài khoản này (gọi một lần cho mỗi tài khoản, lặp lại không tốn gì) */
+export function startScanStore(uid: string) {
+  if (owner === uid && stopWatch) return;
+  stopWatch?.();
+  owner = uid;
+  setState({ lists: [], ready: false });
+  stopWatch = api().watch<Record<string, unknown> & { id: string }>(
+    COL,
+    [['uid', '==', uid]],
+    (docs) => {
+      if (owner !== uid) return;
+      const lists = docs.map(fromDoc).sort((a, b) => b.updatedAt - a.updatedAt);
+      setState({ lists, ready: true });
+    },
+    () => {
+      if (owner === uid) setState({ ...state, ready: true });
+    },
+  );
+}
+
+/** Ghi một danh sách lên máy chủ. Lỗi thì hoàn lại trạng thái trước đó và báo cho người dùng. */
+async function save(next: ScanList[], changed: ScanList | null, removedId?: string): Promise<void> {
+  const prev = state.lists;
+  setState({ ...state, lists: next });
+  try {
+    if (changed) await api().set(COL, changed.id, toDoc(changed));
+    if (removedId) await api().remove(COL, removedId);
+  } catch {
+    setState({ ...state, lists: prev });
+    throw new ScanError('Chưa lưu được lên máy chủ. Kiểm tra mạng rồi thử lại.');
+  }
 }
 
 const touch = (l: ScanList, patch: Partial<ScanList>): ScanList => ({ ...l, ...patch, updatedAt: Date.now() });
 
-function mapList(id: string, fn: (l: ScanList) => ScanList) {
-  const cur = lists.find((l) => l.id === id);
+function requireList(id: string): ScanList {
+  const cur = state.lists.find((l) => l.id === id);
   if (!cur) throw new ScanError('Danh sách không còn tồn tại');
-  commit(lists.map((l) => (l.id === id ? fn(l) : l)));
+  return cur;
 }
 
 function checkName(name: string): string {
@@ -106,105 +141,113 @@ function checkCode(raw: string): string {
 }
 
 // ---------- Đọc ----------
-export const getScanLists = () => lists;
-export const getScanList = (id: string) => lists.find((l) => l.id === id);
+export const getScanList = (id: string) => state.lists.find((l) => l.id === id);
 export const listTotals = (l: ScanList) => ({ codes: l.items.length, qty: l.items.reduce((a, it) => a + it.qty, 0) });
 
-/** Danh sách và số liệu tự cập nhật khi có thay đổi */
-export function useScanLists(): ScanList[] {
+/** Danh sách của tài khoản đang đăng nhập. `ready` = đã nhận dữ liệu từ máy chủ. */
+export function useScanLists(uid: string | null | undefined): State {
+  useEffect(() => {
+    if (uid) startScanStore(uid);
+  }, [uid]);
   return useSyncExternalStore(
     (cb) => {
       subs.add(cb);
       return () => subs.delete(cb);
     },
-    () => lists,
+    () => state,
   );
 }
 
 // ---------- Danh sách ----------
-export function createScanList(name: string): ScanList {
-  if (lists.length >= SCAN_LIMITS.lists) throw new ScanError(`Tối đa ${SCAN_LIMITS.lists} danh sách`);
+export async function createScanList(name: string): Promise<ScanList> {
+  if (!owner) throw new ScanError('Chưa đăng nhập');
+  if (state.lists.length >= SCAN_LIMITS.lists) throw new ScanError(`Tối đa ${SCAN_LIMITS.lists} danh sách`);
   const now = Date.now();
-  const l: ScanList = { id: uid(), name: checkName(name), qtyMode: false, items: [], createdAt: now, updatedAt: now };
-  commit([l, ...lists]);
+  const l: ScanList = { id: api().newId(), name: checkName(name), qtyMode: false, items: [], createdAt: now, updatedAt: now };
+  await save([l, ...state.lists], l);
   return l;
 }
 
-export function renameScanList(id: string, name: string) {
+export async function renameScanList(id: string, name: string) {
   const n = checkName(name);
-  mapList(id, (l) => touch(l, { name: n }));
+  const cur = requireList(id);
+  const next = touch(cur, { name: n });
+  await save(state.lists.map((l) => (l.id === id ? next : l)), next);
 }
 
-export function setScanQtyMode(id: string, on: boolean) {
-  mapList(id, (l) => touch(l, { qtyMode: on }));
+export async function setScanQtyMode(id: string, on: boolean) {
+  const next = touch(requireList(id), { qtyMode: on });
+  await save(state.lists.map((l) => (l.id === id ? next : l)), next);
 }
 
-export function deleteScanList(id: string) {
-  commit(lists.filter((l) => l.id !== id));
+export async function deleteScanList(id: string) {
+  await save(state.lists.filter((l) => l.id !== id), null, id);
 }
 
-export function duplicateScanList(id: string): ScanList {
-  const src = getScanList(id);
-  if (!src) throw new ScanError('Danh sách không còn tồn tại');
-  if (lists.length >= SCAN_LIMITS.lists) throw new ScanError(`Tối đa ${SCAN_LIMITS.lists} danh sách`);
+export async function duplicateScanList(id: string): Promise<ScanList> {
+  const src = requireList(id);
+  if (state.lists.length >= SCAN_LIMITS.lists) throw new ScanError(`Tối đa ${SCAN_LIMITS.lists} danh sách`);
   const now = Date.now();
   const copy: ScanList = {
     ...src,
-    id: uid(),
+    id: api().newId(),
     name: checkName(`${src.name} (bản sao)`.slice(0, SCAN_LIMITS.nameLen)),
-    items: src.items.map((it) => ({ ...it, id: uid() })),
+    items: src.items.map((it) => ({ ...it, id: uid6() })),
     createdAt: now,
     updatedAt: now,
   };
-  commit([copy, ...lists]);
+  await save([copy, ...state.lists], copy);
   return copy;
 }
 
 // ---------- Mã trong danh sách ----------
 /**
  * Thêm mã vào danh sách. Mã đã có thì cộng thêm `qty` (mặc định 1), không tạo dòng mới.
- * Trả về dòng vừa thêm / vừa cộng, và `added` = true nếu là mã mới.
+ * `added` = true nếu là mã mới.
  */
-export function addScanCode(listId: string, raw: string, qty = 1): { item: ScanItem; added: boolean } {
+export async function addScanCode(listId: string, raw: string, qty = 1): Promise<{ item: ScanItem; added: boolean }> {
   const code = checkCode(raw);
-  const cur = getScanList(listId);
-  if (!cur) throw new ScanError('Danh sách không còn tồn tại');
+  const cur = requireList(listId);
   const now = Date.now();
   const hit = cur.items.find((it) => it.code === code);
+  let item: ScanItem;
+  let items: ScanItem[];
   if (hit) {
-    const item = { ...hit, qty: clampQty(hit.qty + qty), at: now };
-    mapList(listId, (l) => touch(l, { items: [item, ...l.items.filter((it) => it.id !== hit.id)] }));
-    return { item, added: false };
+    item = { ...hit, qty: clampQty(hit.qty + qty), at: now };
+    items = [item, ...cur.items.filter((it) => it.id !== hit.id)];
+  } else {
+    if (cur.items.length >= SCAN_LIMITS.items) throw new ScanError(`Mỗi danh sách tối đa ${SCAN_LIMITS.items} mã`);
+    item = { id: uid6(), code, qty: clampQty(qty), at: now };
+    items = [item, ...cur.items];
   }
-  if (cur.items.length >= SCAN_LIMITS.items) throw new ScanError(`Mỗi danh sách tối đa ${SCAN_LIMITS.items} mã`);
-  const item: ScanItem = { id: uid(), code, qty: clampQty(qty), at: now };
-  mapList(listId, (l) => touch(l, { items: [item, ...l.items] }));
-  return { item, added: true };
+  const next = touch(cur, { items });
+  await save(state.lists.map((l) => (l.id === listId ? next : l)), next);
+  return { item, added: !hit };
 }
 
-export function setScanItemQty(listId: string, itemId: string, qty: number) {
-  mapList(listId, (l) => touch(l, { items: l.items.map((it) => (it.id === itemId ? { ...it, qty: clampQty(qty) } : it)) }));
+async function patchItems(listId: string, fn: (items: ScanItem[]) => ScanItem[]) {
+  const next = touch(requireList(listId), {});
+  next.items = fn(next.items);
+  await save(state.lists.map((l) => (l.id === listId ? next : l)), next);
 }
 
-export function bumpScanItem(listId: string, itemId: string, delta: number) {
-  const it = getScanList(listId)?.items.find((x) => x.id === itemId);
-  if (it) setScanItemQty(listId, itemId, it.qty + delta);
+export async function setScanItemQty(listId: string, itemId: string, qty: number) {
+  await patchItems(listId, (items) => items.map((it) => (it.id === itemId ? { ...it, qty: clampQty(qty) } : it)));
 }
 
 /** Sửa mã và/hoặc số lượng. Nếu mã mới trùng một dòng khác thì gộp: cộng số lượng, bỏ dòng trùng. */
-export function updateScanItem(listId: string, itemId: string, raw: string, qty: number) {
+export async function updateScanItem(listId: string, itemId: string, raw: string, qty: number) {
   const code = checkCode(raw);
   const q = clampQty(qty);
-  mapList(listId, (l) => {
-    const others = l.items.filter((it) => it.id !== itemId && it.code === code);
+  await patchItems(listId, (items) => {
+    const others = items.filter((it) => it.id !== itemId && it.code === code);
     const extra = others.reduce((a, it) => a + it.qty, 0);
-    const items = l.items
+    return items
       .filter((it) => !others.includes(it))
       .map((it) => (it.id === itemId ? { ...it, code, qty: clampQty(q + extra) } : it));
-    return touch(l, { items });
   });
 }
 
-export function removeScanItem(listId: string, itemId: string) {
-  mapList(listId, (l) => touch(l, { items: l.items.filter((it) => it.id !== itemId) }));
+export async function removeScanItem(listId: string, itemId: string) {
+  await patchItems(listId, (items) => items.filter((it) => it.id !== itemId));
 }

@@ -574,6 +574,23 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // ---------- Quét & tạo mã (danh sách riêng của từng tài khoản) ----------
+    // Chỉ chủ tài khoản (trường uid) đọc / ghi được; không chia sẻ cho người khác trong kho.
+    match /scanLists/{listId} {
+      function validScanList() {
+        let d = request.resource.data;
+        return d.uid == request.auth.uid
+          && d.name is string && d.name.size() >= 1 && d.name.size() <= 80
+          && d.qtyMode is bool
+          && d.items is list && d.items.size() <= 2000
+          && d.createdAt is int && d.updatedAt is int
+          && d.keys().hasOnly(['uid', 'name', 'qtyMode', 'items', 'createdAt', 'updatedAt']);
+      }
+      allow read, delete: if signedIn() && resource.data.uid == request.auth.uid;
+      allow create: if signedIn() && validScanList();
+      allow update: if signedIn() && resource.data.uid == request.auth.uid && validScanList();
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

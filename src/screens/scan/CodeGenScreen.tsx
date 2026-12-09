@@ -9,6 +9,7 @@ import { saveFiles } from '../../lib/download';
 import { BAR_MAX, codePng, pngFile, QR_MAX } from '../../lib/codeImage';
 import { generatedWorkbook, KIND_NAME, safeFileBase, xlsxFile, type CodeKind } from '../../lib/scanExport';
 import { normalizeCode, SCAN_LIMITS, useScanLists } from '../../lib/scanStore';
+import { useSession } from '../../state/session';
 import { QtyStepper } from './ScanScreens';
 
 interface Entry {
@@ -87,7 +88,8 @@ function GenCard({ entry, kind, solo, onSolo, onQty, onRemove }: { entry: Entry;
 
 export function CodeGenScreen() {
   const ui = useUI();
-  const lists = useScanLists();
+  const s = useSession();
+  const { lists } = useScanLists(s.auth?.uid);
   const [kind, setKind] = useState<CodeKind>('qr');
   const [source, setSource] = useState<'text' | 'list'>('text');
   const [text, setText] = useState('');

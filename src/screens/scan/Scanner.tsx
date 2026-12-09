@@ -14,7 +14,7 @@ export function camErrorText(e: unknown): string {
   return 'Không mở được camera. Trang cần mở bằng địa chỉ an toàn (https), hoặc nhập mã bằng tay.';
 }
 
-export function ScannerSheet({ close, onCode }: { close: () => void; onCode: (code: string) => string | void }) {
+export function ScannerSheet({ close, onCode }: { close: () => void; onCode: (code: string) => string | Promise<string> }) {
   const video = useRef<HTMLVideoElement>(null);
   const onCodeRef = useRef(onCode);
   onCodeRef.current = onCode;
@@ -53,8 +53,9 @@ export function ScannerSheet({ close, onCode }: { close: () => void; onCode: (co
         playQuizTap();
         navigator.vibrate?.(30);
         setCount((n) => n + 1);
-        const note = onCodeRef.current(text);
-        setMsg(note || `Đã quét: ${text}`);
+        Promise.resolve(onCodeRef.current(text)).then((note) => {
+          if (!cancelled) setMsg(note || `Đã quét: ${text}`);
+        });
       });
       stop = () => controls.stop();
       if (cancelled) stop();

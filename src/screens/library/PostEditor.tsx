@@ -11,6 +11,7 @@ import { useActor } from '../shared';
 import { audienceText, visibleTo } from './Library';
 import { isPending, sendAtProblem, sendAtText } from '../../lib/schedule';
 import { SendTimeSection } from '../../ui/Schedule';
+import { vnDate } from '../../lib/time';
 import type { Attachment, Post, PostCategory } from '../../lib/types';
 
 export function PostEditor({ close, post }: { close: () => void; post?: Post }) {
@@ -27,6 +28,8 @@ export function PostEditor({ close, post }: { close: () => void; post?: Post }) 
   const [requireAck, setRequireAck] = useState(post?.requireAck ?? true);
   const [effectiveFrom, setEffectiveFrom] = useState(post?.effectiveFrom || '');
   const [expiresOn, setExpiresOn] = useState(post?.expiresOn || '');
+  // Bật/tắt ngày hết hiệu lực: tắt thì bài không tự hết hạn
+  const [hasExpiry, setHasExpiry] = useState(!!post?.expiresOn);
   const [attachments, setAttachments] = useState<Attachment[]>(post?.attachments || []);
   const [bump, setBump] = useState(true);
   // Hẹn giờ gửi: chọn khi đăng bài mới hoặc bài còn đang hẹn
@@ -95,7 +98,7 @@ export function PostEditor({ close, post }: { close: () => void; post?: Post }) 
         pinned,
         requireAck,
         effectiveFrom: effectiveFrom || null,
-        expiresOn: expiresOn || null,
+        expiresOn: hasExpiry ? expiresOn || null : null,
         attachments,
         showAt,
       };
@@ -164,10 +167,28 @@ export function PostEditor({ close, post }: { close: () => void; post?: Post }) 
               <label>Hiệu lực từ</label>
               <input type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} />
             </div>
-            <div className="field">
-              <label>Hết hiệu lực</label>
-              <input type="date" value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} />
-            </div>
+            <Cell
+              icon="calendar"
+              iconColor="red"
+              title="Có ngày hết hiệu lực"
+              sub={hasExpiry ? undefined : 'Bài sẽ không tự hết hạn'}
+              trailing={
+                <Switch
+                  checked={hasExpiry}
+                  onChange={(on) => {
+                    setHasExpiry(on);
+                    if (on && !expiresOn) setExpiresOn(vnDate());
+                  }}
+                  label="Ngày hết hiệu lực"
+                />
+              }
+            />
+            {hasExpiry && (
+              <div className="field">
+                <label>Hết hiệu lực</label>
+                <input type="date" value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} />
+              </div>
+            )}
             {post && !wasPending && (
               <Cell title="Báo cập nhật mới" sub="Mọi người nhận thông báo và xác nhận lại" trailing={<Switch checked={bump} onChange={setBump} label="Báo cập nhật" />} />
             )}

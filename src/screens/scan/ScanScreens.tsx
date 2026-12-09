@@ -1,9 +1,10 @@
 // Quét & tạo mã: trang danh sách các danh sách đã quét, và chi tiết một danh sách (quét camera, nhập tay, số lượng, xuất Excel).
+// Danh sách lưu trên tài khoản của từng người (không chia sẻ).
 import { useState } from 'react';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { SheetHead, useUI } from '../../ui/Overlay';
-import { Cell, Empty, Group, Pill, Section, SwipeRow, Switch } from '../../ui/controls';
+import { Cell, Empty, Group, Loading, Pill, Section, SwipeRow, Switch } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { dm, vnTime } from '../../lib/time';
 import { saveFiles } from '../../lib/download';
@@ -26,6 +27,7 @@ import {
   type ScanList,
 } from '../../lib/scanStore';
 import { scanListWorkbook, xlsxFile } from '../../lib/scanExport';
+import { useSession } from '../../state/session';
 import { ScannerSheet } from './Scanner';
 import { CodeGenScreen } from './CodeGenScreen';
 
@@ -67,20 +69,25 @@ export function QtyStepper({ value, onChange, label }: { value: number; onChange
 }
 
 // ---------- Hộp nhập tên ----------
-function NameSheet({ title, initial, close, onSave }: { title: string; initial: string; close: () => void; onSave: (name: string) => void }) {
+function NameSheet({ title, initial, close, onSave }: { title: string; initial: string; close: () => void; onSave: (name: string) => Promise<unknown> }) {
   const ui = useUI();
   const [name, setName] = useState(initial);
-  const done = () => {
+  const [busy, setBusy] = useState(false);
+  const done = async () => {
+    if (busy) return;
+    setBusy(true);
     try {
-      onSave(name);
+      await onSave(name);
       close();
     } catch (e) {
       ui.toast({ text: errText(e), icon: 'xmark', color: 'red' });
+    } finally {
+      setBusy(false);
     }
   };
   return (
     <>
-      <SheetHead title={title} onCancel={close} onDone={done} doneLabel="Lưu" doneDisabled={!name.trim()} />
+      <SheetHead title={title} onCancel={close} onDone={done} doneLabel="Lưu" doneDisabled={!name.trim() || busy} />
       <div className="sheet-body">
         <input className="input" autoFocus maxLength={SCAN_LIMITS.nameLen} placeholder="Ví dụ: Kiểm kho tủ lạnh sáng 9/12" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && done()} aria-label="Tên danh sách" />
       </div>
@@ -93,9 +100,9 @@ function ItemSheet({ listId, item, close }: { listId: string; item: ScanItem; cl
   const ui = useUI();
   const [code, setCode] = useState(item.code);
   const [qty, setQty] = useState(item.qty);
-  const save = () => {
+  const save = async () => {
     try {
-      updateScanItem(listId, item.id, code, qty);
+      await updateScanItem(listId, item.id, code, qty);
       close();
     } catch (e) {
       ui.toast({ text: errText(e), icon: 'xmark', color: 'red' });
@@ -103,8 +110,12 @@ function ItemSheet({ listId, item, close }: { listId: string; item: ScanItem; cl
   };
   const del = async () => {
     if (!(await ui.confirm('Xoá mã này?', code, 'Xoá', true))) return;
-    removeScanItem(listId, item.id);
-    close();
+    try {
+      await removeScanItem(listId, item.id);
+      close();
+    } catch (e) {
+      ui.toast({ text: errText(e), icon: 'xmark', color: 'red' });
+    }
   };
   return (
     <>
@@ -133,7 +144,8 @@ function ItemSheet({ listId, item, close }: { listId: string; item: ScanItem; cl
 
 // ---------- Trang danh sách các danh sách ----------
 export function ScanHomeScreen() {
-  const lists = useScanLists();
+  const s = useSession();
+  const { lists, ready } = useScanLists(s.auth?.uid);
   const nav = useNav();
   const ui = useUI();
 
@@ -143,8 +155,8 @@ export function ScanHomeScreen() {
         title="Danh sách mới"
         initial={`Danh sách ${new Date().toLocaleDateString('vi-VN')}`}
         close={close}
-        onSave={(name) => {
-          const l = createScanList(name);
+        onSave={async (name) => {
+          const l = await createScanList(name);
           nav.push(<ScanListScreen id={l.id} />);
         }}
       />
@@ -152,7 +164,11 @@ export function ScanHomeScreen() {
 
   const remove = async (l: ScanList) => {
     if (!(await ui.confirm(`Xoá “${l.name}”?`, `Xoá ${l.items.length} mã trong danh sách này. Nên xuất Excel trước khi xoá.`, 'Xoá', true))) return;
-    deleteScanList(l.id);
+    try {
+      await deleteScanList(l.id);
+    } catch (e) {
+      ui.toast({ text: errText(e), icon: 'xmark', color: 'red' });
+    }
   };
 
   return (
@@ -169,42 +185,54 @@ export function ScanHomeScreen() {
           <Cell icon="grid" iconColor="purple" title="Tạo mã QR / Barcode" sub="Từ một mã, nhiều mã hoặc từ danh sách đã quét" chevron onClick={() => nav.push(<CodeGenScreen />)} />
         </Group>
       </Section>
-      <Section title={`Danh sách đã quét${lists.length ? ` (${lists.length})` : ''}`}>
-        {!lists.length ? (
-          <Empty icon="box" title="Chưa có danh sách nào" text="Bấm + để tạo danh sách, rồi quét mã bằng camera hoặc nhập tay. Số lượng sẽ được cộng dồn." />
-        ) : (
-          <Group cards>
-            {lists.map((l) => {
-              const t = listTotals(l);
-              return (
-                <SwipeRow key={l.id} actions={[{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => remove(l) }]}>
-                  <Cell
-                    icon="box"
-                    iconColor="blue"
-                    title={l.name}
-                    sub={`${t.codes} mã · tổng SL ${t.qty} · ${dateTime(l.updatedAt)}`}
-                    chevron
-                    onClick={() => nav.push(<ScanListScreen id={l.id} />)}
-                  />
-                </SwipeRow>
-              );
-            })}
-          </Group>
-        )}
-      </Section>
+      {!ready ? (
+        <Loading />
+      ) : (
+        <Section title={`Danh sách đã quét${lists.length ? ` (${lists.length})` : ''}`}>
+          {!lists.length ? (
+            <Empty icon="box" title="Chưa có danh sách nào" text="Bấm + để tạo danh sách, rồi quét mã bằng camera hoặc nhập tay. Số lượng sẽ được cộng dồn." />
+          ) : (
+            <Group cards>
+              {lists.map((l) => {
+                const t = listTotals(l);
+                return (
+                  <SwipeRow key={l.id} actions={[{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => remove(l) }]}>
+                    <Cell
+                      icon="box"
+                      iconColor="blue"
+                      title={l.name}
+                      sub={`${t.codes} mã · tổng SL ${t.qty} · ${dateTime(l.updatedAt)}`}
+                      chevron
+                      onClick={() => nav.push(<ScanListScreen id={l.id} />)}
+                    />
+                  </SwipeRow>
+                );
+              })}
+            </Group>
+          )}
+        </Section>
+      )}
     </Page>
   );
 }
 
 // ---------- Chi tiết một danh sách ----------
 export function ScanListScreen({ id }: { id: string }) {
-  const lists = useScanLists();
+  const s = useSession();
+  const { lists, ready } = useScanLists(s.auth?.uid);
   const nav = useNav();
   const ui = useUI();
   const [manual, setManual] = useState('');
   const [focusId, setFocusId] = useState<string | null>(null);
   const list = lists.find((l) => l.id === id);
 
+  if (!ready) {
+    return (
+      <Page title="Danh sách" large={false}>
+        <Loading />
+      </Page>
+    );
+  }
   if (!list) {
     return (
       <Page title="Danh sách" large={false}>
@@ -217,10 +245,13 @@ export function ScanListScreen({ id }: { id: string }) {
   const focus = focusId ? list.items.find((it) => it.id === focusId) : undefined;
   const showQtyPanel = list.qtyMode && !!focus;
 
+  /** Chạy một thao tác ghi; lỗi thì báo cho người dùng */
+  const run = (p: Promise<unknown>) => p.catch((e) => ui.toast({ text: errText(e), icon: 'xmark', color: 'red' }));
+
   /** Thêm một mã (quét hoặc nhập tay). Trả về ghi chú ngắn cho người dùng. */
-  const addOne = (raw: string): string => {
+  const addOne = async (raw: string): Promise<string> => {
     try {
-      const { item, added } = addScanCode(id, raw, 1);
+      const { item, added } = await addScanCode(id, raw, 1);
       if (getScanList(id)?.qtyMode) setFocusId(item.id);
       return added ? `Đã thêm: ${item.code}` : `${item.code}: đã có, cộng thành ${item.qty}`;
     } catch (e) {
@@ -228,8 +259,8 @@ export function ScanListScreen({ id }: { id: string }) {
     }
   };
 
-  const addManual = () => {
-    const note = addOne(manual);
+  const addManual = async () => {
+    const note = await addOne(manual);
     if (note.startsWith('Chưa thêm')) return void ui.toast({ text: note, icon: 'xmark', color: 'red' });
     setManual('');
     ui.toast({ text: note, icon: 'check', color: 'green' });
@@ -254,9 +285,9 @@ export function ScanListScreen({ id }: { id: string }) {
 
   const rename = () => ui.sheet((close) => <NameSheet title="Đổi tên danh sách" initial={list.name} close={close} onSave={(n) => renameScanList(id, n)} />);
 
-  const duplicate = () => {
+  const duplicate = async () => {
     try {
-      const copy = duplicateScanList(id);
+      const copy = await duplicateScanList(id);
       ui.toast({ text: 'Đã nhân bản danh sách', icon: 'check', color: 'green' });
       nav.push(<ScanListScreen id={copy.id} />);
     } catch (e) {
@@ -266,8 +297,12 @@ export function ScanListScreen({ id }: { id: string }) {
 
   const remove = async () => {
     if (!(await ui.confirm(`Xoá “${list.name}”?`, 'Mọi mã trong danh sách sẽ mất. Nên xuất Excel trước.', 'Xoá', true))) return;
-    deleteScanList(id);
-    nav.pop();
+    try {
+      await deleteScanList(id);
+      nav.pop();
+    } catch (e) {
+      ui.toast({ text: errText(e), icon: 'xmark', color: 'red' });
+    }
   };
 
   const menu = async () => {
@@ -280,21 +315,15 @@ export function ScanListScreen({ id }: { id: string }) {
       list.name,
     );
     if (v === 'rename') rename();
-    if (v === 'dup') duplicate();
-    if (v === 'del') remove();
+    if (v === 'dup') void duplicate();
+    if (v === 'del') void remove();
   };
 
-  const setQty = (itemId: string, n: number) => {
-    try {
-      setScanItemQty(id, itemId, n);
-    } catch (e) {
-      ui.toast({ text: errText(e), icon: 'xmark', color: 'red' });
-    }
-  };
+  const setQty = (itemId: string, n: number) => void run(setScanItemQty(id, itemId, n));
 
   const removeItem = (it: ScanItem) => {
-    removeScanItem(id, it.id);
     if (focusId === it.id) setFocusId(null);
+    void run(removeScanItem(id, it.id));
   };
 
   return (
@@ -323,7 +352,7 @@ export function ScanListScreen({ id }: { id: string }) {
           className="scan-manual"
           onSubmit={(e) => {
             e.preventDefault();
-            if (manual.trim()) addManual();
+            if (manual.trim()) void addManual();
           }}
         >
           <input className="input scan-code grow" placeholder="Nhập mã bằng tay" value={manual} maxLength={SCAN_LIMITS.codeLen} onChange={(e) => setManual(e.target.value)} aria-label="Nhập mã bằng tay" autoCapitalize="characters" autoCorrect="off" spellCheck={false} />
@@ -338,7 +367,7 @@ export function ScanListScreen({ id }: { id: string }) {
             iconColor="orange"
             title="Nhập số lượng"
             sub={list.qtyMode ? 'Sau mỗi lần quét hiện ô số lượng để nhập hoặc bấm +/−' : 'Tắt: mỗi lần quét trùng chỉ cộng thêm 1'}
-            trailing={<Switch checked={list.qtyMode} onChange={(on) => setScanQtyMode(id, on)} />}
+            trailing={<Switch checked={list.qtyMode} onChange={(on) => void run(setScanQtyMode(id, on))} />}
           />
         </Group>
       </Section>
