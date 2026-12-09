@@ -95,22 +95,20 @@ export function slugKey(name: string): string {
 
 // ---------- Doanh thu: gõ rút gọn theo triệu ----------
 /** Tính biểu thức cộng/trừ đơn giản: "5+3+4", "8,5", "0.56". Trả về triệu đồng, hoặc null nếu không hợp lệ. Không dùng eval. */
+/** Ô tiền nhập số đồng đầy đủ (có thể cộng nhiều khoản: 9000000+5000000). Trả về triệu, đúng tới đồng. */
 export function evalRevenue(expr: string): number | null {
-  const s = expr.replace(/\s+/g, '').replace(/,/g, '.');
+  const s = expr.replace(/[\s.,]/g, '');
   if (!s) return 0;
-  if (!/^[+-]?\d*\.?\d+([+-]\d*\.?\d+)*$/.test(s)) return null;
-  let total = 0;
-  for (const m of s.matchAll(/([+-]?)(\d*\.?\d+)/g)) total += (m[1] === '-' ? -1 : 1) * Number(m[2]);
-  if (!Number.isFinite(total) || total < 0 || total > 100000) return null;
-  return Math.round(total * 100) / 100;
+  if (!/^[+-]?\d+([+-]\d+)*$/.test(s)) return null;
+  let dong = 0;
+  for (const m of s.matchAll(/([+-]?)(\d+)/g)) dong += (m[1] === '-' ? -1 : 1) * Number(m[2]);
+  if (!Number.isFinite(dong) || dong < 0 || dong > 100000 * 1_000_000) return null;
+  return Math.round(dong) / 1_000_000;
 }
-
-/** Chỉ giữ ký tự hợp lệ của phép tính doanh thu */
-export function cleanExpr(raw: string): string {
-  return raw.replace(/[^0-9.,+\-\s]/g, '').replace(/\s+/g, '');
+/** Số đồng đang gõ → có dấu chấm ngăn nghìn, giữ dấu cộng/trừ: 9000000+5000 → 9.000.000+5.000 */
+export function fmtDigits(raw: string): string {
+  return raw.replace(/\d+/g, (d) => d.replace(/\B(?=(\d{3})+(?!\d))/g, '.'));
 }
-
-/** 12.5 → "12,5"; 3 → "3" (hiển thị số triệu, dạng Việt) */
 export function fmtTr(n: number): string {
   return (Math.round(n * 100) / 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
 }
@@ -121,7 +119,8 @@ export function fmtVnd(tr: number): string {
 }
 
 /** Số triệu → chuỗi để gõ lại (dấu phẩy thập phân) */
-export const trText = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',');
+/** Triệu (đã lưu trên báo cáo) → số đồng để nhập lại vào ô */
+export const vndText = (tr: number) => String(Math.round(tr * 1_000_000));
 
 /** Phần trăm làm tròn, không chia cho 0 */
 export const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
@@ -133,10 +132,10 @@ export const SLOW_KEYS: SlowKey[] = ['traGop', 'moVi'];
 export interface SalesDraft {
   revenueExpr: string;
   flags: SalesFlags;
-  slowText: Record<SlowKey, string>; // doanh thu trả góp / Ví đang gõ (triệu, rút gọn)
+  slowText: Record<SlowKey, string>; // doanh thu trả góp / Ví đang gõ (số đồng)
   items: Record<string, number>;
   amounts: Record<string, number>; // triệu đồng
-  amountText: Record<string, string>; // ô đang gõ số tiền
+  amountText: Record<string, string>; // ô đang gõ số tiền (số đồng)
   extras: SalesExtra[];
   note: string;
 }
@@ -181,12 +180,12 @@ export function summaryOfReport(r: SalesReport): SalesSummary {
 
 export function draftFromReport(r: SalesReport): SalesDraft {
   return {
-    revenueExpr: r.revenueExpr || (r.revenue ? trText(r.revenue) : ''),
+    revenueExpr: r.revenue ? vndText(r.revenue) : '',
     flags: { ...r.flags },
-    slowText: { traGop: r.slow?.traGop ? trText(r.slow.traGop) : '', moVi: r.slow?.moVi ? trText(r.slow.moVi) : '' },
+    slowText: { traGop: r.slow?.traGop ? vndText(r.slow.traGop) : '', moVi: r.slow?.moVi ? vndText(r.slow.moVi) : '' },
     items: { ...r.items },
     amounts: { ...r.amounts },
-    amountText: Object.fromEntries(Object.entries(r.amounts).map(([k, v]) => [k, trText(v)])),
+    amountText: Object.fromEntries(Object.entries(r.amounts).map(([k, v]) => [k, vndText(v)])),
     extras: r.extras.map((x) => ({ ...x })),
     note: r.note || '',
   };

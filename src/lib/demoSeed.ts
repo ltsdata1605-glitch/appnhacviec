@@ -2,7 +2,7 @@
 import { CRITERIA, PRICE_CRITERIA_DEFAULT } from './criteria';
 import { defaultStore } from './constants';
 import { addDays, now, vnAt, vnDate, vnTime } from './time';
-import { contribOf, DEFAULT_CATALOG, emptyDraft, salesText, sumAggs, summarize, trText } from './sales';
+import { contribOf, DEFAULT_CATALOG, emptyDraft, salesText, sumAggs, summarize, vndText } from './sales';
 import type { Area, Leave, Post, Report, SalesReport, Task, UserProfile } from './types';
 
 type Doc = Record<string, unknown> & { id: string };
@@ -450,10 +450,10 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
         if (r() < 0.4) draft.amounts[pick(['bh_roi_vo', 'bh_mo_rong', 'bh_1_doi_1'])] = [0.5, 0.8, 1.2, 1.6][Math.floor(r() * 4)];
         if (r() < 0.3) draft.amounts.vas = 0.3;
         draft.amounts = Object.fromEntries(Object.entries(draft.amounts).map(([k, v]) => [k, Math.round(v * 100) / 100]));
-        draft.revenueExpr = trText(Math.round(revenue * 100) / 100);
+        draft.revenueExpr = vndText(Math.round(revenue * 100) / 100);
         draft.flags = { traGop: r() < 0.3, moVi: r() < 0.25, chienGia: r() < 0.15 };
-        if (draft.flags.traGop) draft.slowText.traGop = trText(Math.round(revenue * (0.3 + r() * 0.4) * 100) / 100);
-        if (draft.flags.moVi) draft.slowText.moVi = trText(Math.round(revenue * 0.1 * 100) / 100);
+        if (draft.flags.traGop) draft.slowText.traGop = vndText(Math.round(revenue * (0.3 + r() * 0.4) * 100) / 100);
+        if (draft.flags.moVi) draft.slowText.moVi = vndText(Math.round(revenue * 0.1 * 100) / 100);
         const sum = summarize(draft, DEFAULT_CATALOG);
         const u = people.find((x) => x[0] === uid)!;
         const rep: SalesReport = {

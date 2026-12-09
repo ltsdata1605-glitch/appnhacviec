@@ -9,7 +9,7 @@ import { MentionInput } from '../../ui/Mention';
 import { api } from '../../lib/backend';
 import { saveErrorText, saveSalesReport } from '../../lib/actions';
 import { extractMentions } from '../../lib/mentions';
-import { catalogOf, draftFromReport, emptyDraft, evalRevenue, fmtTr, fmtVnd, GROUP_META, pct, SLOW_KEYS, salesText, slowTotal, summarize, type SalesDraft, type SlowKey } from '../../lib/sales';
+import { catalogOf, draftFromReport, emptyDraft, evalRevenue, fmtDigits, fmtTr, GROUP_META, pct, SLOW_KEYS, salesText, slowTotal, summarize, type SalesDraft, type SlowKey } from '../../lib/sales';
 import { now, stamp, vnTime, dm } from '../../lib/time';
 import { shareImage, shareText } from '../../lib/cashExport';
 import { salesCard } from './salesCard';
@@ -26,12 +26,12 @@ const EXTRA_DEFAULT: SalesGroupKey[] = ['main', 'accessory', 'appliance', 'vas']
 const SLOW_LABEL: Record<SlowKey, string> = { traGop: 'Doanh thu trả góp', moVi: 'Doanh thu Ví' };
 const isCountId = (id: string) => id.startsWith('qty:') || id.startsWith('extra:');
 
-/** Tiền đang gõ (triệu, rút gọn) → hiện đủ số đồng: 9 → 9.000.000 đ. Đang gõ dở (0, hoặc 5+) thì hiện nguyên chữ. */
+/** Số tiền đang gõ (đồng, có dấu chấm ngăn nghìn). Sai cú pháp hoặc quá lớn thì báo đỏ. */
 function shownMoney(raw: string): { text: string; bad: boolean } {
   if (!raw) return { text: '', bad: false };
-  if (/[,+-]$/.test(raw)) return { text: raw, bad: false };
-  const v = evalRevenue(raw);
-  return v === null ? { text: raw, bad: true } : { text: `${fmtVnd(v)} đ`, bad: false };
+  const text = fmtDigits(raw);
+  if (/[+-]$/.test(raw)) return { text, bad: false };
+  return { text: `${text} đ`, bad: evalRevenue(raw) === null };
 }
 
 export function SalesForm({ report, onSaved }: { report?: SalesReport | null; onSaved?: () => void }) {
@@ -136,11 +136,11 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
 
   // Các ô đang hiện theo thứ tự trên màn: doanh thu, trả góp/Ví, rồi từng nhóm đang mở
   const fields = useMemo(() => {
-    const out: { id: string; label: string; sep: ',' | '00' }[] = [{ id: 'rev', label: 'Doanh thu đơn hàng', sep: ',' }];
-    for (const k of SLOW_KEYS) if (draft.flags[k]) out.push({ id: `slow:${k}`, label: SLOW_LABEL[k], sep: ',' });
+    const out: { id: string; label: string; sep: '000' | '00' }[] = [{ id: 'rev', label: 'Doanh thu đơn hàng', sep: '000' }];
+    for (const k of SLOW_KEYS) if (draft.flags[k]) out.push({ id: `slow:${k}`, label: SLOW_LABEL[k], sep: '000' });
     for (const g of catalog) {
       if (!openOf(g.key, sum.groupQty[g.key] || 0)) continue;
-      for (const x of visibleItems(g)) out.push({ id: `${x.money ? 'money' : 'qty'}:${x.key}`, label: x.name, sep: x.money ? ',' : '00' });
+      for (const x of visibleItems(g)) out.push({ id: `${x.money ? 'money' : 'qty'}:${x.key}`, label: x.name, sep: x.money ? '000' : '00' });
       draft.extras.forEach((e, i) => {
         if (e.group === g.key) out.push({ id: `extra:${i}`, label: e.name || `${GROUP_META[g.key].short} khác`, sep: '00' });
       });
@@ -163,14 +163,21 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
     }
     const before = rawOf(cur);
     const base = fresh.current ? '' : before;
-    let next: string;
+    const count = isCountId(cur);
+    const maxDigits = count ? 4 : 12;
+    // giới hạn theo từng khoản (sau dấu cộng/trừ), tổng được kiểm ở evalRevenue
+    const termLen = (t: string) => (t.split(/[+-]/).pop() || '').length;
+    let next: string | null = null;
     if (k === 'clear') next = '';
     else if (k === 'back') next = fresh.current ? '' : before.slice(0, -1);
-    else if (/^\d+$/.test(k)) next = (base + k).replace(/^0+(?=\d)/, '').slice(0, isCountId(cur) ? 4 : 12);
-    else if (k === ',') {
-      if (isCountId(cur) || (base.split(/[+-]/).pop() || '').includes(',')) return;
-      next = (base && !/[+-]$/.test(base) ? base : `${base}0`) + ',';
-    } else return;
+    else if (/^(\d|000|00)$/.test(k)) {
+      const t = (base + k).replace(/^0+(?=\d)/, '');
+      if (termLen(t) <= maxDigits) next = t;
+    } else if ((k === '+' || k === '-') && !count) {
+      // dấu cộng/trừ giữ số đang có và nối thêm khoản mới
+      if (before && !/[+-]$/.test(before)) next = before + k;
+    }
+    if (next === null) return;
     fresh.current = false;
     setRaw(cur, next);
   };
@@ -183,7 +190,7 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      const map: Record<string, string> = { Backspace: 'back', Delete: 'clear', Enter: 'next', ArrowDown: 'next', ArrowUp: 'prev', Escape: 'done', ',': ',', '.': ',' };
+      const map: Record<string, string> = { Backspace: 'back', Delete: 'clear', Enter: 'next', ArrowDown: 'next', ArrowUp: 'prev', Escape: 'done', '+': '+', '-': '-' };
       const k = /^\d$/.test(e.key) ? e.key : e.key === 'Tab' ? (e.shiftKey ? 'prev' : 'next') : map[e.key];
       if (!k) return;
       e.preventDefault();
@@ -307,7 +314,7 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
           <span className="sales-card-title">Doanh thu đơn hàng</span>
         </div>
         <div className={`sales-rev${cur === 'rev' ? ' on' : ''}`} role="button" tabIndex={0} data-field="rev" onClick={() => activate('rev')}>
-          <span className={`sales-rev-v tnum${revenue === null ? ' bad' : ''}${draft.revenueExpr ? '' : ' ph'}`}>{revenue === null ? draft.revenueExpr : draft.revenueExpr ? fmtVnd(revenue) : '0'}</span>
+          <span className={`sales-rev-v tnum${revenue === null ? ' bad' : ''}${draft.revenueExpr ? '' : ' ph'}`}>{draft.revenueExpr ? fmtDigits(draft.revenueExpr) : '0'}</span>
           <span className="money-unit">đ</span>
           <button
             type="button"
@@ -324,7 +331,7 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
           </button>
         </div>
         <div className={`sales-rev-hint${revenue === null ? ' bad' : ''}`}>
-          {revenue === null ? 'Phép tính chưa đúng, ví dụ 5+3+4' : draft.revenueExpr ? '' : 'Chạm ô rồi bấm số, gõ theo triệu: 9 = 9.000.000 đ · 0,56 = 560.000 đ'}
+          {revenue === null ? 'Số tiền chưa đúng, ví dụ 9000000+5000000' : draft.revenueExpr ? '' : 'Nhập đủ số tiền, ví dụ 9 000 000. Dấu + để cộng nhiều khoản'}
         </div>
         <div className="sales-flags">
           {(
@@ -354,7 +361,7 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
               );
             })}
             {slowBad ? (
-              <div className="sales-rev-hint bad">Số tiền trả góp / Ví chưa đúng, ví dụ 3 hoặc 0,56</div>
+              <div className="sales-rev-hint bad">Số tiền trả góp / Ví chưa đúng, ví dụ 3000000</div>
             ) : slowOver ? (
               <div className="sales-rev-hint bad">Trả góp + Ví ({fmtTr(slowSum)} Tr) lớn hơn tổng doanh thu</div>
             ) : (
