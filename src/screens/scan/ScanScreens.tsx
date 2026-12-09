@@ -153,18 +153,17 @@ export function ScanHomeScreen() {
   const [q, setQ] = useState('');
   const query = q.trim();
 
-  const create = () =>
-    ui.sheet((close) => (
-      <NameSheet
-        title="Danh sách mới"
-        initial={`Danh sách ${new Date().toLocaleDateString('vi-VN')}`}
-        close={close}
-        onSave={async (name) => {
-          const l = await createScanList(name);
-          nav.push(<ScanListScreen id={l.id} />);
-        }}
-      />
-    ));
+  // Hộp nhỏ ở giữa màn hình để nhập tên, không mở sheet toàn màn hình
+  const create = async () => {
+    const name = await ui.prompt('Danh sách mới', undefined, 'Tên danh sách', 'Tạo', `Danh sách ${new Date().toLocaleDateString('vi-VN')}`);
+    if (name === null) return;
+    try {
+      const l = await createScanList(name);
+      nav.push(<ScanListScreen id={l.id} />);
+    } catch (e) {
+      ui.toast({ text: errText(e), icon: 'xmark', color: 'red' });
+    }
+  };
 
   const remove = async (l: ScanList) => {
     if (!(await ui.confirm(`Xoá “${l.name}”?`, `Xoá ${l.items.length} mã trong danh sách này. Nên xuất Excel trước khi xoá.`, 'Xoá', true))) return;
