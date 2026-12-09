@@ -275,8 +275,8 @@ export function installmentDocHtml(f: InstallmentForm, m: DocMeta, fontCss = '')
 ${irow('GIÁ LÀM HỒ SƠ:', r ? money(r.price) : '<span class="dots"></span>')}
 ${irow('LÃI SUẤT:', rateText)}
 ${irow('TRẢ TRƯỚC:', downVal, r && r.downPct !== null ? 'num tp' : '')}
-${irow('MỖI THÁNG:', r ? money(r.monthly) : '<span class="dots"></span>')}
 ${irow('SỐ THÁNG:', r ? `${r.months} tháng` : '<span class="dots"></span>')}
+${irow('MỖI THÁNG:', r ? money(r.monthly) : '<span class="dots"></span>')}
 ${irow('TỔNG TIỀN:', r ? money(r.total) : '<span class="dots"></span>')}
 ${irow('CHÊNH LỆCH:', r ? money(r.diff) : '<span class="dots"></span>')}
 ${r ? `<div class="ifee">${r.downPct !== null ? `Trả trước ${r.downPct.toLocaleString('vi-VN')}% giá làm hồ sơ. ` : ''}Mỗi tháng đã gồm phí thu hộ ${fmt(r.fee)} đ.</div>` : ''}
