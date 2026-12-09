@@ -16,6 +16,8 @@ import { actorOf, completeTask, reopenTask } from '../lib/actions';
 import type { ReportKind, Task, UserProfile } from '../lib/types';
 import { isPending } from '../lib/schedule';
 import { SendBadge } from '../ui/Schedule';
+import { useNav } from '../ui/Nav';
+import { ScanHomeScreen } from './scan/ScanScreens';
 
 // Mở một mục trong app theo link ("task:…", "user:…"). Danh sách thông báo và các khung nổi khác được vẽ
 // bên ngoài bộ điều hướng của app, nên mặc định gọi qua bộ điều hướng đã đăng ký (không im lặng bỏ qua).
@@ -81,6 +83,7 @@ export function NavActions() {
   const s = useSession();
   const d = useStoreData();
   const ui = useUI();
+  const nav = useNav();
   const unread = d.notifications.filter((n) => !n.read).length;
   return (
     <>
@@ -100,7 +103,7 @@ export function NavActions() {
         aria-label="Tài khoản"
         onClick={async () => {
           const { ProfileSheet } = await import('./profile/Profile');
-          ui.sheet((close) => <ProfileSheet close={close} />);
+          ui.sheet((close) => <ProfileSheet close={close} onScan={() => nav.push(<ScanHomeScreen />)} />);
         }}
       >
         <Avatar name={s.profile?.fullName || s.auth?.displayName || '?'} src={s.profile?.photoURL || s.auth?.photoURL} size={38} />

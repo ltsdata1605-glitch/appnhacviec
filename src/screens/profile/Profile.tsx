@@ -11,7 +11,7 @@ import { CHAIN_LABEL } from '../../lib/criteria';
 import { InstallGuide, isIOS, isStandalone, roleLine, useActor } from '../shared';
 import { LeaveSheet } from '../people/Leaves';
 
-export function ProfileSheet({ close }: { close: () => void }) {
+export function ProfileSheet({ close, onScan }: { close: () => void; onScan: () => void }) {
   const s = useSession();
   const d = useStoreData();
   const ui = useUI();
@@ -175,6 +175,15 @@ export function ProfileSheet({ close }: { close: () => void }) {
             />
             {push !== 'granted' && push !== 'unsupported' && <Cell icon="bolt" iconColor="orange" title="Bật thông báo đẩy ngay" chevron onClick={enablePush} />}
             {isIOS() && !isStandalone() && <Cell icon="plusSquare" iconColor="blue" title="Cài app lên Màn hình chính" chevron onClick={() => ui.sheet((c) => <InstallGuide close={c} />)} />}
+          </Group>
+        </Section>
+
+        <Section>
+          <Group>
+            <Cell icon="box" iconColor="blue" title="Quét & tạo mã QR / Barcode" sub="Quét mã, đếm số lượng, xuất Excel" chevron onClick={() => {
+                close();
+                onScan();
+              }} />
           </Group>
         </Section>
 

@@ -1,0 +1,394 @@
+// Quét & tạo mã: trang danh sách các danh sách đã quét, và chi tiết một danh sách (quét camera, nhập tay, số lượng, xuất Excel).
+import { useState } from 'react';
+import { useNav } from '../../ui/Nav';
+import { Page } from '../../ui/Page';
+import { SheetHead, useUI } from '../../ui/Overlay';
+import { Cell, Empty, Group, Pill, Section, SwipeRow, Switch } from '../../ui/controls';
+import { Icon } from '../../ui/Icon';
+import { dm, vnTime } from '../../lib/time';
+import { saveFiles } from '../../lib/download';
+import {
+  addScanCode,
+  createScanList,
+  deleteScanList,
+  duplicateScanList,
+  getScanList,
+  listTotals,
+  removeScanItem,
+  renameScanList,
+  ScanError,
+  setScanItemQty,
+  setScanQtyMode,
+  SCAN_LIMITS,
+  updateScanItem,
+  useScanLists,
+  type ScanItem,
+  type ScanList,
+} from '../../lib/scanStore';
+import { scanListWorkbook, xlsxFile } from '../../lib/scanExport';
+import { ScannerSheet } from './Scanner';
+import { CodeGenScreen } from './CodeGenScreen';
+
+const errText = (e: unknown) => (e instanceof ScanError ? e.message : 'Có lỗi, thử lại sau');
+const dateTime = (ms: number) => `${vnTime(ms)} ${dm(ms)}`;
+
+// ---------- Ô số lượng: [−] [số] [+] ----------
+export function QtyStepper({ value, onChange, label }: { value: number; onChange: (n: number) => void; label: string }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft != null) {
+      const n = parseInt(draft, 10);
+      if (Number.isFinite(n)) onChange(n);
+    }
+    setDraft(null);
+  };
+  return (
+    <div className="qty-stepper" role="group" aria-label={label}>
+      <button className="qty-btn" aria-label="Giảm số lượng" disabled={value <= 1} onClick={() => onChange(value - 1)}>
+        <Icon name="minus" size={18} stroke={2.2} />
+      </button>
+      <input
+        className="qty-input"
+        inputMode="numeric"
+        aria-label={label}
+        value={draft ?? String(value)}
+        onFocus={() => setDraft(String(value))}
+        onChange={(e) => setDraft(e.target.value.replace(/\D/g, '').slice(0, 5))}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+        }}
+      />
+      <button className="qty-btn" aria-label="Tăng số lượng" disabled={value >= SCAN_LIMITS.qty} onClick={() => onChange(value + 1)}>
+        <Icon name="plus" size={18} stroke={2.2} />
+      </button>
+    </div>
+  );
+}
+
+// ---------- Hộp nhập tên ----------
+function NameSheet({ title, initial, close, onSave }: { title: string; initial: string; close: () => void; onSave: (name: string) => void }) {
+  const ui = useUI();
+  const [name, setName] = useState(initial);
+  const done = () => {
+    try {
+      onSave(name);
+      close();
+    } catch (e) {
+      ui.toast({ text: errText(e), icon: 'xmark', color: 'red' });
+    }
+  };
+  return (
+    <>
+      <SheetHead title={title} onCancel={close} onDone={done} doneLabel="Lưu" doneDisabled={!name.trim()} />
+      <div className="sheet-body">
+        <input className="input" autoFocus maxLength={SCAN_LIMITS.nameLen} placeholder="Ví dụ: Kiểm kho tủ lạnh sáng 9/12" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && done()} aria-label="Tên danh sách" />
+      </div>
+    </>
+  );
+}
+
+// ---------- Sửa một mã ----------
+function ItemSheet({ listId, item, close }: { listId: string; item: ScanItem; close: () => void }) {
+  const ui = useUI();
+  const [code, setCode] = useState(item.code);
+  const [qty, setQty] = useState(item.qty);
+  const save = () => {
+    try {
+      updateScanItem(listId, item.id, code, qty);
+      close();
+    } catch (e) {
+      ui.toast({ text: errText(e), icon: 'xmark', color: 'red' });
+    }
+  };
+  const del = async () => {
+    if (!(await ui.confirm('Xoá mã này?', code, 'Xoá', true))) return;
+    removeScanItem(listId, item.id);
+    close();
+  };
+  return (
+    <>
+      <SheetHead title="Sửa mã" onCancel={close} onDone={save} doneLabel="Lưu" doneDisabled={!code.trim()} />
+      <div className="sheet-body">
+        <Group>
+          <div className="scan-field">
+            <label className="t-sub c2" htmlFor="scan-edit-code">Mã</label>
+            <input id="scan-edit-code" className="input scan-code" value={code} maxLength={SCAN_LIMITS.codeLen} onChange={(e) => setCode(e.target.value)} />
+          </div>
+        </Group>
+        <Group>
+          <div className="scan-field">
+            <span className="t-sub c2">Số lượng</span>
+            <QtyStepper value={qty} onChange={setQty} label="Số lượng" />
+          </div>
+        </Group>
+        <button className="btn sm gray" style={{ marginTop: 14, width: '100%' }} onClick={del}>
+          <Icon name="trash" size={16} />
+          Xoá mã này
+        </button>
+      </div>
+    </>
+  );
+}
+
+// ---------- Trang danh sách các danh sách ----------
+export function ScanHomeScreen() {
+  const lists = useScanLists();
+  const nav = useNav();
+  const ui = useUI();
+
+  const create = () =>
+    ui.sheet((close) => (
+      <NameSheet
+        title="Danh sách mới"
+        initial={`Danh sách ${new Date().toLocaleDateString('vi-VN')}`}
+        close={close}
+        onSave={(name) => {
+          const l = createScanList(name);
+          nav.push(<ScanListScreen id={l.id} />);
+        }}
+      />
+    ));
+
+  const remove = async (l: ScanList) => {
+    if (!(await ui.confirm(`Xoá “${l.name}”?`, `Xoá ${l.items.length} mã trong danh sách này. Nên xuất Excel trước khi xoá.`, 'Xoá', true))) return;
+    deleteScanList(l.id);
+  };
+
+  return (
+    <Page
+      title="Quét & tạo mã"
+      right={
+        <button className="glass-btn icon prominent" onClick={create} aria-label="Tạo danh sách">
+          <Icon name="plus" size={22} stroke={2.3} />
+        </button>
+      }
+    >
+      <Section>
+        <Group cards>
+          <Cell icon="grid" iconColor="purple" title="Tạo mã QR / Barcode" sub="Từ một mã, nhiều mã hoặc từ danh sách đã quét" chevron onClick={() => nav.push(<CodeGenScreen />)} />
+        </Group>
+      </Section>
+      <Section title={`Danh sách đã quét${lists.length ? ` (${lists.length})` : ''}`}>
+        {!lists.length ? (
+          <Empty icon="box" title="Chưa có danh sách nào" text="Bấm + để tạo danh sách, rồi quét mã bằng camera hoặc nhập tay. Số lượng sẽ được cộng dồn." />
+        ) : (
+          <Group cards>
+            {lists.map((l) => {
+              const t = listTotals(l);
+              return (
+                <SwipeRow key={l.id} actions={[{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => remove(l) }]}>
+                  <Cell
+                    icon="box"
+                    iconColor="blue"
+                    title={l.name}
+                    sub={`${t.codes} mã · tổng SL ${t.qty} · ${dateTime(l.updatedAt)}`}
+                    chevron
+                    onClick={() => nav.push(<ScanListScreen id={l.id} />)}
+                  />
+                </SwipeRow>
+              );
+            })}
+          </Group>
+        )}
+      </Section>
+    </Page>
+  );
+}
+
+// ---------- Chi tiết một danh sách ----------
+export function ScanListScreen({ id }: { id: string }) {
+  const lists = useScanLists();
+  const nav = useNav();
+  const ui = useUI();
+  const [manual, setManual] = useState('');
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const list = lists.find((l) => l.id === id);
+
+  if (!list) {
+    return (
+      <Page title="Danh sách" large={false}>
+        <Empty icon="box" title="Không còn danh sách này" />
+      </Page>
+    );
+  }
+
+  const totals = listTotals(list);
+  const focus = focusId ? list.items.find((it) => it.id === focusId) : undefined;
+  const showQtyPanel = list.qtyMode && !!focus;
+
+  /** Thêm một mã (quét hoặc nhập tay). Trả về ghi chú ngắn cho người dùng. */
+  const addOne = (raw: string): string => {
+    try {
+      const { item, added } = addScanCode(id, raw, 1);
+      if (getScanList(id)?.qtyMode) setFocusId(item.id);
+      return added ? `Đã thêm: ${item.code}` : `${item.code}: đã có, cộng thành ${item.qty}`;
+    } catch (e) {
+      return `Chưa thêm được: ${errText(e)}`;
+    }
+  };
+
+  const addManual = () => {
+    const note = addOne(manual);
+    if (note.startsWith('Chưa thêm')) return void ui.toast({ text: note, icon: 'xmark', color: 'red' });
+    setManual('');
+    ui.toast({ text: note, icon: 'check', color: 'green' });
+  };
+
+  const exportExcel = async () => {
+    if (!list.items.length) return void ui.toast({ text: 'Danh sách chưa có mã', icon: 'warning' });
+    const { bytes, fileName } = scanListWorkbook(list);
+    try {
+      const r = await saveFiles([xlsxFile(bytes, fileName)]);
+      if (r !== 'cancelled') ui.toast({ text: 'Đã xuất Excel', icon: 'check', color: 'green' });
+    } catch {
+      // Trình duyệt chặn chia sẻ vì đã quá lâu sau lần chạm: xác nhận lại để mở bảng chia sẻ
+      if (!(await ui.confirm(`Đã tạo xong ${fileName}`, 'Bấm Lưu để chọn nơi lưu hoặc chia sẻ (Zalo, Line…).', 'Lưu'))) return;
+      try {
+        await saveFiles([xlsxFile(bytes, fileName)]);
+      } catch {
+        ui.alert({ title: 'Chưa xuất được', message: 'Thử lại trên máy tính, hoặc xuất lại sau.' });
+      }
+    }
+  };
+
+  const rename = () => ui.sheet((close) => <NameSheet title="Đổi tên danh sách" initial={list.name} close={close} onSave={(n) => renameScanList(id, n)} />);
+
+  const duplicate = () => {
+    try {
+      const copy = duplicateScanList(id);
+      ui.toast({ text: 'Đã nhân bản danh sách', icon: 'check', color: 'green' });
+      nav.push(<ScanListScreen id={copy.id} />);
+    } catch (e) {
+      ui.toast({ text: errText(e), icon: 'xmark', color: 'red' });
+    }
+  };
+
+  const remove = async () => {
+    if (!(await ui.confirm(`Xoá “${list.name}”?`, 'Mọi mã trong danh sách sẽ mất. Nên xuất Excel trước.', 'Xoá', true))) return;
+    deleteScanList(id);
+    nav.pop();
+  };
+
+  const menu = async () => {
+    const v = await ui.actions(
+      [
+        { label: 'Đổi tên', icon: 'pencil', value: 'rename' },
+        { label: 'Nhân bản danh sách', icon: 'copy', value: 'dup' },
+        { label: 'Xoá danh sách', icon: 'trash', destructive: true, value: 'del' },
+      ],
+      list.name,
+    );
+    if (v === 'rename') rename();
+    if (v === 'dup') duplicate();
+    if (v === 'del') remove();
+  };
+
+  const setQty = (itemId: string, n: number) => {
+    try {
+      setScanItemQty(id, itemId, n);
+    } catch (e) {
+      ui.toast({ text: errText(e), icon: 'xmark', color: 'red' });
+    }
+  };
+
+  const removeItem = (it: ScanItem) => {
+    removeScanItem(id, it.id);
+    if (focusId === it.id) setFocusId(null);
+  };
+
+  return (
+    <Page
+      title={list.name}
+      large={false}
+      right={
+        <button className="glass-btn icon" onClick={menu} aria-label="Thao tác danh sách">
+          <Icon name="ellipsis" size={22} />
+        </button>
+      }
+    >
+      <Section>
+        <div className="scan-actions">
+          <button className="btn sm tinted grow" onClick={() => ui.sheet((close) => <ScannerSheet close={close} onCode={addOne} />)}>
+            <Icon name="camera" size={16} />
+            Quét bằng camera
+          </button>
+          <button className="btn sm tinted grow" onClick={exportExcel}>
+            <Icon name="download" size={16} />
+            Xuất Excel
+          </button>
+        </div>
+
+        <form
+          className="scan-manual"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (manual.trim()) addManual();
+          }}
+        >
+          <input className="input scan-code grow" placeholder="Nhập mã bằng tay" value={manual} maxLength={SCAN_LIMITS.codeLen} onChange={(e) => setManual(e.target.value)} aria-label="Nhập mã bằng tay" autoCapitalize="characters" autoCorrect="off" spellCheck={false} />
+          <button className="btn sm gray" type="submit" disabled={!manual.trim()}>
+            Thêm
+          </button>
+        </form>
+
+        <Group>
+          <Cell
+            icon="sliders"
+            iconColor="orange"
+            title="Nhập số lượng"
+            sub={list.qtyMode ? 'Sau mỗi lần quét hiện ô số lượng để nhập hoặc bấm +/−' : 'Tắt: mỗi lần quét trùng chỉ cộng thêm 1'}
+            trailing={<Switch checked={list.qtyMode} onChange={(on) => setScanQtyMode(id, on)} />}
+          />
+        </Group>
+      </Section>
+
+      {showQtyPanel && focus && (
+        <Section>
+          <div className="scan-qty">
+            <div className="row gap8">
+              <div className="grow" style={{ minWidth: 0 }}>
+                <div className="t-sub c2">Số lượng cho</div>
+                <div className="t-headline scan-code ellipsis">{focus.code}</div>
+              </div>
+              <button className="btn sm gray" onClick={() => setFocusId(null)}>
+                Xong
+              </button>
+            </div>
+            <QtyStepper value={focus.qty} onChange={(n) => setQty(focus.id, n)} label={`Số lượng ${focus.code}`} />
+          </div>
+        </Section>
+      )}
+
+      <Section title={`Mã đã quét (${totals.codes} mã · tổng SL ${totals.qty})`} footer="Vuốt trái để xoá. Bấm vào một mã để sửa. Mã mới nhất ở trên.">
+        {!list.items.length ? (
+          <Empty icon="camera" title="Chưa có mã nào" text="Bấm “Quét bằng camera” hoặc nhập mã bằng tay." />
+        ) : (
+          <Group cards>
+            {list.items.map((it) => (
+              <SwipeRow key={it.id} actions={[{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => removeItem(it) }]}>
+                <Cell
+                  title={<span className="scan-code">{it.code}</span>}
+                  sub={`Lúc ${vnTime(it.at)}`}
+                  sepInset={16}
+                  onClick={() => ui.sheet((close) => <ItemSheet listId={id} item={it} close={close} />)}
+                  trailing={
+                    list.qtyMode ? (
+                      <span onClick={(e) => e.stopPropagation()}>
+                        <QtyStepper value={it.qty} onChange={(n) => setQty(it.id, n)} label={`Số lượng ${it.code}`} />
+                      </span>
+                    ) : (
+                      <Pill sm color="blue">
+                        × {it.qty}
+                      </Pill>
+                    )
+                  }
+                />
+              </SwipeRow>
+            ))}
+          </Group>
+        )}
+      </Section>
+    </Page>
+  );
+}

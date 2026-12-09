@@ -323,6 +323,8 @@ export interface XlsxSheet {
   lists?: { col: number; items: string[]; rows?: number }[];
   /** Dòng tiêu đề lớn (trang hướng dẫn) */
   titleRows?: number[];
+  /** Các cột (chỉ số, từ 0) ghi thành số thật để Excel cộng được; giá trị không phải số vẫn ghi thành chữ */
+  numberCols?: number[];
 }
 
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -355,6 +357,7 @@ function sheetXml(sh: XlsxSheet): string {
         .map((v, ci) => {
           const ref = `${colName(ci)}${ri + 1}`;
           if (v == null || v === '') return `<c r="${ref}" s="${style}"/>`;
+          if (sh.numberCols?.includes(ci) && /^-?\d+(\.\d+)?$/.test(String(v))) return `<c r="${ref}" s="${style}"><v>${String(v)}</v></c>`;
           return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${esc(String(v))}</t></is></c>`;
         })
         .join('');
