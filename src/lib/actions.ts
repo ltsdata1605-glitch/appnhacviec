@@ -855,7 +855,7 @@ export async function submitHandover(storeCode: string, by: Actor, shift: string
 export { inAudience, rollcallDone } from './rollcall';
 
 /** Phần quản lý được sửa; tiến độ (doneBy, progress) không bao giờ ghi đè từ máy người sửa */
-const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'showAt', 'remindBefore', 'reminded', 'owners', 'repeatMinutes', 'repeatNextAt'] as const;
+const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'showAt', 'remindBefore', 'reminded', 'owners', 'repeatMinutes', 'repeatNextAt', 'repeat', 'repeatDate'] as const;
 
 /**
  * Tạo / sửa điểm danh. Người phụ trách mới được báo riêng; người điểm danh được báo khi tạo.

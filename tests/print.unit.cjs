@@ -87,6 +87,15 @@ const throws = async (p) => {
     return vip.down === 10980000 && vip.vip === 980000 && vip.monthly === base.monthly && vip.total === base.total + 980000 && vip.diff === base.diff + 980000;
   });
   await t('Không chọn gói VIP thì trả trước không đổi, dù còn trị giá gói', () => calcInstallment(inst({ down: '10000000', vip: '', vipValue: '980000' })).down === 10000000);
+  // Lịch lặp lại: 2026-12-10 là Thứ Năm (T5)
+  const { repeatDueOn, repeatProblem, repeatText } = m.exports;
+  await t('Lặp lại hằng ngày: kỳ nào cũng có', () => repeatDueOn({ type: 'daily', time: '18:00' }, '2026-12-10') && repeatDueOn({ type: 'daily', time: '18:00' }, '2026-12-11'));
+  await t('Lặp lại hằng tuần: đúng thứ đã chọn (T5 thì 10/12 có, T6 thì không)', () => repeatDueOn({ type: 'weekly', days: [4], time: '18:00' }, '2026-12-10') && !repeatDueOn({ type: 'weekly', days: [5], time: '18:00' }, '2026-12-10'));
+  await t('Lặp lại hằng tuần: Chủ nhật là 7 (CN), không nhầm với thứ 0', () => repeatDueOn({ type: 'weekly', days: [7], time: '18:00' }, '2026-12-13') && !repeatDueOn({ type: 'weekly', days: [7], time: '18:00' }, '2026-12-14'));
+  await t('Lặp lại hằng tháng: đúng ngày đã chọn', () => repeatDueOn({ type: 'monthly', days: [10, 25], time: '18:00' }, '2026-12-10') && !repeatDueOn({ type: 'monthly', days: [10, 25], time: '18:00' }, '2026-12-11'));
+  await t('Lặp lại: không có lịch thì không tạo kỳ', () => !repeatDueOn(null, '2026-12-10'));
+  await t('Lặp lại hằng tuần/tháng chưa chọn ngày: báo lỗi; chưa có giờ hạn: báo lỗi', () => repeatProblem({ type: 'weekly', days: [], time: '18:00' }) !== '' && repeatProblem({ type: 'monthly', days: [], time: '18:00' }) !== '' && repeatProblem({ type: 'daily', time: '' }) !== '' && repeatProblem({ type: 'daily', time: '18:00' }) === '');
+  await t('Lặp lại: chữ mô tả đúng', () => repeatText({ type: 'weekly', days: [5, 2], time: '18:00' }) === 'Hằng tuần T3, T6 · hạn 18:00' && repeatText(null) === 'Không lặp lại');
   await t('Trả trước theo %: "30%" nằm ngay sau số tiền, cùng dòng', () => installmentDocHtml(inst({ down: '30%' }), { storeName: '', storeCode: '1', staffName: '', at: 1 }, '').includes('6.000.000 đ<span class="ipct">30%</span>'));
   await t('Gói VIP dùng đúng hai tên Bảo hành / Bảo dưỡng', () => VIP_PACKAGES.join('|') === 'Bảo hành VIP|Bảo dưỡng VIP');
   await t('Phiếu in có class slip (máy in nhận được)', () => ptra.includes('class="slip doc"') && ptra.includes('PHIẾU TÍNH TRẢ CHẬM'));

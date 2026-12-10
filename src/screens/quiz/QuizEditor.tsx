@@ -32,6 +32,8 @@ import {
   type QuizSettings,
 } from '../../lib/quiz';
 import type { Quiz, QuizAudience, QuizItem, QuizKeyDoc, QuizQType, QuizResult } from '../../lib/types';
+import type { Repeat } from '../../lib/repeat';
+import { RepeatSection } from '../../ui/RepeatSection';
 import { PersonPicker, useActor } from '../shared';
 import { QuizTakeScreen } from './QuizTake';
 
@@ -132,6 +134,8 @@ function QuizEditorForm({ existing, source, sourceItems, copy }: { existing: Qui
   const [useDue, setUseDue] = useState(keepTimes ? !!existing?.dueAt : true);
   const [dueDate, setDueDate] = useState(keepTimes && existing?.dueAt ? vnDate(existing.dueAt) : vnDate());
   const [dueTime, setDueTime] = useState(keepTimes && existing?.dueAt ? vnTime(existing.dueAt) : '21:00');
+  // Lặp lại: mỗi kỳ máy chủ mở một bài test mới cùng đề (bản sao sẽ không lặp lại tiếp)
+  const [series, setSeries] = useState<Repeat | null>(copy ? null : base?.repeat ?? null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -161,6 +165,8 @@ function QuizEditorForm({ existing, source, sourceItems, copy }: { existing: Qui
     shuffleOptions: shuffleO,
     openAt,
     dueAt,
+    repeat: useDue && series ? { ...series, time: dueTime } : null,
+    repeatDate: useDue && series ? (base?.repeat ? base.repeatDate ?? null : vnDate()) : null,
   });
 
   const editItem = (idx: number | null) => {
@@ -545,6 +551,7 @@ function QuizEditorForm({ existing, source, sourceItems, copy }: { existing: Qui
             </>
           )}
         </Group>
+        <RepeatSection value={series} onChange={setSeries} time={dueTime} hasDue={useDue} />
         <div className="quiz-sublabel">Thời gian làm mỗi lượt</div>
         <Segmented
           fill
