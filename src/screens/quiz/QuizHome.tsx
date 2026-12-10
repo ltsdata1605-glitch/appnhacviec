@@ -6,6 +6,7 @@ import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Empty, Group, Loading, Pill, Ring, Section, Segmented, SwipeRow } from '../../ui/controls';
+import { repeatText } from '../../lib/repeat';
 import { Icon } from '../../ui/Icon';
 import { dm, vnTime, now } from '../../lib/time';
 import { personGroup } from '../../lib/constants';
@@ -331,6 +332,7 @@ export function QuizDetailScreen({ id }: { id: string }) {
         <div className="row gap8" style={{ marginTop: 6 }}>
           {q.status === 'open' && isPending(q.openAt) ? <Pill sm color="purple">Hẹn gửi</Pill> : q.status === 'open' && !ended ? <Pill sm color="green">Đang mở</Pill> : <Pill sm>Đã kết thúc</Pill>}
           <Pill sm color="gray">{q.attemptsAllowed ? `${q.attemptsAllowed} lượt` : 'Không giới hạn lượt'}</Pill>
+          {q.repeat ? <Pill sm color="blue">{repeatText(q.repeat).split(' · ')[0]}</Pill> : q.seriesOf ? <Pill sm color="blue">Kỳ lặp lại</Pill> : null}
         </div>
       </div>
 

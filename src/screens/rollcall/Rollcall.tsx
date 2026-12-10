@@ -34,7 +34,7 @@ import { shareText } from '../../lib/cashExport';
 import { appLink } from '../../lib/deepLink';
 import { matches } from '../../lib/text';
 import { REMIND_OPTIONS } from '../../lib/constants';
-import type { Repeat } from '../../lib/repeat';
+import { repeatText, type Repeat } from '../../lib/repeat';
 import { RepeatSection } from '../../ui/RepeatSection';
 import { addDays, dueLabel, fromInputs, friendly, now, vnDate, vnTime } from '../../lib/time';
 import { PersonPicker, useActor } from '../shared';
@@ -331,6 +331,7 @@ export function RollcallDetailScreen({ id }: { id: string }) {
         <div className="row gap8 wrap">
           {r.closed ? <Pill icon="lock">Đã đóng</Pill> : r.dueAt ? <Pill color={r.dueAt < now() ? 'red' : 'orange'} icon="clock">Hạn {dueLabel(r.dueAt)}</Pill> : null}
           <Pill color="purple" icon="people">{audienceLabel(r.audience, d.nameOf)}</Pill>
+          {r.repeat ? <Pill color="blue" icon="repeat">{repeatText(r.repeat).split(' · ')[0]}</Pill> : r.seriesOf ? <Pill color="gray" icon="repeat">Kỳ lặp lại</Pill> : null}
           {r.repeatMinutes && !r.closed ? <Pill color="blue" icon="repeat">{REPEAT_OPTIONS.find((o) => o.value === r.repeatMinutes)?.label.replace('Mỗi', 'Nhắc mỗi') || `Nhắc mỗi ${r.repeatMinutes} phút`}</Pill> : null}
         </div>
         <div className="t-title2 mt12">{r.title}</div>
