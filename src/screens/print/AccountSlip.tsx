@@ -41,13 +41,13 @@ export function AccountSlipScreen() {
   const ownPhone = s.profile?.phone ? cleanPhone(s.profile.phone) : '';
   const [inst, setInst] = useState<InstallmentForm>(() => ({ ...EMPTY_INSTALLMENT, staff: actor.name, staffPhone: ownPhone }));
   // Thông tin liên hệ: tên và SĐT của người đang đăng nhập (sửa được trước khi in)
-  const emptyCard = (): ContactCard => ({ staff: actor.name, phone: s.profile?.phone || '' });
+  const emptyCard = (): ContactCard => ({ staff: actor.name, phone: s.profile?.phone || '', hidePersonal: false });
   const [card, setCard] = useState<ContactCard>(emptyCard);
 
   const blank = slipIsBlank(slip);
   const instProblem = installmentProblem(inst);
   const printCard = () => {
-    if (!card.staff.trim() && !card.phone) return;
+    if (!card.hidePersonal && !card.staff.trim() && !card.phone) return;
     const html = contactDocHtml(card, { storeName: '', storeCode: s.storeCode || '', staffName: '', at: Date.now() });
     openPrintDoc(ui, nav, 'contact', 'Thông tin liên hệ', html);
   };
@@ -110,7 +110,7 @@ export function AccountSlipScreen() {
             <button className="btn gray" style={{ flex: 1 }} onClick={() => setCard(emptyCard())}>
               Xoá
             </button>
-            <button className="btn" style={{ flex: 2 }} disabled={!card.staff.trim() && !card.phone} onClick={printCard}>
+            <button className="btn" style={{ flex: 2 }} disabled={!card.hidePersonal && !card.staff.trim() && !card.phone} onClick={printCard}>
               <Icon name="printer" size={19} stroke={2} />
               In phiếu
             </button>

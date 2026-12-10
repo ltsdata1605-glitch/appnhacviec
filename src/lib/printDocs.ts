@@ -275,8 +275,8 @@ export function installmentDocHtml(f: InstallmentForm, m: DocMeta, fontCss = '')
 ${irow('GIÁ LÀM HỒ SƠ:', r ? money(r.price) : '<span class="dots"></span>')}
 ${irow('LÃI SUẤT:', rateText)}
 ${irow('TRẢ TRƯỚC:', downVal, r && r.downPct !== null ? 'num tp' : '')}
-${irow('MỖI THÁNG:', r ? money(r.monthly) : '<span class="dots"></span>')}
 ${irow('SỐ THÁNG:', r ? `${r.months} tháng` : '<span class="dots"></span>')}
+${irow('MỖI THÁNG:', r ? money(r.monthly) : '<span class="dots"></span>')}
 ${irow('TỔNG TIỀN:', r ? money(r.total) : '<span class="dots"></span>')}
 ${irow('CHÊNH LỆCH:', r ? money(r.diff) : '<span class="dots"></span>')}
 ${r ? `<div class="ifee">${r.downPct !== null ? `Trả trước ${r.downPct.toLocaleString('vi-VN')}% giá làm hồ sơ. ` : ''}Mỗi tháng đã gồm phí thu hộ ${fmt(r.fee)} đ.</div>` : ''}
@@ -300,6 +300,8 @@ export const HOTLINE_BAOHANH = '1900.232.465';
 export interface ContactCard {
   staff: string;
   phone: string;
+  /** Tắt thông tin cá nhân: phiếu chỉ in tổng đài bảo hành và lời cảm ơn */
+  hidePersonal?: boolean;
 }
 
 const CONTACT_CSS = `
@@ -331,7 +333,7 @@ export function contactDocHtml(c: ContactCard, m: DocMeta, fontCss = ''): string
   <div class="hot">${oneLine(HOTLINE_BAOHANH, 56, 12, 6, 'c')}</div>
   <div class="hotnote">Hỗ trợ bảo hành và sau bán hàng</div>
 </div>
-<div class="card">
+${c.hidePersonal ? '' : `<div class="card">
   <div class="bar">NHÂN VIÊN TƯ VẤN</div>
   <div class="cbody">
     <div class="cval">${staff ? oneLine(staff, 62, 7.6, 3, 'c') : '<span class="dots"></span>'}</div>
@@ -339,7 +341,7 @@ export function contactDocHtml(c: ContactCard, m: DocMeta, fontCss = ''): string
     <div class="clbl">ĐIỆN THOẠI / ZALO</div>
     <div class="cval">${phone ? oneLine(phone, 62, 9, 3, 'c') : '<span class="dots"></span>'}</div>
   </div>
-</div>
+</div>`}
 <div class="thanks">Cảm ơn quý khách đã tin tưởng</div>
 <div class="cfoot">In lúc ${when(m.printedAt || Date.now())}</div>`;
   return shell('Thông tin liên hệ', body, CONTACT_CSS, fontCss);

@@ -1,5 +1,5 @@
 // Phiếu thông tin liên hệ: tổng đài bảo hành và thông tin nhân viên tư vấn (tên, điện thoại/Zalo).
-import { Group, Section } from '../../ui/controls';
+import { Cell, Group, Section, Switch } from '../../ui/controls';
 import { cleanPhone } from '../../lib/contact';
 import { contactDocHtml, type ContactCard } from '../../lib/printDocs';
 import { HtmlPreview } from './target';
@@ -7,6 +7,12 @@ import { HtmlPreview } from './target';
 export function ContactFields({ value, onChange }: { value: ContactCard; onChange: (v: ContactCard) => void }) {
   return (
     <>
+      <Section title="Thông tin cá nhân" small>
+        <Group>
+          <Cell title="Ẩn thông tin cá nhân" trailing={<Switch checked={!!value.hidePersonal} onChange={(on) => onChange({ ...value, hidePersonal: on })} label="Ẩn thông tin cá nhân" />} />
+        </Group>
+      </Section>
+      {!value.hidePersonal && (
       <Section title="Nhân viên tư vấn" small>
         <Group>
           <div className="field">
@@ -19,6 +25,7 @@ export function ContactFields({ value, onChange }: { value: ContactCard; onChang
           </div>
         </Group>
       </Section>
+      )}
       <Section title="Xem trước phiếu in" small>
         <HtmlPreview html={contactDocHtml(value, { storeName: '', storeCode: '', staffName: '', at: Date.now() })} />
       </Section>
