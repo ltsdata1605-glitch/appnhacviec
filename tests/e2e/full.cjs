@@ -82,6 +82,11 @@ async function main() {
     await ctx.addInitScript(() => {
       if (location.protocol === 'about:') return; // trang trống (giả lập tắt app): không có localStorage
       localStorage.setItem('nv-install-dismissed', '1');
+      // Bảng mời cập nhật số điện thoại, ngày sinh khi mở app: coi như đã bấm "Để sau" để không che các bước kiểm thử
+      const getItem0 = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (k) {
+        return typeof k === 'string' && k.startsWith('nv-contact-later-') ? '1' : getItem0.call(this, k);
+      };
       // Mở từ Màn hình chính (iPhone bắt buộc cài app trước khi dùng)
       Object.defineProperty(navigator, 'standalone', { get: () => true });
       window.__nvSoundLog = [];
@@ -651,8 +656,47 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     const qCopyTitle = await vis(QM, 'input[aria-label="Tên bài test"]').first().inputValue().catch(() => '');
     const qCards = await vis(QM, '.quiz-qcard').count();
     check('Nhân bản bài test: tên "(bản sao)", đủ câu hỏi như bài gốc', qCopyTitle === 'CTKM Máy lạnh T12 (bản sao)' && qCards === Number(qOrig.fields.questionCount.integerValue), `${qCopyTitle} · ${qCards} câu`);
+    // Người làm bài: giữ như bài gốc
+    const qWho = async () => {
+      const sec = vis(QM, '.section', 'Người làm bài').first();
+      await sec.scrollIntoViewIfNeeded().catch(() => {});
+      return ((await sec.innerText().catch(() => '')) || '').replace(/\s+/g, ' ');
+    };
+    const who1 = await qWho();
+    check('Nhân bản bài test: giữ người làm bài như bài gốc (Tất cả nhân viên · 2 người)', who1.includes('Tất cả nhân viên') && who1.includes('Giữ người làm bài như bài gốc. Sẽ giao cho 2 người'), who1);
+    await shot(QM, 'quiz-duplicate');
     await tap(QM, '.bottom-bar .btn', 'Lưu nháp');
     check('Lưu bản sao thành bài nháp mới, bài gốc giữ nguyên', (await has(QM, 'Đã lưu nháp', 8000)) && (await fsQuery('quizzes', 'title', 'CTKM Máy lạnh T12 (bản sao)')).some((x) => x.fields.status.stringValue === 'draft') && (await fsGet(qOrig.name.split('/documents/')[1])).fields.title.stringValue === 'CTKM Máy lạnh T12');
+    check('Máy chủ: bài nháp bản sao lưu đúng phạm vi người làm bài của bài gốc', (await fsQuery('quizzes', 'title', 'CTKM Máy lạnh T12 (bản sao)'))[0]?.fields?.audience?.mapValue?.fields?.all?.booleanValue === true);
+    // Bài giao cho từng người: bản sao giao đúng người đó
+    const copyQuiz = async (title, tabLabel) => {
+      await homeOf(QM);
+      await vis(QM, '.quick button', 'Test CTKM').first().click();
+      await QM.waitForTimeout(900);
+      if (tabLabel) await tap(QM, '.segmented button', tabLabel);
+      await vis(QM, '.quiz-mcard', title).first().click();
+      await QM.waitForTimeout(900);
+      await tap(QM, '.glass-btn[aria-label="Thao tác bài test"]');
+      await action(QM, 'Nhân bản');
+      await QM.waitForTimeout(1200);
+    };
+    await copyQuiz('CTKM hẹn giờ');
+    const who2 = await qWho();
+    check('Bài giao riêng 1 người: bản sao giao đúng người đó (Trần Văn An · 1 người)', who2.includes('Trần Văn An') && who2.includes('Sẽ giao cho 1 người'), who2);
+    await tap(QM, '.bottom-bar .btn', 'Lưu nháp');
+    await QM.waitForTimeout(1000);
+    const d2 = (await fsQuery('quizzes', 'title', 'CTKM hẹn giờ (bản sao)'))[0]?.fields?.audience?.mapValue?.fields;
+    check('Máy chủ: bản nháp lưu đúng người được giao', (d2?.uids?.arrayValue?.values || []).map((v) => v.stringValue).join() === U.qa && !d2?.all?.booleanValue, JSON.stringify(d2));
+    // Bài giao theo nhóm nay không còn ai trong nhóm (nhóm đổi tên): giao đúng những người bài gốc đã giao
+    const tg = Date.now();
+    await fsPut('quizzes/e2e-qz-oldgroup', {
+      id: 'e2e-qz-oldgroup', storeCode: '940', title: 'CTKM nhóm cũ', promo: '', images: [], status: 'closed', audience: { all: false, groups: ['Nhóm đã đổi tên'], uids: [] }, assignees: [U.qb],
+      passPct: 80, attemptsAllowed: 1, timeLimitMin: 10, shuffleQuestions: false, shuffleOptions: false, openAt: null, dueAt: tg - 864e5,
+      questionCount: 1, totalPoints: 1, createdBy: U.qm, createdByName: 'Quản Lý Bốn', createdAt: tg - 3 * 864e5, updatedAt: tg - 864e5, publishedAt: tg - 3 * 864e5, closedAt: tg - 864e5, reminded: { open: true },
+    });
+    await copyQuiz('CTKM nhóm cũ', 'Đã kết thúc');
+    const who3 = await qWho();
+    check('Nhóm của bài gốc nay không còn ai: bản sao giao đúng người bài gốc đã giao (Lê Thị Bình)', who3.includes('Lê Thị Bình') && who3.includes('Sẽ giao cho 1 người'), who3);
     for (const P of [QM, QA, QB]) await P.context().close();
   }
 
@@ -1685,9 +1729,16 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   const tomorrow = new Date(Date.now() + 7 * 3600000 + 86400000).toISOString().slice(0, 10);
   await sheet(C).locator('.field input[type="date"]').nth(1).fill(tomorrow);
   await sheet(C).locator('.field input[type="date"]').nth(0).fill(tomorrow);
+  // Chọn lý do nghỉ (bắt buộc) rồi mới gửi được
+  check('Xin nghỉ: chưa chọn lý do thì chưa gửi được', await sheet(C).locator('.sheet-head .glass-btn', { hasText: 'Gửi' }).isDisabled());
+  await sheet(C).locator('.leave-kind', { hasText: 'OFF Phép tuần' }).click();
   // Hoa phụ trách khu vực 8NTTT: ngày nghỉ hiển thị "Off Phép", không cần chọn người làm thay
   check('Xin nghỉ: không cần chọn người báo cáo thay, gửi được ngay (Off Phép)', (await sheet(C).getByText('Người làm báo cáo thay').count()) === 0 && !(await sheet(C).locator('.sheet-head .glass-btn', { hasText: 'Gửi' }).isDisabled()) && (await has(C, 'Off Phép')));
   await sheetDone(C, 'Gửi');
+  // Màn chúc mừng sau khi gửi đơn
+  check('Gửi đơn xin nghỉ: hiện màn chúc mừng', await C.locator('.celebrate').waitFor({ timeout: 6000 }).then(() => true).catch(() => false));
+  await C.locator('.celebrate-btn').click().catch(() => {});
+  await C.waitForTimeout(600);
   await sheet(C).locator('.glass-btn[aria-label="Đóng"]').click().catch(() => {});
   await A.waitForTimeout(1200);
   check('Quản lý thấy đơn xin nghỉ', await has(A, 'xin nghỉ'));
@@ -2293,6 +2344,8 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
       check('Nhân viên mở In phiếu: máy in của kho sẵn sàng', await has(C, 'Sẵn sàng', 10000));
       const EMAIL = 'khach.hang.e2e';
       const PASS = 'Mk@E2e#2024';
+      // Màn In phiếu mở sẵn thẻ Trả góp: chọn thẻ Tài khoản
+      await tap(C, '.segmented button', 'Tài khoản');
       await C.locator('#slip-email').fill(EMAIL);
       await C.locator('#slip-pass').fill(PASS);
       await C.locator('#slip-fb').fill('0912 345 678');
@@ -3047,7 +3100,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     check(
       'Máy chủ: đợt mới cùng nhóm hàng, người phụ trách; giữ giờ bắt đầu, hạn cách bắt đầu như đợt gốc; chưa có báo cáo',
       !!kf && kf.status?.stringValue === 'open' && kAreas.length === 1 && kAreas[0].name.stringValue === 'Điện thoại' && kAreas[0].ownerUids.arrayValue.values[0].stringValue === hoaUid &&
-        Number(kf.startAt.integerValue) === roll(kkStart) && Number(kf.dueAt.integerValue) - Number(kf.startAt.integerValue) === kkDue - kkStart && !(await fsQuery('inventoryReports', 'sessionId', kCopy.name.split('/').pop())).length,
+        Number(kf.startAt.integerValue) === roll(kkStart) && Number(kf.dueAt.integerValue) - Number(kf.startAt.integerValue) === Math.max(0, kkDue - kkStart) && !(await fsQuery('inventoryReports', 'sessionId', kCopy.name.split('/').pop())).length,
       JSON.stringify({ start: kf?.startAt, due: kf?.dueAt, areas: kAreas.length }),
     );
     await M.context().close();

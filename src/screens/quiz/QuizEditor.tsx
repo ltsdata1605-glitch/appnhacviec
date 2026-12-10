@@ -116,7 +116,15 @@ function QuizEditorForm({ existing, source, sourceItems, copy }: { existing: Qui
   const [promo, setPromo] = useState(base?.promo || '');
   const [images, setImages] = useState<string[]>(base?.images || []);
   const [items, setItems] = useState<QuizItem[]>(() => JSON.parse(JSON.stringify(sourceItems)));
-  const [audience, setAudience] = useState<QuizAudience>(base?.audience || emptyAudience());
+  // Nhân bản: giữ người làm bài như bài gốc (cùng nhóm / cùng người đã chọn).
+  // Phạm vi cũ nay không còn ai (nhóm đổi tên, người đã nghỉ) thì giao đúng những người bài gốc đã giao còn làm ở kho.
+  const [audience, setAudience] = useState<QuizAudience>(() => {
+    if (!copy || !base) return base?.audience || emptyAudience();
+    const kept = (base.assignees || []).filter((u) => d.active.some((m) => m.uid === u && m.status === 'active'));
+    const a = base.audience;
+    if (a && resolveAssignees(a, d.active, actor.uid).length) return { all: a.all, groups: [...a.groups], uids: [...a.uids] };
+    return kept.length ? { all: false, groups: [], uids: kept } : a || emptyAudience();
+  });
   const [passPct, setPassPct] = useState(base?.passPct || DEFAULT_PASS_PCT);
   const [attempts, setAttempts] = useState(base ? base.attemptsAllowed : 2);
   const [timeLimit, setTimeLimit] = useState(base ? base.timeLimitMin : 15);
@@ -307,7 +315,7 @@ function QuizEditorForm({ existing, source, sourceItems, copy }: { existing: Qui
   const isDraft = !existing || existing.status === 'draft';
   return (
     <Page
-      title={existing ? 'Sửa bài test' : 'Bài test mới'}
+      title={existing ? 'Sửa bài test' : copy ? 'Nhân bản bài test' : 'Bài test mới'}
       large={false}
       right={
         <button className="glass-btn" onClick={preview} aria-label="Làm thử">
@@ -476,7 +484,11 @@ function QuizEditorForm({ existing, source, sourceItems, copy }: { existing: Qui
         )}
       </Section>
 
-      <Section title="Người làm bài" small footer={`Sẽ giao cho ${assignees.length} người${existing?.status === 'open' ? '. Người mới được thêm sẽ nhận thông báo.' : '.'}`}>
+      <Section
+        title="Người làm bài"
+        small
+        footer={`${copy ? 'Giữ người làm bài như bài gốc. ' : ''}Sẽ giao cho ${assignees.length} người${existing?.status === 'open' ? '. Người mới được thêm sẽ nhận thông báo.' : '.'}`}
+      >
         <Group>
           <Cell icon="people" iconColor="indigo" title="Giao cho" detail={audienceLabel(audience, (u) => d.nameOf(u))} chevron onClick={pickAudience} />
         </Group>
