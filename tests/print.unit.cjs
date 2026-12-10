@@ -81,6 +81,12 @@ const throws = async (p) => {
   await t('Chọn gói VIP: in tên gói và trị giá', () => { const h = installmentDocHtml(inst({ down: '30%', vip: 'Bảo dưỡng VIP', vipValue: '1500000' }), { storeName: '', storeCode: '1', staffName: '', at: 1 }, ''); return h.includes('SỐ TIỀN TRẢ TRƯỚC ĐÃ BAO GỒM GÓI BẢO DƯỠNG VIP TRỊ GIÁ') && h.includes('1.500.000 đ'); });
   await t('Chọn gói VIP chưa nhập trị giá: in dòng chấm', () => { const h = installmentDocHtml(inst({ vip: 'Bảo hành VIP' }), { storeName: '', storeCode: '1', staffName: '', at: 1 }, ''); return h.includes('GÓI BẢO HÀNH VIP TRỊ GIÁ <span class="dotw">'); });
   await t('Phiếu trả góp không in mã kho', () => !installmentDocHtml(inst({}), { storeName: '', storeCode: '910', staffName: '', at: 1 }, '').includes('Mã kho'));
+  await t('Gói VIP cộng vào trả trước: 10 triệu + 980 nghìn = 10.980.000 đ, số tiền góp không đổi', () => {
+    const base = calcInstallment(inst({ price: '41990000', down: '10000000', months: '12', fee: '12000' }));
+    const vip = calcInstallment(inst({ price: '41990000', down: '10000000', months: '12', fee: '12000', vip: 'Bảo hành VIP', vipValue: '980000' }));
+    return vip.down === 10980000 && vip.vip === 980000 && vip.monthly === base.monthly && vip.total === base.total + 980000 && vip.diff === base.diff + 980000;
+  });
+  await t('Không chọn gói VIP thì trả trước không đổi, dù còn trị giá gói', () => calcInstallment(inst({ down: '10000000', vip: '', vipValue: '980000' })).down === 10000000);
   await t('Trả trước theo %: "30%" nằm ngay sau số tiền, cùng dòng', () => installmentDocHtml(inst({ down: '30%' }), { storeName: '', storeCode: '1', staffName: '', at: 1 }, '').includes('6.000.000 đ<span class="ipct">30%</span>'));
   await t('Gói VIP dùng đúng hai tên Bảo hành / Bảo dưỡng', () => VIP_PACKAGES.join('|') === 'Bảo hành VIP|Bảo dưỡng VIP');
   await t('Phiếu in có class slip (máy in nhận được)', () => ptra.includes('class="slip doc"') && ptra.includes('PHIẾU TÍNH TRẢ CHẬM'));
