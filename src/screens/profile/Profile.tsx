@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { useSession, useStoreData } from '../../state/session';
+import { useDoc, useSession, useStoreData } from '../../state/session';
 import { useUI, SheetHead } from '../../ui/Overlay';
 import { Avatar, Cell, Group, Pill, Section } from '../../ui/controls';
 import { api } from '../../lib/backend';
@@ -13,6 +13,8 @@ import { LeaveSheet } from '../people/Leaves';
 import { birthText, cleanPhone, validBirth, validPhone } from '../../lib/contact';
 import { ContactForm } from './ContactForm';
 import { contactItems, runContact } from './contactActions';
+import { LineLinkSheet } from '../linebot/LineBot';
+import type { LineBotDoc } from '../../lib/lineBot';
 
 export function ProfileSheet({ close, onScan }: { close: () => void; onScan: () => void }) {
   const s = useSession();
@@ -20,6 +22,8 @@ export function ProfileSheet({ close, onScan }: { close: () => void; onScan: () 
   const ui = useUI();
   const actor = useActor();
   const p = s.profile;
+  // Kho đã kết nối Bot LINE thì hiện mục Liên kết LINE
+  const lineBot = useDoc<LineBotDoc>('lineBots', s.storeCode);
   const [push, setPush] = useState(() => api().pushStatus());
   const viewingOther = s.isAdmin && p && s.storeCode !== p.storeCode;
 
@@ -219,6 +223,9 @@ export function ProfileSheet({ close, onScan }: { close: () => void; onScan: () 
                 close();
                 onScan();
               }} />
+            {lineBot.data?.connected && p?.status === 'active' && (
+              <Cell icon="message" iconColor="green" title="Liên kết LINE" sub="Nhận nhắc yêu cầu từ nhóm LINE qua app" chevron onClick={() => ui.sheet((c) => <LineLinkSheet close={c} />)} />
+            )}
           </Group>
         </Section>
 

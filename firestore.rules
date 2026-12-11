@@ -576,6 +576,50 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // ---------- Bot LINE Kho (ghi qua Cloud Functions functions/src/lineBot) ----------
+    // Bot gắn với mã kho: quản lý / phó quản lý nào của kho cũng dùng được (kế thừa khi đổi quản lý).
+    // Token và Channel Secret ở lineBotSecrets: app không bao giờ đọc được.
+    match /lineBots/{code} {
+      allow get: if inStore(code);
+      allow list, write: if false;
+    }
+    match /lineBotSecrets/{code} {
+      allow read, write: if false;
+    }
+    match /lineGroups/{id} {
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+    match /lineMembers/{id} {
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+    // Yêu cầu có hạn: quản lý của kho, và người nhận đã liên kết tài khoản (để phản hồi trong app)
+    match /lineRequests/{id} {
+      allow read: if isManagerOf(resource.data.storeCode)
+        || (inStore(resource.data.storeCode) && request.auth.uid in resource.data.get('targetUids', []));
+      allow write: if false;
+    }
+    match /lineApprovals/{id} {
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+    match /lineNotes/{id} {
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+    match /lineLinks/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isManagerOf(resource.data.storeCode));
+      allow list: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+    match /lineLinkCodes/{code} {
+      allow read, write: if false;
+    }
+    match /lineEvents/{id} {
+      allow read, write: if false;
+    }
+
     // ---------- Quét & tạo mã (danh sách riêng của từng tài khoản) ----------
     // Chỉ chủ tài khoản (trường uid) đọc / ghi được; không chia sẻ cho người khác trong kho.
     match /scanLists/{listId} {
