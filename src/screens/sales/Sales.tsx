@@ -34,7 +34,7 @@ export function SalesScreen({ initial = 'new' }: { initial?: Tab }) {
   const [tab, setTab] = useState<Tab>(initial);
   return (
     <Page
-      title="Khai thác"
+      title="Báo cáo"
       large={false}
       right={
         <>
@@ -43,7 +43,7 @@ export function SalesScreen({ initial = 'new' }: { initial?: Tab }) {
               <Icon name="sliders" size={19} />
             </button>
           )}
-          {/* Màn gốc của tab Khai thác: chuông thông báo, tài khoản */}
+          {/* Màn gốc của tab Báo cáo: chuông thông báo, tài khoản */}
           <NavActions />
         </>
       }

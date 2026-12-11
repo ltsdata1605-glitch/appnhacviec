@@ -133,7 +133,7 @@ function Main() {
     ? [
         { key: 'home', label: 'Tổng quan', icon: 'gauge' },
         { key: 'tasks', label: 'Công việc', icon: 'checklist' },
-        { key: 'sales', label: 'Khai thác', icon: 'chart' },
+        { key: 'sales', label: 'Báo cáo', icon: 'chart' },
         { key: 'library', label: 'Thư viện', icon: 'books' },
         { key: 'people', label: 'Nhân sự', icon: 'people' },
       ]
@@ -143,7 +143,7 @@ function Main() {
       : [
           { key: 'home', label: 'Hôm nay', icon: 'today' },
           { key: 'tasks', label: 'Công việc', icon: 'checklist' },
-          { key: 'sales', label: 'Khai thác', icon: 'chart' },
+          { key: 'sales', label: 'Báo cáo', icon: 'chart' },
           { key: 'library', label: 'Thư viện', icon: 'books' },
         ];
   const tabKeys = useMemo(() => tabs.map((t) => t.key), [tabs.map((t) => t.key).join()]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -32,6 +32,7 @@ import { scanListWorkbook, xlsxFile } from '../../lib/scanExport';
 import { useSession } from '../../state/session';
 import { ScannerSheet } from './Scanner';
 import { CodeGenScreen } from './CodeGenScreen';
+import { KiemHangScreen } from '../kiemhang/KiemHang';
 
 const errText = (e: unknown) => (e instanceof ScanError ? e.message : 'Có lỗi, thử lại sau');
 const dateTime = (ms: number) => `${vnTime(ms)} ${dm(ms)}`;
@@ -211,6 +212,7 @@ export function ScanHomeScreen() {
       </Section>
       <Section>
         <Group cards>
+          <Cell icon="checklist" iconColor="teal" title="Kiểm hàng nhận" sub="Đối chiếu hàng nhận với file Excel phiếu chuyển kho" chevron onClick={() => nav.push(<KiemHangScreen />)} />
           <Cell icon="grid" iconColor="purple" title="Tạo mã QR / Barcode" sub="Từ một mã, nhiều mã hoặc từ danh sách đã quét" chevron onClick={() => nav.push(<CodeGenScreen />)} />
         </Group>
       </Section>

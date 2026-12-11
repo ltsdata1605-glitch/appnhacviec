@@ -35,3 +35,9 @@ Kiểm tra cú pháp lệnh, hạn chót, nhận diện trả lời, câu nhắc
 ```bash
 node tests/linebot.unit.cjs
 ```
+
+## Kiểm hàng (phần lõi, chạy bằng bộ kiểm thử của app Tools)
+
+```bash
+node tests/kiemhang.unit.cjs
+```
