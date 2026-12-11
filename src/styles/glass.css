@@ -3988,6 +3988,47 @@ html.vp-stuck:not(.kb-fit) .app {
 .scan-frame { position: absolute; left: 12%; right: 12%; top: 30%; height: 40%; border: 2px solid rgba(255, 255, 255, 0.9); border-radius: 14px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35); pointer-events: none; }
 .scan-status { padding: 12px 14px; border-radius: 18px; background: var(--bg-2); box-shadow: var(--shadow-card); }
 .scan-error { padding: 18px; border-radius: 18px; background: var(--bg-2); box-shadow: var(--shadow-card); color: var(--red); }
+/* Máy quét: hiệu ứng kết quả */
+.scan-frame { overflow: hidden; transition: border-color 0.15s; }
+.scan-laser { position: absolute; left: 6%; right: 6%; top: 50%; height: 2px; background: #ff3b30; box-shadow: 0 0 8px #ff3b30; animation: scan-laser 1.6s ease-in-out infinite alternate; }
+@keyframes scan-laser { from { top: 12%; } to { top: 88%; } }
+.scan-stage.is-ok .scan-frame { border-color: #34c759; }
+.scan-stage.is-warn .scan-frame { border-color: #ff9500; }
+.scan-stage.is-bad .scan-frame { border-color: #ff3b30; }
+.scan-stage { transition: box-shadow 0.15s; }
+.scan-stage.is-ok { box-shadow: 0 0 0 4px #34c759; }
+.scan-stage.is-warn { box-shadow: 0 0 0 4px #ff9500; }
+.scan-stage.is-bad { box-shadow: 0 0 0 4px #ff3b30; }
+.scan-hint { position: absolute; inset: auto 0 16px; text-align: center; color: #fff; font-size: 14px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.scan-torch { position: absolute; top: 12px; right: 12px; z-index: 2; }
+.scan-flash { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; color: #fff; text-align: center; animation: scan-flash-in 0.22s ease-out; }
+.scan-flash.ok { background: rgba(30, 150, 64, 0.95); }
+.scan-flash.warn { background: rgba(225, 120, 0, 0.95); }
+.scan-flash.bad { background: rgba(205, 35, 28, 0.95); }
+.scan-flash-badge { width: 72px; height: 72px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.25); animation: scan-pop 0.32s cubic-bezier(0.2, 1.6, 0.4, 1); }
+.scan-flash-label { font-size: 20px; font-weight: 700; }
+.scan-flash-note { font-size: 16px; font-weight: 600; max-width: 100%; overflow-wrap: anywhere; opacity: 0.95; }
+.scan-flash .scan-bigcode { font-size: 22px; color: #fff; }
+.scan-flash .scan-bigcode b { color: #fff; text-decoration: underline; text-underline-offset: 4px; }
+@keyframes scan-flash-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes scan-pop { from { transform: scale(0.4); } to { transform: scale(1); } }
+.scan-bigcode { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 18px; font-weight: 600; letter-spacing: 0.02em; word-break: break-all; }
+.scan-bigcode b { color: var(--red); font-size: 1.15em; }
+.scan-status { border-left: 5px solid transparent; transition: border-color 0.2s; }
+.scan-status.ok { border-left-color: #34c759; }
+.scan-status.warn { border-left-color: #ff9500; }
+.scan-status.bad { border-left-color: #ff3b30; }
+.scan-status-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.scan-status-text { margin: 4px 0 6px; overflow-wrap: anywhere; }
+.scan-dot { flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; }
+.scan-dot.ok { background: #34c759; }
+.scan-dot.warn { background: #ff9500; }
+.scan-dot.bad { background: #ff3b30; }
+.scan-log { display: grid; gap: 2px; padding: 8px 12px; border-radius: 18px; background: var(--bg-2); box-shadow: var(--shadow-card); }
+.scan-log-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 8px; padding: 5px 0; font-size: 13px; }
+.scan-log-row .scan-dot { width: 18px; height: 18px; }
+.scan-log-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
+.scan-log-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qty-stepper { display: inline-flex; align-items: center; gap: 4px; }
 .qty-btn { width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(120, 120, 128, 0.14); color: var(--tint); }
 .qty-btn:disabled { opacity: 0.35; }

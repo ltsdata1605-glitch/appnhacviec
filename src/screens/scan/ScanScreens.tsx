@@ -30,7 +30,7 @@ import {
 } from '../../lib/scanStore';
 import { scanListWorkbook, xlsxFile } from '../../lib/scanExport';
 import { useSession } from '../../state/session';
-import { ScannerSheet } from './Scanner';
+import { ScannerSheet, prepareScanner, type ScanNote } from './Scanner';
 import { CodeGenScreen } from './CodeGenScreen';
 import { KiemHangScreen } from '../kiemhang/KiemHang';
 
@@ -176,17 +176,19 @@ export function ScanHomeScreen() {
   };
 
   // Quét nhanh để tra cứu: mã đã có trong danh sách nào thì hiện ở đó, không thay đổi danh sách
-  const quickScan = () =>
+  const quickScan = () => {
+    prepareScanner();
     ui.sheet((close) => (
       <ScannerSheet
         close={close}
-        onCode={(code) => {
+        onCode={(code): ScanNote => {
           const hits = findScanCode(code);
-          if (!hits.length) return `Chưa có trong danh sách nào: ${code}`;
-          return `Có trong: ${hits.map((h) => `${h.list.name} (SL ${h.item.qty})`).join(', ')}`;
+          if (!hits.length) return { text: 'Chưa có trong danh sách nào', tone: 'warn' };
+          return { text: `Có trong: ${hits.map((h) => `${h.list.name} (SL ${h.item.qty})`).join(', ')}`, tone: 'ok' };
         }}
       />
     ));
+  };
 
   const hits = query ? searchScanCodes(query) : [];
   const matchedLists = query ? lists.filter((l) => l.name.toLowerCase().includes(query.toLowerCase())) : lists;
@@ -390,7 +392,18 @@ export function ScanListScreen({ id }: { id: string }) {
     >
       <Section>
         <div className="scan-actions">
-          <button className="btn sm tinted grow" onClick={() => ui.sheet((close) => <ScannerSheet close={close} onCode={addOne} />)}>
+          <button className="btn sm tinted grow" onClick={() => {
+              prepareScanner();
+              ui.sheet((close) => (
+                <ScannerSheet
+                  close={close}
+                  onCode={async (code): Promise<ScanNote> => {
+                    const note = await addOne(code);
+                    return { text: note, tone: note.startsWith('Chưa thêm') ? 'bad' : note.includes('đã có') ? 'warn' : 'ok' };
+                  }}
+                />
+              ));
+            }}>
             <Icon name="camera" size={16} />
             Quét bằng camera
           </button>
