@@ -13,6 +13,7 @@ import { useInventoryBadge, useReportsBadge } from '../shared';
 import { AccountSlipScreen } from '../print/AccountSlip';
 import { QuizHomeScreen } from '../quiz/QuizHome';
 import { ScanHomeScreen } from '../scan/ScanScreens';
+import { KiemHangScreen } from '../kiemhang/KiemHang';
 import { quizzesToDo } from '../../lib/quiz';
 
 /** Thao tác nhanh dùng hằng ngày */
@@ -39,6 +40,7 @@ export function QuickActions() {
         <QuickTile icon="tag" color="teal" label="Thay giá" badge={priceReports} onClick={() => nav.push(<ReportsScreen kind="price" />)} />
         <QuickTile icon="box" color="orange" label="Kiểm kê" badge={invBadge} onClick={() => nav.push(<InventoryHomeScreen />)} />
         <QuickTile icon="printer" color="purple" label="In phiếu" onClick={() => nav.push(<AccountSlipScreen />)} />
+        {!pg && <QuickTile icon="checklist" color="teal" label="Kiểm hàng" onClick={() => nav.push(<KiemHangScreen />)} />}
         <QuickTile icon="grid" color="blue" label="Quét mã" onClick={() => nav.push(<ScanHomeScreen />)} />
         <QuickTile icon="quiz" color="pink" label="Test CTKM" badge={quizBadge} onClick={() => nav.push(<QuizHomeScreen />)} />
       </div>

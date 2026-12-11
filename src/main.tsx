@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/app.css';
 import './styles/glass.css';
+import './styles/kiemhang.css';
 import { App } from './App';
 import { installViewportHeal } from './lib/viewportHeal';
 import { installAutoUpdate } from './lib/autoUpdate';
