@@ -522,6 +522,8 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     // Xem bài làm của một người
     await vis(QM, '.cell', 'Lê Thị Bình').first().click();
     await QM.waitForTimeout(1500);
+    // Tiêu đề hiện ngay; phương án và đáp án hiện khi máy chủ trả đáp án (quizReview)
+    await vis(QM, '.quiz-opt.wrong').first().waitFor({ timeout: 8000 }).catch(() => {});
     check('Quản lý xem bài làm từng người kèm đáp án đúng', (await has(QM, 'Bài làm · Lê Thị Bình', 8000)) && (await vis(QM, '.quiz-opt.right').count()) >= 3 && (await vis(QM, '.quiz-opt.wrong').count()) >= 1);
     await back(QM);
     await tap(QM, '.glass-btn[aria-label="Thao tác bài test"]');
@@ -1432,7 +1434,11 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     check('Báo cáo lưu 2 ảnh, không có video', items.length === 2 && items.every((f) => !f.kind), JSON.stringify(items.map((f) => f.kind)));
     check('Ảnh chụp bằng camera điện thoại được đánh dấu', items.filter((f) => f.device && f.device.booleanValue).length === 1);
   }
-  // Quản lý mở lại báo cáo đã chụp lại
+  // Quản lý mở lại báo cáo đã chụp lại. Đợi máy quản lý nhận bản chụp lại: khi máy còn thấy báo cáo Không đạt,
+  // chạm dòng chỉ mở bảng thao tác (Xem báo cáo, Nhắc chụp lại) chứ chưa mở báo cáo
+  const tRetake = Date.now();
+  await vis(A, '.rep-retaken-note').first().waitFor({ timeout: 15000 }).catch(() => {});
+  console.log(`  · Máy quản lý thấy bản chụp lại sau ${Date.now() - tRetake} ms`);
   await cell(A, 'Tivi');
   check('Báo cáo ghi "2 ảnh", không có video', (await has(A, '2 ảnh')) && (await hasNot(A, 'video', 300)));
   check('Nhân viên đã chụp lại: nút Đạt hiện lại, ảnh lỗi lần trước vẫn xem được', (await vis(A, '.btn', /^Đạt$/).count()) === 1 && (await vis(A, '.thumb .mark-tag').count()) === 1);

@@ -44,10 +44,12 @@ function writeCache(uid: string, c: SessionCache) {
     /* bỏ qua */
   }
 }
+/** Đăng xuất: xoá hồ sơ lưu tạm và bản nháp có số tiền (Kiểm quỹ, Báo cáo khai thác), máy dùng chung không lộ số của người trước */
+const PRIVATE_KEYS = ['nv-session-', 'nv-cash-draft-', 'nv-sales-draft-'];
 function clearCaches() {
   try {
     Object.keys(localStorage)
-      .filter((k) => k.startsWith('nv-session-'))
+      .filter((k) => PRIVATE_KEYS.some((p) => k.startsWith(p)))
       .forEach((k) => localStorage.removeItem(k));
   } catch {
     /* bỏ qua */
@@ -74,7 +76,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     let had = false;
     return api().onAuth((u) => {
       const cached = u ? readCache(u.uid) : null;
-      if (!u && had) clearCaches(); // đăng xuất: xoá hồ sơ lưu tạm trên máy
+      if (!u && had) clearCaches();
       had = !!u;
       setAuth(u);
       setAuthReady(true);

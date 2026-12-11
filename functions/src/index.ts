@@ -1372,23 +1372,23 @@ async function purgeOldPhotos(today: string) {
   // Xoá cùng lúc mọi tệp của một báo cáo (ảnh, ảnh thu nhỏ); các kho chạy song song
   const removeAll = (photos: { path?: string; thumbPath?: string }[]) =>
     Promise.all(photos.flatMap((p) => [p.path, p.thumbPath]).filter((x): x is string => !!x).map((path) => bucket.file(path).delete({ ignoreNotFound: true }).catch(() => {})));
-  // Ngày thường chỉ quét vài ngày vừa quá hạn; Chủ nhật quét lùi 60 ngày để dọn phần sót (rút ngắn thời hạn lưu,
-  // ngày lỡ chạy, ảnh chụp muộn ở việc cũ). Quét 60 ngày mỗi ngày với 1000 kho tốn hàng chục triệu lượt đọc mỗi tháng.
-  const sweep = weekday(today) === 7;
+  // Ngày thường chỉ quét vài ngày vừa quá hạn. Quét lùi 60 ngày để dọn phần sót (ngày lỡ chạy, ảnh chụp muộn ở việc cũ)
+  // vào Chủ nhật, và ngay lần chạy đầu sau khi kho rút ngắn thời hạn lưu hoặc lần đầu gặp kho.
+  // Quét 60 ngày mỗi ngày với 1000 kho tốn hàng chục triệu lượt đọc mỗi tháng.
+  // serverState/purge ghi thời hạn lưu đã dùng ở lần chạy trước của từng kho (app không đọc được).
+  const stateRef = db.doc('serverState/purge');
+  const prev = ((await stateRef.get()).get('retention') || {}) as Record<string, number>;
+  const used: Record<string, number> = {};
+  const sunday = weekday(today) === 7;
   await pool(stores.docs, STORE_CONCURRENCY, async (sd) => {
     // Xoá cuốn chiếu: mỗi ngày xoá ảnh vừa quá thời hạn lưu (mặc định 15 ngày).
     const days = Number(sd.get('retentionDays')) || RETENTION_DAYS;
+    const sweep = sunday || !(prev[sd.id] <= days);
     const cutoff = addDays(today, -days);
     const from = addDays(cutoff, sweep ? -60 : -3);
     const snap = await db.collection('reports').where('storeCode', '==', sd.id).where('date', '>=', from).where('date', '<', cutoff).get();
     for (const doc of snap.docs) {
-      // Báo cáo cũ (trước khi app thôi lưu toạ độ) còn vĩ độ, kinh độ người gửi: chỉ giữ khoảng cách tới siêu thị và sai số
-      const geo = doc.get('geo') as { lat?: number; lng?: number; accuracy?: number; distance?: number | null } | null | undefined;
-      const geoFix = geo && (geo.lat != null || geo.lng != null) ? { geo: { accuracy: geo.accuracy ?? null, distance: geo.distance ?? null } } : null;
-      if (doc.get('photosPurged')) {
-        if (geoFix) await doc.ref.update(geoFix);
-        continue;
-      }
+      if (doc.get('photosPurged')) continue;
       // Ảnh báo cáo, ảnh lần trước và ảnh lỗi người chấm đã khoanh
       const photos = [
         ...(doc.get('photos') || []),
@@ -1397,7 +1397,7 @@ async function purgeOldPhotos(today: string) {
         ...Object.values(doc.get('previousMarks') || {}),
       ] as { path?: string; thumbPath?: string }[];
       await removeAll(photos);
-      await doc.ref.update({ photosPurged: true, previousPhotos: FieldValue.delete(), previousMarks: FieldValue.delete(), ...(geoFix || {}) });
+      await doc.ref.update({ photosPurged: true, previousPhotos: FieldValue.delete(), previousMarks: FieldValue.delete() });
     }
     // Ảnh xác nhận hoàn tất công việc: cùng thời hạn lưu, tính theo lúc chụp từng ảnh
     // (việc tạo đã lâu nhưng mới chụp ảnh hoàn tất thì ảnh vẫn được giữ đủ thời hạn).
@@ -1417,7 +1417,9 @@ async function purgeOldPhotos(today: string) {
       await removeAll(photos);
       await doc.ref.update({ photosPurged: true });
     }
+    used[sd.id] = days; // kho lỗi giữa chừng thì không ghi, lần sau quét lại đủ 60 ngày
   });
+  await stateRef.set({ retention: used, at: Date.now() });
 }
 
 // ======================================================================
@@ -1528,11 +1530,32 @@ export const daily = onSchedule({ schedule: '5 0 * * *', timeZone: 'Asia/Ho_Chi_
   const today = vnDate();
   await generateRecurring(today).catch((e) => logger.error('recurring', e));
   await purgeOldPhotos(today).catch((e) => logger.error('purge', e));
+  // Tối đa 1 phút mỗi đêm (còn tồn thì đêm sau làm tiếp), không lấn thời gian các bước sau
+  await stripReportCoords(Math.min(Date.now() + 60_000, started + 420_000)).catch((e) => logger.error('coords', e));
   await refreshReportMonths(today, true).catch((e) => logger.error('reportMonths', e));
   // Dọn thông báo cũ hơn 30 ngày: 2000 người nhận hàng chục nghìn thông báo mỗi ngày, nên dọn theo vòng tới hết
   // (trước đây mỗi ngày chỉ xoá 400 cái nên kho thông báo phình mãi). Chừa thời gian an toàn trước giới hạn 9 phút.
   await deleteOlder('notifications', 'createdAt', Date.now() - 30 * 86400000, started + 500_000).catch((e) => logger.error('notifications', e));
 });
+
+/**
+ * Báo cáo 8NTTT gửi từ bản app cũ (trước khi app thôi lưu toạ độ, hoặc máy chưa cập nhật) còn vĩ độ, kinh độ
+ * của người gửi: xoá toạ độ, chỉ giữ khoảng cách tới siêu thị và sai số. Chỉ đọc báo cáo còn toạ độ;
+ * khi không còn báo cáo nào như vậy, mỗi ngày chỉ tốn 1 lượt đọc.
+ */
+async function stripReportCoords(stopAt: number) {
+  while (Date.now() < stopAt) {
+    const snap = await db.collection('reports').where('geo.lat', '!=', null).limit(400).get();
+    if (snap.empty) return;
+    const b = db.batch();
+    for (const d of snap.docs) {
+      const geo = (d.get('geo') || {}) as { accuracy?: number | null; distance?: number | null };
+      b.update(d.ref, { geo: { accuracy: geo.accuracy ?? null, distance: geo.distance ?? null } });
+    }
+    await b.commit();
+    if (snap.size < 400) return;
+  }
+}
 
 /** Xoá tài liệu có field < mốc, từng đợt 400, dừng khi hết hoặc tới hạn giờ (lần chạy sau dọn tiếp) */
 async function deleteOlder(col: string, field: string, before: number, stopAt: number) {
