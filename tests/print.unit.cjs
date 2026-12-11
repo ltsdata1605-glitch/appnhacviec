@@ -74,7 +74,7 @@ const throws = async (p) => {
   await t('Đủ thông tin thì không báo lỗi', () => installmentProblem(inst({ down: '30%' })) === '');
   const ptra = installmentDocHtml(inst({ down: '30%', rate: '0' }), { storeName: 'ĐMX', storeCode: '910', staffName: '', at: 1 }, '');
   await t('Phiếu in có đủ mục và số tiền đã tính', () => ['SẢN PHẨM:', 'iPhone 17', 'GIÁ LÀM HỒ SƠ:', '20.000.000 đ', 'TRẢ TRƯỚC:', '6.000.000 đ', 'Trả trước 30% giá làm hồ sơ', 'MỖI THÁNG:', 'SỐ THÁNG:', '12 tháng', 'TỔNG TIỀN:', 'CHÊNH LỆCH:'].every((x) => ptra.includes(x)));
-  await t('Phiếu in có khối nhân viên tư vấn và ghi chú giá theo ngày', () => ['NHÂN VIÊN TƯ VẤN:', 'Tên:', 'Thời gian tư vấn:', 'Điện thoại/Zalo:', 'Giá sản phẩm áp dụng mua trong hôm nay. Giá sẽ đổi theo ngày.'].every((x) => ptra.includes(x)));
+  await t('Phiếu in có khối nhân viên tư vấn (không còn dòng thời gian tư vấn) và ghi chú giá theo ngày', () => ['NHÂN VIÊN TƯ VẤN:', 'Tên:', 'Điện thoại/Zalo:', 'Giá sản phẩm áp dụng mua trong hôm nay. Giá sẽ đổi theo ngày.'].every((x) => ptra.includes(x)) && !ptra.includes('Thời gian tư vấn'));
   await t('Phiếu in ghi tên và SĐT nhân viên, khách', () => { const h = installmentDocHtml(inst({ staff: 'Lê Hoàng Nam', staffPhone: '0912345678' }), { storeName: '', storeCode: '1', staffName: '', at: 1 }, ''); return h.includes('Lê Hoàng Nam') && h.includes('0912345678'); });
   await t('Chân phiếu bỏ "App Nhắc việc", giữ giờ in', () => ptra.includes('In lúc') && !ptra.includes('App Nhắc việc'));
   await t('Không chọn gói VIP thì không in câu gói bảo vệ', () => !ptra.includes('SỐ TIỀN TRẢ TRƯỚC'));
@@ -109,8 +109,8 @@ const throws = async (p) => {
   await t('Hồ sơ thiếu SĐT và ngày sinh: báo cả hai', () => missingContact({ phone: '', birthDate: '' }).join(',') === 'số điện thoại,ngày sinh');
   await t('Hồ sơ đủ thông tin: không còn gì thiếu', () => missingContact({ phone: '0912345678', birthDate: '1990-05-21' }).length === 0);
   await t('Liên kết gọi và Zalo dùng số đã làm sạch', () => telLink('+84 912 345 678') === 'tel:0912345678' && zaloLink('0912 345 678') === 'https://zalo.me/0912345678');
-  await t('Phiếu trả góp: sản phẩm và tên nhân viên không xuống dòng', () => { const h = installmentDocHtml(inst({ product: 'iPhone 17 Pro Max 256GB Titan Sa mạc', staff: 'Phùng Minh Lâm Quốc Anh' }), { storeName: '', storeCode: '1', staffName: '', at: 1 }, ''); return h.includes('class="one l"') && h.includes('class="one r"') && !/<div class="iprodval">[^<]*<br/.test(h); });
-  await t('Phiếu trả góp: giờ tư vấn nằm trên một dòng', () => { const h = installmentDocHtml(inst({}), { storeName: '', storeCode: '1', staffName: '', at: 1 }, ''); return /class="one r"[^>]*>\d{2}:\d{2} · \d{2}\/\d{2}\/\d{4}</.test(h); });
+  await t('Phiếu trả góp: sản phẩm và tên nhân viên không xuống dòng', () => { const h = installmentDocHtml(inst({ product: 'iPhone 17 Pro Max 256GB Titan Sa mạc', staff: 'Phùng Minh Lâm Quốc Anh' }), { storeName: '', storeCode: '1', staffName: '', at: 1 }, ''); return (h.match(/class="one l"/g) || []).length >= 2 && h.includes('iPhone 17 Pro Max 256GB Titan Sa mạc') && h.includes('Phùng Minh Lâm Quốc Anh') && !/<div class="iprodval">[^<]*<br/.test(h); });
+  await t('Phiếu trả góp: khối nhân viên không còn giờ tư vấn', () => { const h = installmentDocHtml(inst({}), { storeName: '', storeCode: '1', staffName: '', at: 1 }, ''); const staff = h.slice(h.indexOf('<div class="istaff">'), h.indexOf('<div class="inote">')); return staff.length > 0 && !staff.includes('Thời gian tư vấn') && !/\d{2}:\d{2} · \d{2}\/\d{2}\/\d{4}/.test(staff); });
   console.log('Thông tin liên hệ');
   const card = contactDocHtml({ staff: 'Lê Hoàng Nam', phone: '0912 345 678' }, { storeName: '', storeCode: '1', staffName: '', at: 1 }, '');
   await t('Có tổng đài bảo hành 1900.232.465 và tiêu đề', () => HOTLINE_BAOHANH === '1900.232.465' && card.includes('1900.232.465') && card.includes('TỔNG ĐÀI BẢO HÀNH') && card.includes('ĐIỆN MÁY XANH'));
