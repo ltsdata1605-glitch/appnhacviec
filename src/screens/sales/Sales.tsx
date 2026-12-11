@@ -7,7 +7,7 @@ import { useUI } from '../../ui/Overlay';
 import { Avatar, Empty, Group, Pill, Section, Segmented, SkeletonList } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { deleteSalesReport } from '../../lib/actions';
-import { fmtTr, summaryOfReport } from '../../lib/sales';
+import { fmtTr, pct, slowTotal, summaryOfReport } from '../../lib/sales';
 import { addDays, dm, longDate, stamp, vnAt, vnDate, vnTime } from '../../lib/time';
 import { shareImage, shareText } from '../../lib/cashExport';
 import { SalesForm } from './SalesForm';
@@ -126,7 +126,7 @@ function SalesLog() {
                         {all ? `${vnTime(r.createdAt)} · ` : ''}
                         {r.qty} món
                         {r.flags.traGop ? ' · Trả góp' : ''}
-                        {r.flags.moVi ? ' · Mở Ví' : ''}
+                        {r.flags.moVi ? ' · Ví' : ''}
                         {r.flags.chienGia ? ' · Chiến giá' : ''}
                       </div>
                     </div>
@@ -217,7 +217,7 @@ export function SalesDetailScreen({ id }: { id: string }) {
             className="btn gray"
             style={{ flex: 1 }}
             onClick={() => {
-              const html = salesDocHtml(summaryOfReport(r), { flags: r.flags, note: r.note || '', revenueExpr: r.revenueExpr || '' }, catalogOf(s.store?.salesCatalog), {
+              const html = salesDocHtml(summaryOfReport(r), { flags: r.flags, note: r.note || '' }, catalogOf(s.store?.salesCatalog), {
                 storeName: s.store?.name || '',
                 storeCode: r.storeCode,
                 staffName: r.userName,
@@ -247,6 +247,7 @@ export function SalesDetailScreen({ id }: { id: string }) {
         </div>
         <div className="row gap8 mt8 wrap">
           <Pill>{r.qty} món</Pill>
+          {r.slow && slowTotal(r.slow) > 0 && <Pill color="green">Trả chậm {pct(slowTotal(r.slow), r.revenue)}%</Pill>}
           {r.flags.traGop && <Pill color="green">Trả góp</Pill>}
           {r.flags.moVi && <Pill color="green">Mở Ví</Pill>}
           {r.flags.chienGia && <Pill color="green">Chiến giá</Pill>}

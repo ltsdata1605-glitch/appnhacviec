@@ -6,10 +6,12 @@ import { Avatar, Cell, Empty, Group, Pill, Section, SwipeRow } from '../../ui/co
 import { Icon } from '../../ui/Icon';
 import { celebrate } from '../../ui/Celebration';
 import { addDays, dm, longDate, vnAt, vnDate } from '../../lib/time';
-import { addLeave, decideLeave, removeLeave } from '../../lib/actions';
+import { addLeave, decideLeave, notify, removeLeave } from '../../lib/actions';
 import { LEAVE_KINDS, kindInfo, leaveKindOf, leaveStats, needsRest, NO_DEPT, pickWish } from '../../lib/leaves';
+import { REST_REMINDER_TITLE, pickRestReminder } from '../../lib/restReminders';
+import { shortName } from '../../lib/text';
 import { PersonPicker, useActor } from '../shared';
-import type { Leave, LeaveKind } from '../../lib/types';
+import type { Leave, LeaveKind, UserProfile } from '../../lib/types';
 
 /** Nhãn Off nổi bật theo loại nghỉ */
 export function KindTag({ kind, reason }: { kind?: LeaveKind; reason?: string }) {
@@ -143,9 +145,11 @@ export function LeaveSheet({ close, presetUid, onSave, self }: { close: () => vo
 const monthOf = (date: string) => date.slice(0, 7);
 
 export function LeavesScreen() {
+  const s = useSession();
   const d = useStoreData();
   const ui = useUI();
   const actor = useActor();
+  const [sending, setSending] = useState(false);
   const today = vnDate();
   const [ym, setYm] = useState(monthOf(today));
   const upcoming = d.leaves.filter((l) => l.date >= today && l.status !== 'rejected').sort((a, b) => a.date.localeCompare(b.date));
@@ -158,6 +162,24 @@ export function LeavesScreen() {
   const minYm = monthOf(addDays(today, -40));
   const maxPct = Math.max(1, ...st.perDept.map((x) => x.days));
   const resting = d.active.filter((m) => needsRest(d.leaves, m.uid, today));
+
+  /** Quản lý gửi lời nhắc nghỉ ngơi cho một hoặc nhiều nhân viên. Chỉ người nhận thấy, quản lý không ép buộc. */
+  const sendRest = async (targets: UserProfile[]) => {
+    const storeCode = s.storeCode;
+    if (!targets.length || sending || !storeCode) return;
+    setSending(true);
+    try {
+      // Mỗi người nhận một câu nhắc riêng (đã thay tên)
+      await Promise.all(
+        targets.map((m) => notify([m.uid], storeCode, actor, { title: REST_REMINDER_TITLE, body: pickRestReminder(m.fullName) })),
+      );
+      ui.toast({ text: targets.length === 1 ? `Đã gửi nhắc nghỉ tới ${shortName(targets[0].fullName)}` : `Đã gửi nhắc nghỉ tới ${targets.length} người`, icon: 'check', color: 'green' });
+    } catch {
+      ui.toast({ text: 'Chưa gửi được, thử lại sau', icon: 'xmark', color: 'red' });
+    } finally {
+      setSending(false);
+    }
+  };
 
   const row = (l: Leave) => (
     <SwipeRow key={l.id} actions={[{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => removeLeave(l) }]}>
@@ -251,10 +273,33 @@ export function LeavesScreen() {
           )}
         </Group>
       </Section>
-      <Section title="Cần nghỉ ngơi" small footer="Trong 7 ngày gần nhất chưa nghỉ ngày nào và chưa có lịch nghỉ. Nhân viên sẽ thấy lời nhắc trên trang Hôm nay.">
+      <Section title="Cần nghỉ ngơi" small footer="Trong 7 ngày gần nhất chưa nghỉ ngày nào và chưa có lịch nghỉ. Bấm Nhắc để gửi một lời nhắc nghỉ ngơi riêng cho nhân viên đó; chỉ quản lý thấy danh sách này.">
         <Group>
           {resting.length ? (
-            resting.map((m) => <Cell key={m.uid} leading={<Avatar name={m.fullName} src={m.photoURL} size={32} />} sepInset={60} title={m.fullName} sub={m.department || NO_DEPT} />)
+            <>
+              {resting.map((m) => (
+                <Cell
+                  key={m.uid}
+                  leading={<Avatar name={m.fullName} src={m.photoURL} size={32} />}
+                  sepInset={60}
+                  title={m.fullName}
+                  sub={m.department || NO_DEPT}
+                  trailing={
+                    <button className="glass-btn" disabled={sending} onClick={() => sendRest([m])}>
+                      Nhắc nghỉ
+                    </button>
+                  }
+                />
+              ))}
+              <Cell
+                title={`Nhắc nghỉ tất cả (${resting.length} người)`}
+                sepInset={0}
+                onClick={async () => {
+                  const v = await ui.actions([{ label: `Gửi nhắc nghỉ cho ${resting.length} người`, value: 'ok', icon: 'check' }], 'Nhắc nghỉ ngơi');
+                  if (v === 'ok') await sendRest(resting);
+                }}
+              />
+            </>
           ) : (
             <Empty icon="sparkles" title="Mọi người đều đã nghỉ" text="Trong 7 ngày gần nhất ai cũng có ít nhất một ngày nghỉ." />
           )}

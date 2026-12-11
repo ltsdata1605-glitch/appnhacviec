@@ -6,7 +6,7 @@ import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
 import { Avatar, Empty, Section, SkeletonList, SkeletonStats } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
-import { emptyContrib, fmtTr, GROUP_META, GROUP_ORDER, pct, sumAggs, summaryText, type Contrib } from '../../lib/sales';
+import { emptyContrib, fmtTr, GROUP_META, GROUP_ORDER, insuranceTr, pct, sumAggs, summaryText, type Contrib } from '../../lib/sales';
 import { cardImage, type CardSection } from '../../lib/salesExport';
 import { shareImage, shareText } from '../../lib/cashExport';
 import { addDays, dm, monthRange, vnDate, weekdayOf } from '../../lib/time';
@@ -74,7 +74,8 @@ export function SalesStats({ uid }: { uid?: string }) {
   }, [range, personUid, personDays.data, storeChart.data, from, to, today]);
 
   const myRank = ranks.data && personUid ? ranks.data.ranks?.[personUid] : undefined;
-  const ins = Object.values(total.amounts100).reduce((a, b) => a + b, 0) / 100;
+  const ins = insuranceTr(total);
+  const slow = total.slow100 / 100;
   const periodName = range === 'today' ? `hôm nay ${dm(today)}` : range === 'week' ? `7 ngày ${dm(from)}–${dm(to)}` : `tháng ${Number(ym.slice(5))}/${ym.slice(0, 4)}`;
   const d = useStoreData();
   const who = personUid ? d.byUid(personUid) : null;
@@ -89,8 +90,9 @@ export function SalesStats({ uid }: { uid?: string }) {
           ['Số đơn', String(total.orders)],
           ['Số món', String(total.qty)],
           ['TB/đơn', total.orders ? `${fmtTr(total.rev100 / 100 / total.orders)} Tr` : '0'],
+          ['% Trả chậm', `${pct(total.slow100, total.rev100)}% · ${fmtTr(slow)} Tr`],
           ['Bảo hiểm', `${fmtTr(ins)} Tr`],
-          ['Trả góp · Mở Ví · Chiến giá', `${total.flags.traGop} · ${total.flags.moVi} · ${total.flags.chienGia}`],
+          ['Trả góp · Ví · Chiến giá', `${total.flags.traGop} · ${total.flags.moVi} · ${total.flags.chienGia}`],
         ],
       },
     ];
@@ -147,6 +149,9 @@ export function SalesStats({ uid }: { uid?: string }) {
               <div className="t-sub c2 tnum">
                 {total.orders} đơn · {total.qty} món · TB {fmtTr(total.rev100 / 100 / total.orders)} Tr/đơn
               </div>
+              <div className="sales-hero-line t-sub c2 tnum">
+                Trả góp {total.flags.traGop} · Ví {total.flags.moVi} · Chiến giá {total.flags.chienGia}
+              </div>
               {myRank !== undefined && (
                 <div className="sales-rank">
                   <Icon name="trend" size={16} stroke={2.2} />
@@ -161,10 +166,8 @@ export function SalesStats({ uid }: { uid?: string }) {
 
           <Section>
             <div className="stat-grid">
-              <Tile label="Bảo hiểm" value={`${fmtTr(ins)} Tr`} sub={total.attach.main ? `${pct(total.attach.insurance, total.attach.main)}% đơn có SP chính` : 'Doanh số bảo hiểm'} />
-              <Tile label="Trả góp" value={String(total.flags.traGop)} sub={`${pct(total.flags.traGop, total.orders)}% số đơn`} />
-              <Tile label="Mở Ví" value={String(total.flags.moVi)} sub={`${pct(total.flags.moVi, total.orders)}% số đơn`} />
-              <Tile label="Chiến giá" value={String(total.flags.chienGia)} sub={`${pct(total.flags.chienGia, total.orders)}% số đơn`} />
+              <Tile label="% Trả chậm" value={`${pct(total.slow100, total.rev100)}%`} sub={`${fmtTr(slow)} Tr · trả góp + Ví`} />
+              <Tile label="Bảo hiểm" value={`${fmtTr(ins)} Tr`} sub={total.attach.main ? `${pct(total.attach.insurance, total.attach.main)}% đơn có SP chính` : 'Tiền bảo hiểm'} />
             </div>
           </Section>
 
@@ -177,7 +180,6 @@ export function SalesStats({ uid }: { uid?: string }) {
                     ['Bảo hiểm', total.attach.insurance],
                     ['SIM', total.attach.sim],
                     ['VAS', total.attach.vas],
-                    ['Gia dụng', total.attach.appliance],
                   ] as [string, number][]
                 ).map(([l, n]) => (
                   <div className="meter-row" key={l}>

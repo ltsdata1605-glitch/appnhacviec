@@ -21,6 +21,7 @@ export * from './toolsLink';
 export * from './lineBot';
 export { quizStart, quizSubmit, quizReview, onQuizWritten } from './quiz';
 import { quizTick } from './quiz';
+import { repeatTick } from './repeat';
 
 initializeApp();
 setGlobalOptions({ region: 'asia-southeast1', maxInstances: 5 });
@@ -994,6 +995,7 @@ type SalesDoc = {
   userCode?: string | null;
   date: string;
   revenue?: number;
+  slow?: { traGop?: number; moVi?: number };
   qty?: number;
   groupQty?: Record<string, number>;
   items?: Record<string, number>;
@@ -1004,6 +1006,7 @@ type SalesDoc = {
 type Agg = {
   orders: number;
   rev100: number;
+  slow100: number;
   qty: number;
   groupQty: Record<string, number>;
   items: Record<string, number>;
@@ -1015,13 +1018,14 @@ type Agg = {
 const emptyAgg = (): Agg => ({
   orders: 0,
   rev100: 0,
+  slow100: 0,
   qty: 0,
   groupQty: {},
   items: {},
   amounts100: {},
   names: {},
   flags: { traGop: 0, moVi: 0, chienGia: 0 },
-  attach: { main: 0, accessory: 0, insurance: 0, sim: 0, vas: 0, appliance: 0 },
+  attach: { main: 0, accessory: 0, insurance: 0, sim: 0, vas: 0 },
 });
 function aggOfReport(r: SalesDoc): Agg {
   const a = emptyAgg();
@@ -1029,19 +1033,21 @@ function aggOfReport(r: SalesDoc): Agg {
   const main = (g.main || 0) > 0;
   a.orders = 1;
   a.rev100 = Math.round((r.revenue || 0) * 100);
+  a.slow100 = Math.round(((r.slow?.traGop || 0) + (r.slow?.moVi || 0)) * 100);
   a.qty = r.qty || 0;
   a.groupQty = { ...g };
   a.items = { ...(r.items || {}) };
   a.amounts100 = Object.fromEntries(Object.entries(r.amounts || {}).map(([k, v]) => [k, Math.round(v * 100)]));
   a.names = { ...(r.names || {}) };
   a.flags = { traGop: r.flags?.traGop ? 1 : 0, moVi: r.flags?.moVi ? 1 : 0, chienGia: r.flags?.chienGia ? 1 : 0 };
+  const amt = r.amounts || {};
+  const has = (k: string) => (r.items?.[k] || 0) > 0 || (amt[k] || 0) > 0;
   a.attach = {
     main: main ? 1 : 0,
     accessory: main && (g.accessory || 0) > 0 ? 1 : 0,
-    insurance: main && Object.keys(r.amounts || {}).length > 0 ? 1 : 0,
-    sim: main && (r.items?.sim || 0) > 0 ? 1 : 0,
-    vas: main && (g.vas || 0) > 0 ? 1 : 0,
-    appliance: main && (g.appliance || 0) > 0 ? 1 : 0,
+    insurance: main && Object.keys(amt).some((k) => k.startsWith('bh_') && amt[k] > 0) ? 1 : 0,
+    sim: main && has('sim') ? 1 : 0,
+    vas: main && has('vas') ? 1 : 0,
   };
   return a;
 }
@@ -1055,6 +1061,7 @@ function addAgg(into: Agg, b: Partial<Agg>): Agg {
   add(into.groupQty, b.groupQty);
   add(into.items, b.items);
   add(into.amounts100, b.amounts100);
+  into.slow100 += b.slow100 || 0;
   Object.assign(into.names, b.names || {});
   add(into.flags, b.flags);
   add(into.attach, b.attach);
@@ -1220,6 +1227,7 @@ export const every5Minutes = onSchedule({ schedule: 'every 5 minutes', timeZone:
     cleanupPrinting(now).catch((e) => logger.error('cleanupPrinting', e)),
     ensureReportMonths(now).catch((e) => logger.error('ensureReportMonths', e)),
     quizTick(now).catch((e) => logger.error('quizTick', e)),
+    repeatTick(now).catch((e) => logger.error('repeatTick', e)),
   ]);
 });
 

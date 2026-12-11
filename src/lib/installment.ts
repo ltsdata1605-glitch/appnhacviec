@@ -37,8 +37,9 @@ export const EMPTY_INSTALLMENT: InstallmentForm = {
 
 export interface InstallmentResult {
   price: number;
-  down: number; // trả trước đã quy về đồng
+  down: number; // trả trước đã quy về đồng, gồm cả trị giá gói VIP
   downPct: number | null; // nếu người dùng nhập theo %
+  vip: number; // trị giá gói VIP đã cộng vào trả trước (0 nếu không chọn)
   rate: number;
   months: number;
   fee: number;
@@ -90,13 +91,17 @@ export function calcInstallment(f: InstallmentForm): InstallmentResult | null {
   const months = digits(f.months);
   if (!price || !months) return null;
   const d = downAmount(f.down, price);
-  const down = Math.min(d.amount, price);
+  const cashDown = Math.min(d.amount, price);
+  // Trị giá gói VIP (nếu chọn) được thu cùng lúc với trả trước, nên trả trước hiển thị gồm cả gói
+  const vip = f.vip ? digits(f.vipValue) : 0;
+  const down = cashDown + vip;
   const rate = decimal(f.rate);
   const fee = digits(f.fee);
-  const principal = price - down;
+  // Số tiền trả góp chỉ tính trên phần trả trước bằng tiền hàng, không trừ gói VIP
+  const principal = price - cashDown;
   const interest = Math.round((principal * rate * months) / 100);
   // Làm tròn lên tới đồng để tổng trả không thiếu
   const monthly = Math.ceil((principal + interest) / months) + fee;
   const total = down + monthly * months;
-  return { price, down, downPct: d.pct, rate, months, fee, principal, interest, monthly, total, diff: total - price };
+  return { price, down, downPct: d.pct, vip, rate, months, fee, principal, interest, monthly, total, diff: total - price };
 }

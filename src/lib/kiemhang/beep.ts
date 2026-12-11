@@ -32,3 +32,22 @@ export const beep = (kind: 'ok' | 'warn' | 'error'): void => {
         // Không phát được tiếng thì vẫn còn màu báo trên màn
     }
 };
+
+/** iPhone chỉ cho phát tiếng sau một lần chạm: gọi hàm này ngay trong sự kiện bấm (mở camera) để "mở khoá" âm thanh. */
+export const unlockBeep = (): void => {
+    try {
+        if (!context || context.state === 'closed') {
+            const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+            context = new Ctor();
+        }
+        if (context.state === 'suspended') void context.resume();
+        // Phát một khung im lặng để Safari coi như đã được người dùng cho phép
+        const buffer = context.createBuffer(1, 1, 22050);
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.connect(context.destination);
+        source.start(0);
+    } catch {
+        /* bỏ qua */
+    }
+};

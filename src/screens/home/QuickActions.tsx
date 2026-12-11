@@ -14,6 +14,7 @@ import { AccountSlipScreen } from '../print/AccountSlip';
 import { QuizHomeScreen } from '../quiz/QuizHome';
 import { ScanHomeScreen } from '../scan/ScanScreens';
 import { KiemHangScreen } from '../kiemhang/KiemHang';
+import { LineBotScreen } from '../linebot/LineBot';
 import { quizzesToDo } from '../../lib/quiz';
 
 /** Thao tác nhanh dùng hằng ngày */
@@ -43,6 +44,7 @@ export function QuickActions() {
         {!pg && <QuickTile icon="checklist" color="teal" label="Kiểm hàng" onClick={() => nav.push(<KiemHangScreen />)} />}
         <QuickTile icon="grid" color="blue" label="Quét mã" onClick={() => nav.push(<ScanHomeScreen />)} />
         <QuickTile icon="quiz" color="pink" label="Test CTKM" badge={quizBadge} onClick={() => nav.push(<QuizHomeScreen />)} />
+        {s.isManager && <QuickTile icon="message" color="green" label="Bot LINE" onClick={() => nav.push(<LineBotScreen />)} />}
       </div>
     </Section>
   );

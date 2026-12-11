@@ -2185,14 +2185,13 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await rev.fill('5+3');
   await C.locator('.sales-plus').filter({ visible: true }).click();
   await C.keyboard.type('4,5');
-  check('Doanh thu gõ phép tính tự cộng', await has(C, '= 12,5 Tr'));
+  check('Doanh thu gõ phép tính tự cộng', await has(C, '= 12.500.000 đ'));
   await C.getByLabel('Thêm Tivi', { exact: true }).click();
-  await C.getByLabel('Thêm Tai nghe', { exact: true }).click();
-  await C.getByLabel('Thêm Tai nghe', { exact: true }).click();
+  await C.getByLabel('Tai nghe (triệu đồng)', { exact: true }).fill('0,2');
   await C.getByLabel('Bảo hiểm rơi vỡ (triệu đồng)').fill('0,8');
   await C.locator('.sales-flag', { hasText: 'Trả góp' }).filter({ visible: true }).click();
   const preview = await C.locator('.sales-preview').filter({ visible: true }).first().innerText();
-  check('Xem trước tin đúng nội dung', ['Doanh thu: 12,5 Tr', 'Tivi 1', 'Tai nghe 2', 'Bảo hiểm rơi vỡ 0,8 Tr', 'Trả góp', 'Tổng: 4 món'].every((x) => preview.includes(x)), preview.split('\n').slice(3, 5).join(' | '));
+  check('Xem trước tin đúng nội dung', ['Doanh thu: 12,5 Tr', 'Tivi 1', 'Tai nghe 0,2 Tr', 'Bảo hiểm rơi vỡ 0,8 Tr', 'Trả góp', 'Tổng: 3 món'].every((x) => preview.includes(x)), preview.split('\n').slice(3, 5).join(' | '));
   await C.locator('.sales-send').filter({ visible: true }).click();
   await C.waitForTimeout(1500);
   check('Lưu báo cáo khai thác', await has(C, 'Đã lưu báo cáo'));
@@ -2218,7 +2217,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await C.waitForTimeout(3000); // máy chủ cộng dồn số liệu (Cloud Function)
   const hUid = (await fsQuery('users', 'email', 'hoa@test.vn'))[0].name.split('/').pop();
   const agg = (await fsQuery('salesDaily', 'uid', hUid))[0];
-  check('Máy chủ cộng dồn số liệu theo người, theo ngày', !!agg && Number(agg.fields.rev100.integerValue) === 1250 && Number(agg.fields.qty.integerValue) === 4);
+  check('Máy chủ cộng dồn số liệu theo người, theo ngày', !!agg && Number(agg.fields.rev100.integerValue) === 1250 && Number(agg.fields.qty.integerValue) === 3);
   await pill(C, 'Thống kê');
   await C.waitForTimeout(800);
   check('Nhân viên xem thống kê của mình', (await has(C, '12,5')) && (await has(C, 'Trả góp')));

@@ -855,7 +855,7 @@ export async function submitHandover(storeCode: string, by: Actor, shift: string
 export { inAudience, rollcallDone } from './rollcall';
 
 /** Phần quản lý được sửa; tiến độ (doneBy, progress) không bao giờ ghi đè từ máy người sửa */
-const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'showAt', 'remindBefore', 'reminded', 'owners', 'repeatMinutes', 'repeatNextAt'] as const;
+const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'showAt', 'remindBefore', 'reminded', 'owners', 'repeatMinutes', 'repeatNextAt', 'repeat', 'repeatDate'] as const;
 
 /**
  * Tạo / sửa điểm danh. Người phụ trách mới được báo riêng; người điểm danh được báo khi tạo.
@@ -1026,6 +1026,7 @@ export interface SalesInput {
   revenue: number;
   revenueExpr: string;
   flags: SalesReport['flags'];
+  slow: NonNullable<SalesReport['slow']>;
   items: Record<string, number>;
   amounts: Record<string, number>;
   extras: SalesReport['extras'];
@@ -1052,6 +1053,7 @@ export async function saveSalesReport(input: SalesInput, id: string, existing?: 
     revenue: input.revenue,
     revenueExpr: input.revenueExpr,
     flags: input.flags,
+    slow: input.slow,
     items: input.items,
     amounts: input.amounts,
     extras: input.extras,

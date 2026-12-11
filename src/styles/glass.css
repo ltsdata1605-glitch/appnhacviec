@@ -1235,6 +1235,30 @@ body {
   color: #fff;
   flex: none;
 }
+.sales-card-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sales-chev {
+  color: var(--label-3);
+  transition: transform 0.2s ease;
+}
+.sales-card-head.closed .sales-chev {
+  transform: rotate(-90deg);
+}
+.sales-card-head.closed {
+  padding-bottom: 2px;
+}
 .sales-card-title {
   font-size: 15px;
   font-weight: 800;
@@ -1260,28 +1284,6 @@ body {
   border-radius: 16px;
   background: var(--inset-field);
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.06);
-}
-.sales-rev:focus-within {
-  background: var(--bg-2);
-  box-shadow: inset 0 0 0 2px var(--tint), 0 0 0 4px color-mix(in srgb, var(--tint) 14%, transparent);
-}
-.sales-rev input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: 0;
-  background: none;
-  outline: none;
-  font: inherit;
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--label);
-  font-variant-numeric: tabular-nums;
-}
-.sales-rev input::placeholder {
-  font-size: 17px;
-  font-weight: 500;
-  color: var(--label-3);
 }
 .money-unit {
   font-size: 13px;
@@ -1312,6 +1314,30 @@ body {
 .sales-rev-hint.bad {
   color: var(--red-text);
   font-weight: 600;
+}
+/* Doanh thu trả góp / Ví (hiện khi bật cờ) */
+.sales-slow {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+}
+.sales-slow-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+}
+.sales-slow-row > span:first-child {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--label-2);
+}
+.sales-slow-row .money-field {
+  width: 150px;
+}
+.sales-hero-line {
+  margin-top: 2px;
 }
 .sales-flags {
   display: grid;
@@ -1362,29 +1388,6 @@ body {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
-.sales-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 44px;
-  padding: 0 4px 0 10px;
-  border-radius: 14px;
-  background: var(--fill-4);
-  transition: background 0.2s;
-}
-.sales-item.has {
-  background: color-mix(in srgb, var(--tint) 10%, var(--bg-2));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 25%, transparent);
-}
-.sales-name {
-  flex: 1;
-  min-width: 0;
-  font-size: 14.5px;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .stepper {
   display: inline-flex;
   align-items: center;
@@ -1419,58 +1422,6 @@ body {
 }
 .stepper.has .stepper-n {
   color: var(--label);
-}
-.money-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  width: 92px;
-  height: 34px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: var(--bg-2);
-  box-shadow: inset 0 0 0 1px var(--pill-border);
-}
-.money-field input {
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  background: none;
-  outline: none;
-  font: inherit;
-  font-size: 16px;
-  font-weight: 700;
-  text-align: right;
-  color: var(--label);
-  font-variant-numeric: tabular-nums;
-}
-.money-field:focus-within {
-  box-shadow: inset 0 0 0 2px var(--tint);
-}
-.sales-extra {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-}
-.sales-extra input {
-  flex: 1;
-  min-width: 0;
-  height: 44px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 14px;
-  background: var(--fill-4);
-  box-shadow: inset 0 0 0 1px var(--pill-border);
-  font: inherit;
-  font-size: 16px;
-  color: var(--label);
-  outline: none;
-}
-.sales-extra input:focus {
-  background: var(--bg-2);
-  box-shadow: inset 0 0 0 2px var(--tint);
 }
 .sales-note {
   min-height: 72px !important;
@@ -1780,12 +1731,6 @@ body {
 }
 
 /* Mặt hàng nhập số tiền (bảo hiểm) chiếm trọn hàng để đọc đủ tên */
-.sales-item.money {
-  grid-column: 1 / -1;
-}
-.money-field {
-  width: 120px;
-}
 
 /* =========================================================
    In phiếu tài khoản (máy in nhiệt)
@@ -3988,6 +3933,47 @@ html.vp-stuck:not(.kb-fit) .app {
 .scan-frame { position: absolute; left: 12%; right: 12%; top: 30%; height: 40%; border: 2px solid rgba(255, 255, 255, 0.9); border-radius: 14px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35); pointer-events: none; }
 .scan-status { padding: 12px 14px; border-radius: 18px; background: var(--bg-2); box-shadow: var(--shadow-card); }
 .scan-error { padding: 18px; border-radius: 18px; background: var(--bg-2); box-shadow: var(--shadow-card); color: var(--red); }
+/* Máy quét: hiệu ứng kết quả */
+.scan-frame { overflow: hidden; transition: border-color 0.15s; }
+.scan-laser { position: absolute; left: 6%; right: 6%; top: 50%; height: 2px; background: #ff3b30; box-shadow: 0 0 8px #ff3b30; animation: scan-laser 1.6s ease-in-out infinite alternate; }
+@keyframes scan-laser { from { top: 12%; } to { top: 88%; } }
+.scan-stage.is-ok .scan-frame { border-color: #34c759; }
+.scan-stage.is-warn .scan-frame { border-color: #ff9500; }
+.scan-stage.is-bad .scan-frame { border-color: #ff3b30; }
+.scan-stage { transition: box-shadow 0.15s; }
+.scan-stage.is-ok { box-shadow: 0 0 0 4px #34c759; }
+.scan-stage.is-warn { box-shadow: 0 0 0 4px #ff9500; }
+.scan-stage.is-bad { box-shadow: 0 0 0 4px #ff3b30; }
+.scan-hint { position: absolute; inset: auto 0 16px; text-align: center; color: #fff; font-size: 14px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.scan-torch { position: absolute; top: 12px; right: 12px; z-index: 2; }
+.scan-flash { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; color: #fff; text-align: center; animation: scan-flash-in 0.22s ease-out; }
+.scan-flash.ok { background: rgba(30, 150, 64, 0.95); }
+.scan-flash.warn { background: rgba(225, 120, 0, 0.95); }
+.scan-flash.bad { background: rgba(205, 35, 28, 0.95); }
+.scan-flash-badge { width: 72px; height: 72px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.25); animation: scan-pop 0.32s cubic-bezier(0.2, 1.6, 0.4, 1); }
+.scan-flash-label { font-size: 20px; font-weight: 700; }
+.scan-flash-note { font-size: 16px; font-weight: 600; max-width: 100%; overflow-wrap: anywhere; opacity: 0.95; }
+.scan-flash .scan-bigcode { font-size: 22px; color: #fff; }
+.scan-flash .scan-bigcode b { color: #fff; text-decoration: underline; text-underline-offset: 4px; }
+@keyframes scan-flash-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes scan-pop { from { transform: scale(0.4); } to { transform: scale(1); } }
+.scan-bigcode { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 18px; font-weight: 600; letter-spacing: 0.02em; word-break: break-all; }
+.scan-bigcode b { color: var(--red); font-size: 1.15em; }
+.scan-status { border-left: 5px solid transparent; transition: border-color 0.2s; }
+.scan-status.ok { border-left-color: #34c759; }
+.scan-status.warn { border-left-color: #ff9500; }
+.scan-status.bad { border-left-color: #ff3b30; }
+.scan-status-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.scan-status-text { margin: 4px 0 6px; overflow-wrap: anywhere; }
+.scan-dot { flex: none; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; }
+.scan-dot.ok { background: #34c759; }
+.scan-dot.warn { background: #ff9500; }
+.scan-dot.bad { background: #ff3b30; }
+.scan-log { display: grid; gap: 2px; padding: 8px 12px; border-radius: 18px; background: var(--bg-2); box-shadow: var(--shadow-card); }
+.scan-log-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 8px; padding: 5px 0; font-size: 13px; }
+.scan-log-row .scan-dot { width: 18px; height: 18px; }
+.scan-log-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
+.scan-log-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qty-stepper { display: inline-flex; align-items: center; gap: 4px; }
 .qty-btn { width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(120, 120, 128, 0.14); color: var(--tint); }
 .qty-btn:disabled { opacity: 0.35; }
@@ -4002,3 +3988,190 @@ html.vp-stuck:not(.kb-fit) .app {
 .gen-code { font-size: 13px; text-align: center; }
 .gen-tools { display: flex; gap: 8px; align-items: center; justify-content: center; }
 .gen-error { padding: 12px; font-size: 13px; color: var(--red); }
+
+/* ---------- Khai thác: chạm dòng để nhập bằng bàn phím của app ---------- */
+.sales-rev {
+  cursor: pointer;
+}
+.sales-rev.on {
+  background: var(--bg-2);
+  box-shadow: inset 0 0 0 2px var(--tint), 0 0 0 4px color-mix(in srgb, var(--tint) 14%, transparent);
+}
+.sales-rev-v {
+  flex: 1;
+  min-width: 0;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sales-rev-v.ph,
+.sales-val.ph {
+  color: var(--label-4, var(--label-3));
+}
+.sales-rev-v.bad,
+.sales-val.bad {
+  color: var(--red, #ff3b30);
+}
+.sales-line {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-height: 60px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--fill-4);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  min-width: 0;
+}
+.sales-line .sales-name {
+  font-size: 13.5px;
+  color: var(--label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sales-line .sales-val {
+  min-width: 0;
+  text-align: left;
+  font-size: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sales-slow-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 12px 0 14px;
+  border-radius: 14px;
+  background: var(--fill-4);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.sales-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.sales-line.has {
+  background: color-mix(in srgb, var(--tint) 10%, var(--bg-2));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 25%, transparent);
+}
+.sales-line.on,
+.sales-slow-row.on,
+.sales-rev.on {
+  box-shadow: inset 0 0 0 2px var(--tint);
+}
+.sales-slow-row > span:first-child {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  color: var(--label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sales-val {
+  min-width: 56px;
+  text-align: right;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--label);
+}
+.sales-val.on {
+  color: var(--tint);
+}
+.sales-slow-row {
+  margin-top: 6px;
+}
+.sales-slow-row:first-child {
+  margin-top: 0;
+}
+.sales-pad-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  background: color-mix(in srgb, var(--bg-1, var(--bg-2)) 92%, transparent);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+.sales-pad-dock .cash-pad-cap {
+  padding: 0 6px 6px;
+}
+/* Bàn phím mở (bàn phím iPhone hoặc bàn phím của app): ẩn tab bar và thanh chức năng cho gọn */
+.sales-pad-open .tabbar,
+.sales-pad-open .float-slot,
+.kb-open .tabbar,
+.kb-open .float-slot {
+  display: none !important;
+}
+.sales.pad-on {
+  padding-bottom: 300px;
+}
+
+/* Mục thêm: một ô như các mặt hàng, tên ở trên, số tiền ở dưới */
+.sales-extra {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-height: 60px;
+  padding: 8px 30px 8px 12px;
+  border-radius: 14px;
+  background: var(--fill-4);
+  min-width: 0;
+}
+.sales-extra input {
+  width: 100%;
+  min-width: 0;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--label-2);
+  outline: none;
+}
+.sales-extra input::placeholder {
+  color: var(--label-3);
+}
+.sales-extra .sales-val {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  text-align: left;
+  font-size: 16px;
+  background: none;
+  cursor: pointer;
+}
+.sales-extra .sales-val.on {
+  color: var(--tint);
+}
+.sales-del {
+  position: absolute;
+  top: 6px;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--label-3);
+  cursor: pointer;
+}
