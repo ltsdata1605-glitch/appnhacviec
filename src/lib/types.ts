@@ -501,7 +501,7 @@ export type SalesGroupKey = 'main' | 'priority' | 'accessory' | 'appliance' | 'v
 export interface SalesItem {
   key: string; // a-z0-9_ — dùng làm khoá thống kê
   name: string;
-  money?: boolean; // nhập số tiền (Tr) thay vì số lượng, ví dụ bảo hiểm
+  money?: boolean; // mọi mặt hàng đều nhập doanh thu (Tr); cờ giữ để đọc danh mục cũ
   hidden?: boolean;
 }
 
@@ -514,7 +514,8 @@ export interface SalesGroup {
 export interface SalesExtra {
   group: SalesGroupKey;
   name: string;
-  qty: number;
+  amount?: number; // doanh thu (triệu) — mục thêm nhập tiền như các mặt hàng khác
+  qty?: number; // báo cáo cũ nhập số lượng, chỉ để đọc lại
 }
 
 export interface SalesFlags {
@@ -536,6 +537,7 @@ export interface SalesReport {
   revenue: number; // triệu đồng
   revenueExpr: string; // phép tính đã nhập, ví dụ "5+3+4"
   flags: SalesFlags;
+  slow?: { traGop: number; moVi: number }; // doanh thu trả góp / Ví, triệu đồng (báo cáo cũ không có)
   items: Record<string, number>; // khoá mặt hàng → số lượng
   amounts: Record<string, number>; // khoá mặt hàng tính tiền → triệu đồng
   extras: SalesExtra[];
@@ -559,13 +561,14 @@ export interface SalesAgg {
   ym?: string;
   orders: number;
   rev100: number; // doanh thu × 100 (đơn vị 10.000đ) để cộng không sai số
+  slow100?: number; // doanh thu trả góp + Ví × 100
   qty: number;
   groupQty: Partial<Record<SalesGroupKey, number>>;
   items: Record<string, number>;
   amounts100: Record<string, number>;
   names: Record<string, string>;
   flags: { traGop: number; moVi: number; chienGia: number };
-  attach: { main: number; accessory: number; insurance: number; sim: number; vas: number; appliance: number };
+  attach: { main: number; accessory: number; insurance: number; sim: number; vas: number; appliance?: number };
   updatedAt: number;
 }
 

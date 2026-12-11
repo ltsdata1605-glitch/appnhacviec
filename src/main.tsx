@@ -7,6 +7,7 @@ import { App } from './App';
 import { installViewportHeal } from './lib/viewportHeal';
 import { installAutoUpdate } from './lib/autoUpdate';
 import { installDebugProbe } from './lib/debugProbe';
+import { installKeyboardHide } from './lib/kbHide';
 
 // Luôn mở app trên cùng tên miền với trang đăng nhập Google (authDomain).
 // iPhone chặn cookie giữa hai tên miền khác nhau, nên mở bằng *.web.app sẽ tự chuyển sang *.firebaseapp.com.
@@ -30,3 +31,4 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   });
 }
 if (import.meta.env.PROD) installAutoUpdate();
+installKeyboardHide();

@@ -1,7 +1,10 @@
 // Báo cáo khai thác: danh mục mặt hàng, tính doanh thu, soạn tin gửi Zalo, cộng dồn thống kê.
 import type { SalesAgg, SalesExtra, SalesFlags, SalesGroup, SalesGroupKey, SalesItem, SalesReport } from './types';
 
-export const GROUP_ORDER: SalesGroupKey[] = ['main', 'priority', 'accessory', 'appliance', 'vas'];
+/** Nhóm hiển thị. Nhóm VAS cũ không còn; VAS là một mặt hàng trong nhóm Ưu tiên. */
+export const GROUP_ORDER: SalesGroupKey[] = ['main', 'priority', 'accessory', 'appliance'];
+/** Bản danh mục lưu từ phiên bản cũ có nhóm VAS: thay bằng mặc định mới */
+const LEGACY_GROUPS: SalesGroupKey[] = ['vas'];
 
 export const GROUP_META: Record<SalesGroupKey, { name: string; short: string; icon: string; color: string; emoji: string }> = {
   main: { name: 'Sản phẩm chính', short: 'SP chính', icon: 'box', color: 'blue', emoji: '📦' },
@@ -12,12 +15,45 @@ export const GROUP_META: Record<SalesGroupKey, { name: string; short: string; ic
 };
 
 const it = (key: string, name: string, money?: boolean): SalesItem => (money ? { key, name, money } : { key, name });
+/** Mục nhập doanh thu (triệu đồng) */
+const rev = (key: string, name: string): SalesItem => it(key, name, true);
 
-/** Danh mục mặc định — quản lý chỉnh lại cho kho trong phần cài đặt khai thác */
+/** Danh mục mặc định: mọi mặt hàng đều nhập doanh thu (triệu đồng). */
 export const DEFAULT_CATALOG: SalesGroup[] = [
-  { key: 'main', name: 'Sản phẩm chính', items: [it('tivi', 'Tivi'), it('tu_lanh', 'Tủ lạnh'), it('may_giat', 'Máy giặt'), it('may_lanh', 'Máy lạnh'), it('smp_tab', 'SMP / Tab'), it('laptop', 'Laptop')] },
-  { key: 'priority', name: 'Ưu tiên', items: [it('sim', 'SIM'), it('dong_ho', 'Đồng hồ'), it('bh_roi_vo', 'Bảo hiểm rơi vỡ', true), it('bh_mo_rong', 'Bảo hiểm mở rộng', true)] },
-  { key: 'accessory', name: 'Phụ kiện', items: [it('camera', 'Camera'), it('sac_du_phong', 'Sạc dự phòng'), it('den', 'Đèn'), it('loa', 'Loa'), it('tai_nghe', 'Tai nghe')] },
+  {
+    key: 'main',
+    name: 'Sản phẩm chính',
+    items: [
+      rev('tivi', 'Tivi'),
+      rev('loa_karaoke', 'Loa Karaoke'),
+      rev('tu_lanh', 'Tủ lạnh'),
+      rev('tu_dong', 'Tủ đông'),
+      rev('may_giat', 'Máy giặt'),
+      rev('may_say', 'Máy sấy'),
+      rev('may_lanh', 'Máy lạnh'),
+      rev('smartphone', 'Smartphone'),
+      rev('tablet', 'Tablet'),
+      rev('laptop', 'Laptop'),
+    ],
+  },
+  {
+    key: 'priority',
+    name: 'Ưu tiên',
+    items: [
+      rev('sim', 'SIM'),
+      rev('dong_ho', 'Đồng hồ'),
+      rev('smartwatch', 'SmartWatch'),
+      rev('vas', 'VAS (Vieon, Kas, Office)'),
+      rev('bh_1_doi_1', 'Bảo hiểm 1 đổi 1'),
+      rev('bh_mo_rong', 'Bảo hiểm mở rộng'),
+      rev('bh_roi_vo', 'Bảo hiểm rơi vỡ'),
+    ],
+  },
+  {
+    key: 'accessory',
+    name: 'Phụ kiện',
+    items: [rev('loa', 'Loa'), rev('camera', 'Camera'), rev('the_nho', 'Thẻ nhớ'), rev('den_nlmt', 'Đèn NLMT'), rev('sac_du_phong', 'Sạc dự phòng'), rev('tai_nghe', 'Tai nghe')],
+  },
   {
     key: 'appliance',
     name: 'Gia dụng',
@@ -34,12 +70,14 @@ export const DEFAULT_CATALOG: SalesGroup[] = [
       it('dcnb', 'DCNB'),
     ],
   },
-  { key: 'vas', name: 'VAS', items: [it('vieon', 'Vieon'), it('mango', 'Mango'), it('icalme', 'iCalme'), it('kaspersky', 'Kaspersky')] },
 ];
 
-/** Danh mục của kho: dùng bản quản lý đã chỉnh, thiếu nhóm nào thì lấy mặc định */
+/** Danh mục của kho: dùng bản quản lý đã chỉnh. Bản lưu có nhóm cũ (Gia dụng/VAS) thì thay bằng mặc định mới. */
 export function catalogOf(stored?: SalesGroup[] | null): SalesGroup[] {
-  return GROUP_ORDER.map((k) => stored?.find((g) => g.key === k) || DEFAULT_CATALOG.find((g) => g.key === k)!);
+  const usable = stored && !stored.some((g) => LEGACY_GROUPS.includes(g.key)) ? stored : null;
+  // mọi mặt hàng nhập doanh thu, kể cả danh mục đã lưu trước đây có mặt hàng nhập số lượng
+  const all = (g: SalesGroup): SalesGroup => ({ ...g, items: g.items.map((x) => ({ ...x, money: true })) });
+  return GROUP_ORDER.map((k) => all(usable?.find((g) => g.key === k) || DEFAULT_CATALOG.find((g) => g.key === k)!));
 }
 
 /** Tạo khoá ổn định từ tên mặt hàng (bỏ dấu tiếng Việt) */
@@ -57,42 +95,64 @@ export function slugKey(name: string): string {
   );
 }
 
-// ---------- Doanh thu: gõ được phép tính ----------
-/** Tính biểu thức cộng/trừ đơn giản: "5+3+4", "8,5", "12.5-1.2". Trả về null nếu không hợp lệ. Không dùng eval. */
+// ---------- Doanh thu: gõ rút gọn theo triệu ----------
+/** Tính biểu thức cộng/trừ đơn giản: "5+3+4", "8,5", "0.56". Trả về triệu đồng, hoặc null nếu không hợp lệ. Không dùng eval. */
+/** Ô tiền nhập số đồng đầy đủ (có thể cộng nhiều khoản: 9000000+5000000). Trả về triệu, đúng tới đồng. */
 export function evalRevenue(expr: string): number | null {
-  const s = expr.replace(/\s+/g, '').replace(/,/g, '.');
+  const s = expr.replace(/[\s.,]/g, '');
   if (!s) return 0;
-  if (!/^[+-]?\d*\.?\d+([+-]\d*\.?\d+)*$/.test(s)) return null;
-  let total = 0;
-  for (const m of s.matchAll(/([+-]?)(\d*\.?\d+)/g)) total += (m[1] === '-' ? -1 : 1) * Number(m[2]);
-  if (!Number.isFinite(total) || total < 0 || total > 100000) return null;
-  return Math.round(total * 100) / 100;
+  if (!/^[+-]?\d+([+-]\d+)*$/.test(s)) return null;
+  let dong = 0;
+  for (const m of s.matchAll(/([+-]?)(\d+)/g)) dong += (m[1] === '-' ? -1 : 1) * Number(m[2]);
+  if (!Number.isFinite(dong) || dong < 0 || dong > 100000 * 1_000_000) return null;
+  return Math.round(dong) / 1_000_000;
 }
-
-/** Chỉ giữ ký tự hợp lệ của phép tính doanh thu */
-export function cleanExpr(raw: string): string {
-  return raw.replace(/[^0-9.,+\-\s]/g, '').replace(/\s+/g, '');
+/** Số đồng đang gõ → có dấu chấm ngăn nghìn, giữ dấu cộng/trừ: 9000000+5000 → 9.000.000+5.000 */
+export function fmtDigits(raw: string): string {
+  return raw.replace(/\d+/g, (d) => d.replace(/\B(?=(\d{3})+(?!\d))/g, '.'));
 }
-
-/** 12.5 → "12,5"; 3 → "3"; 1234.25 → "1.234,25" */
 export function fmtTr(n: number): string {
   return (Math.round(n * 100) / 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
 }
 
+/** Triệu → đủ số đồng, có dấu chấm ngăn nghìn: 9 → "9.000.000", 0,56 → "560.000" */
+export function fmtVnd(tr: number): string {
+  return String(Math.round(tr * 1_000_000)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+/** Số triệu → chuỗi để gõ lại (dấu phẩy thập phân) */
+/** Triệu (đã lưu trên báo cáo) → số đồng để nhập lại vào ô */
+export const vndText = (tr: number) => String(Math.round(tr * 1_000_000));
+
+/** Phần trăm làm tròn, không chia cho 0 */
+export const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
+
 // ---------- Đơn hàng ----------
+export type SlowKey = 'traGop' | 'moVi';
+export const SLOW_KEYS: SlowKey[] = ['traGop', 'moVi'];
+
+/** Mục thêm đang gõ: tên + số đồng đang nhập */
+export interface SalesDraftExtra {
+  group: SalesGroupKey;
+  name: string;
+  text: string;
+}
+
 export interface SalesDraft {
   revenueExpr: string;
   flags: SalesFlags;
+  slowText: Record<SlowKey, string>; // doanh thu trả góp / Ví đang gõ (số đồng)
   items: Record<string, number>;
   amounts: Record<string, number>; // triệu đồng
-  amountText: Record<string, string>; // ô đang gõ số tiền
-  extras: SalesExtra[];
+  amountText: Record<string, string>; // ô đang gõ số tiền (số đồng)
+  extras: SalesDraftExtra[];
   note: string;
 }
 
 export const emptyDraft = (): SalesDraft => ({
   revenueExpr: '',
   flags: { traGop: false, moVi: false, chienGia: false },
+  slowText: { traGop: '', moVi: '' },
   items: {},
   amounts: {},
   amountText: {},
@@ -100,32 +160,52 @@ export const emptyDraft = (): SalesDraft => ({
   note: '',
 });
 
-/** Dựng lại số liệu đơn hàng từ báo cáo đã lưu (xem lại, xuất ảnh) */
-export function summaryOfReport(r: SalesReport): SalesSummary {
-  return { groupOf: r.groupOf || {}, revenue: r.revenue, items: r.items || {}, amounts: r.amounts || {}, extras: r.extras || [], groupQty: r.groupQty || {}, qty: r.qty || 0, names: r.names || {} };
-}
-
-export function draftFromReport(r: SalesReport): SalesDraft {
-  return {
-    revenueExpr: r.revenueExpr || (r.revenue ? String(r.revenue).replace('.', ',') : ''),
-    flags: { ...r.flags },
-    items: { ...r.items },
-    amounts: { ...r.amounts },
-    amountText: Object.fromEntries(Object.entries(r.amounts).map(([k, v]) => [k, fmtTr(v)])),
-    extras: r.extras.map((x) => ({ ...x })),
-    note: r.note || '',
-  };
-}
-
 export interface SalesSummary {
   groupOf: Record<string, SalesGroupKey>; // khoá mặt hàng → nhóm
   revenue: number;
+  slow: Record<SlowKey, number>; // doanh thu trả góp / Ví (triệu), chỉ tính khi bật cờ
   items: Record<string, number>;
   amounts: Record<string, number>;
   extras: SalesExtra[];
   groupQty: Partial<Record<SalesGroupKey, number>>;
   qty: number;
   names: Record<string, string>;
+}
+
+/** Dựng lại số liệu đơn hàng từ báo cáo đã lưu (xem lại, xuất ảnh) */
+export function summaryOfReport(r: SalesReport): SalesSummary {
+  return {
+    groupOf: r.groupOf || {},
+    revenue: r.revenue,
+    slow: { traGop: r.slow?.traGop || 0, moVi: r.slow?.moVi || 0 },
+    items: r.items || {},
+    amounts: r.amounts || {},
+    extras: r.extras || [],
+    groupQty: r.groupQty || {},
+    qty: r.qty || 0,
+    names: r.names || {},
+  };
+}
+
+export function draftFromReport(r: SalesReport): SalesDraft {
+  return {
+    revenueExpr: r.revenue ? vndText(r.revenue) : '',
+    flags: { ...r.flags },
+    slowText: { traGop: r.slow?.traGop ? vndText(r.slow.traGop) : '', moVi: r.slow?.moVi ? vndText(r.slow.moVi) : '' },
+    items: { ...r.items },
+    amounts: { ...r.amounts },
+    amountText: Object.fromEntries(Object.entries(r.amounts).map(([k, v]) => [k, vndText(v)])),
+    extras: r.extras.filter((x) => x.amount).map((x) => ({ group: x.group, name: x.name, text: vndText(x.amount || 0) })),
+    note: r.note || '',
+  };
+}
+
+/** Doanh thu trả góp / Ví đã nhập hợp lệ (triệu). Không bật cờ thì bằng 0. */
+export function slowOf(d: Pick<SalesDraft, 'flags' | 'slowText'>): Record<SlowKey, number> {
+  return {
+    traGop: d.flags.traGop ? evalRevenue(d.slowText.traGop) ?? 0 : 0,
+    moVi: d.flags.moVi ? evalRevenue(d.slowText.moVi) ?? 0 : 0,
+  };
 }
 
 /** Gom số liệu đơn hàng từ bản nháp theo danh mục */
@@ -139,32 +219,40 @@ export function summarize(d: SalesDraft, catalog: SalesGroup[]): SalesSummary {
   for (const g of catalog) {
     for (const x of g.items) groupOf[x.key] = g.key;
     for (const x of g.items) {
-      if (x.money) {
-        const v = Math.round((d.amounts[x.key] || 0) * 100) / 100;
-        if (v > 0) {
-          amounts[x.key] = v;
-          names[x.key] = x.name;
-          groupQty[g.key] = (groupQty[g.key] || 0) + 1; // một gói bảo hiểm tính là 1 món
-          qty += 1;
-        }
-      } else {
-        const n = d.items[x.key] || 0;
-        if (n > 0) {
-          items[x.key] = n;
-          names[x.key] = x.name;
-          groupQty[g.key] = (groupQty[g.key] || 0) + n;
-          qty += n;
-        }
+      // mọi mặt hàng nhập doanh thu; mỗi mục có doanh thu tính là 1 món
+      const v = Math.round((d.amounts[x.key] || 0) * 100) / 100;
+      if (v > 0) {
+        amounts[x.key] = v;
+        names[x.key] = x.name;
+        groupQty[g.key] = (groupQty[g.key] || 0) + 1;
+        qty += 1;
       }
     }
   }
-  const extras = d.extras.filter((e) => e.name.trim() && e.qty > 0).map((e) => ({ group: e.group, name: e.name.trim(), qty: e.qty }));
-  for (const e of extras) {
-    groupQty[e.group] = (groupQty[e.group] || 0) + e.qty;
-    qty += e.qty;
+  const extras: SalesExtra[] = [];
+  for (const e of d.extras) {
+    const v = evalRevenue(e.text || '') ?? 0;
+    if (!e.name.trim() || v <= 0) continue;
+    extras.push({ group: e.group, name: e.name.trim(), amount: Math.round(v * 100) / 100 });
+    groupQty[e.group] = (groupQty[e.group] || 0) + 1;
+    qty += 1;
   }
-  return { groupOf, revenue: evalRevenue(d.revenueExpr) ?? 0, items, amounts, extras, groupQty, qty, names };
+  return { groupOf, revenue: evalRevenue(d.revenueExpr) ?? 0, slow: slowOf(d), items, amounts, extras, groupQty, qty, names };
 }
+
+/** Các ô trả chậm đang bật, kèm số tiền. Ví dụ: ["Trả góp 3 Tr", "Ví 1 Tr"] */
+export function slowParts(flags: SalesFlags, slow: Record<SlowKey, number>): string[] {
+  const out: string[] = [];
+  if (flags.traGop) out.push(`Trả góp ${fmtTr(slow.traGop)} Tr`);
+  if (flags.moVi) out.push(`Ví ${fmtTr(slow.moVi)} Tr`);
+  return out;
+}
+
+/** Doanh thu trả chậm = trả góp + Ví (triệu) */
+export const slowTotal = (slow: Record<SlowKey, number>) => slow.traGop + slow.moVi;
+
+/** Mặt hàng bảo hiểm: khoá bắt đầu bằng bh_ */
+export const isInsuranceKey = (k: string) => k.startsWith('bh_');
 
 // ---------- Tin nhắn gửi Zalo ----------
 export interface TextInfo {
@@ -175,25 +263,21 @@ export interface TextInfo {
   timeText: string; // "14:35 · 27/11/2026"
 }
 
-export function salesText(sum: SalesSummary, d: Pick<SalesDraft, 'flags' | 'note' | 'revenueExpr'>, catalog: SalesGroup[], info: TextInfo): string {
+export function salesText(sum: SalesSummary, d: Pick<SalesDraft, 'flags' | 'note'>, catalog: SalesGroup[], info: TextInfo): string {
   const L: string[] = [];
   L.push('📊 BÁO CÁO KHAI THÁC');
   L.push(`👤 ${info.userCode ? `${info.userCode} - ` : ''}${info.userName} · Kho ${info.storeCode}`);
   L.push(`🕒 ${info.timeText}`);
-  const expr = d.revenueExpr.replace(/\s+/g, '');
-  const showExpr = /[+-]/.test(expr.replace(/^[+-]/, ''));
-  L.push(`💰 Doanh thu: ${fmtTr(sum.revenue)} Tr${showExpr ? ` (${expr.replace(/\./g, ',')})` : ''}`);
-  const flags = [d.flags.traGop && 'Trả góp', d.flags.moVi && 'Mở Ví', d.flags.chienGia && 'Chiến giá'].filter(Boolean);
-  if (flags.length) L.push(`✅ ${flags.join(' · ')}`);
+  L.push(`💰 Doanh thu: ${fmtTr(sum.revenue)} Tr`);
+  const parts = slowParts(d.flags, sum.slow);
+  if (parts.length) L.push(`💳 ${parts.join(' · ')}${sum.revenue > 0 ? ` (${pct(slowTotal(sum.slow), sum.revenue)}%)` : ''}`);
+  if (d.flags.chienGia) L.push('🏷️ Chiến giá');
   const lines: string[] = [];
   for (const g of catalog) {
-    const parts: string[] = [];
-    for (const x of g.items) {
-      if (x.money && sum.amounts[x.key]) parts.push(`${x.name} ${fmtTr(sum.amounts[x.key])} Tr`);
-      else if (!x.money && sum.items[x.key]) parts.push(`${x.name} ${sum.items[x.key]}`);
-    }
-    for (const e of sum.extras.filter((e) => e.group === g.key)) parts.push(`${e.name} ${e.qty}`);
-    if (parts.length) lines.push(`${GROUP_META[g.key].emoji} ${GROUP_META[g.key].short}: ${parts.join(', ')}`);
+    const list: string[] = [];
+    for (const x of g.items) if (sum.amounts[x.key]) list.push(`${x.name} ${fmtTr(sum.amounts[x.key])} Tr`);
+    for (const e of sum.extras.filter((e) => e.group === g.key)) list.push(`${e.name} ${fmtTr(e.amount || 0)} Tr`);
+    if (list.length) lines.push(`${GROUP_META[g.key].emoji} ${list.join(', ')}`);
   }
   if (lines.length) {
     L.push('━━━━━━━━━━');
@@ -207,33 +291,36 @@ export function salesText(sum: SalesSummary, d: Pick<SalesDraft, 'flags' | 'note
 // ---------- Thống kê ----------
 export interface Contrib {
   orders: number;
-  rev100: number;
+  rev100: number; // doanh thu × 100 (đơn vị 10.000đ)
+  slow100: number; // doanh thu trả góp + Ví × 100
   qty: number;
   groupQty: Partial<Record<SalesGroupKey, number>>;
   items: Record<string, number>;
   amounts100: Record<string, number>;
   names: Record<string, string>;
   flags: { traGop: number; moVi: number; chienGia: number };
-  attach: { main: number; accessory: number; insurance: number; sim: number; vas: number; appliance: number };
+  attach: { main: number; accessory: number; insurance: number; sim: number; vas: number };
 }
 
 export const emptyContrib = (): Contrib => ({
   orders: 0,
   rev100: 0,
+  slow100: 0,
   qty: 0,
   groupQty: {},
   items: {},
   amounts100: {},
   names: {},
   flags: { traGop: 0, moVi: 0, chienGia: 0 },
-  attach: { main: 0, accessory: 0, insurance: 0, sim: 0, vas: 0, appliance: 0 },
+  attach: { main: 0, accessory: 0, insurance: 0, sim: 0, vas: 0 },
 });
 
-/** Tỷ lệ bán kèm tính trên các đơn có sản phẩm chính */
-export function contribOf(r: Pick<SalesReport, 'revenue' | 'qty' | 'groupQty' | 'items' | 'amounts' | 'names' | 'flags'>): Contrib {
+/** Số liệu của một báo cáo (một đơn) để cộng dồn */
+export function contribOf(r: Pick<SalesReport, 'revenue' | 'qty' | 'groupQty' | 'items' | 'amounts' | 'names' | 'flags' | 'slow'>): Contrib {
   const c = emptyContrib();
   c.orders = 1;
   c.rev100 = Math.round((r.revenue || 0) * 100);
+  c.slow100 = Math.round(slowTotal({ traGop: r.slow?.traGop || 0, moVi: r.slow?.moVi || 0 }) * 100);
   c.qty = r.qty || 0;
   c.groupQty = { ...r.groupQty };
   c.items = { ...r.items };
@@ -241,14 +328,14 @@ export function contribOf(r: Pick<SalesReport, 'revenue' | 'qty' | 'groupQty' | 
   c.names = { ...r.names };
   c.flags = { traGop: r.flags?.traGop ? 1 : 0, moVi: r.flags?.moVi ? 1 : 0, chienGia: r.flags?.chienGia ? 1 : 0 };
   const main = (r.groupQty?.main || 0) > 0;
-  const hasIns = Object.keys(r.amounts || {}).length > 0;
+  const amt = r.amounts || {};
+  const has = (k: string) => (r.items?.[k] || 0) > 0 || (amt[k] || 0) > 0;
   c.attach = {
     main: main ? 1 : 0,
     accessory: main && (r.groupQty?.accessory || 0) > 0 ? 1 : 0,
-    insurance: main && hasIns ? 1 : 0,
-    sim: main && (r.items?.sim || 0) > 0 ? 1 : 0,
-    vas: main && (r.groupQty?.vas || 0) > 0 ? 1 : 0,
-    appliance: main && (r.groupQty?.appliance || 0) > 0 ? 1 : 0,
+    insurance: main && Object.keys(amt).some((k) => isInsuranceKey(k) && amt[k] > 0) ? 1 : 0,
+    sim: main && has('sim') ? 1 : 0,
+    vas: main && has('vas') ? 1 : 0,
   };
   return c;
 }
@@ -261,6 +348,7 @@ const addMap = (a: Record<string, number>, b: Record<string, number>) => {
 export function addContrib(into: Contrib, c: Partial<Contrib>): Contrib {
   into.orders += c.orders || 0;
   into.rev100 += c.rev100 || 0;
+  into.slow100 += c.slow100 || 0;
   into.qty += c.qty || 0;
   addMap(into.groupQty as Record<string, number>, (c.groupQty || {}) as Record<string, number>);
   addMap(into.items, c.items || {});
@@ -273,20 +361,20 @@ export function addContrib(into: Contrib, c: Partial<Contrib>): Contrib {
 
 export const sumAggs = (list: Partial<Contrib>[]): Contrib => list.reduce<Contrib>((acc, x) => addContrib(acc, x), emptyContrib());
 
-export const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
+/** Tổng tiền bảo hiểm (triệu) */
+export function insuranceTr(c: Contrib): number {
+  return Object.entries(c.amounts100).reduce((a, [k, v]) => (isInsuranceKey(k) ? a + v : a), 0) / 100;
+}
 
 /** Tóm tắt số liệu để gửi nhóm (tổng kết ngày/tháng) */
 export function summaryText(title: string, c: Contrib, people?: { name: string; c: Contrib }[]): string {
   const L: string[] = [];
   L.push(`📈 ${title}`);
-  L.push(`💰 Doanh thu: ${fmtTr(c.rev100 / 100)} Tr · ${c.orders} đơn · ${c.qty} món`);
-  if (c.orders) L.push(`🧾 TB/đơn: ${fmtTr(c.rev100 / 100 / c.orders)} Tr`);
-  const ins = Object.values(c.amounts100).reduce((a, b) => a + b, 0) / 100;
-  if (ins) L.push(`🛡️ Bảo hiểm: ${fmtTr(ins)} Tr`);
-  L.push(`✅ Trả góp ${c.flags.traGop} · Mở Ví ${c.flags.moVi} · Chiến giá ${c.flags.chienGia}`);
+  L.push(`💰 Doanh thu: ${fmtTr(c.rev100 / 100)} Tr · ${c.orders} đơn${c.orders ? ` · TB ${fmtTr(c.rev100 / 100 / c.orders)} Tr` : ''}`);
+  if (c.slow100) L.push(`💳 Trả chậm: ${fmtTr(c.slow100 / 100)} Tr (${pct(c.slow100, c.rev100)}%)`);
+  const ins = insuranceTr(c);
+  L.push(`🛡️ Bảo hiểm: ${fmtTr(ins)} Tr · Trả góp ${c.flags.traGop} · Mở Ví ${c.flags.moVi} · Chiến giá ${c.flags.chienGia}`);
   if (c.attach.main) L.push(`🔗 Bán kèm: PK ${pct(c.attach.accessory, c.attach.main)}% · BH ${pct(c.attach.insurance, c.attach.main)}% · SIM ${pct(c.attach.sim, c.attach.main)}% · VAS ${pct(c.attach.vas, c.attach.main)}%`);
-  const g = GROUP_ORDER.filter((k) => c.groupQty[k]).map((k) => `${GROUP_META[k].short} ${c.groupQty[k]}`);
-  if (g.length) L.push(`📦 ${g.join(' · ')}`);
   if (people?.length) {
     L.push('━━━━━━━━━━');
     people.forEach((p, i) => L.push(`${i + 1}. ${p.name}: ${fmtTr(p.c.rev100 / 100)} Tr · ${p.c.orders} đơn`));

@@ -9,7 +9,6 @@ import { cleanPhone, validPhone } from '../../lib/contact';
 import { saveErrorText, updateMyProfile } from '../../lib/actions';
 import { fmt } from '../../lib/money';
 import { HtmlPreview } from './target';
-import { vnTime } from '../../lib/time';
 
 /** Số đã nhập hiện có dấu chấm nghìn: 12000 → 12.000 */
 const shown = (v: string) => (digits(v) ? fmt(digits(v)) : '');
@@ -164,7 +163,6 @@ export function InstallmentFields({
               {custom ? 'Số điện thoại nhân viên' : 'SĐT khác'}
             </button>
           </div>
-          <Cell title="Thời gian tư vấn" trailing={<span>{vnTime(Date.now())}</span>} sub="Tự ghi theo giờ in phiếu" />
         </Group>
       </Section>
 
