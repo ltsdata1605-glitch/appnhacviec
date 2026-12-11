@@ -461,6 +461,12 @@ export interface Rollcall {
   /** Hẹn giờ gửi: đến lúc này mới hiện và báo người nhận (máy chủ báo xong thì xoá mốc này) */
   showAt?: number | null;
   remindBefore: number | null; // phút
+  /** Lặp lại: máy chủ tạo một điểm danh mới cho mỗi kỳ (bản gốc giữ lịch này) */
+  repeat?: Repeat | null;
+  /** Ngày (VN) đã tạo kỳ lặp lại gần nhất: tránh tạo trùng trong một ngày */
+  repeatDate?: string | null;
+  /** Bản ghi do lịch lặp lại tạo: id của điểm danh gốc */
+  seriesOf?: string | null;
   /** Nhắc lại người chưa xong mỗi chừng này phút (máy chủ gửi, tránh giờ yên lặng) */
   repeatMinutes?: number | null;
   /** Lần nhắc lại kế tiếp: máy chủ đọc để gửi rồi dời tiếp */
@@ -733,6 +739,7 @@ export interface InventoryReport {
 // ---------------- TEST CTKM ----------------
 export type { QuizQuestion, QuizItem, QuizOption, QuizQType, QuizAnswers, QuizKeyEntry, QuizQuestionResult } from '../../functions/src/quizGrade';
 import type { QuizQuestion as QQ, QuizAnswers as QA, StoredQuizItem as SQI, QuizQuestionResult as QR } from '../../functions/src/quizGrade';
+import type { Repeat } from './repeat';
 
 export interface QuizAudience {
   all: boolean;
@@ -773,6 +780,12 @@ export interface Quiz {
   closedAt?: number | null;
   closedBy?: string | null;
   reminded?: { before?: boolean; open?: boolean };
+  /** Lặp lại: máy chủ mở một bài test mới cùng đề cho mỗi kỳ */
+  repeat?: Repeat | null;
+  /** Ngày (VN) đã tạo kỳ lặp lại gần nhất */
+  repeatDate?: string | null;
+  /** Bản ghi do lịch lặp lại tạo: id của bài test gốc */
+  seriesOf?: string | null;
 }
 
 /** Câu hỏi + đáp án của bài test: quizKeys/{quizId} */

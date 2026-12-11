@@ -21,6 +21,7 @@ export * from './toolsLink';
 export * from './lineBot';
 export { quizStart, quizSubmit, quizReview, onQuizWritten } from './quiz';
 import { quizTick } from './quiz';
+import { repeatTick } from './repeat';
 
 initializeApp();
 setGlobalOptions({ region: 'asia-southeast1', maxInstances: 5 });
@@ -1226,6 +1227,7 @@ export const every5Minutes = onSchedule({ schedule: 'every 5 minutes', timeZone:
     cleanupPrinting(now).catch((e) => logger.error('cleanupPrinting', e)),
     ensureReportMonths(now).catch((e) => logger.error('ensureReportMonths', e)),
     quizTick(now).catch((e) => logger.error('quizTick', e)),
+    repeatTick(now).catch((e) => logger.error('repeatTick', e)),
   ]);
 });
 

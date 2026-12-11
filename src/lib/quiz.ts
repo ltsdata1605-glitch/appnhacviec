@@ -2,6 +2,7 @@
 import { api, type BatchOp } from './backend';
 import { now, vnTime, dm } from './time';
 import { isPending } from './schedule';
+import type { Repeat } from './repeat';
 import { notifyOps, type Actor } from './actions';
 import { personGroup } from './constants';
 import { encodeItems, isExcellent, isPassed, splitItems, totalPoints, DEFAULT_PASS_PCT } from '../../functions/src/quizGrade';
@@ -33,6 +34,9 @@ export interface QuizSettings {
   shuffleOptions: boolean;
   openAt: number | null;
   dueAt: number | null;
+  /** Lặp lại theo kỳ (null = không) và ngày đã tạo kỳ gần nhất */
+  repeat?: Repeat | null;
+  repeatDate?: string | null;
 }
 
 export const emptyAudience = (): QuizAudience => ({ all: true, groups: [], uids: [] });
@@ -77,6 +81,8 @@ export async function saveQuiz(params: { id?: string; storeCode: string; setting
     shuffleOptions: st.shuffleOptions,
     openAt: st.openAt,
     dueAt: st.dueAt,
+    repeat: st.repeat ?? null,
+    repeatDate: st.repeatDate ?? null,
     questionCount: questions.length,
     totalPoints: totalPoints(questions),
     status,
