@@ -11,17 +11,24 @@ import { clip, isQuiet, lineText, nameList, nudgeText, phaseOf, progressOf, push
 import { getQuota, groupMemberCount, pushGuarded } from './line';
 import { fs, loadBot, loadGroup, loadSecrets, loadStore, notifyApp } from './store';
 
-export const lineBotTick = onSchedule({ schedule: 'every 5 minutes', timeZone: 'Asia/Ho_Chi_Minh', region: 'asia-southeast1', retryCount: 0 }, async () => {
+// 1000 kho: lấy hết yêu cầu đang mở (trước đây chỉ 500, phần còn lại không được nhắc / đóng), xử lý 20 yêu cầu cùng lúc
+export const lineBotTick = onSchedule({ schedule: 'every 5 minutes', timeZone: 'Asia/Ho_Chi_Minh', region: 'asia-southeast1', retryCount: 0, timeoutSeconds: 300 }, async () => {
   const now = Date.now();
-  const open = await fs().collection('lineRequests').where('status', '==', 'open').limit(500).get();
-  for (const doc of open.docs) {
-    const r = { ...(doc.data() as RequestDoc), id: doc.id };
-    try {
-      await tickRequest(r, now);
-    } catch (e) {
-      logger.error('[lineBot] tick lỗi', { id: r.id, message: (e as Error).message });
+  const open = await fs().collection('lineRequests').where('status', '==', 'open').get();
+  const docs = open.docs;
+  let next = 0;
+  const worker = async () => {
+    while (next < docs.length) {
+      const doc = docs[next++];
+      const r = { ...(doc.data() as RequestDoc), id: doc.id };
+      try {
+        await tickRequest(r, now);
+      } catch (e) {
+        logger.error('[lineBot] tick lỗi', { id: r.id, message: (e as Error).message });
+      }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(20, docs.length) }, worker));
   await cleanup(now).catch((e) => logger.warn('[lineBot] dọn dẹp lỗi', { message: (e as Error).message }));
 });
 

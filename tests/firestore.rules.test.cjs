@@ -390,6 +390,29 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
     await t('QL xoá bài test', assertSucceeds(deleteDoc(doc(mgr, 'quizzes/qz2'))));
   }
 
+  console.log('Rà soát bảo mật 12/2026');
+  {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'users/tx'), { uid: 'tx', email: 'tx@gmail.com', fullName: 'Người Xin Chuyển', role: 'staff', status: 'active', storeCode: '5678', department: 'Kho', permissions: {}, transferTo: '1234', transferAt: now, createdAt: now });
+      await setDoc(doc(db, 'users/gone'), { uid: 'gone', email: 'gone@gmail.com', fullName: 'Đã Chuyển Đi', role: 'staff', status: 'active', storeCode: '5678', createdAt: now });
+      await setDoc(doc(db, 'tasks/old1'), { storeCode: '1234', shared: false, scope: 'personal', assigneeUid: 'kho', title: 'Việc cũ', status: 'open', createdBy: 'gone', createdAt: now, activity: [] });
+      await setDoc(doc(db, 'leaves/lv9'), { storeCode: '1234', uid: 'thungan', userName: 'thungan', status: 'pending', from: today, to: today, createdAt: now });
+    });
+    await t('Kho nhận từ chối chuyển kho nhưng cấp quyền Phó QL ở kho cũ: bị chặn', assertFails(updateDoc(doc(mgr, 'users/tx'), { transferTo: null, transferAt: null, permissions: { deputy: true }, updatedAt: now })));
+    await t('Kho nhận từ chối chuyển kho nhưng đổi bộ phận ở kho cũ: bị chặn', assertFails(updateDoc(doc(mgr, 'users/tx'), { transferTo: null, transferAt: null, department: 'Thu ngân', updatedAt: now })));
+    await t('Kho nhận từ chối chuyển kho đúng cách', assertSucceeds(updateDoc(doc(mgr, 'users/tx'), { transferTo: null, transferAt: null, updatedAt: now })));
+    const auditDoc = (o) => ({ storeCode: '1234', actorUid: 'thungan', actorName: 'thungan', action: 'Thử', targetUid: null, targetName: null, detail: null, at: now, ...o });
+    await t('Ghi nhật ký kho mình, đúng tên mình', assertSucceeds(setDoc(doc(thungan, 'audit/au1'), auditDoc({}))));
+    await t('Ghi nhật ký vào kho khác: bị chặn', assertFails(setDoc(doc(thungan, 'audit/au2'), auditDoc({ storeCode: '5678' }))));
+    await t('Ghi nhật ký mạo danh tên người khác: bị chặn', assertFails(setDoc(doc(thungan, 'audit/au3'), auditDoc({ actorName: 'Admin' }))));
+    await t('Ghi nhật ký đứng tên uid khác: bị chặn', assertFails(setDoc(doc(thungan, 'audit/au4'), auditDoc({ actorUid: 'mgr' }))));
+    await t('Người duyệt nghỉ không chuyển đơn sang kho khác', assertFails(updateDoc(doc(lead, 'leaves/lv9'), { storeCode: '5678' })));
+    await t('Người duyệt nghỉ không đổi người nghỉ', assertFails(updateDoc(doc(lead, 'leaves/lv9'), { uid: 'kho' })));
+    await t('Người duyệt nghỉ duyệt đơn', assertSucceeds(updateDoc(doc(lead, 'leaves/lv9'), { status: 'approved' })));
+    await t('Người đã chuyển kho không xoá việc ở kho cũ', assertFails(deleteDoc(doc(as('gone'), 'tasks/old1'))));
+  }
+
   console.log(`\n${pass} đạt, ${fail} lỗi`);
   await env.cleanup();
   process.exit(fail ? 1 : 0);

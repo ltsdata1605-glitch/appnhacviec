@@ -1383,6 +1383,17 @@ body {
   background: var(--green);
   box-shadow: none;
 }
+/* Điện thoại hẹp (iPhone 6,1 inch trở xuống): bỏ biểu tượng trang trí để chữ "Chiến giá" không bị cắt; vòng tích vẫn báo bật/tắt */
+@media (max-width: 440px) {
+  .sales-flag {
+    gap: 5px;
+    padding: 0 6px;
+    font-size: 14px;
+  }
+  .sales-flag > svg {
+    display: none;
+  }
+}
 .sales-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

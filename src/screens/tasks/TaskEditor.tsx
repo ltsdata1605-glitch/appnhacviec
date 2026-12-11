@@ -4,14 +4,14 @@ import { useUI, SheetHead } from '../../ui/Overlay';
 import { Cell, Check, Group, Section, Segmented, Switch } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { PRIORITY_LABEL, REMIND_OPTIONS, ROLE_LABEL, SCOPE_LABEL, taskLabels } from '../../lib/constants';
-import { isScheduled, labelOf, rolesOf, scheduleShowAt } from '../../lib/tasks';
+import { groupOf, inGroup, isScheduled, labelOf, rolesOf, scheduleShowAt } from '../../lib/tasks';
 import { addDays, fromInputs, vnDate, vnTime, WEEKDAY_SHORT } from '../../lib/time';
 import { createTasks, markPresetUsed, releaseScheduled, savePreset, saveErrorText, saveTemplate, updateTaskFields } from '../../lib/actions';
 import { fetchBlob } from '../../lib/download';
 import { rollForward, sendAtProblem, sendAtText } from '../../lib/schedule';
 import { SendTimeSection } from '../../ui/Schedule';
-import { generateForToday } from '../../lib/recurring';
-import { dueChoices, dueFromKey, dueText } from '../../lib/quickTask';
+import { generateForToday, recurrenceText } from '../../lib/recurring';
+import { dueChoices, dueFromKey, dueText, defaultDue } from '../../lib/quickTask';
 import { BriefPicker, uploadBrief, type BriefItem } from './BriefPhotos';
 import { api } from '../../lib/backend';
 import { PersonPicker, useActor } from '../shared';
@@ -94,8 +94,8 @@ export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceR
   const brands = useMemo(() => [...new Set([...d.active.filter((m) => m.role === 'pg' && m.brand).map((m) => m.brand!), ...store.brands])], [d.active, store.brands]);
   const [brand, setBrand] = useState<string>(src?.brand || pre?.brand || brands[0] || '');
   const [priority, setPriority] = useState<Priority>(src?.priority || pre?.priority || 'normal');
-  // mặc định 3 giờ nữa (làm tròn 15 phút); mẫu việc có mốc hạn riêng (17:00, sáng mai…)
-  const initialDue = task?.dueAt ?? pre?.dueAt ?? (pre?.dueKey ? dueFromKey(pre.dueKey) : null) ?? dueFromKey('+180')!;
+  // mặc định 3 giờ nữa (làm tròn 15 phút), buổi tối không quá 21:00, khuya thì 9:00 sáng mai; mẫu việc có mốc hạn riêng
+  const initialDue = task?.dueAt ?? pre?.dueAt ?? (pre?.dueKey ? dueFromKey(pre.dueKey) : null) ?? defaultDue();
   const [hasDue, setHasDue] = useState(task ? !!task.dueAt : !pre?.noDue);
   const [dueDate, setDueDate] = useState(vnDate(initialDue));
   const [dueTime, setDueTime] = useState(tplSrc?.recurrence.time || vnTime(initialDue));
@@ -215,6 +215,55 @@ export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceR
       ui.alert({ title: 'Chưa lưu được mẫu', message: saveErrorText(e) });
     }
   };
+  // Tóm tắt trước khi giao: ai nhận, hạn khi nào, khi nào gửi, cần gì khi hoàn tất
+  const audience = useMemo(() => {
+    if (scope === 'personal') return { list: d.active.filter((u) => assignees.includes(u.uid)), empty: false };
+    const t = { scope, roles: groups, role: groups[0] || null, brand } as unknown as Task;
+    // Nhóm / hãng chưa có ai thì cả kho thấy việc (giống lúc hiện việc), nên nói rõ trong tóm tắt
+    return { list: groupOf(t, d.active), empty: scope !== 'store' && !d.active.some((m) => m.status === 'active' && inGroup(t, m)) };
+  }, [scope, assignees, groups, brand, d.active]);
+  const summary = useMemo(() => {
+    const names = audience.list.map((u) => u.fullName);
+    const who =
+      scope === 'personal'
+        ? names.length
+          ? `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` và ${names.length - 3} người khác` : ''}`
+          : 'Chưa chọn người nhận'
+        : scope === 'role'
+          ? `Nhóm ${groups.map((g) => ROLE_LABEL[g]).join(', ') || '—'}`
+          : scope === 'brand'
+            ? `PG hãng ${brand || '—'}`
+            : 'Toàn siêu thị';
+    const whoSub =
+      scope === 'personal'
+        ? names.length > 1
+          ? `${names.length} người, mỗi người một việc riêng`
+          : names.length
+            ? 'Một việc riêng cho người này'
+            : 'Chạm “Nhân viên” ở trên để chọn'
+        : `${audience.empty ? `${scope === 'brand' ? 'Hãng này chưa có PG' : 'Nhóm chưa có ai'} nên cả kho (${audience.list.length} người) thấy việc` : `${audience.list.length} người được báo`}${each ? ', mỗi người tự xác nhận' : ', một người làm là xong'}`;
+    const remindLabel = REMIND_OPTIONS.find((o) => o.value === remind)?.label;
+    const when =
+      repeat !== 'none'
+        ? recurrenceText({ recurrence: { type: repeat, days: repeatDays, time: dueTime } })
+        : hasDue
+          ? `Hạn ${dueText(dueMs)}`
+          : 'Không có hạn chót';
+    const whenSub = [
+      repeat === 'none' ? (showAtEff ? `Gửi lúc ${sendAtText(showAtEff)}` : 'Gửi ngay khi bấm Giao') : 'Tự tạo việc mỗi kỳ lặp',
+      (hasDue || repeat !== 'none') && remind ? remindLabel?.toLowerCase().replace(/^trước/, 'nhắc trước') : '',
+      priority !== 'normal' ? `ưu tiên ${PRIORITY_LABEL[priority].toLowerCase()}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    const needs = [
+      checklist.filter((x) => x.trim()).length ? `${checklist.filter((x) => x.trim()).length} bước checklist` : '',
+      requirePhoto ? 'chụp ảnh khi xong' : '',
+      requireApproval && (scope === 'personal' || !each) ? 'quản lý duyệt' : '',
+    ].filter(Boolean);
+    return { who, whoSub, when, whenSub, needs };
+  }, [audience, scope, groups, brand, each, remind, repeat, repeatDays, dueTime, hasDue, dueMs, showAtEff, priority, checklist, requirePhoto, requireApproval]);
+
   const valid =
     title.trim().length >= 2 &&
     (scope !== 'personal' || assignees.length > 0) &&
@@ -568,6 +617,14 @@ export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceR
             {(scope === 'personal' || !each) && (
               <Cell icon="shieldCheck" iconColor="purple" title="Cần quản lý duyệt" trailing={<Switch checked={requireApproval} onChange={setRequireApproval} label="Cần duyệt" />} />
             )}
+          </Group>
+        </Section>
+
+        <Section title={editing ? 'Tóm tắt' : 'Tóm tắt trước khi giao'} small footer={valid ? undefined : 'Nhập tiêu đề (ít nhất 2 ký tự) và chọn người nhận thì nút Giao mới bấm được.'}>
+          <Group>
+            <Cell icon="people" iconColor="blue" title={summary.who} sub={summary.whoSub} />
+            <Cell icon="clock" iconColor="red" title={summary.when} sub={summary.whenSub} />
+            {summary.needs.length > 0 && <Cell icon="checklist" iconColor="green" title="Khi hoàn tất cần" sub={summary.needs.join(' · ')} />}
           </Group>
         </Section>
 

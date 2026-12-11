@@ -5,7 +5,7 @@ import { SheetHead, useUI } from '../../ui/Overlay';
 import { Icon } from '../../ui/Icon';
 import { MentionInput } from '../../ui/Mention';
 import { ROLE_LABEL, taskLabels } from '../../lib/constants';
-import { parseQuick, dueChoices, dueFromKey, dueText } from '../../lib/quickTask';
+import { parseQuick, dueChoices, dueText, defaultDue } from '../../lib/quickTask';
 import { createTasks, saveErrorText } from '../../lib/actions';
 import { api } from '../../lib/backend';
 import { addDays, fromInputs, vnDate, vnTime } from '../../lib/time';
@@ -42,7 +42,7 @@ export function QuickAssign() {
   const scope: TaskScope = pickWho ? pickWho.scope : p?.scope || 'personal';
   const assignees = pickWho?.scope === 'personal' ? pickWho.uids : !pickWho && p?.scope === 'personal' ? p.assignees : [];
   const role: Role | null = pickWho?.scope === 'role' ? pickWho.role : !pickWho ? p?.role || null : null;
-  const dueAt = pickDue ?? p?.dueAt ?? dueFromKey('+180')!;
+  const dueAt = pickDue ?? p?.dueAt ?? defaultDue();
   const dueChosen = pickDue !== null || !!p?.dueSet;
   const label = pickLabel !== undefined ? pickLabel : p?.label || null;
   const priority = p?.priority || 'normal';

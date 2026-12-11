@@ -54,6 +54,9 @@ export interface MemberDoc {
   groups?: string[];
   lastSeen?: number;
   createdAt?: number;
+  /** Số lần nhập sai mã liên kết gần đây, và lần sai gần nhất (chống dò mã 6 số) */
+  linkFails?: number;
+  linkFailAt?: number;
 }
 export interface AppUser {
   uid: string;

@@ -43,6 +43,7 @@ import {
   type LineRequest,
   type ReplyStatus,
 } from '../../lib/lineBot';
+import { openSafe } from '../../lib/safeUrl';
 
 const MIN = 60000;
 
@@ -79,7 +80,7 @@ async function copy(text: string, ui: ReturnType<typeof useUI>, done = 'Đã sao
     await ui.alert({ title: 'Sao chép thủ công', message: text });
   }
 }
-const openUrl = (url: string) => window.open(url, '_blank', 'noopener');
+const openUrl = (url: string) => openSafe(url);
 
 const STATUS_PILL: Record<ReplyStatus, { color: string; label: (ack: boolean) => string }> = {
   replied: { color: 'green', label: (ack) => (ack ? 'Đã nhận' : 'Đã trả lời') },

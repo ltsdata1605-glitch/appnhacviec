@@ -77,7 +77,8 @@ interface Ctx {
   now: number;
 }
 
-export const lineWebhook = onRequest({ ...REGION, maxInstances: 5, timeoutSeconds: 60, memory: '256MiB' }, async (req, res) => {
+// Mọi tin nhắn trong mọi nhóm LINE của 1000 kho đều đi qua đây: 5 máy là quá ít lúc cao điểm
+export const lineWebhook = onRequest({ ...REGION, maxInstances: 30, timeoutSeconds: 60, memory: '256MiB' }, async (req, res) => {
   if (req.method !== 'POST') {
     res.status(200).send('Bot LINE Kho — Nhắc việc');
     return;
@@ -558,12 +559,23 @@ async function handlePostback(ctx: Ctx, chat: Chat, group: GroupDoc | null, me: 
 }
 
 // ───────────────────────── Liên kết tài khoản app ─────────────────────────
+const LINK_MAX_FAILS = 5;
+const LINK_LOCK_MS = 3600000;
+
 async function linkAccount(ctx: Ctx, me: Sender, code: string): Promise<string> {
+  // Chống dò mã: nhập sai 5 lần thì khoá 1 giờ (tính từ lần sai gần nhất)
+  const memberRef = fs().doc(`lineMembers/${memberDocId(ctx.storeCode, me.key)}`);
+  const fails = me.member.linkFailAt && ctx.now - me.member.linkFailAt < LINK_LOCK_MS ? me.member.linkFails || 0 : 0;
+  if (fails >= LINK_MAX_FAILS) return '⏳ Bạn đã nhập sai mã nhiều lần. Thử lại sau 1 giờ, hoặc lấy mã mới trong app.';
+  const failed = async (msg: string) => {
+    await memberRef.set({ linkFails: fails + 1, linkFailAt: ctx.now }, { merge: true }).catch(() => {});
+    return msg;
+  };
   const ref = fs().doc(`lineLinkCodes/${code}`);
   const snap = await ref.get();
   const d = snap.data() as { uid: string; storeCode: string; name: string; expiresAt: number } | undefined;
-  if (!d || d.expiresAt < ctx.now) return '❌ Mã liên kết không đúng hoặc đã hết hạn. Lấy mã mới trong app: Hồ sơ › Liên kết LINE.';
-  if (d.storeCode !== ctx.storeCode) return '❌ Mã này thuộc kho khác. Hãy dùng bot của kho bạn.';
+  if (!d || d.expiresAt < ctx.now) return failed('❌ Mã liên kết không đúng hoặc đã hết hạn. Lấy mã mới trong app: Hồ sơ › Liên kết LINE.');
+  if (d.storeCode !== ctx.storeCode) return failed('❌ Mã này thuộc kho khác. Hãy dùng bot của kho bạn.');
   const user = await loadUser(d.uid);
   if (!user || user.status !== 'active' || user.storeCode !== ctx.storeCode) return '❌ Tài khoản app chưa hoạt động ở kho này.';
   const appName = user.fullName || d.name || 'Nhân viên';
@@ -571,7 +583,7 @@ async function linkAccount(ctx: Ctx, me: Sender, code: string): Promise<string> 
   const old = await fs().collection('lineMembers').where('storeCode', '==', ctx.storeCode).where('uid', '==', d.uid).limit(5).get();
   const batch = fs().batch();
   for (const o of old.docs) if (o.id !== memberDocId(ctx.storeCode, me.key)) batch.update(o.ref, { uid: null, appName: null });
-  batch.set(fs().doc(`lineMembers/${memberDocId(ctx.storeCode, me.key)}`), { uid: d.uid, appName, linkedAt: ctx.now }, { merge: true });
+  batch.set(memberRef, { uid: d.uid, appName, linkedAt: ctx.now, linkFails: 0, linkFailAt: null }, { merge: true });
   batch.set(fs().doc(`lineLinks/${d.uid}`), { uid: d.uid, storeCode: ctx.storeCode, lineUserId: me.key, lineName: me.member.lineName, linkedAt: ctx.now });
   batch.delete(ref);
   await batch.commit();

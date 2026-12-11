@@ -174,7 +174,7 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
         })),
         checks: a.criteria.map(() => r() > 0.05),
         note: r() > 0.85 ? 'Đèn line trên cùng chập chờn, đã báo kỹ thuật.' : '',
-        geo: { lat: 10.7329, lng: 106.7219, accuracy: 18, distance: Math.round(5 + r() * 40) },
+        geo: { accuracy: 18, distance: Math.round(5 + r() * 40) },
         submittedAt: at,
         attempt: 1,
         review:
@@ -209,7 +209,7 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
         })),
         checks: a.criteria.map(() => r() > 0.05),
         note: '',
-        geo: { lat: 10.7329, lng: 106.7219, accuracy: 18, distance: Math.round(5 + r() * 35) },
+        geo: { accuracy: 18, distance: Math.round(5 + r() * 35) },
         submittedAt: at,
         attempt: 1,
         review: back > 0 && r() > 0.35 ? { result: 'pass', failed: [], note: '', by: 'u-quan', byName: 'Trần Minh Quân', at: at + 3600000 } : null,

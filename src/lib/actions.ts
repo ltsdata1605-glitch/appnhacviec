@@ -258,7 +258,7 @@ export async function approveTransfer(u: UserProfile, by: Actor) {
   // Khu vực phụ trách ở kho cũ được máy chủ tự gỡ (Cloud Functions: onUserWritten)
   await notify([u.uid], to, by, { title: 'Đã chuyển kho', body: `Bạn đã được chuyển từ kho ${from} sang kho ${to}.`, link: 'home' });
   await audit(to, by, `Duyệt chuyển kho từ ${from}`, u);
-  await audit(from, by, `Chuyển sang kho ${to}`, u);
+  // Nhật ký ở kho cũ do máy chủ ghi (onUserWritten): người duyệt ở kho mới không ghi được vào nhật ký kho khác
 }
 
 export async function rejectTransfer(u: UserProfile, by: Actor) {
