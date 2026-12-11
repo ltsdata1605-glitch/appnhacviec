@@ -18,6 +18,7 @@ import { setGlobalOptions, logger } from 'firebase-functions/v2';
 import { pastCounts, responsibleUidsFor, type StatReport } from './reportStats';
 
 export * from './toolsLink';
+export * from './lineBot';
 export { quizStart, quizSubmit, quizReview, onQuizWritten } from './quiz';
 import { quizTick } from './quiz';
 

@@ -1,0 +1,102 @@
+/**
+ * Mỗi 5 phút:
+ *  - Gần hạn: thông báo app (miễn phí) cho người nhận đã liên kết mà chưa phản hồi.
+ *            Push LINE đặc biệt: CHỈ khi bot + nhóm + yêu cầu đều bật, ngoài giờ yên lặng, đủ hạn mức + dự trữ. Tối đa 1 lần.
+ *  - Hết hạn: đóng yêu cầu, gửi tóm tắt cho người tạo qua app (miễn phí).
+ *  - Dọn: bản nháp quá 24 giờ, mã liên kết hết hạn, dấu chống trùng cũ.
+ */
+import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { logger } from 'firebase-functions/v2';
+import { clip, isQuiet, lineText, nameList, nudgeText, phaseOf, progressOf, pushDecision, remainText, statusOf, vnMinutesOf, type RequestDoc } from './core';
+import { getQuota, groupMemberCount, pushGuarded } from './line';
+import { fs, loadBot, loadGroup, loadSecrets, loadStore, notifyApp } from './store';
+
+export const lineBotTick = onSchedule({ schedule: 'every 5 minutes', timeZone: 'Asia/Ho_Chi_Minh', region: 'asia-southeast1', retryCount: 0 }, async () => {
+  const now = Date.now();
+  const open = await fs().collection('lineRequests').where('status', '==', 'open').limit(500).get();
+  for (const doc of open.docs) {
+    const r = { ...(doc.data() as RequestDoc), id: doc.id };
+    try {
+      await tickRequest(r, now);
+    } catch (e) {
+      logger.error('[lineBot] tick lỗi', { id: r.id, message: (e as Error).message });
+    }
+  }
+  await cleanup(now).catch((e) => logger.warn('[lineBot] dọn dẹp lỗi', { message: (e as Error).message }));
+});
+
+/** Người còn phải phản hồi (loại cần trả lời: chưa trả lời; loại xác nhận: chưa bấm) */
+const waiting = (r: RequestDoc) => r.targets.filter((t) => statusOf(r, t.key) !== 'replied');
+
+async function tickRequest(r: RequestDoc, now: number) {
+  const ref = fs().doc(`lineRequests/${r.id}`);
+  const phase = phaseOf(r, now);
+
+  if (phase === 'after') {
+    const p = progressOf(r);
+    await ref.update({ status: 'closed', closedAt: now, closedByName: 'Hết hạn', 'reminded.appAfter': now });
+    if (r.createdByUid) {
+      const missing = waiting(r).map((t) => t.name);
+      await notifyApp([r.createdByUid], r.storeCode, {
+        title: `🔒 Hết hạn · ${clip(r.title, 80)}`,
+        body: `${p.done}/${p.total} đã ${r.mode === 'ack' ? 'xác nhận' : 'trả lời'}.${missing.length ? ` Chưa phản hồi: ${nameList(missing, 15)}` : ' Đủ cả rồi 🎉'}`,
+        link: `linereq:${r.id}`,
+      });
+    }
+    return;
+  }
+  if (phase !== 'before') return;
+
+  if (!r.reminded?.appBefore) {
+    const uids = waiting(r)
+      .map((t) => t.uid)
+      .filter((u): u is string => !!u && u !== r.createdByUid);
+    await ref.update({ 'reminded.appBefore': now });
+    if (uids.length)
+      await notifyApp(uids, r.storeCode, {
+        title: `⏰ Sắp hết hạn · ${clip(r.title, 80)}`,
+        body: `${remainText(r.deadline, now)}. Bạn chưa ${r.mode === 'ack' ? 'xác nhận' : 'phản hồi'} trong nhóm “${r.groupName || 'LINE'}”.`,
+        link: `linereq:${r.id}`,
+        level: 'high',
+      });
+  }
+
+  // Push LINE đặc biệt (tốn hạn mức): mặc định không chạy
+  if (r.push && !r.reminded?.pushBefore && !r.reminded?.pushSkip) {
+    const text = nudgeText(r, now);
+    if (!text) return;
+    const [bot, group, store, sec] = await Promise.all([loadBot(r.storeCode), loadGroup(r.storeCode, r.groupId), loadStore(r.storeCode), loadSecrets(r.storeCode)]);
+    if (!sec) return;
+    const quota = await getQuota(sec.token);
+    const recipients = group?.chatType === 'group' ? await groupMemberCount(sec.token, r.groupId) : null;
+    const decision = pushDecision({
+      botEnabled: !!bot?.pushEnabled,
+      groupEnabled: !!group?.pushEnabled,
+      requestEnabled: true,
+      quiet: isQuiet(vnMinutesOf(now), store?.quietStart, store?.quietEnd),
+      quota,
+      recipients,
+      reserve: bot?.quotaReserve ?? 50,
+    });
+    await fs().doc(`lineBots/${r.storeCode}`).set({ quota: { ...quota, at: now } }, { merge: true });
+    if (!decision.ok) {
+      await ref.update({ 'reminded.pushSkip': decision.reason });
+      logger.info('[lineBot] bỏ push đặc biệt', { id: r.id, reason: decision.reason });
+      return;
+    }
+    // Ghi mốc trước khi gửi: lỗi mạng cũng không gửi lần hai (thà thiếu một lần nhắc còn hơn tốn hạn mức gấp đôi)
+    await ref.update({ 'reminded.pushBefore': now });
+    await pushGuarded(sec.token, r.groupId, [lineText(text)]);
+  }
+}
+
+async function cleanup(now: number) {
+  const drafts = await fs().collection('lineRequests').where('status', '==', 'draft').where('createdAt', '<', now - 86400000).limit(200).get();
+  const codes = await fs().collection('lineLinkCodes').where('expiresAt', '<', now).limit(200).get();
+  const events = await fs().collection('lineEvents').where('at', '<', now - 3 * 86400000).limit(400).get();
+  const batch = fs().batch();
+  drafts.docs.forEach((d) => batch.update(d.ref, { status: 'cancelled', closedAt: now, closedByName: 'Bản nháp quá 24 giờ' }));
+  codes.docs.forEach((d) => batch.delete(d.ref));
+  events.docs.forEach((d) => batch.delete(d.ref));
+  if (drafts.size + codes.size + events.size) await batch.commit();
+}

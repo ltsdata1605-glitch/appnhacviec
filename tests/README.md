@@ -27,3 +27,11 @@ Kiểm thử các hàm chạy theo giờ (nhắc hạn, báo quá hạn, nhắc 
 ```bash
 bash tests/e2e/run-scheduled.sh
 ```
+
+## Bot LINE (logic thuần, không cần emulator)
+
+Kiểm tra cú pháp lệnh, hạn chót, nhận diện trả lời, câu nhắc ghép, điều kiện push đặc biệt, chữ ký webhook và giới hạn thẻ Flex:
+
+```bash
+node tests/linebot.unit.cjs
+```
