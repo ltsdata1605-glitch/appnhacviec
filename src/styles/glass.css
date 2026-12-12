@@ -4186,3 +4186,47 @@ html.vp-stuck:not(.kb-fit) .app {
   color: var(--label-3);
   cursor: pointer;
 }
+.pn-area { resize: vertical; min-height: 64px; font: inherit; line-height: 1.4; }
+
+/* ---------- Phân ca tuần ---------- */
+.shift-weeknav { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; }
+.shift-arrow { font-size: 26px; line-height: 1; font-weight: 500; }
+.shift-weeklabel { display: grid; gap: 2px; text-align: center; padding: 6px 4px; background: none; border: 0; color: inherit; font: inherit; }
+.shift-weeklabel b { font-size: 17px; }
+.shift-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.shift-palette { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: none; }
+.shift-palette::-webkit-scrollbar { display: none; }
+.shift-chip { --sc: #0a84ff; flex: 0 0 auto; display: grid; gap: 1px; justify-items: start; min-width: 84px; padding: 8px 12px; border-radius: 14px; border: 1.5px solid color-mix(in srgb, var(--sc) 35%, transparent); background: color-mix(in srgb, var(--sc) 10%, var(--bg-2)); color: var(--label); font: inherit; text-align: left; }
+.shift-chip b { color: var(--sc); font-size: 15px; }
+.shift-chip span { font-size: 13px; }
+.shift-chip .t-foot { color: var(--label-2); font-size: 11px; }
+.shift-chip.on { border-color: var(--sc); background: color-mix(in srgb, var(--sc) 22%, var(--bg-2)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sc) 25%, transparent); }
+.shift-day { flex: 0 0 auto; display: grid; gap: 1px; justify-items: center; min-width: 54px; padding: 8px 10px; border-radius: 14px; border: 1.5px solid var(--sep); background: var(--bg-2); color: var(--label); font: inherit; }
+.shift-day span { font-size: 12px; color: var(--label-2); }
+.shift-day.on { border-color: var(--blue, #0a84ff); background: color-mix(in srgb, #0a84ff 14%, var(--bg-2)); }
+.shift-scroll { overflow-x: auto; border-radius: 18px; background: var(--bg-2); box-shadow: var(--shadow-card); -webkit-overflow-scrolling: touch; }
+.shift-grid { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 560px; font-size: 14px; }
+.shift-grid th, .shift-grid td { padding: 3px; text-align: center; }
+.shift-grid thead th { font-weight: 600; color: var(--label-2); font-size: 12px; padding-top: 10px; }
+.shift-grid thead th span { display: block; color: var(--label); font-size: 15px; }
+.shift-grid thead th.today span { color: #fff; background: #ff3b30; border-radius: 999px; width: 26px; margin: 2px auto 0; line-height: 26px; }
+.shift-grid .shift-name { position: sticky; left: 0; z-index: 1; background: var(--bg-2); text-align: left; padding-left: 12px; min-width: 96px; max-width: 120px; font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shift-grid tbody tr.me .shift-name { color: var(--blue, #0a84ff); font-weight: 700; }
+.shift-cell { --sc: transparent; width: 100%; min-width: 44px; height: 38px; border-radius: 10px; border: 1px dashed var(--sep); background: transparent; color: var(--label); font: inherit; font-weight: 700; font-size: 13px; }
+.shift-cell.set { border: 0; background: color-mix(in srgb, var(--sc) 18%, transparent); color: var(--sc); }
+.shift-cell.leave { border: 0; background: color-mix(in srgb, #30a46c 16%, transparent); color: #30a46c; font-size: 12px; }
+.shift-cell:disabled { opacity: 1; }
+.shift-grid tfoot td, .shift-grid tfoot th { font-size: 12px; color: var(--label-2); border-top: 0.5px solid var(--sep); padding: 6px 3px; }
+.shift-grid tfoot td { font-weight: 600; color: var(--label); }
+.shift-grid tfoot td.zero { color: #ff3b30; }
+.shift-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: middle; }
+.shift-tools { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.shift-footer { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
+.shift-decide { display: flex; gap: 6px; }
+.shift-def { display: flex; align-items: center; gap: 8px; padding: 10px 12px 0; }
+.shift-def .input { min-width: 0; flex: 1; }
+.shift-def .shift-key { flex: 0 0 64px; text-align: center; font-weight: 700; }
+.shift-colors { display: flex; gap: 6px; flex-wrap: wrap; }
+.shift-color { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; padding: 0; }
+.shift-color.on { border-color: var(--label); }
+.shift-badge { --sc: #0a84ff; display: inline-grid; place-items: center; min-width: 40px; height: 32px; padding: 0 6px; border-radius: 10px; font-weight: 700; font-size: 13px; color: var(--sc); background: color-mix(in srgb, var(--sc) 16%, transparent); }
