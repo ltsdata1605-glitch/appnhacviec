@@ -36,6 +36,18 @@ Kiểm tra cú pháp lệnh, hạn chót, nhận diện trả lời, câu nhắc
 node tests/linebot.unit.cjs
 ```
 
+Trợ lý nói tự nhiên (nhắc việc, xin nghỉ, ca, số tiền, lời khen):
+
+```bash
+node tests/nlu.unit.cjs
+```
+
+Trợ lý qua đúng webhook đã biên dịch trên Firestore Emulator (LINE giả lập, đọc chữ ảnh mẫu thật `tests/e2e/fixtures/sales.png`):
+
+```bash
+bash tests/e2e/run-linebot.sh
+```
+
 ## Kiểm hàng (phần lõi, chạy bằng bộ kiểm thử của app Tools)
 
 ```bash

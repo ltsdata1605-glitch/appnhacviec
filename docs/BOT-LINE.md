@@ -99,6 +99,31 @@ Trả lời: nhắn bất kỳ tin nào (hoặc trả lời trích dẫn thẻ) 
 
 **Nhắc ghép (miễn phí)**: khi gần hạn hoặc quá hạn, lần tiếp theo có người nhắn trong nhóm thì bot trả lời kèm câu nhắc liệt kê tên người chưa phản hồi (mỗi giai đoạn 1 lần).
 
+## Trợ lý nói tự nhiên & khen doanh số
+
+Bật/tắt theo nhóm: app › Bot LINE › chọn nhóm › **Trợ lý & khen doanh số** (mặc định bật).
+
+**Chat riêng với bot** — nhắn bình thường, có dấu hay không dấu đều hiểu:
+
+| Ví dụ | Bot làm gì |
+|---|---|
+| `nhắc tôi 15h gọi khách Lan` · `30 phút nữa nhắc kiểm kho` · `nhắc tôi 9h sáng mai họp` | Tạo việc cá nhân cho chính mình; đúng giờ app gửi thông báo **⏰ Nhắc việc** (không báo quản lý khi quá hạn) |
+| `mai em xin nghỉ vì đi khám` · `xin off thứ 7` · `cho em nghỉ 20/12 do về quê` | Tạo đơn nghỉ chờ duyệt (giống tạo trong app) và báo quản lý |
+| `ca của tôi tuần này` · `mai em làm ca gì` | Đọc lịch Phân ca đã công bố |
+| `việc của tôi` | Liệt kê việc đang mở |
+| `sp 123456` · `mã SM-A556` | Ghi chú bán hàng của sản phẩm |
+| `chào bot` · `cảm ơn` · `giúp` | Chào hỏi theo buổi, hướng dẫn |
+
+Các việc cần tài khoản app (nhắc việc, xin nghỉ, xem ca, việc của tôi) yêu cầu đã liên kết bằng `/lienket`.
+
+**Trong nhóm**
+- Nhân viên báo kết quả bán được bằng chữ (`DT 25tr5`, `bán được 18 triệu`, hoặc tin “📊 BÁO CÁO KHAI THÁC” do app tạo) → bot khen ngay: gọi tên, số tiền, % chỉ tiêu nếu có, người báo đầu tiên trong ngày, hạng của chính người đó nếu trong top 3 tháng (không bao giờ nhắc doanh số người khác).
+- Gửi **ảnh** báo cáo bán hàng → bot đọc chữ trong ảnh rồi khen. Ảnh không phải báo cáo thì bot im lặng.
+- Gọi `bot ơi …` hoặc tag bot → bot trả lời như chat riêng.
+- Giới hạn để không làm loãng nhóm: mỗi người tối đa 6 lần khen/ngày và cách nhau ít nhất 3 phút; đọc ảnh 7h–23h, mỗi người 8 ảnh/ngày, mỗi kho 60 ảnh/ngày.
+
+**Quyền riêng tư**: chữ trong ảnh được đọc **ngay trong máy chủ Cloud Functions của app** (thư viện tesseract kèm dữ liệu tiếng Việt), không gửi cho dịch vụ AI hay bên nào khác. Ảnh chỉ nằm trong bộ nhớ lúc đọc, không ghi xuống đĩa hay cơ sở dữ liệu. Nội dung tin nhắn cũng không lưu; chỉ lưu bộ đếm theo ngày (`linePraise`, tự xoá sau 3 ngày). Tất cả câu trả lời là **reply** (miễn phí).
+
 ## Giới hạn đã biết
 - Gói miễn phí không lấy được danh sách thành viên nhóm. Danh sách lấy từ người được tag, người từng nhắn và người gõ `/thamgia`.
 - Thẻ soạn trong app phải gửi bằng `/gui MÃ` (app mở LINE với tin soạn sẵn). Nếu không, phải bật push đặc biệt.
