@@ -41,6 +41,7 @@ import { PersonPicker, useActor } from '../shared';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { personGroup } from '../../lib/constants';
 import type { Media, Rollcall, RollcallAudience, RollcallProgress, UserProfile } from '../../lib/types';
+import { safeUrl } from '../../lib/safeUrl';
 
 export function audienceLabel(a: RollcallAudience, nameOf: (u: string) => string): string {
   switch (a.type) {
@@ -404,7 +405,7 @@ export function RollcallDetailScreen({ id }: { id: string }) {
         <Section title="Liên kết, tệp" small>
           <div style={{ display: 'grid', gap: 8 }}>
             {links.map((m, i) => (
-              <a key={i} className="link-card" href={m.url} target="_blank" rel="noopener noreferrer">
+              <a key={i} className="link-card" href={safeUrl(m.url) || undefined} target="_blank" rel="noopener noreferrer">
                 <span className="cell-icon bg-blue" style={{ width: 34, height: 34, borderRadius: 10 }}>
                   <Icon name={m.type === 'file' ? 'doc' : 'link'} size={18} />
                 </span>

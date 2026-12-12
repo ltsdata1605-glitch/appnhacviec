@@ -1,7 +1,7 @@
 // Dữ liệu mẫu cho chế độ xem thử. Tên người và mã kho đều là giả lập.
 import { CRITERIA, PRICE_CRITERIA_DEFAULT } from './criteria';
 import { defaultStore } from './constants';
-import { addDays, now, vnAt, vnDate, vnTime } from './time';
+import { addDays, now, vnAt, vnDate, vnTime, weekRange } from './time';
 import { contribOf, DEFAULT_CATALOG, emptyDraft, salesText, sumAggs, summarize, vndText } from './sales';
 import type { Area, Leave, Post, Report, SalesReport, Task, UserProfile } from './types';
 
@@ -174,7 +174,7 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
         })),
         checks: a.criteria.map(() => r() > 0.05),
         note: r() > 0.85 ? 'Đèn line trên cùng chập chờn, đã báo kỹ thuật.' : '',
-        geo: { lat: 10.7329, lng: 106.7219, accuracy: 18, distance: Math.round(5 + r() * 40) },
+        geo: { accuracy: 18, distance: Math.round(5 + r() * 40) },
         submittedAt: at,
         attempt: 1,
         review:
@@ -209,7 +209,7 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
         })),
         checks: a.criteria.map(() => r() > 0.05),
         note: '',
-        geo: { lat: 10.7329, lng: 106.7219, accuracy: 18, distance: Math.round(5 + r() * 35) },
+        geo: { accuracy: 18, distance: Math.round(5 + r() * 35) },
         submittedAt: at,
         attempt: 1,
         review: back > 0 && r() > 0.35 ? { result: 'pass', failed: [], note: '', by: 'u-quan', byName: 'Trần Minh Quân', at: at + 3600000 } : null,
@@ -583,5 +583,51 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
   } as unknown as Doc);
 
   void vnAt;
+  // ---- Phân ca tuần: tuần này đã công bố, tuần sau đang soạn nháp; một yêu cầu đổi ca chờ duyệt ----
+  {
+    const ws = weekRange(today).from;
+    const staff = people.map(([id]) => id).filter((id) => id !== 'u-quan');
+    const rota = ['S', 'C', 'S', 'C', 'HC', 'S', 'C'];
+    const planOf = (start: string) =>
+      Object.fromEntries(
+        [['u-quan', 'HC'] as const, ...staff.map((id, i) => [id, rota[i % rota.length]] as const)].map(([id, base], i) => [
+          id,
+          Object.fromEntries(Array.from({ length: 7 }, (_, k) => [addDays(start, k), (k + i) % 7 === 6 ? 'OFF' : k % 2 && base !== 'HC' ? (base === 'S' ? 'C' : 'S') : base])),
+        ]),
+      );
+    put('shiftWeeks', { id: `${STORE}_${ws}`, storeCode: STORE, weekStart: ws, status: 'published', plan: planOf(ws), updatedAt: t - 3 * 86400000, updatedBy: 'u-quan', updatedByName: 'Trần Minh Quân', publishedAt: t - 3 * 86400000 } as unknown as Doc);
+    const next = addDays(ws, 7);
+    put('shiftWeeks', { id: `${STORE}_${next}`, storeCode: STORE, weekStart: next, status: 'draft', plan: planOf(next), updatedAt: t - 3600000, updatedBy: 'u-quan', updatedByName: 'Trần Minh Quân', publishedAt: null } as unknown as Doc);
+    const swapDay = addDays(today, 1) < addDays(ws, 7) ? addDays(today, 1) : today;
+    const cur = planOf(ws) as Record<string, Record<string, string>>;
+    put('shiftSwaps', { id: 'sw-1', storeCode: STORE, uid: 'u-nam', userName: 'Lê Hoàng Nam', date: swapDay, weekStart: ws, fromKey: cur['u-nam'][swapDay], toKey: cur['u-nam'][swapDay] === 'S' ? 'C' : 'S', withUid: null, withName: null, reason: 'Có việc gia đình', status: 'pending', createdAt: t - 2 * 3600000 } as unknown as Doc);
+  }
+
+  // ---- Ghi chú bán hàng theo mã sản phẩm ----
+  const productSeed: [string, string, string, string, boolean][] = [
+    ['QA55Q60D', 'Tivi Samsung QLED 55" Q60D', 'Màu Quantum Dot 100% dải màu, Tizen 7 năm cập nhật, chơi game 60Hz mượt. Chốt: “Xem bóng đá màu thật như sân”.', 'Giảm 3 triệu + tặng loa thanh đến 31/12', true],
+    ['SM-A556', 'Galaxy A55 5G 8/128', 'Khung kim loại, IP67, pin 2 ngày, 4 đời Android. So với đối thủ cùng giá: camera chống rung OIS.', 'Thu cũ đổi mới trợ giá 1 triệu', false],
+    ['8935244812345', 'Nồi chiên không dầu 6L', 'Lòng nồi chống dính, hẹn giờ 60 phút, dễ vệ sinh. Bán kèm giấy lót.', 'Mua kèm giấy lót giảm 50%', false],
+  ];
+  productSeed.forEach(([code, name, pitch, gift, pinned], i) =>
+    put('productNotes', {
+      id: `${STORE}_${code}`,
+      storeCode: STORE,
+      code,
+      name,
+      pitch,
+      gift,
+      stock: i === 0 ? 'Còn 2 máy trưng bày, hàng về thứ 6' : '',
+      display: i === 0 ? 'Kệ đầu dãy A, chạy video HDR' : '',
+      faq: i === 1 ? 'Có sạc nhanh 25W, không kèm củ sạc.' : '',
+      pinned,
+      createdAt: t - (i + 2) * 86400000,
+      createdBy: 'u-quan',
+      updatedAt: t - (i + 1) * 3600000,
+      updatedBy: i === 1 ? 'u-mai' : 'u-quan',
+      updatedByName: i === 1 ? 'Võ Thị Mai' : 'Trần Minh Quân',
+    } as unknown as Doc),
+  );
+
   return db;
 }

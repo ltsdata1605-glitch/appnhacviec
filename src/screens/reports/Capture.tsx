@@ -628,7 +628,7 @@ function Compose({
         photos,
         checks,
         note,
-        geo: geo.status === 'ok' ? { lat: geo.pos.lat, lng: geo.pos.lng, accuracy: geo.pos.accuracy, distance: geo.distance } : null,
+        geo: geo.status === 'ok' ? { accuracy: geo.pos.accuracy, distance: geo.distance } : null,
         existing,
         mentions: extractMentions(note, d.active).filter((u) => u !== actor.uid),
         reviewers,

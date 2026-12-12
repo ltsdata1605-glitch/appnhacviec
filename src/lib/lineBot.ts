@@ -26,8 +26,10 @@ export interface LineGroupFeatures {
   notes: boolean;
   nudge: boolean;
   managersOnly: boolean;
+  /** Khen ghi nhận khi có người báo kết quả bán hàng (chữ hoặc ảnh) + trả lời khi gọi "bot ơi …" */
+  praise: boolean;
 }
-export const DEFAULT_FEATURES: LineGroupFeatures = { requests: true, ack: true, tasks: true, approvals: true, notes: true, nudge: true, managersOnly: false };
+export const DEFAULT_FEATURES: LineGroupFeatures = { requests: true, ack: true, tasks: true, approvals: true, notes: true, nudge: true, managersOnly: false, praise: true };
 
 export interface LineGroup {
   id: string;

@@ -238,6 +238,10 @@ async function main() {
     if (each) await sheet(page).locator('.cell', { hasText: 'Từng người phải xác nhận' }).locator('input').check();
     if (approval) await sheet(page).locator('.cell', { hasText: 'Cần quản lý duyệt' }).locator('input').check();
     if (priority) await sheet(page).locator('.segmented button', { hasText: priority }).last().click();
+    // Chạy kiểm thử lúc khuya: hạn mặc định là sáng mai nên app tự hẹn gửi 07:00 — tắt hẹn để giao ngay
+    if (await sheet(page).locator('.sheet-head .glass-btn', { hasText: 'Hẹn gửi' }).count()) {
+      await sheet(page).locator('.cell', { hasText: 'Hẹn giờ gửi' }).locator('input').uncheck();
+    }
     await sheetDone(page, 'Giao');
   }
 
@@ -518,6 +522,8 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     // Xem bài làm của một người
     await vis(QM, '.cell', 'Lê Thị Bình').first().click();
     await QM.waitForTimeout(1500);
+    // Tiêu đề hiện ngay; phương án và đáp án hiện khi máy chủ trả đáp án (quizReview)
+    await vis(QM, '.quiz-opt.wrong').first().waitFor({ timeout: 8000 }).catch(() => {});
     check('Quản lý xem bài làm từng người kèm đáp án đúng', (await has(QM, 'Bài làm · Lê Thị Bình', 8000)) && (await vis(QM, '.quiz-opt.right').count()) >= 3 && (await vis(QM, '.quiz-opt.wrong').count()) >= 1);
     await back(QM);
     await tap(QM, '.glass-btn[aria-label="Thao tác bài test"]');
@@ -1260,9 +1266,9 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   const rid2 = (await fsQuery('reports', 'areaName', 'Tivi'))[0];
   check('Máy chủ kiểm tra nghi vấn báo cáo (Cloud Function onReportWritten)', !!rid2 && 'suspect' in rid2.fields);
 
-  // Báo cáo 8NTTT: nút nhanh "8NTTT" ở trang chủ (thanh tab dưới cùng là Khai thác)
+  // Báo cáo 8NTTT: nút nhanh "8NTTT" ở trang chủ (thanh tab dưới cùng là Báo cáo, tức khai thác)
   await tab(A, 'Tổng quan');
-  check('Thanh tab: Tổng quan · Công việc · Khai thác · Thư viện · Nhân sự', (await A.locator('nav.tabbar button').allInnerTexts()).map((x) => x.split('\n')[0].trim()).join('|') === 'Tổng quan|Công việc|Khai thác|Thư viện|Nhân sự');
+  check('Thanh tab: Tổng quan · Công việc · Báo cáo · Thư viện · Nhân sự', (await A.locator('nav.tabbar button').allInnerTexts()).map((x) => x.split('\n')[0].trim()).join('|') === 'Tổng quan|Công việc|Báo cáo|Thư viện|Nhân sự');
   await vis(A, '.quick button', '8NTTT').first().click();
   await A.waitForTimeout(900);
   check('Quản lý thấy 2 báo cáo chờ chấm', await has(A, 'Chờ chấm 2'));
@@ -1428,7 +1434,11 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     check('Báo cáo lưu 2 ảnh, không có video', items.length === 2 && items.every((f) => !f.kind), JSON.stringify(items.map((f) => f.kind)));
     check('Ảnh chụp bằng camera điện thoại được đánh dấu', items.filter((f) => f.device && f.device.booleanValue).length === 1);
   }
-  // Quản lý mở lại báo cáo đã chụp lại
+  // Quản lý mở lại báo cáo đã chụp lại. Đợi máy quản lý nhận bản chụp lại: khi máy còn thấy báo cáo Không đạt,
+  // chạm dòng chỉ mở bảng thao tác (Xem báo cáo, Nhắc chụp lại) chứ chưa mở báo cáo
+  const tRetake = Date.now();
+  await vis(A, '.rep-retaken-note').first().waitFor({ timeout: 15000 }).catch(() => {});
+  console.log(`  · Máy quản lý thấy bản chụp lại sau ${Date.now() - tRetake} ms`);
   await cell(A, 'Tivi');
   check('Báo cáo ghi "2 ảnh", không có video', (await has(A, '2 ảnh')) && (await hasNot(A, 'video', 300)));
   check('Nhân viên đã chụp lại: nút Đạt hiện lại, ảnh lỗi lần trước vẫn xem được', (await vis(A, '.btn', /^Đạt$/).count()) === 1 && (await vis(A, '.thumb .mark-tag').count()) === 1);
@@ -2166,7 +2176,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   // Khai thác: tab dưới cùng
   const openSales = async (page) => {
     await noBanner(page);
-    await tab(page, 'Khai thác');
+    await tab(page, 'Báo cáo');
     await page.waitForTimeout(900);
   };
   const pill = (page, label) => tap(page, '.header-pills button', label);
@@ -2178,20 +2188,44 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
       await back(page);
     }
   };
+  // Mẫu khai thác: mọi ô nhập số đồng đầy đủ bằng bàn phím của app (chạm ô để chọn); laptop gõ phím số cũng được
+  const salesField = (page, id) => page.locator(`[data-field="${id}"]`).filter({ visible: true }).first();
+  const salesType = async (page, id, digits) => {
+    await salesField(page, id).click();
+    await page.waitForTimeout(150);
+    await page.keyboard.type(digits, { delay: 25 });
+  };
+  const salesDone = async (page) => {
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+  };
+  const salesGroup = async (page, name) => {
+    const t = page.locator(`.sales-card[aria-label="${name}"] .sales-card-toggle`).filter({ visible: true }).first();
+    if ((await t.getAttribute('aria-expanded')) !== 'true') await t.click();
+    await page.waitForTimeout(200);
+  };
+  const revText = async (page) => (await page.locator('.sales-rev-v').filter({ visible: true }).first().innerText()).trim();
   for (const p of [A, C, D]) await toRoot(p);
   await tab(C, 'Hôm nay');
   await openSales(C);
-  const rev = C.getByLabel('Tổng doanh thu thực (triệu đồng)');
-  await rev.fill('5+3');
+  await salesType(C, 'rev', '5000000+3000000');
+  // Nút + cạnh ô doanh thu (bàn phím của app không có phím +): số gõ tiếp là khoản mới, giữ các khoản đã nhập
   await C.locator('.sales-plus').filter({ visible: true }).click();
-  await C.keyboard.type('4,5');
-  check('Doanh thu gõ phép tính tự cộng', await has(C, '= 12.500.000 đ'));
-  await C.getByLabel('Thêm Tivi', { exact: true }).click();
-  await C.getByLabel('Tai nghe (triệu đồng)', { exact: true }).fill('0,2');
-  await C.getByLabel('Bảo hiểm rơi vỡ (triệu đồng)').fill('0,8');
+  await C.keyboard.type('4500000', { delay: 25 });
+  check('Doanh thu: gõ số đồng, nút + cộng thêm khoản (12,5 Tr)', (await revText(C)) === '5.000.000+3.000.000+4.500.000' && (await has(C, '12,5 Tr')), await revText(C));
+  await salesType(C, 'money:tivi', '11500000');
+  await salesDone(C);
+  await salesGroup(C, 'Phụ kiện');
+  await salesType(C, 'money:tai_nghe', '200000');
+  await salesDone(C);
+  await salesGroup(C, 'Ưu tiên');
+  await salesType(C, 'money:bh_roi_vo', '800000');
+  await salesDone(C);
   await C.locator('.sales-flag', { hasText: 'Trả góp' }).filter({ visible: true }).click();
+  await salesType(C, 'slow:traGop', '5000000');
+  await salesDone(C);
   const preview = await C.locator('.sales-preview').filter({ visible: true }).first().innerText();
-  check('Xem trước tin đúng nội dung', ['Doanh thu: 12,5 Tr', 'Tivi 1', 'Tai nghe 0,2 Tr', 'Bảo hiểm rơi vỡ 0,8 Tr', 'Trả góp', 'Tổng: 3 món'].every((x) => preview.includes(x)), preview.split('\n').slice(3, 5).join(' | '));
+  check('Xem trước tin đúng nội dung', ['Doanh thu: 12,5 Tr', 'Tivi 11,5 Tr', 'Tai nghe 0,2 Tr', 'Bảo hiểm rơi vỡ 0,8 Tr', 'Trả góp 5 Tr (40%)', 'Tổng: 3 món'].every((x) => preview.includes(x)), preview.split('\n').slice(3, 8).join(' | '));
   await C.locator('.sales-send').filter({ visible: true }).click();
   await C.waitForTimeout(1500);
   check('Lưu báo cáo khai thác', await has(C, 'Đã lưu báo cáo'));
@@ -2199,14 +2233,15 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   check('Tự chép tin để dán vào Zalo', clip.startsWith('📊 BÁO CÁO KHAI THÁC') && clip.includes('12,5 Tr'));
   await sheet(C).locator('.btn', { hasText: 'Báo cáo đơn tiếp theo' }).click();
   await C.waitForTimeout(500);
-  check('Màn nhập làm mới cho đơn tiếp theo', (await rev.inputValue()) === '');
+  check('Màn nhập làm mới cho đơn tiếp theo', (await revText(C)) === '0' && (await C.locator('.sales-line.has').filter({ visible: true }).count()) === 0);
   await shot(C, 'sales-form');
 
   // Người thứ hai trong kho 910: chính Quản lý (PG Hà đã chuyển sang kho 911 ở phần 7)
   await tab(A, 'Tổng quan');
   await openSales(A);
-  await A.getByLabel('Tổng doanh thu thực (triệu đồng)').filter({ visible: true }).fill('20');
-  await A.getByLabel('Thêm Tủ lạnh', { exact: true }).filter({ visible: true }).click();
+  await salesType(A, 'rev', '20000000');
+  await salesType(A, 'money:tu_lanh', '20000000');
+  await salesDone(A);
   await A.locator('.sales-send').filter({ visible: true }).click();
   await A.waitForTimeout(1500);
   check('Quản lý cũng báo cáo khai thác', await has(A, 'Đã lưu báo cáo'));
@@ -2241,7 +2276,10 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await tap(C, '.glass-btn[aria-label="Tuỳ chọn"]');
   await action(C, 'Sửa báo cáo');
   await C.waitForTimeout(800);
-  await C.getByLabel('Tổng doanh thu thực (triệu đồng)').filter({ visible: true }).fill('15');
+  check('Sửa báo cáo: mở lại đúng số đã nhập', (await revText(C)) === '12.500.000', await revText(C));
+  // Chạm ô rồi gõ: số đầu tiên thay số cũ
+  await salesType(C, 'rev', '15000000');
+  await salesDone(C);
   await C.locator('.sales-send').filter({ visible: true }).click();
   await C.waitForTimeout(3500);
   const agg2 = (await fsQuery('salesDaily', 'uid', hUid))[0];
@@ -2414,10 +2452,10 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
       await C.waitForTimeout(1500);
       await back(C);
       await noBanner(C);
-      await tab(C, 'Khai thác');
+      await tab(C, 'Báo cáo');
       await C.waitForTimeout(900);
-      await C.getByLabel('Tổng doanh thu thực (triệu đồng)').filter({ visible: true }).fill('7');
-      await C.waitForTimeout(300);
+      await salesType(C, 'rev', '7000000');
+      await salesDone(C);
       await tap(C, '.glass-btn[aria-label="In báo cáo"]');
       await C.waitForTimeout(900);
       const salesPreview = await C.locator('.slip-host').last().evaluate((el) => el.shadowRoot?.textContent || '');
@@ -2428,7 +2466,9 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
       check('Báo cáo khai thác in ra: tiêu đề, nhân viên, thời gian, doanh thu', ['BÁO CÁO KHAI THÁC', 'Nguyễn Thị Hoa', 'Thời gian', 'DOANH THU'].every((x) => salesTxt.includes(x)), salesTxt.split('\n').slice(0, 4).join(' | '));
       check('Cầu nối ghi nhật ký loại phiếu đã in', (await bridgeHas(w, 'Kiểm quỹ', 5000)) && (await bridgeHas(w, 'Khai thác', 5000)));
       await C.waitForTimeout(1500);
-      await C.getByLabel('Tổng doanh thu thực (triệu đồng)').filter({ visible: true }).fill('');
+      await salesField(C, 'rev').click();
+      await C.keyboard.press('Delete');
+      await salesDone(C);
       await toRoot(C);
 
       // Quản lý ngắt kết nối → laptop mất quyền ngay

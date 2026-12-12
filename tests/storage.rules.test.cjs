@@ -12,6 +12,7 @@ const { ref, uploadBytes, getBytes } = require('firebase/storage');
     await setDoc(doc(db, 'users/mgr'), { uid: 'mgr', status: 'active', storeCode: '1234', role: 'manager' });
     await setDoc(doc(db, 'users/tn'), { uid: 'tn', status: 'active', storeCode: '1234', role: 'staff' });
     await setDoc(doc(db, 'users/mgr2'), { uid: 'mgr2', status: 'active', storeCode: '5678', role: 'manager' });
+    await setDoc(doc(db, 'admins/boss@gmail.com'), { email: 'boss@gmail.com' });
   });
   const st = (uid) => env.authenticatedContext(uid, { email: uid + '@gmail.com' }).storage();
   const jpg = new Uint8Array([255, 216, 255, 224, 1, 2, 3]);
@@ -41,6 +42,18 @@ const { ref, uploadBytes, getBytes } = require('firebase/storage');
   await t('Tải ảnh đại diện của mình', assertSucceeds(uploadBytes(ref(st('kho'), 'avatars/kho/1.jpg'), jpg, { contentType: 'image/jpeg' })));
   await t('Không tải ảnh đại diện cho người khác', assertFails(uploadBytes(ref(st('tn'), 'avatars/kho/2.jpg'), jpg, { contentType: 'image/jpeg' })));
   await t('Người khác xem được ảnh đại diện', assertSucceeds(getBytes(ref(st('mgr2'), 'avatars/kho/1.jpg'))));
+  // Tệp thư viện: không nhận trang web / SVG / mã chạy được; tài liệu văn phòng vẫn tải được
+  const lib = 'library/1234/';
+  const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  await t('QL tải tài liệu Word lên thư viện', assertSucceeds(uploadBytes(ref(st('mgr'), lib + 'a.docx'), jpg, { contentType: DOCX })));
+  await t('QL tải PDF lên thư viện', assertSucceeds(uploadBytes(ref(st('mgr'), lib + 'b.pdf'), jpg, { contentType: 'application/pdf' })));
+  await t('Không tải trang HTML lên thư viện', assertFails(uploadBytes(ref(st('mgr'), lib + 'c.html'), jpg, { contentType: 'text/html' })));
+  await t('Không tải SVG lên thư viện', assertFails(uploadBytes(ref(st('mgr'), lib + 'd.svg'), jpg, { contentType: 'image/svg+xml' })));
+  await t('Không tải tệp JavaScript lên thư viện', assertFails(uploadBytes(ref(st('mgr'), lib + 'e.js'), jpg, { contentType: 'text/javascript' })));
+  // Admin: email phải đã xác minh
+  const adminSt = (verified) => env.authenticatedContext('bossuid', { email: 'boss@gmail.com', email_verified: verified }).storage();
+  await t('Admin (email đã xác minh) xem ảnh báo cáo kho bất kỳ', assertSucceeds(getBytes(ref(adminSt(true), p))));
+  await t('Email admin chưa xác minh: không được quyền admin', assertFails(getBytes(ref(adminSt(false), p))));
   console.log(`${ok} đạt, ${bad} lỗi`);
   await env.cleanup();
   process.exit(bad ? 1 : 0);

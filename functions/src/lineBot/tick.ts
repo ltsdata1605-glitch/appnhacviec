@@ -11,17 +11,24 @@ import { clip, isQuiet, lineText, nameList, nudgeText, phaseOf, progressOf, push
 import { getQuota, groupMemberCount, pushGuarded } from './line';
 import { fs, loadBot, loadGroup, loadSecrets, loadStore, notifyApp } from './store';
 
-export const lineBotTick = onSchedule({ schedule: 'every 5 minutes', timeZone: 'Asia/Ho_Chi_Minh', region: 'asia-southeast1', retryCount: 0 }, async () => {
+// 1000 kho: lấy hết yêu cầu đang mở (trước đây chỉ 500, phần còn lại không được nhắc / đóng), xử lý 20 yêu cầu cùng lúc
+export const lineBotTick = onSchedule({ schedule: 'every 5 minutes', timeZone: 'Asia/Ho_Chi_Minh', region: 'asia-southeast1', retryCount: 0, timeoutSeconds: 300 }, async () => {
   const now = Date.now();
-  const open = await fs().collection('lineRequests').where('status', '==', 'open').limit(500).get();
-  for (const doc of open.docs) {
-    const r = { ...(doc.data() as RequestDoc), id: doc.id };
-    try {
-      await tickRequest(r, now);
-    } catch (e) {
-      logger.error('[lineBot] tick lỗi', { id: r.id, message: (e as Error).message });
+  const open = await fs().collection('lineRequests').where('status', '==', 'open').get();
+  const docs = open.docs;
+  let next = 0;
+  const worker = async () => {
+    while (next < docs.length) {
+      const doc = docs[next++];
+      const r = { ...(doc.data() as RequestDoc), id: doc.id };
+      try {
+        await tickRequest(r, now);
+      } catch (e) {
+        logger.error('[lineBot] tick lỗi', { id: r.id, message: (e as Error).message });
+      }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(20, docs.length) }, worker));
   await cleanup(now).catch((e) => logger.warn('[lineBot] dọn dẹp lỗi', { message: (e as Error).message }));
 });
 
@@ -94,9 +101,12 @@ async function cleanup(now: number) {
   const drafts = await fs().collection('lineRequests').where('status', '==', 'draft').where('createdAt', '<', now - 86400000).limit(200).get();
   const codes = await fs().collection('lineLinkCodes').where('expiresAt', '<', now).limit(200).get();
   const events = await fs().collection('lineEvents').where('at', '<', now - 3 * 86400000).limit(400).get();
+  // Bộ đếm khen/đọc ảnh theo ngày: chỉ cần trong ngày, giữ 3 ngày rồi xoá
+  const praise = await fs().collection('linePraise').where('expireAt', '<', now).limit(200).get();
   const batch = fs().batch();
+  praise.docs.forEach((d) => batch.delete(d.ref));
   drafts.docs.forEach((d) => batch.update(d.ref, { status: 'cancelled', closedAt: now, closedByName: 'Bản nháp quá 24 giờ' }));
   codes.docs.forEach((d) => batch.delete(d.ref));
   events.docs.forEach((d) => batch.delete(d.ref));
-  if (drafts.size + codes.size + events.size) await batch.commit();
+  if (drafts.size + codes.size + events.size + praise.size) await batch.commit();
 }

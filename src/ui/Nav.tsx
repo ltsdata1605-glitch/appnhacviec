@@ -30,6 +30,13 @@ export const Stack = forwardRef<StackHandle, { root: ReactNode; onDepth?: (d: nu
   const dragState = useRef<{ x: number; y: number; dx: number; t: number; locked: boolean | null } | null>(null);
 
   const depth = entries.filter((e) => e.phase !== 'exit').length - 1;
+  // Báo độ sâu cho màn chính SAU khi vẽ xong. Gọi onDepth ngay trong hàm cập nhật setEntries là cập nhật màn khác
+  // trong lúc đang vẽ (React cảnh báo, chế độ phát triển còn chạy hai lần).
+  const onDepthRef = useRef(onDepth);
+  onDepthRef.current = onDepth;
+  useEffect(() => {
+    onDepthRef.current?.(depth);
+  }, [depth]);
 
   // Chuyển tab: ngăn vừa hiện ra mờ dần vào, nội dung nổi nhẹ lên
   const [tabIn, setTabIn] = useState(false);
@@ -49,13 +56,11 @@ export const Stack = forwardRef<StackHandle, { root: ReactNode; onDepth?: (d: nu
     (node: ReactNode) => {
       const key = seq++;
       setEntries((list) => {
-        const next = [...list.map((e) => ({ ...e, phase: 'idle' as const })), { key, node, phase: 'enter' as const }];
-        onDepth?.(next.length - 1);
-        return next;
+        return [...list.map((e) => ({ ...e, phase: 'idle' as const })), { key, node, phase: 'enter' as const }];
       });
       setTimeout(() => setEntries((list) => list.map((e) => (e.key === key && e.phase === 'enter' ? { ...e, phase: 'idle' } : e))), 520);
     },
-    [onDepth],
+    [],
   );
 
   const pop = useCallback(() => {
@@ -68,17 +73,13 @@ export const Stack = forwardRef<StackHandle, { root: ReactNode; onDepth?: (d: nu
         setEntries((l) => l.filter((e) => e.key !== top.key));
         busy.current = false;
       }, 420);
-      onDepth?.(list.length - 2);
       return list.map((e, i) => (i === list.length - 1 ? { ...e, phase: 'exit' } : e));
     });
-  }, [onDepth]);
+  }, []);
 
   const popToRoot = useCallback(() => {
-    setEntries((list) => {
-      onDepth?.(0);
-      return list.slice(0, 1).map((e) => ({ ...e, phase: 'idle' }));
-    });
-  }, [onDepth]);
+    setEntries((list) => list.slice(0, 1).map((e) => ({ ...e, phase: 'idle' })));
+  }, []);
 
   const api: NavApi = { push, pop, popToRoot, depth };
   useImperativeHandle(ref, () => api, [push, pop, popToRoot, depth]);

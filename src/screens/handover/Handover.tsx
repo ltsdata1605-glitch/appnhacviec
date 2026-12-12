@@ -41,7 +41,8 @@ export function HandoverSheet({ close }: { close: () => void }) {
   const [shift, setShift] = useState(currentShift());
   const blank = (): HandoverItem => ({ text: '', target: defaultDept ? { type: 'department', value: defaultDept } : { type: 'store', value: '' }, urgent: false });
   const [items, setItems] = useState<HandoverItem[]>([blank()]);
-  const [due, setDue] = useState<Due>('shift');
+  // Bàn giao buổi tối (từ 18:00): ca sau là sáng mai, nên mặc định 12:00 mai thay vì "Trong 4 giờ" (rơi vào nửa đêm)
+  const [due, setDue] = useState<Due>(() => (vnMinutesOfDay() >= 18 * 60 ? 'noon' : 'shift'));
   const [busy, setBusy] = useState(false);
   const [seed] = useState(() => api().newId());
   const valid = items.filter((i) => i.text.trim().length >= 3);

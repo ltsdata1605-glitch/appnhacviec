@@ -16,6 +16,7 @@ import { useActor } from '../shared';
 import { Prose, audienceText, needsAck, visibleTo } from './Library';
 import { PostEditor } from './PostEditor';
 import type { Post } from '../../lib/types';
+import { openSafe } from '../../lib/safeUrl';
 
 export function PostDetailScreen({ id }: { id: string }) {
   const s = useSession();
@@ -166,7 +167,7 @@ export function PostDetailScreen({ id }: { id: string }) {
                   </span>
                 }
                 // Tệp khác: mở bằng trình xem của máy
-                onClick={() => window.open(a.url, '_blank', 'noopener')}
+                onClick={() => openSafe(a.url)}
               />
             ))}
           </Group>

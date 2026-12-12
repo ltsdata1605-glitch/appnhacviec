@@ -390,6 +390,75 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
     await t('QL xoá bài test', assertSucceeds(deleteDoc(doc(mgr, 'quizzes/qz2'))));
   }
 
+  console.log('Rà soát bảo mật 12/2026');
+  {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'users/tx'), { uid: 'tx', email: 'tx@gmail.com', fullName: 'Người Xin Chuyển', role: 'staff', status: 'active', storeCode: '5678', department: 'Kho', permissions: {}, transferTo: '1234', transferAt: now, createdAt: now });
+      await setDoc(doc(db, 'users/gone'), { uid: 'gone', email: 'gone@gmail.com', fullName: 'Đã Chuyển Đi', role: 'staff', status: 'active', storeCode: '5678', createdAt: now });
+      await setDoc(doc(db, 'tasks/old1'), { storeCode: '1234', shared: false, scope: 'personal', assigneeUid: 'kho', title: 'Việc cũ', status: 'open', createdBy: 'gone', createdAt: now, activity: [] });
+      await setDoc(doc(db, 'leaves/lv9'), { storeCode: '1234', uid: 'thungan', userName: 'thungan', status: 'pending', from: today, to: today, createdAt: now });
+    });
+    await t('Kho nhận từ chối chuyển kho nhưng cấp quyền Phó QL ở kho cũ: bị chặn', assertFails(updateDoc(doc(mgr, 'users/tx'), { transferTo: null, transferAt: null, permissions: { deputy: true }, updatedAt: now })));
+    await t('Kho nhận từ chối chuyển kho nhưng đổi bộ phận ở kho cũ: bị chặn', assertFails(updateDoc(doc(mgr, 'users/tx'), { transferTo: null, transferAt: null, department: 'Thu ngân', updatedAt: now })));
+    await t('Kho nhận từ chối chuyển kho đúng cách', assertSucceeds(updateDoc(doc(mgr, 'users/tx'), { transferTo: null, transferAt: null, updatedAt: now })));
+    const auditDoc = (o) => ({ storeCode: '1234', actorUid: 'thungan', actorName: 'thungan', action: 'Thử', targetUid: null, targetName: null, detail: null, at: now, ...o });
+    await t('Ghi nhật ký kho mình, đúng tên mình', assertSucceeds(setDoc(doc(thungan, 'audit/au1'), auditDoc({}))));
+    await t('Ghi nhật ký vào kho khác: bị chặn', assertFails(setDoc(doc(thungan, 'audit/au2'), auditDoc({ storeCode: '5678' }))));
+    await t('Ghi nhật ký mạo danh tên người khác: bị chặn', assertFails(setDoc(doc(thungan, 'audit/au3'), auditDoc({ actorName: 'Admin' }))));
+    await t('Ghi nhật ký đứng tên uid khác: bị chặn', assertFails(setDoc(doc(thungan, 'audit/au4'), auditDoc({ actorUid: 'mgr' }))));
+    await t('Người duyệt nghỉ không chuyển đơn sang kho khác', assertFails(updateDoc(doc(lead, 'leaves/lv9'), { storeCode: '5678' })));
+    await t('Người duyệt nghỉ không đổi người nghỉ', assertFails(updateDoc(doc(lead, 'leaves/lv9'), { uid: 'kho' })));
+    await t('Người duyệt nghỉ duyệt đơn', assertSucceeds(updateDoc(doc(lead, 'leaves/lv9'), { status: 'approved' })));
+    await t('Người đã chuyển kho không xoá việc ở kho cũ', assertFails(deleteDoc(doc(as('gone'), 'tasks/old1'))));
+  }
+
+  console.log('Ghi chú sản phẩm');
+  {
+    const note = (o = {}) => ({ id: '1234_SM-A556', storeCode: '1234', code: 'SM-A556', name: 'Galaxy A55', pitch: 'Pin trâu', gift: '', stock: '', display: '', faq: '', pinned: false, createdAt: now, createdBy: 'kho', updatedAt: now, updatedBy: 'kho', updatedByName: 'kho', ...o });
+    await t('NV tạo ghi chú sản phẩm kho mình', assertSucceeds(setDoc(doc(kho, 'productNotes/1234_SM-A556'), note())));
+    await t('Người kho khác không đọc ghi chú', assertFails(getDoc(doc(mgr2, 'productNotes/1234_SM-A556'))));
+    await t('NV cùng kho đọc và bổ sung', assertSucceeds(setDoc(doc(thungan, 'productNotes/1234_SM-A556'), note({ gift: 'Tặng ốp', updatedBy: 'thungan', updatedByName: 'thungan' }))));
+    await t('Sửa đứng tên người khác: bị chặn', assertFails(setDoc(doc(thungan, 'productNotes/1234_SM-A556'), note({ gift: 'x', updatedBy: 'kho' }))));
+    await t('Đổi người tạo: bị chặn', assertFails(setDoc(doc(thungan, 'productNotes/1234_SM-A556'), note({ createdBy: 'thungan', updatedBy: 'thungan' }))));
+    await t('NV tự ghim “đẩy bán”: bị chặn', assertFails(setDoc(doc(thungan, 'productNotes/1234_SM-A556'), note({ pinned: true, updatedBy: 'thungan' }))));
+    await t('QL ghim “đẩy bán”', assertSucceeds(setDoc(doc(mgr, 'productNotes/1234_SM-A556'), note({ pinned: true, updatedBy: 'mgr', updatedByName: 'mgr' }))));
+    await t('Mã tài liệu không khớp mã sản phẩm: bị chặn', assertFails(setDoc(doc(kho, 'productNotes/1234_KHAC'), note())));
+    await t('Ghi chú vào kho khác: bị chặn', assertFails(setDoc(doc(kho, 'productNotes/5678_SM-A556'), note({ id: '5678_SM-A556', storeCode: '5678' }))));
+    await t('Nội dung quá dài: bị chặn', assertFails(setDoc(doc(kho, 'productNotes/1234_X999'), note({ id: '1234_X999', code: 'X999', pitch: 'a'.repeat(1501) }))));
+    await t('Thêm trường lạ: bị chặn', assertFails(setDoc(doc(kho, 'productNotes/1234_X998'), note({ id: '1234_X998', code: 'X998', price: 1 }))));
+    await t('NV không xoá ghi chú', assertFails(deleteDoc(doc(kho, 'productNotes/1234_SM-A556'))));
+    await t('QL xoá ghi chú', assertSucceeds(deleteDoc(doc(mgr, 'productNotes/1234_SM-A556'))));
+  }
+
+  console.log('Phân ca tuần');
+  {
+    const ws = '2026-12-07';
+    const week = (o = {}) => ({ id: `1234_${ws}`, storeCode: '1234', weekStart: ws, status: 'draft', plan: { kho: { [ws]: 'S' } }, updatedAt: now, updatedBy: 'mgr', updatedByName: 'mgr', ...o });
+    await t('NV không tự xếp lịch ca', assertFails(setDoc(doc(kho, `shiftWeeks/1234_${ws}`), week())));
+    await t('QL lưu nháp lịch ca', assertSucceeds(setDoc(doc(mgr, `shiftWeeks/1234_${ws}`), week())));
+    await t('NV không đọc lịch nháp', assertFails(getDoc(doc(kho, `shiftWeeks/1234_${ws}`))));
+    await t('NV truy vấn lịch đã công bố (chưa có) không lỗi quyền', assertSucceeds(getDocs(query(collection(kho, 'shiftWeeks'), where('storeCode', '==', '1234'), where('weekStart', '==', ws), where('status', '==', 'published')))));
+    await t('QL công bố lịch ca', assertSucceeds(setDoc(doc(mgr, `shiftWeeks/1234_${ws}`), week({ status: 'published' }))));
+    await t('NV đọc lịch đã công bố', assertSucceeds(getDoc(doc(kho, `shiftWeeks/1234_${ws}`))));
+    await t('Người kho khác không đọc lịch', assertFails(getDoc(doc(mgr2, `shiftWeeks/1234_${ws}`))));
+    await t('QL kho khác không sửa lịch', assertFails(updateDoc(doc(mgr2, `shiftWeeks/1234_${ws}`), { status: 'draft' })));
+    await t('Mã tuần không khớp: bị chặn', assertFails(setDoc(doc(mgr, 'shiftWeeks/1234_2026-12-14'), week())));
+    await t('QL cấu hình ca', assertSucceeds(setDoc(doc(mgr, 'shiftConfigs/1234'), { storeCode: '1234', shifts: [{ key: 'S', name: 'Sáng', start: '07:00', end: '15:00', color: '#000' }], updatedAt: now, updatedBy: 'mgr' })));
+    await t('NV không sửa cấu hình ca', assertFails(setDoc(doc(kho, 'shiftConfigs/1234'), { storeCode: '1234', shifts: [{ key: 'X' }] })));
+    await t('NV đọc cấu hình ca', assertSucceeds(getDoc(doc(kho, 'shiftConfigs/1234'))));
+    const swap = (o = {}) => ({ id: 'sw1', storeCode: '1234', uid: 'kho', userName: 'kho', date: ws, weekStart: ws, fromKey: 'S', toKey: 'C', withUid: null, withName: null, reason: 'Việc nhà', status: 'pending', createdAt: now, ...o });
+    await t('NV xin đổi ca cho mình', assertSucceeds(setDoc(doc(kho, 'shiftSwaps/sw1'), swap())));
+    await t('NV xin đổi ca hộ người khác: bị chặn', assertFails(setDoc(doc(thungan, 'shiftSwaps/sw2'), swap({ id: 'sw2' }))));
+    await t('NV tự tạo yêu cầu đã duyệt: bị chặn', assertFails(setDoc(doc(kho, 'shiftSwaps/sw3'), swap({ id: 'sw3', status: 'approved' }))));
+    await t('NV không tự duyệt đổi ca', assertFails(updateDoc(doc(kho, 'shiftSwaps/sw1'), { status: 'approved', decidedBy: 'kho', decidedByName: 'kho', decidedAt: now })));
+    await t('NV khác không đọc yêu cầu đổi ca của người ta', assertFails(getDoc(doc(thungan, 'shiftSwaps/sw1'))));
+    await t('QL duyệt đổi ca', assertSucceeds(updateDoc(doc(mgr, 'shiftSwaps/sw1'), { status: 'approved', decidedBy: 'mgr', decidedByName: 'mgr', decidedAt: now })));
+    await t('QL duyệt rồi không sửa lại người xin', assertFails(updateDoc(doc(mgr, 'shiftSwaps/sw1'), { uid: 'thungan' })));
+    await t('QL cập nhật lịch theo đổi ca (đường dẫn plan.uid.ngày)', assertSucceeds(updateDoc(doc(mgr, `shiftWeeks/1234_${ws}`), { [`plan.kho.${ws}`]: 'C', updatedAt: now })));
+    await t('Máy chủ: nhật ký khen Bot LINE không ai đọc được từ app', assertFails(getDoc(doc(mgr, `linePraise/1234_${today}`))));
+  }
+
   console.log(`\n${pass} đạt, ${fail} lỗi`);
   await env.cleanup();
   process.exit(fail ? 1 : 0);

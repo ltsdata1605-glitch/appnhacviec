@@ -38,6 +38,8 @@ import { isPending } from './lib/schedule';
 import { CelebrationLayer } from './ui/Celebration';
 import { ProfileNudge } from './screens/profile/ProfileNudge';
 import { LineBotScreen, LineRequestScreen } from './screens/linebot/LineBot';
+import { ShiftsScreen } from './screens/shifts/Shifts';
+import { ProductNotesScreen } from './screens/products/ProductNotes';
 
 type TabKey = 'home' | 'tasks' | 'sales' | 'library' | 'people';
 
@@ -214,6 +216,8 @@ function Main() {
       else if (kind === 'quizzes') go('home', <QuizHomeScreen />);
       else if (kind === 'linereq' && id) go('tasks', <LineRequestScreen id={id} />);
       else if (kind === 'linebot' && manager) go('tasks', <LineBotScreen />);
+      else if (kind === 'shifts') go('home', <ShiftsScreen weekStart={id || undefined} />);
+      else if (kind === 'products') go('home', <ProductNotesScreen />);
       else go('home');
     },
     [manager, tabKeys],

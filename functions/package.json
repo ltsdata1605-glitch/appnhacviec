@@ -2,7 +2,9 @@
   "name": "nhac-viec-functions",
   "private": true,
   "main": "lib/index.js",
-  "engines": { "node": "22" },
+  "engines": {
+    "node": "22"
+  },
   "scripts": {
     "build": "tsc",
     "serve": "npm run build && firebase emulators:start --only functions",
@@ -10,8 +12,10 @@
     "logs": "firebase functions:log"
   },
   "dependencies": {
+    "@tesseract.js-data/vie": "^1.0.0",
     "firebase-admin": "^13.4.0",
-    "firebase-functions": "^6.4.0"
+    "firebase-functions": "^6.4.0",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "typescript": "~5.6.3"
