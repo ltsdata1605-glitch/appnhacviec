@@ -88,6 +88,9 @@ async function trigger(fn) {
   await put('tasks/due', { ...base, title: 'Việc vừa đến hạn', dueAt: now - 10 * 60000, remindBefore: null });
   await put('tasks/late', { ...base, title: 'Việc quá hạn lâu', dueAt: now - 45 * 60000, remindBefore: null });
   await put('tasks/later', { ...base, title: 'Việc còn xa', dueAt: now + 5 * 3600000, remindBefore: 30 });
+  // Nhắc việc tự đặt qua trợ lý LINE: báo đúng giờ cho chính người đó, không báo quản lý khi quá hạn
+  await put('tasks/selfDue', { ...base, createdBy: 's930', selfReminder: true, source: 'line', title: 'Gọi khách Lan', dueAt: now - 2 * 60000, remindBefore: null });
+  await put('tasks/selfLate', { ...base, createdBy: 's930', selfReminder: true, source: 'line', title: 'Tự nhắc đã quá lâu', dueAt: now - 50 * 60000, remindBefore: null });
   // Việc giao nhóm (Quản lý / Nhân viên AIO / PG): nhóm có người thì nhắc người trong nhóm; nhóm chưa có ai thì nhắc cả kho
   await put('tasks/roleStaff', { ...base, shared: true, scope: 'role', role: 'staff', label: 'Kho', assigneeUid: null, title: 'Việc nhóm Nhân viên AIO', dueAt: now + 20 * 60000, remindBefore: 30 });
   // Việc hẹn giờ: một việc tới giờ hiện (phải báo), một việc còn hẹn (chưa báo, chưa nhắc)
@@ -185,6 +188,8 @@ async function trigger(fn) {
   check('Nhắc "Đã đến hạn"', s.some((n) => n.title === 'Đã đến hạn' && n.body.includes('Việc vừa đến hạn')));
   check('Báo Quản lý khi quá hạn 30 phút', m.some((n) => n.title === 'Việc quá hạn' && n.body.includes('Việc quá hạn lâu')));
   check('Chưa nhắc việc còn xa hạn', !s.some((n) => n.body.includes('Việc còn xa')));
+  check('Nhắc tự đặt qua LINE: báo "⏰ Nhắc việc" đúng giờ', s.some((n) => n.title === '⏰ Nhắc việc' && n.body === 'Gọi khách Lan'));
+  check('Nhắc tự đặt qua LINE: không báo quản lý khi quá hạn', !m.some((n) => /Gọi khách Lan|Tự nhắc đã quá lâu/.test(n.body)));
   check('Việc giao nhóm Nhân viên AIO: nhắc nhân viên trong nhóm', s.some((n) => n.title === 'Sắp đến hạn' && n.body.includes('Việc nhóm Nhân viên AIO')));
   check('Việc giao nhóm Nhân viên AIO: không nhắc người ngoài nhóm (quản lý)', !m.some((n) => n.body.includes('Việc nhóm Nhân viên AIO')));
   check('Việc hẹn giờ tới lúc hiện: báo "Việc mới" cho người nhận', s.some((n) => n.title === 'Việc mới · Việc hẹn đã tới giờ'));

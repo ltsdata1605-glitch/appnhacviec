@@ -7,6 +7,7 @@
  *  lineRequests/{id}         yêu cầu có hạn                           lineApprovals/{id}    xin duyệt
  *  lineNotes/{id}            ghi nhanh                                lineLinks/{uid}       liên kết app ↔ LINE
  *  lineLinkCodes/{mã}        mã liên kết 10 phút (chỉ máy chủ)        lineEvents/{id}       chống xử lý trùng (chỉ máy chủ)
+ *  linePraise/{kho_ngày}     bộ đếm khen / đọc ảnh trong ngày (chỉ máy chủ; không lưu nội dung tin hay ảnh)
  */
 import { getFirestore, FieldValue, type Firestore } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';

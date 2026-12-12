@@ -101,9 +101,12 @@ async function cleanup(now: number) {
   const drafts = await fs().collection('lineRequests').where('status', '==', 'draft').where('createdAt', '<', now - 86400000).limit(200).get();
   const codes = await fs().collection('lineLinkCodes').where('expiresAt', '<', now).limit(200).get();
   const events = await fs().collection('lineEvents').where('at', '<', now - 3 * 86400000).limit(400).get();
+  // Bộ đếm khen/đọc ảnh theo ngày: chỉ cần trong ngày, giữ 3 ngày rồi xoá
+  const praise = await fs().collection('linePraise').where('expireAt', '<', now).limit(200).get();
   const batch = fs().batch();
+  praise.docs.forEach((d) => batch.delete(d.ref));
   drafts.docs.forEach((d) => batch.update(d.ref, { status: 'cancelled', closedAt: now, closedByName: 'Bản nháp quá 24 giờ' }));
   codes.docs.forEach((d) => batch.delete(d.ref));
   events.docs.forEach((d) => batch.delete(d.ref));
-  if (drafts.size + codes.size + events.size) await batch.commit();
+  if (drafts.size + codes.size + events.size + praise.size) await batch.commit();
 }

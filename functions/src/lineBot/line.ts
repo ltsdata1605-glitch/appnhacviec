@@ -135,3 +135,25 @@ export async function testWebhook(token: string): Promise<{ success: boolean; de
     return { success: false, detail: (e as Error).message };
   }
 }
+
+/**
+ * Tải nội dung ảnh người dùng gửi (miễn phí) để đọc chữ NGAY trong bộ nhớ; không lưu ở đâu cả.
+ * Ảnh quá lớn (> 6 MB) thì bỏ qua.
+ */
+export async function messageContent(token: string, messageId: string, maxBytes = 6 * 1024 * 1024): Promise<Buffer | null> {
+  if (!/^[0-9]{1,30}$/.test(messageId)) return null;
+  try {
+    const res = await fetch(`https://api-data.line.me/v2/bot/message/${messageId}/content`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return null;
+    const len = Number(res.headers.get('content-length') || 0);
+    if (len > maxBytes) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.length > maxBytes ? null : buf;
+  } catch (e) {
+    logger.warn('[lineBot] tải ảnh lỗi', { message: (e as Error).message });
+    return null;
+  }
+}

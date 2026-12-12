@@ -37,6 +37,7 @@ import {
   type Target,
 } from './core';
 import { groupMemberCount, groupName, reply } from './line';
+import { answer, praiseFor, praiseImage, salesInText } from './assistant';
 import {
   REGION,
   STORE_RE,
@@ -78,7 +79,8 @@ interface Ctx {
 }
 
 // Mọi tin nhắn trong mọi nhóm LINE của 1000 kho đều đi qua đây: 5 máy là quá ít lúc cao điểm
-export const lineWebhook = onRequest({ ...REGION, maxInstances: 30, timeoutSeconds: 60, memory: '256MiB' }, async (req, res) => {
+// 512MiB: đủ cho bộ đọc chữ trong ảnh (tesseract, chạy ngay trong máy chủ)
+export const lineWebhook = onRequest({ ...REGION, maxInstances: 30, timeoutSeconds: 60, memory: '512MiB' }, async (req, res) => {
   if (req.method !== 'POST') {
     res.status(200).send('Bot LINE Kho — Nhắc việc');
     return;
@@ -167,19 +169,41 @@ async function handleEvent(ctx: Ctx, ev: LineEvent) {
     await handlePostback(ctx, chat, group, me, ev.postback?.data || '', ev.replyToken);
     return;
   }
-  if (ev.type !== 'message' || ev.message?.type !== 'text' || !ev.replyToken) return;
-  const split = splitMentions(ev.message.text || '', ev.message.mention?.mentionees || []);
+  if (ev.type !== 'message' || !ev.replyToken) return;
+  if (ev.message?.type === 'image' && ev.message.id) {
+    // Ảnh báo cáo bán hàng: đọc chữ ngay trong máy chủ rồi khen; không lưu ảnh. Ảnh khác: im lặng.
+    if (group && !featuresOf(group).praise) return;
+    const text = await praiseImage(ctx, me, ev.message.id);
+    if (text) await reply(ctx.token, ev.replyToken, [lineText(text)]);
+    return;
+  }
+  if (ev.message?.type !== 'text') return;
+  const mentionees = ev.message.mention?.mentionees || [];
+  const split = splitMentions(ev.message.text || '', mentionees);
   const cmd = parseCommand(split.text, ctx.now);
   if (cmd) {
     await handleCommand(ctx, chat, group, me, cmd, split, ev.replyToken);
     return;
   }
   if (chat.type === 'user') {
-    // Chat riêng: không phải lệnh thì chỉ nhắc cách dùng (trả lời, miễn phí)
-    await reply(ctx.token, ev.replyToken, [lineText('Gõ /hd để xem các lệnh của bot.')]);
+    // Chat riêng: trợ lý hiểu câu nói tự nhiên (trả lời, miễn phí)
+    await reply(ctx.token, ev.replyToken, [lineText(await answer(ctx, me, split.text, false))]);
     return;
   }
-  await handleChatter(ctx, chat, group!, me, ev.message.text || '', ev.message.quotedMessageId || null, ev.replyToken);
+  const praiseOn = featuresOf(group).praise;
+  // Gọi bot trong nhóm: "bot ơi …" hoặc tag bot
+  if (praiseOn && (mentionees.some((m) => m.isSelf) || /^\s*(bot|trợ lý|tro ly)\s*(ơi|oi)\b/i.test(split.text))) {
+    await reply(ctx.token, ev.replyToken, [lineText(await answer(ctx, me, split.text, true))]);
+    return;
+  }
+  // Báo kết quả bán hàng bằng chữ: khen ngay (vẫn ghi nhận là câu trả lời cho yêu cầu đang mở nếu có)
+  const lead: string[] = [];
+  const sales = praiseOn ? salesInText(split.text) : null;
+  if (sales) {
+    const p = await praiseFor(ctx, me, sales, false);
+    if (p) lead.push(p);
+  }
+  await handleChatter(ctx, chat, group!, me, ev.message.text || '', ev.message.quotedMessageId || null, ev.replyToken, lead);
 }
 
 interface Sender {
@@ -463,9 +487,13 @@ async function closeRequest(ctx: Ctx, r: RequestDoc, me: Sender): Promise<string
 }
 
 // ───────────────────────── Tin nhắn thường trong nhóm ─────────────────────────
-async function handleChatter(ctx: Ctx, chat: Chat, group: GroupDoc, me: Sender, text: string, quotedMessageId: string | null, replyToken: string) {
+async function handleChatter(ctx: Ctx, chat: Chat, group: GroupDoc, me: Sender, text: string, quotedMessageId: string | null, replyToken: string, lead: string[] = []) {
   const activeUntil = (group as GroupDoc & { activeUntil?: number }).activeUntil || 0;
-  if (ctx.now > activeUntil) return; // nhóm không có yêu cầu nào gần đây: không tra, không lưu tin
+  if (ctx.now > activeUntil) {
+    // nhóm không có yêu cầu nào gần đây: không tra, không lưu tin
+    if (lead.length) await reply(ctx.token, replyToken, lead.map(lineText));
+    return;
+  }
   const open = await openRequests(ctx.storeCode, chat.id);
   const id = pickRequestForReply(open, me.key, me.name, quotedMessageId);
   if (id) {
@@ -477,17 +505,21 @@ async function handleChatter(ctx: Ctx, chat: Chat, group: GroupDoc, me: Sender, 
       r.answers = { ...r.answers, [res.key]: answer };
     }
   }
-  await piggybackNudge(ctx, chat, group, open, replyToken);
+  await piggybackNudge(ctx, chat, group, open, replyToken, lead);
 }
 
 /**
  * Nhắc ghép (miễn phí): gần hạn hoặc vừa quá hạn, lần đầu có người nhắn / bấm nút trong nhóm thì bot trả lời
  * kèm danh sách chưa phản hồi. Mỗi giai đoạn chỉ nhắc một lần cho mỗi yêu cầu.
  */
-async function piggybackNudge(ctx: Ctx, chat: Chat, group: GroupDoc, open: RequestDoc[] | null, replyToken: string): Promise<boolean> {
-  if (!featuresOf(group).nudge) return false;
+async function piggybackNudge(ctx: Ctx, chat: Chat, group: GroupDoc, open: RequestDoc[] | null, replyToken: string, lead: string[] = []): Promise<boolean> {
+  const sendLead = async () => {
+    if (lead.length) await reply(ctx.token, replyToken, lead.map(lineText));
+    return false;
+  };
+  if (!featuresOf(group).nudge) return sendLead();
   const activeUntil = (group as GroupDoc & { activeUntil?: number }).activeUntil || 0;
-  if (ctx.now > activeUntil) return false;
+  if (ctx.now > activeUntil) return sendLead();
   const opens = open || (await openRequests(ctx.storeCode, chat.id));
   const closedSnap = await fs()
     .collection('lineRequests')
@@ -514,8 +546,8 @@ async function piggybackNudge(ctx: Ctx, chat: Chat, group: GroupDoc, open: Reque
     const won = await claim(ref, `reminded.${field}`, ctx.now);
     if (won) texts.push(t);
   }
-  if (!texts.length) return false;
-  await reply(ctx.token, replyToken, texts.map(lineText));
+  if (!texts.length) return sendLead();
+  await reply(ctx.token, replyToken, [...lead, ...texts].slice(0, 5).map(lineText));
   return true;
 }
 

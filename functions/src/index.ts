@@ -479,12 +479,15 @@ async function taskReminders(now: number) {
       await createNotes(actors, t.storeCode, { title: 'Sắp đến hạn', body: `${t.title} · hạn ${time}`, link: `task:${t.id}`, level: levelOfPriority(t.priority) });
       patch['reminded.before'] = true;
     }
+    // Nhắc việc tự đặt qua trợ lý LINE: báo đúng giờ cho chính người đó, không báo quản lý khi quá hạn
+    const self = (t as Task & { selfReminder?: boolean }).selfReminder === true;
     if (!r.due && now >= t.dueAt && now < t.dueAt + 60 * 60000) {
-      await createNotes(actors, t.storeCode, { title: 'Đã đến hạn', body: `${t.title} chưa hoàn tất`, link: `task:${t.id}`, level: t.priority === 'urgent' ? 'urgent' : 'high' });
+      if (self) await createNotes(actors, t.storeCode, { title: '⏰ Nhắc việc', body: t.title, link: `task:${t.id}`, level: 'high' });
+      else await createNotes(actors, t.storeCode, { title: 'Đã đến hạn', body: `${t.title} chưa hoàn tất`, link: `task:${t.id}`, level: t.priority === 'urgent' ? 'urgent' : 'high' });
       patch['reminded.due'] = true;
     }
     const esc = (store?.escalateMinutes || 30) * 60000;
-    if (!r.escalated && now >= t.dueAt + esc) {
+    if (!self && !r.escalated && now >= t.dueAt + esc) {
       const managers = list.filter(isMgr).map((u) => u.uid);
       const who = t.scope === 'personal' ? list.find((u) => u.uid === t.assigneeUid)?.fullName || '' : `${actors.length} người`;
       await createNotes(managers, t.storeCode, { title: 'Việc quá hạn', body: `${t.title} · ${who} · quá hạn ${Math.round((now - t.dueAt) / 60000)} phút`, link: `task:${t.id}`, level: 'high' });

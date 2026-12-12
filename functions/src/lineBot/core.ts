@@ -547,8 +547,9 @@ export interface GroupFeatures {
   notes: boolean; // /ghi
   nudge: boolean; // nhắc ghép khi có người nhắn gần/quá hạn
   managersOnly: boolean; // chỉ quản lý (đã liên kết) được tạo yêu cầu
+  praise: boolean; // khen ghi nhận khi có người báo kết quả bán hàng (chữ hoặc ảnh) + gọi "bot ơi …"
 }
-export const DEFAULT_FEATURES: GroupFeatures = { requests: true, ack: true, tasks: true, approvals: true, notes: true, nudge: true, managersOnly: false };
+export const DEFAULT_FEATURES: GroupFeatures = { requests: true, ack: true, tasks: true, approvals: true, notes: true, nudge: true, managersOnly: false, praise: true };
 export const withDefaults = (f?: Partial<GroupFeatures> | null): GroupFeatures => ({ ...DEFAULT_FEATURES, ...(f || {}) });
 export function featureOf(cmd: Command): keyof GroupFeatures | null {
   switch (cmd.kind) {
@@ -741,6 +742,10 @@ export const HELP_TEXT = [
   '/viec <việc> [hạn] [@một người] — tạo việc trong app Nhắc việc',
   '/xinphep <nội dung> — xin quản lý duyệt',
   '/ghi <nội dung> · /ghi ds — ghi nhanh',
+  '',
+  '🤖 Trợ lý (nói tự nhiên)',
+  'Trong chat riêng cứ nhắn bình thường: “nhắc tôi 15h gọi khách”, “mai em xin nghỉ”, “ca của tôi tuần này”, “việc của tôi”, “sp 123456”.',
+  'Trong nhóm: gọi “bot ơi …” hoặc tag bot. Báo doanh thu (chữ hoặc ảnh) là bot khen ngay 🎉',
   '',
   '🔗 Khác',
   '/lienket <mã 6 số> — liên kết tài khoản app (mã lấy trong app: Hồ sơ › Liên kết LINE)',

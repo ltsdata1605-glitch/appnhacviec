@@ -710,6 +710,7 @@ const FEATURE_ROWS: { key: keyof LineGroupFeatures; title: string; sub: string }
   { key: 'tasks', title: 'Giao việc vào app', sub: '/viec' },
   { key: 'approvals', title: 'Xin duyệt', sub: '/xinphep' },
   { key: 'notes', title: 'Ghi nhanh', sub: '/ghi' },
+  { key: 'praise', title: 'Trợ lý & khen doanh số', sub: 'Báo doanh thu bằng chữ hoặc ảnh là bot khen ngay; gọi “bot ơi …” để hỏi ca, việc, xin nghỉ. Ảnh chỉ đọc trong máy chủ của app, không lưu' },
   { key: 'managersOnly', title: 'Chỉ quản lý được tạo yêu cầu', sub: 'Quản lý phải liên kết LINE với app' },
 ];
 
