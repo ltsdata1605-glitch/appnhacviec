@@ -4,7 +4,7 @@
 
 ## Nguyên tắc
 - **Miễn phí**: mọi tin của bot là *reply* (không tính hạn mức). Nhắc việc ngoài LINE đi qua thông báo của app (FCM, miễn phí).
-- **Liệt kê tên, không tag.**
+- **Liệt kê tên, không tag.** Ngoại lệ duy nhất: khi có người gọi nhóm vai trò (`@thu-ngan …`), bot tag đúng những người đã tự vào nhóm đó.
 - **Push đặc biệt** (tốn hạn mức) **tắt mặc định**. Chỉ chạy khi bật cả 3 công tắc: Bot › Cài đặt, Nhóm, và từng yêu cầu; ngoài giờ yên lặng; còn đủ hạn mức (thành viên nhóm + dự phòng, mặc định 50). Tối đa 1 lần cho mỗi yêu cầu.
 - **Kế thừa theo kho**: bot gắn với `storeCode`. Ai là quản lý của kho đó đều thấy và quản lý bot.
 
@@ -123,6 +123,36 @@ Các việc cần tài khoản app (nhắc việc, xin nghỉ, xem ca, việc c�
 - Giới hạn để không làm loãng nhóm: mỗi người tối đa 6 lần khen/ngày và cách nhau ít nhất 3 phút; đọc ảnh 7h–23h, mỗi người 8 ảnh/ngày, mỗi kho 60 ảnh/ngày.
 
 **Quyền riêng tư**: chữ trong ảnh được đọc **ngay trong máy chủ Cloud Functions của app** (thư viện tesseract kèm dữ liệu tiếng Việt), không gửi cho dịch vụ AI hay bên nào khác. Ảnh chỉ nằm trong bộ nhớ lúc đọc, không ghi xuống đĩa hay cơ sở dữ liệu. Nội dung tin nhắn cũng không lưu; chỉ lưu bộ đếm theo ngày (`linePraise`, tự xoá sau 3 ngày). Tất cả câu trả lời là **reply** (miễn phí).
+
+## PMH / Coupon, Chat BOT, Admin, Lịch gửi, Nhóm vai trò
+
+Chép từ Bot LINE của repo `report` (màn hình “BOT LINE PMH”), **trừ phần gọi Gemini**. Quản lý trong app: Bot LINE › mục **PMH / Coupon & Chat BOT**. Bật/tắt từng tính năng theo nhóm: chọn nhóm › Tính năng.
+
+**Coupon PMH (kho mã của kho)**
+- Nạp mã: dán từ Excel (cột Mã · Loại · Sản phẩm · Cú pháp · Hạn) hoặc dòng `Tên: MÃ`. Mã trùng tự bỏ qua. Sửa, trả về kho, đánh dấu đã dùng, xoá trong app.
+- Trong nhóm: `tk` (thẻ tồn kho theo loại, `tk e`, `tk gv`…) → **chạm vào sản phẩm** để nhận mã. Thẻ mã có nút chạm để copy và nút **✅ Đã dùng mã này** (chỉ người nhận bấm được).
+- Form xin mã (`Form mẫu lấy PMH` / `[PMH] <sản phẩm>` kèm MĐH) → cấp mã kèm MĐH; trùng MĐH thì cảnh báo.
+- **Tự duyệt** (mặc định bật). Tắt thì yêu cầu vào hàng chờ: quản lý vuốt duyệt trong app hoặc gõ `DUYỆT` / `DUYỆT <MĐH>` trong nhóm (đổi được lệnh duyệt). Người duyệt: quản lý của kho đã liên kết LINE, hoặc Admin bot vai trò Toàn quyền / Duyệt đơn.
+- `huy <mã|MĐH>` trả mã về kho (người nhận hoặc người duyệt; mã đã dùng thì không). `cp` cú pháp, `csd` mã chưa dùng, `pmh` hướng dẫn, dán 1 mã → tra trạng thái.
+- Tuỳ chọn: tự trả mã về kho sau N phút chưa dùng (mặc định tắt), ngưỡng báo sắp hết.
+
+**Coupon lọc (tin chuyển tiếp)**: chuyển tiếp tin gộp phát mã vào chat riêng với bot (trong nhóm thì bắt đầu bằng `lọc`) → bot chỉ trả các mã đứng tên mình (theo tên LINE, tên app, mã NV). Thêm tên/mã NV: `/tenloc Nguyễn Văn A, 12345`. Quản lý xem/xoá trong app.
+
+**Chat BOT tự động**: từ khoá → câu trả lời và/hoặc tối đa 4 ảnh (ảnh nén trong máy rồi lưu vào Storage của app, `lineMedia/<kho>/`). Khớp chính xác hoặc “có trong tin”. `tukhoa` liệt kê từ khoá, `dsbc` liệt kê lệnh lấy ảnh báo cáo. Bot nhớ danh sách 30 giây nên từ khoá mới có hiệu lực sau tối đa 30 giây.
+
+**Khai báo Admin bot**: chọn người đã nhắn với bot (hoặc dán LINE User ID lấy bằng `/id`), vai trò Toàn quyền / Duyệt đơn / Chỉ xem. Admin Toàn quyền / Duyệt đơn duyệt được cấp mã và `/xinphep` khi kho chưa có quản lý liên kết LINE.
+
+**Nhóm vai trò**: `/nhom vao thu ngan`, `/nhom ra thu ngan`, `/nhom ds`. Gọi `@thu-ngan nội dung` → bot tag tất cả thành viên (tối đa 50). Đây là reply nên miễn phí.
+
+**Lịch gửi tin**: hằng ngày / ngày thường / chọn thứ / một lần, biến `{ngay} {gio} {kho} {ton_kho}`. Đây là **push** (tốn hạn mức) nên chỉ chạy khi bật push đặc biệt ở Bot › Cài đặt và nhóm cho phép push, ngoài giờ yên lặng, còn đủ hạn mức. Kiểm tra mỗi lượt chạy của hàm theo giờ (cửa sổ 10 phút), mỗi mốc gửi 1 lần.
+
+**Không chép (và lý do)**
+- **Gọi Gemini** (đọc ảnh/chat AI): theo yêu cầu, và vì không gửi dữ liệu ra dịch vụ AI ngoài.
+- **Chuyển tiếp PMH sang admintnb.com** (userscript relay), **Coupon lấy từ Google Sheet**: gửi/nhận dữ liệu với hệ thống ngoài app. Thay bằng nạp mã trong app.
+- **LIFF** (trang LINE mở để copy/đánh dấu): thay bằng nút chạm để copy và nút postback **Đã dùng**.
+- **Sticker Event / duyệt tài khoản dashboard**: thuộc app in sticker / dashboard của repo `report`, không phải tính năng bot.
+
+**Dữ liệu** (đều theo kho, app chỉ đọc; mọi thay đổi qua hàm `linePmhAdmin` của máy chủ): `lineCoupons`, `lineCouponReqs`, `lineFiltered`, `lineKeywords`, `lineBotAdmins`, `lineSchedules`, `lineTagGroups`, `lineBotConfig`; `lineBotCounters` chỉ máy chủ dùng.
 
 ## Giới hạn đã biết
 - Gói miễn phí không lấy được danh sách thành viên nhóm. Danh sách lấy từ người được tag, người từng nhắn và người gõ `/thamgia`.

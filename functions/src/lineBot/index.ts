@@ -15,3 +15,4 @@ export {
   lineNoteDelete,
 } from './admin';
 export { lineBotTick } from './tick';
+export { linePmhAdmin } from './pmhAdmin';

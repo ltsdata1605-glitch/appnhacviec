@@ -123,7 +123,7 @@ export const lineBotSettings = onCall(REGION, async (req) => {
   return { ok: true };
 });
 
-const FEATURE_KEYS: (keyof GroupFeatures)[] = ['requests', 'ack', 'tasks', 'approvals', 'notes', 'nudge', 'managersOnly', 'praise'];
+const FEATURE_KEYS: (keyof GroupFeatures)[] = ['requests', 'ack', 'tasks', 'approvals', 'notes', 'nudge', 'managersOnly', 'praise', 'pmhStock', 'pmhIssue', 'pmhCancel', 'pmhLookup', 'pmhFilter', 'keywords', 'tagGroups'];
 
 export const lineGroupUpdate = onCall(REGION, async (req) => {
   const data = (req.data || {}) as Data;

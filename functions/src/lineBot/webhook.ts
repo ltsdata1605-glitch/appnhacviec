@@ -38,6 +38,8 @@ import {
 } from './core';
 import { groupMemberCount, groupName, reply } from './line';
 import { answer, praiseFor, praiseImage, salesInText } from './assistant';
+import { adminRoleOf, handlePmhPostback, handlePmhText, setFilterNames } from './coupons';
+import { handleTagText, keywordListText, keywordReply } from './extras';
 import {
   REGION,
   STORE_RE,
@@ -185,19 +187,50 @@ async function handleEvent(ctx: Ctx, ev: LineEvent) {
     await handleCommand(ctx, chat, group, me, cmd, split, ev.replyToken);
     return;
   }
-  if (chat.type === 'user') {
-    // Chat riêng: trợ lý hiểu câu nói tự nhiên (trả lời, miễn phí)
-    await reply(ctx.token, ev.replyToken, [lineText(await answer(ctx, me, split.text, false))]);
+  const f = featuresOf(group);
+  const rawText = ev.message.text || '';
+  // /tenloc: tên / mã NV để bot lọc mã PMH đứng tên mình
+  const tenloc = split.text.trim().match(/^[./!#]\s*ten\s*loc(?:\s+([\s\S]*))?$/i) || split.text.trim().normalize('NFC').match(/^[./!#]\s*tên\s*lọc(?:\s+([\s\S]*))?$/i);
+  if (tenloc) {
+    await reply(ctx.token, ev.replyToken, [lineText(await setFilterNames(ctx, me, tenloc[1] || ''))]);
     return;
   }
-  const praiseOn = featuresOf(group).praise;
+  // Nhóm vai trò: /nhom …, @tên-nhóm …
+  if (f.tagGroups) {
+    const tagOut = await handleTagText(ctx, chat, group, me, rawText);
+    if (tagOut) {
+      await reply(ctx.token, ev.replyToken, tagOut);
+      return;
+    }
+  }
+  // PMH / Coupon: tk, cp, form xin mã, huy, tra mã, lọc, csd, DUYỆT
+  if (await handlePmhText(ctx, chat, group, me, rawText, ev.replyToken)) return;
+  // Chat BOT: danh sách từ khoá / trả lời theo từ khoá
+  let kw: unknown[] | null = null;
+  if (f.keywords) {
+    const t = split.text.trim().toLowerCase();
+    if (/^[./!#]?(dsbc|tukhoa|tu khoa|từ khoá|từ khóa)$/.test(t)) {
+      const list = await keywordListText(ctx, t.endsWith('dsbc'));
+      if (list) {
+        await reply(ctx.token, ev.replyToken, [lineText(list)]);
+        return;
+      }
+    }
+    kw = await keywordReply(ctx, split.text);
+  }
+  if (chat.type === 'user') {
+    // Chat riêng: từ khoá trước, rồi trợ lý hiểu câu nói tự nhiên (trả lời, miễn phí)
+    await reply(ctx.token, ev.replyToken, kw || [lineText(await answer(ctx, me, split.text, false))]);
+    return;
+  }
+  const praiseOn = f.praise;
   // Gọi bot trong nhóm: "bot ơi …" hoặc tag bot
   if (praiseOn && (mentionees.some((m) => m.isSelf) || /^\s*(bot|trợ lý|tro ly)\s*(ơi|oi)\b/i.test(split.text))) {
     await reply(ctx.token, ev.replyToken, [lineText(await answer(ctx, me, split.text, true))]);
     return;
   }
   // Báo kết quả bán hàng bằng chữ: khen ngay (vẫn ghi nhận là câu trả lời cho yêu cầu đang mở nếu có)
-  const lead: string[] = [];
+  const lead: Lead[] = [...(kw || [])];
   const sales = praiseOn ? salesInText(split.text) : null;
   if (sales) {
     const p = await praiseFor(ctx, me, sales, false);
@@ -205,6 +238,10 @@ async function handleEvent(ctx: Ctx, ev: LineEvent) {
   }
   await handleChatter(ctx, chat, group!, me, ev.message.text || '', ev.message.quotedMessageId || null, ev.replyToken, lead);
 }
+
+/** Tin ghép vào câu trả lời: chữ, hoặc tin LINE dựng sẵn (ảnh, thẻ) */
+type Lead = string | unknown;
+const toMsg = (x: Lead) => (typeof x === 'string' ? lineText(x) : x);
 
 interface Sender {
   key: string; // lineUserId
@@ -487,11 +524,11 @@ async function closeRequest(ctx: Ctx, r: RequestDoc, me: Sender): Promise<string
 }
 
 // ───────────────────────── Tin nhắn thường trong nhóm ─────────────────────────
-async function handleChatter(ctx: Ctx, chat: Chat, group: GroupDoc, me: Sender, text: string, quotedMessageId: string | null, replyToken: string, lead: string[] = []) {
+async function handleChatter(ctx: Ctx, chat: Chat, group: GroupDoc, me: Sender, text: string, quotedMessageId: string | null, replyToken: string, lead: Lead[] = []) {
   const activeUntil = (group as GroupDoc & { activeUntil?: number }).activeUntil || 0;
   if (ctx.now > activeUntil) {
     // nhóm không có yêu cầu nào gần đây: không tra, không lưu tin
-    if (lead.length) await reply(ctx.token, replyToken, lead.map(lineText));
+    if (lead.length) await reply(ctx.token, replyToken, lead.map(toMsg));
     return;
   }
   const open = await openRequests(ctx.storeCode, chat.id);
@@ -512,9 +549,9 @@ async function handleChatter(ctx: Ctx, chat: Chat, group: GroupDoc, me: Sender, 
  * Nhắc ghép (miễn phí): gần hạn hoặc vừa quá hạn, lần đầu có người nhắn / bấm nút trong nhóm thì bot trả lời
  * kèm danh sách chưa phản hồi. Mỗi giai đoạn chỉ nhắc một lần cho mỗi yêu cầu.
  */
-async function piggybackNudge(ctx: Ctx, chat: Chat, group: GroupDoc, open: RequestDoc[] | null, replyToken: string, lead: string[] = []): Promise<boolean> {
+async function piggybackNudge(ctx: Ctx, chat: Chat, group: GroupDoc, open: RequestDoc[] | null, replyToken: string, lead: Lead[] = []): Promise<boolean> {
   const sendLead = async () => {
-    if (lead.length) await reply(ctx.token, replyToken, lead.map(lineText));
+    if (lead.length) await reply(ctx.token, replyToken, lead.map(toMsg));
     return false;
   };
   if (!featuresOf(group).nudge) return sendLead();
@@ -547,7 +584,7 @@ async function piggybackNudge(ctx: Ctx, chat: Chat, group: GroupDoc, open: Reque
     if (won) texts.push(t);
   }
   if (!texts.length) return sendLead();
-  await reply(ctx.token, replyToken, [...lead, ...texts].slice(0, 5).map(lineText));
+  await reply(ctx.token, replyToken, [...lead, ...texts].slice(0, 5).map(toMsg));
   return true;
 }
 
@@ -565,6 +602,7 @@ async function claim(ref: DocumentReference, field: string, now: number): Promis
 
 // ───────────────────────── Nút bấm ─────────────────────────
 async function handlePostback(ctx: Ctx, chat: Chat, group: GroupDoc | null, me: Sender, data: string, replyToken: string) {
+  if (await handlePmhPostback(ctx, chat, group, me, data, replyToken)) return;
   const p = parsePostback(data);
   if (!p) return;
   if (p.a === 'apr') {
@@ -708,8 +746,9 @@ async function approversOf(storeCode: string): Promise<{ uid: string; lineUserId
 
 async function createApproval(ctx: Ctx, chat: Chat, me: Sender, body: string, replyToken: string) {
   const approvers = await approversOf(ctx.storeCode);
-  if (!approvers.length) {
-    await reply(ctx.token, replyToken, [lineText('⚠️ Chưa có quản lý nào của kho liên kết LINE nên chưa ai duyệt được. Quản lý vào app: Hồ sơ › Liên kết LINE.')]);
+  const botAdmins = await fs().collection('lineBotAdmins').where('storeCode', '==', ctx.storeCode).where('active', '==', true).where('role', 'in', ['full', 'approve']).limit(1).get();
+  if (!approvers.length && botAdmins.empty) {
+    await reply(ctx.token, replyToken, [lineText('⚠️ Chưa có người duyệt: quản lý của kho chưa liên kết LINE và chưa khai báo Admin bot (vai trò Toàn quyền / Duyệt đơn). Quản lý vào app: Hồ sơ › Liên kết LINE, hoặc Bot LINE › Admin.')]);
     return;
   }
   const ref = fs().collection('lineApprovals').doc();
@@ -741,7 +780,9 @@ async function createApproval(ctx: Ctx, chat: Chat, me: Sender, body: string, re
 async function decideApproval(ctx: Ctx, me: Sender, id: string, d: 'ok' | 'no', replyToken: string) {
   const ref = fs().doc(`lineApprovals/${id}`);
   const user = await loadUser(me.member.uid);
-  const canDecide = isManagerUser(user, ctx.storeCode);
+  const role = await adminRoleOf(ctx.storeCode, me.key);
+  const canDecide = isManagerUser(user, ctx.storeCode) || role === 'full' || role === 'approve';
+  const deciderName = user?.fullName || me.name;
   const result = await fs().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) return { text: null as string | null };
@@ -750,16 +791,16 @@ async function decideApproval(ctx: Ctx, me: Sender, id: string, d: 'ok' | 'no', 
     const log = [...(a.log || []), { at: ctx.now, who: me.name, action: canDecide ? (d === 'ok' ? 'bấm Duyệt' : 'bấm Từ chối') : 'bấm nhưng không có quyền' }].slice(-50);
     if (!canDecide) {
       tx.update(ref, { log });
-      return { text: '⛔ Chỉ quản lý của kho (đã liên kết tài khoản app) mới duyệt được.' };
+      return { text: '⛔ Chỉ quản lý của kho (đã liên kết tài khoản app) hoặc Admin bot vai trò Toàn quyền / Duyệt đơn mới duyệt được.' };
     }
-    const r = decide(a, me.key, user!.uid, d);
+    const r = decide(a, me.key, user?.uid || null, d);
     if (!r.ok) {
       tx.update(ref, { log });
       return { text: r.reason === 'self' ? '⛔ Không tự duyệt yêu cầu của chính mình.' : `Yêu cầu ${a.code} đã được ${a.status === 'approved' ? 'duyệt' : 'từ chối'} bởi ${a.decidedByName}.` };
     }
-    tx.update(ref, { status: r.status, decidedByName: user!.fullName || me.name, decidedByUid: user!.uid, decidedAt: ctx.now, log });
+    tx.update(ref, { status: r.status, decidedByName: deciderName, decidedByUid: user?.uid || null, decidedAt: ctx.now, log });
     return {
-      text: `${r.status === 'approved' ? '✅' : '❌'} ${user!.fullName || me.name} đã ${r.status === 'approved' ? 'DUYỆT' : 'TỪ CHỐI'} yêu cầu của ${a.requesterName}:\n“${clip(a.body, 300)}”`,
+      text: `${r.status === 'approved' ? '✅' : '❌'} ${deciderName} đã ${r.status === 'approved' ? 'DUYỆT' : 'TỪ CHỐI'} yêu cầu của ${a.requesterName}:\n“${clip(a.body, 300)}”`,
       notify: a.requesterUid ? { uid: a.requesterUid, status: r.status, body: a.body } : null,
     };
   });

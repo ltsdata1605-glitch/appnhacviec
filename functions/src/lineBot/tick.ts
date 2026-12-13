@@ -3,12 +3,14 @@
  *  - Gần hạn: thông báo app (miễn phí) cho người nhận đã liên kết mà chưa phản hồi.
  *            Push LINE đặc biệt: CHỈ khi bot + nhóm + yêu cầu đều bật, ngoài giờ yên lặng, đủ hạn mức + dự trữ. Tối đa 1 lần.
  *  - Hết hạn: đóng yêu cầu, gửi tóm tắt cho người tạo qua app (miễn phí).
+ *  - Lịch gửi tin vào nhóm (push, mặc định không gửi: cần bật push đặc biệt cho bot và nhóm).
  *  - Dọn: bản nháp quá 24 giờ, mã liên kết hết hạn, dấu chống trùng cũ.
  */
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions/v2';
 import { clip, isQuiet, lineText, nameList, nudgeText, phaseOf, progressOf, pushDecision, remainText, statusOf, vnMinutesOf, type RequestDoc } from './core';
 import { getQuota, groupMemberCount, pushGuarded } from './line';
+import { runSchedules } from './extras';
 import { fs, loadBot, loadGroup, loadSecrets, loadStore, notifyApp } from './store';
 
 // 1000 kho: lấy hết yêu cầu đang mở (trước đây chỉ 500, phần còn lại không được nhắc / đóng), xử lý 20 yêu cầu cùng lúc
@@ -29,6 +31,7 @@ export const lineBotTick = onSchedule({ schedule: 'every 5 minutes', timeZone: '
     }
   };
   await Promise.all(Array.from({ length: Math.min(20, docs.length) }, worker));
+  await runSchedules(now).catch((e) => logger.warn('[lineBot] lịch gửi lỗi', { message: (e as Error).message }));
   await cleanup(now).catch((e) => logger.warn('[lineBot] dọn dẹp lỗi', { message: (e as Error).message }));
 });
 

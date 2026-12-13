@@ -28,8 +28,34 @@ export interface LineGroupFeatures {
   managersOnly: boolean;
   /** Khen ghi nhận khi có người báo kết quả bán hàng (chữ hoặc ảnh) + trả lời khi gọi "bot ơi …" */
   praise: boolean;
+  /** PMH / Coupon (chuyển từ Bot LINE PMH của Dashboard YCX) */
+  pmhStock: boolean;
+  pmhIssue: boolean;
+  pmhCancel: boolean;
+  pmhLookup: boolean;
+  pmhFilter: boolean;
+  /** Chat BOT: trả lời theo thư viện từ khoá */
+  keywords: boolean;
+  /** Nhóm vai trò: /nhom, @tên-nhóm */
+  tagGroups: boolean;
 }
-export const DEFAULT_FEATURES: LineGroupFeatures = { requests: true, ack: true, tasks: true, approvals: true, notes: true, nudge: true, managersOnly: false, praise: true };
+export const DEFAULT_FEATURES: LineGroupFeatures = {
+  requests: true,
+  ack: true,
+  tasks: true,
+  approvals: true,
+  notes: true,
+  nudge: true,
+  managersOnly: false,
+  praise: true,
+  pmhStock: true,
+  pmhIssue: true,
+  pmhCancel: true,
+  pmhLookup: true,
+  pmhFilter: true,
+  keywords: true,
+  tagGroups: true,
+};
 
 export interface LineGroup {
   id: string;

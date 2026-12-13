@@ -56,6 +56,7 @@ const check = (name, ok, extra = '') => {
 
 // ----- LINE giả lập -----
 const replies = [];
+const rawReplies = [];
 let contentCalls = 0;
 const NAMES = { Uhoa: 'Hoa Nguyễn', Ulan: 'Lan', Ux: 'Khách lạ' };
 const IMG = fsx.readFileSync(path.join(__dirname, 'fixtures/sales.png'));
@@ -70,6 +71,7 @@ global.fetch = async (url, init = {}) => {
     if (u.endsWith('/message/reply')) {
       const b = JSON.parse(init.body);
       replies.push(b.messages.map((m) => m.text || m.altText || '').join('\n---\n'));
+      rawReplies.push(b.messages);
       return json({ sentMessages: b.messages.map((_, i) => ({ id: `m${Date.now()}${i}` })) });
     }
     const m = /\/(?:profile|member)\/([^/?]+)$/.exec(u);
@@ -110,6 +112,10 @@ async function send(events) {
 }
 const dm = (userId, text) => send([{ type: 'message', source: { type: 'user', userId }, message: { type: 'text', id: String(++seq), text } }]);
 const gm = (userId, text, groupId = 'Cg1', extra = {}) => send([{ type: 'message', source: { type: 'group', groupId, userId }, message: { type: 'text', id: String(++seq), text, ...extra } }]);
+const pb = (userId, data, groupId = 'Cg1') => send([{ type: 'postback', source: { type: 'group', groupId, userId }, postback: { data } }]);
+const admin = (data, uid = 'u_mgr') => fns.linePmhAdmin.run({ data: { storeCode: STORE, ...data }, auth: { uid, token: {} }, rawRequest: { headers: {} } });
+/** Tìm mọi dữ liệu postback trong các tin trả lời gần nhất */
+const postbacks = (n = 1) => JSON.stringify(rawReplies.slice(-n)).match(/"data":"((?:[^"\\]|\\.)*)"/g)?.map((m) => JSON.parse(`{${m}}`).data) || [];
 const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { type: 'group', groupId, userId }, message: { type: 'image', id: String(100000 + ++seq), contentProvider: { type: 'line' } } }]);
 
 (async () => {
@@ -154,6 +160,8 @@ const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { typ
   await put(`shiftWeeks/${STORE}_${mon}`, { storeCode: STORE, weekStart: mon, status: 'published', plan: { u_hoa: { [day0]: 'S', [addDays(day0, 1)]: 'OFF' } } });
   r = await dm('Uhoa', 'ca của tôi tuần này');
   check('lịch ca tuần: hôm nay ca sáng', /👉 .*Ca sáng 07:30–15:00/.test(r), r.split('\n')[0]);
+  const mon2 = mondayOf(addDays(day0, 1));
+  if (mon2 !== mon) await put(`shiftWeeks/${STORE}_${mon2}`, { storeCode: STORE, weekStart: mon2, status: 'published', plan: { u_hoa: { [addDays(day0, 1)]: 'OFF' } } });
   r = await dm('Uhoa', 'mai em làm ca gì');
   check('mai: nghỉ', /Nghỉ/.test(r));
 
@@ -203,6 +211,90 @@ const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { typ
     }
     check('giới hạn số ảnh đọc mỗi người/ngày (8)', contentCalls - calls === 7, `tải thêm ${contentCalls - calls} ảnh`);
   }
+
+  // ───────── PMH / Coupon ─────────
+  console.log('PMH / Coupon');
+  await put(`lineGroups/${STORE}_Cg1`, { ...(await get(`lineGroups/${STORE}_Cg1`)), features: {} });
+  let denied = '';
+  await admin({ op: 'couponsImport', items: [{ code: 'X1' }] }, 'u_hoa').catch((e) => (denied = e.code || e.message));
+  check('nhân viên không nạp mã được', /permission/.test(denied), denied);
+  const exp = addDays(day0, 10);
+  const imp = await admin({ op: 'couponsImport', items: [
+    { code: 'EVA1B2C3D4', type: 'Event', productName: 'iPhone 16', expiryDate: exp },
+    { code: 'EVA1B2C3D5', type: 'Event', productName: 'iPhone 16', expiryDate: exp },
+    { code: 'GVZ9Y8X7W6', type: 'Giờ Vàng', productName: 'Tủ lạnh', expiryDate: exp },
+    { code: 'EVA1B2C3D4', type: 'Event', productName: 'iPhone 16', expiryDate: exp },
+  ] });
+  check('nạp mã: bỏ trùng', imp.added === 3 && imp.skipped === 1, JSON.stringify(imp));
+  r = await gm('Uhoa', 'tk');
+  const claims = postbacks().filter((d) => /"a":"pc"/.test(d));
+  check('tk → thẻ tồn kho có nút chạm cấp mã', claims.length >= 2 && /iPhone 16/.test(claims.join()), r.split('\n')[0]);
+  r = await pb('Uhoa', claims.find((d) => /iPhone/.test(d)));
+  const issued = (await query('lineCoupons', 'storeCode', STORE)).filter((c) => c.status === 'SENT');
+  check('chạm sản phẩm → cấp 1 mã đứng tên người chạm', issued.length === 1 && issued[0].recipientKey && /iPhone/.test(issued[0].productName) && /EVA1B2C3D/.test(JSON.stringify(rawReplies.at(-1))), JSON.stringify(issued.map((c) => [c.code, c.recipient])));
+  const usedBtn = postbacks().find((d) => /"a":"pu"/.test(d));
+  r = await pb('Ulan', usedBtn);
+  check('người khác không bấm "Đã dùng" thay được', (await get(`lineCoupons/${issued[0].id}`)).status === 'SENT');
+  r = await pb('Uhoa', usedBtn);
+  check('người nhận bấm "Đã dùng" → USED', (await get(`lineCoupons/${issued[0].id}`)).status === 'USED');
+  r = await gm('Uhoa', `huy ${issued[0].code}`);
+  check('mã đã dùng không trả về kho được', /SỬ DỤNG/.test(r));
+  r = await dm('Uhoa', issued[0].code);
+  check('dán mã khi chat riêng → tra trạng thái', /sử dụng/i.test(r), r.split('\n')[0]);
+  r = await gm('Ulan', 'Form mẫu lấy PMH\nKho: 910\nMĐH: 88776655\nSản phẩm: iPhone 16');
+  const byOrder = (await query('lineCoupons', 'orderId', '88776655'));
+  check('form xin mã → cấp mã kèm MĐH', byOrder.length === 1 && byOrder[0].status === 'SENT', r.split('\n')[0]);
+  r = await gm('Ulan', 'Form mẫu lấy PMH\nKho: 910\nMĐH: 88776655\nSản phẩm: iPhone 16');
+  check('trùng MĐH → cảnh báo, không cấp thêm', /TRÙNG MÃ ĐƠN/.test(r));
+  r = await gm('Ulan', 'huy 88776655');
+  check('huỷ theo MĐH → mã về kho', /Đã trả mã/.test(r) && (await get(`lineCoupons/${byOrder[0].id}`)).status === 'UNUSED');
+  r = await gm('Uhoa', 'trời đẹp ghê');
+  check('chat thường trong nhóm không bị PMH bắt', !/PMH|mã/.test(r));
+  r = await gm('Uhoa', 'duyệt nhé');
+  check('chữ "duyệt" thường không có yêu cầu chờ → im lặng', r === '' || !/duyệt cấp mã|chờ duyệt/i.test(r));
+
+  // Tắt tự duyệt → yêu cầu chờ, quản lý gõ DUYỆT
+  await admin({ op: 'configSave', config: { autoApprove: false } });
+  r = await gm('Ulan', 'Form mẫu lấy PMH\nKho: 910\nMĐH: 99887766\nSản phẩm: Tủ lạnh');
+  const reqs = await query('lineCouponReqs', 'storeCode', STORE);
+  check('tắt tự duyệt → ghi yêu cầu chờ duyệt', reqs.length === 1 && reqs[0].status === 'pending', r.split('\n')[0]);
+  r = await gm('Ulan', 'DUYỆT');
+  check('nhân viên gõ DUYỆT → từ chối', /Chỉ người duyệt/.test(r));
+  await put(`lineMembers/${STORE}_Umgr`, { storeCode: STORE, lineUserId: 'Umgr', lineName: 'QL', uid: 'u_mgr', appName: 'Quản Lý', lastSeen: Date.now(), groups: [] });
+  r = await gm('Umgr', 'DUYỆT');
+  check('quản lý gõ DUYỆT → cấp mã cho người xin', /Đã duyệt 1/.test(r) && (await query('lineCoupons', 'orderId', '99887766'))[0]?.status === 'SENT');
+  await admin({ op: 'configSave', config: { autoApprove: true } });
+
+  // Lọc tin chuyển tiếp (chat riêng)
+  await put(`lineMembers/${STORE}_Ulan`, { ...(await get(`lineMembers/${STORE}_Ulan`)), pmhNames: ['Str_Tuấn_22094-TC'] });
+  const FWD = 'TC_1331_Trân_168500\n➜ PMH ICT200 : WQE5TPWMD0\n__________\nTC_910_TUẤN_22094\n➜ PMH ICT50 : AKY950Q6DX\n__________\nTC_910_TUẤN_22094\n➜ PMH ICT200 : ALDHBTRU5B';
+  r = await dm('Ulan', FWD);
+  const filtered = await query('lineFiltered', 'storeCode', STORE);
+  check('lọc tin chuyển tiếp → chỉ mã đứng tên mình', filtered.length === 2 && filtered.every((x) => /AKY950Q6DX|ALDHBTRU5B/.test(x.code)), JSON.stringify(filtered.map((x) => x.code)));
+  r = await gm('Ulan', FWD);
+  check('trong nhóm không tự lọc (phải gõ "lọc")', !/AKY950Q6DX/.test(JSON.stringify(rawReplies.at(-1) || '')) || r === '');
+
+  // Chat BOT từ khoá
+  console.log('Chat BOT & nhóm vai trò');
+  await admin({ op: 'keywordSave', keyword: 'giờ mở cửa', replyText: 'Kho mở 8h–22h' });
+  await new Promise((ok) => setTimeout(ok, 31000)); // bot nhớ danh sách từ khoá 30 giây
+  r = await gm('Uhoa', 'giờ mở cửa');
+  check('từ khoá đúng → trả lời', /8h–22h/.test(r));
+  r = await gm('Uhoa', 'giờ mở cửa hôm nay sao');
+  check('khớp chính xác: câu dài hơn không trả lời', !/8h–22h/.test(r));
+  // Nhóm vai trò
+  r = await gm('Uhoa', '/nhom vao thu ngan');
+  r = await gm('Ulan', '/nhom vao thu ngan');
+  const tg = await get(`lineTagGroups/${STORE}_thu-ngan`);
+  check('/nhom vao → thêm thành viên', tg && Object.keys(tg.members || {}).length === 2, JSON.stringify(tg?.members));
+  r = await gm('Umgr', '@thu-ngan ra quầy nhé');
+  const tagMsg = JSON.stringify(rawReplies.at(-1));
+  check('@nhóm → tag đủ thành viên', /textV2/.test(tagMsg) && /Uhoa/.test(tagMsg) && /Ulan/.test(tagMsg));
+  await put(`lineGroups/${STORE}_Cg3`, { storeCode: STORE, groupId: 'Cg3', chatType: 'group', name: 'Nhóm tắt PMH', active: true, features: { pmhStock: false, keywords: false, tagGroups: false } });
+  r = await gm('Uhoa', 'tk', 'Cg3');
+  check('nhóm tắt tồn kho: tk im lặng', !/"a":"pc"/.test(JSON.stringify(rawReplies.at(-1))) || r === '');
+  r = await gm('Uhoa', 'giờ mở cửa', 'Cg3');
+  check('nhóm tắt Chat BOT: không trả lời từ khoá', !/8h–22h/.test(r));
 
   const ok = results.filter(Boolean).length;
   console.log(`\n${ok}/${results.length} đạt`);

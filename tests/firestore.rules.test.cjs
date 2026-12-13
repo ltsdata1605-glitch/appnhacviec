@@ -459,6 +459,29 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
     await t('Máy chủ: nhật ký khen Bot LINE không ai đọc được từ app', assertFails(getDoc(doc(mgr, `linePraise/1234_${today}`))));
   }
 
+  console.log('Bot LINE: PMH / Coupon, Chat BOT, Admin, lịch, nhóm vai trò (app chỉ đọc, ghi qua máy chủ)');
+  {
+    const COLS = ['lineCoupons', 'lineCouponReqs', 'lineFiltered', 'lineKeywords', 'lineBotAdmins', 'lineSchedules', 'lineTagGroups'];
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      for (const c of COLS) {
+        await setDoc(doc(ctx.firestore(), `${c}/1234_a`), { storeCode: '1234', code: 'A' });
+        await setDoc(doc(ctx.firestore(), `${c}/9999_a`), { storeCode: '9999', code: 'A' });
+      }
+      await setDoc(doc(ctx.firestore(), 'lineBotConfig/1234'), { storeCode: '1234', autoApprove: true });
+      await setDoc(doc(ctx.firestore(), 'lineBotCounters/1234_EVENT_2026-12'), { n: 3 });
+    });
+    for (const c of COLS) {
+      await t(`QL đọc ${c} của kho mình`, assertSucceeds(getDocs(query(collection(mgr, c), where('storeCode', '==', '1234')))));
+      await t(`QL không đọc ${c} kho khác`, assertFails(getDoc(doc(mgr, `${c}/9999_a`))));
+      await t(`NV không đọc ${c}`, assertFails(getDoc(doc(kho, `${c}/1234_a`))));
+      await t(`QL không ghi trực tiếp ${c}`, assertFails(setDoc(doc(mgr, `${c}/1234_b`), { storeCode: '1234', code: 'B' })));
+    }
+    await t('QL đọc cấu hình PMH kho mình', assertSucceeds(getDoc(doc(mgr, 'lineBotConfig/1234'))));
+    await t('NV không đọc cấu hình PMH', assertFails(getDoc(doc(kho, 'lineBotConfig/1234'))));
+    await t('QL không sửa cấu hình PMH trực tiếp', assertFails(setDoc(doc(mgr, 'lineBotConfig/1234'), { autoApprove: false })));
+    await t('Bộ đếm số thẻ PMH: không ai đọc từ app', assertFails(getDoc(doc(mgr, 'lineBotCounters/1234_EVENT_2026-12'))));
+  }
+
   console.log(`\n${pass} đạt, ${fail} lỗi`);
   await env.cleanup();
   process.exit(fail ? 1 : 0);

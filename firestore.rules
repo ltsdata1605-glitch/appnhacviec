@@ -629,6 +629,42 @@ service cloud.firestore {
     match /lineEvents/{id} {
       allow read, write: if false;
     }
+    // PMH / Coupon, Chat BOT từ khoá, Admin bot, lịch gửi, nhóm vai trò: quản lý của kho xem; ghi qua linePmhAdmin / webhook
+    match /lineCoupons/{id} {
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+    match /lineCouponReqs/{id} {
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+    match /lineFiltered/{id} {
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+    match /lineKeywords/{id} {
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+    match /lineBotAdmins/{id} {
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+    match /lineSchedules/{id} {
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+    match /lineTagGroups/{id} {
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+    match /lineBotConfig/{code} {
+      allow get: if isManagerOf(code);
+      allow list, write: if false;
+    }
+    match /lineBotCounters/{id} {
+      allow read, write: if false;
+    }
 
     // ---------- Quét & tạo mã (danh sách riêng của từng tài khoản) ----------
     // Chỉ chủ tài khoản (trường uid) đọc / ghi được; không chia sẻ cho người khác trong kho.
