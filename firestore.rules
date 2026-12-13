@@ -608,6 +608,17 @@ service cloud.firestore {
       allow read: if isManagerOf(resource.data.storeCode);
       allow write: if false;
     }
+    // Hộp triển khai: nháp do AI tạo từ tin chuyển tiếp / nhóm Tự thu. Quản lý đọc; ghi qua hàm máy chủ.
+    match /lineDrafts/{id} {
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+    match /lineInbox/{id} {
+      allow read, write: if false;
+    }
+    match /lineInboxChats/{id} {
+      allow read, write: if false;
+    }
     match /lineLinks/{uid} {
       allow get: if signedIn() && (request.auth.uid == uid || isManagerOf(resource.data.storeCode));
       allow list: if isManagerOf(resource.data.storeCode);

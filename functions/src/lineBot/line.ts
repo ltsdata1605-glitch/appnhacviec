@@ -135,3 +135,25 @@ export async function testWebhook(token: string): Promise<{ success: boolean; de
     return { success: false, detail: (e as Error).message };
   }
 }
+
+/** Tải nội dung ảnh / tệp người dùng gửi (miễn phí). LINE chỉ giữ nội dung một thời gian nên phải tải ngay khi nhận. */
+export async function messageContent(token: string, messageId: string, maxBytes = 20 * 1024 * 1024): Promise<{ data: Buffer; mime: string } | null> {
+  try {
+    const res = await fetch(`https://api-data.line.me/v2/bot/message/${encodeURIComponent(messageId)}/content`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) {
+      logger.warn('[lineBot] không tải được nội dung tin', { status: res.status });
+      return null;
+    }
+    const len = Number(res.headers.get('content-length') || 0);
+    if (len > maxBytes) return null;
+    const data = Buffer.from(await res.arrayBuffer());
+    if (data.length > maxBytes) return null;
+    return { data, mime: (res.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim() };
+  } catch (e) {
+    logger.warn('[lineBot] tải nội dung tin lỗi', { message: (e as Error).message });
+    return null;
+  }
+}

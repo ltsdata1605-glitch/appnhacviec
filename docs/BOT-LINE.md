@@ -13,6 +13,7 @@ Deploy functions, rules và indexes (đã làm cho `nhac-viec-90eb7`, chỉ cầ
 
 ```bash
 firebase deploy --only functions,firestore
+npm run build && firebase deploy --only hosting
 ```
 
 ## Tạo kênh LINE Messaging API (từng bước)
@@ -99,6 +100,38 @@ Trả lời: nhắn bất kỳ tin nào (hoặc trả lời trích dẫn thẻ) 
 
 **Nhắc ghép (miễn phí)**: khi gần hạn hoặc quá hạn, lần tiếp theo có người nhắn trong nhóm thì bot trả lời kèm câu nhắc liệt kê tên người chưa phản hồi (mỗi giai đoạn 1 lần).
 
+## Hộp triển khai (AI tóm tắt tin triển khai)
+Gom tin triển khai từ LINE thành nháp **Thông báo** hoặc **Việc** để quản lý duyệt nhanh.
+
+**Cài một lần**
+1. Lấy khoá Claude: vào console.anthropic.com, chọn Settings › API Keys › Create Key, rồi nạp ít tiền vào mục Billing (khoảng 5 USD dùng được rất lâu).
+2. Trong app, vào Bot LINE › **Cài đặt AI**, dán khoá (`sk-ant-…`) rồi bấm Lưu. App thử khoá trước khi lưu. Khoá chỉ lưu trên máy chủ, không ai đọc lại được.
+3. Quản lý phải **liên kết tài khoản LINE** (`/lienket 123456`) thì bot mới nhận tin chuyển tiếp của bạn.
+
+**Cách 1: chuyển tiếp 1-1 (nhanh nhất)**
+- Trong nhóm, nhấn giữ tin › Chuyển tiếp, chọn nhiều tin (chữ, ảnh, PDF) rồi gửi cho bot trong chat riêng.
+- Bot trả lời "📥 Đã nhận" một lần cho mỗi lượt. AI đọc sau **2 phút không có tin mới** (tối đa 10 phút), hoặc ngay khi bạn gõ `/xong`.
+- App báo "Có nháp mới". Mở nháp ra, sửa nếu cần, rồi chọn **Duyệt thành Thông báo** (Thư viện, có xác nhận đã đọc) hoặc **Duyệt thành Việc** (khi có hạn chót).
+
+**Cách 2: Tự thu trong nhóm**
+- Bot LINE › chọn nhóm › bật **Tự thu triển khai (AI)**. Bot lặng lẽ lưu mọi tin trong nhóm đó (không trả lời, không tốn hạn mức). AI lọc ra các tin là triển khai, bỏ tin chào hỏi hay "ok", và gộp các tin trùng.
+- Nháp mới gửi đến mọi quản lý của kho. Thẻ thống kê ở đầu Hộp triển khai cho biết hôm nay có bao nhiêu triển khai, bao nhiêu đang chờ duyệt và bao nhiêu đã duyệt.
+
+**Độ chính xác**
+- AI chỉ được viết lại nội dung có trong tin gốc. Mọi con số, ngày, %, mã mà AI viết ra đều được máy đối chiếu với tin gốc:
+  - số tô **cam** là số không có trong tin gốc;
+  - số tô **vàng** là số chỉ đọc được từ ảnh.
+- Gặp các số này, app bắt bạn xác nhận trước khi duyệt.
+- Nút **Đọc kỹ lại** cho model mạnh hơn đọc lại từng ảnh, từng con số. Mất khoảng 20–60 giây và tốn chi phí cao hơn khoảng 20 lần.
+- Chi phí mỗi tháng (VNĐ ước tính) hiển thị ở Cài đặt AI.
+
+**Gửi vào nhiều nhóm (miễn phí)**
+- Sau khi duyệt, app tạo mã thẻ. Trong **mỗi nhóm** cần gửi, gõ `/gui MÃ` (app mở LINE với tin soạn sẵn).
+- Mỗi nhóm nhận một thẻ riêng, có danh sách người chưa xác nhận riêng. Gõ lại trong cùng nhóm sẽ không tạo thẻ trùng.
+
+Không cài khoá AI thì bot vẫn gom tin thành nháp thô (nguyên văn) để bạn tự soạn.
+
 ## Giới hạn đã biết
 - Gói miễn phí không lấy được danh sách thành viên nhóm. Danh sách lấy từ người được tag, người từng nhắn và người gõ `/thamgia`.
+- Tin chuyển tiếp: tối đa 20 ảnh (≤5 MB) và 3 PDF (≤15 MB) mỗi lượt AI đọc. Tệp Word/Excel chỉ được lưu đính kèm, AI không đọc.
 - Thẻ soạn trong app phải gửi bằng `/gui MÃ` (app mở LINE với tin soạn sẵn). Nếu không, phải bật push đặc biệt.

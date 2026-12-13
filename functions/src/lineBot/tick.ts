@@ -95,7 +95,7 @@ async function cleanup(now: number) {
   const codes = await fs().collection('lineLinkCodes').where('expiresAt', '<', now).limit(200).get();
   const events = await fs().collection('lineEvents').where('at', '<', now - 3 * 86400000).limit(400).get();
   const batch = fs().batch();
-  drafts.docs.forEach((d) => batch.update(d.ref, { status: 'cancelled', closedAt: now, closedByName: 'Bản nháp quá 24 giờ' }));
+  drafts.docs.filter((d) => !(d.get('multi') && Number(d.get('deadline')) > now)).forEach((d) => batch.update(d.ref, { status: 'cancelled', closedAt: now, closedByName: 'Bản nháp quá 24 giờ' }));
   codes.docs.forEach((d) => batch.delete(d.ref));
   events.docs.forEach((d) => batch.delete(d.ref));
   if (drafts.size + codes.size + events.size) await batch.commit();

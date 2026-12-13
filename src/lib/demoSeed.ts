@@ -582,6 +582,41 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
     review: null,
   } as unknown as Doc);
 
+  // ───── Bot LINE + Hộp triển khai (xem thử giao diện) ─────
+  put('lineBots', { id: STORE, storeCode: STORE, connected: true, botName: 'Bot Kho 1234', basicId: '@123abcd', webhookOk: true, pushEnabled: false, quota: { limit: 200, used: 0, at: t }, ai: { enabled: true, keyHint: '…x7Qa', updatedByName: 'Trần Minh Quân' }, aiUsage: { month: today.slice(0, 7), vnd: 1240, runs: 46 } });
+  put('lineGroups', { id: `${STORE}_Cvung`, storeCode: STORE, groupId: 'Cvung', chatType: 'group', name: 'Triển khai Vùng 7', active: true, features: { capture: true }, memberCount: 38, lastEventAt: t - 20 * 60000 });
+  const slide = (title: string, line: string) =>
+    `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect width="600" height="600" fill="#fff3cd"/><text x="40" y="120" font-size="48" font-family="sans-serif" font-weight="700" fill="#b45309">${title}</text><text x="40" y="220" font-size="34" font-family="sans-serif" fill="#1f2937">${line}</text></svg>`)}`;
+  const src = (n: number, kind: 'text' | 'image', text: string, at: number, byName = 'Trần Minh Quân', chatName = 'Chuyển tiếp · Trần Minh Quân') =>
+    kind === 'text' ? { n, kind, text, byName, chatName, at } : { n, kind, url: text, mime: 'image/svg+xml', byName, chatName, at };
+  put('lineDrafts', {
+    id: 'ld1', storeCode: STORE, day: today, status: 'draft', kind: 'post', category: 'campaign',
+    title: 'CTKM Tết: Tivi Samsung giảm đến 25%, tặng loa thanh',
+    summary: 'Từ 15/12 đến 31/12/2026, tivi Samsung 55 inch trở lên giảm đến 20%, tặng kèm loa thanh HW-B450. Áp dụng mã CTKM2512 khi lên đơn. Không áp dụng đồng thời với trả góp 0%.',
+    actions: ['Thay bảng giá khu tivi trước 9h ngày 15/12', 'Nhắc khách nhập mã CTKM2512 khi lên đơn'],
+    dueAt: null, audience: 'all', brand: null, imageText: 'TẾT SALE · TIVI SAMSUNG GIẢM ĐẾN 20% · TẶNG LOA THANH HW-B450 · 15/12 – 31/12',
+    sources: [src(1, 'text', 'Triển khai CTKM Tết Samsung: tivi 55" trở lên giảm đến 20% + tặng loa thanh HW-B450, từ 15/12 đến 31/12/2026. Mã CTKM2512. Không áp dụng cùng trả góp 0%. ST thay bảng giá trước 9h 15/12.', t - 25 * 60000), src(2, 'image', slide('TẾT SALE', 'Tivi Samsung giảm đến 20%'), t - 25 * 60000)],
+    flags: [{ value: '25', level: 'missing' }], duplicateOf: null, model: 'claude-haiku-5-5', chatName: 'Chuyển tiếp · Trần Minh Quân', src: 'dm', createdAt: t - 23 * 60000, updatedAt: t - 23 * 60000,
+  });
+  put('lineDrafts', {
+    id: 'ld2', storeCode: STORE, day: today, status: 'draft', kind: 'task', category: 'process',
+    title: 'Báo cáo tồn kho máy lạnh trước 16h hôm nay',
+    summary: 'Vùng yêu cầu các siêu thị đếm tồn thực tế máy lạnh Daikin và Panasonic, chụp ảnh kệ và báo cáo trước 16:00 hôm nay.',
+    actions: ['Đếm tồn thực tế máy lạnh Daikin, Panasonic', 'Chụp ảnh kệ trưng bày', 'Gửi báo cáo trước 16:00'],
+    dueAt: t + 3 * 3600000, audience: 'staff', brand: null, imageText: '',
+    sources: [src(1, 'text', '@All Các ST đếm tồn thực tế máy lạnh Daikin + Panasonic, chụp kệ, báo cáo trước 16h hôm nay nhé.', t - 50 * 60000, 'Anh Tuấn QLV', 'Triển khai Vùng 7')],
+    flags: [], duplicateOf: null, model: 'claude-haiku-5-5', chatName: 'Triển khai Vùng 7', src: 'group', createdAt: t - 48 * 60000, updatedAt: t - 48 * 60000,
+  });
+  put('lineDrafts', {
+    id: 'ld3', storeCode: STORE, day: today, status: 'approved', kind: 'post', category: 'policy',
+    title: 'Chính sách đổi trả mới cho phụ kiện',
+    summary: 'Phụ kiện dưới 1.000.000đ được đổi mới trong 30 ngày nếu lỗi nhà sản xuất.',
+    actions: [], dueAt: null, audience: 'all', brand: null, imageText: '',
+    sources: [src(1, 'text', 'Áp dụng từ hôm nay: phụ kiện dưới 1.000.000đ lỗi NSX đổi mới trong 30 ngày.', t - 4 * 3600000)],
+    flags: [], duplicateOf: null, model: 'claude-haiku-5-5', chatName: 'Chuyển tiếp · Trần Minh Quân', src: 'dm', createdAt: t - 4 * 3600000, updatedAt: t - 3 * 3600000,
+    approved: { type: 'post', id: 'p1', byName: 'Trần Minh Quân', at: t - 3 * 3600000 }, shareCode: 'K7Q2',
+  });
+
   void vnAt;
   return db;
 }

@@ -62,9 +62,11 @@ interface Props {
   forceRepeat?: boolean;
   presetAssignee?: string;
   preset?: EditorPreset;
+  /** Gọi sau khi giao việc mới thành công (mã các việc đã tạo) */
+  onSaved?: (ids: string[]) => void;
 }
 
-export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceRepeat, presetAssignee, preset }: Props) {
+export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceRepeat, presetAssignee, preset, onSaved }: Props) {
   const s = useSession();
   const d = useStoreData();
   const ui = useUI();
@@ -235,6 +237,7 @@ export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceR
 
   const save = async () => {
     setBusy(true);
+    let savedIds: string[] = [];
     try {
       const dueAt = hasDue || repeat !== 'none' ? fromInputs(repeat !== 'none' ? vnDate() : dueDate, dueTime) : null;
       if (editing && task) {
@@ -311,8 +314,10 @@ export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceR
         if (used) markPresetUsed(used);
         const sched = showAtEff;
         ui.toast({ text: sched ? `Đã hẹn gửi lúc ${sendAtText(sched)}` : ids.length > 1 ? `Đã giao ${ids.length} việc` : 'Đã giao việc', icon: sched ? 'send' : 'check', color: 'green' });
+        savedIds = ids;
       }
       close();
+      if (savedIds.length) onSaved?.(savedIds);
     } catch (e) {
       console.error(e);
       ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });

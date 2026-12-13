@@ -183,6 +183,7 @@ export type Command =
   | { kind: 'noteList' }
   | { kind: 'link'; code: string }
   | { kind: 'join' }
+  | { kind: 'flush' }
   | { kind: 'id' }
   | { kind: 'help' };
 
@@ -273,6 +274,9 @@ export function parseCommand(text: string, now: number): Command | null {
     }
     case 'thamgia':
       return { kind: 'join' };
+    case 'xong':
+    case 'doc':
+      return { kind: 'flush' };
     case 'id':
     case 'groupid':
     case 'lineid':
@@ -547,8 +551,9 @@ export interface GroupFeatures {
   notes: boolean; // /ghi
   nudge: boolean; // nhắc ghép khi có người nhắn gần/quá hạn
   managersOnly: boolean; // chỉ quản lý (đã liên kết) được tạo yêu cầu
+  capture: boolean; // Tự thu: bot lưu tin của nhóm để AI lọc thành nháp triển khai (mặc định tắt)
 }
-export const DEFAULT_FEATURES: GroupFeatures = { requests: true, ack: true, tasks: true, approvals: true, notes: true, nudge: true, managersOnly: false };
+export const DEFAULT_FEATURES: GroupFeatures = { requests: true, ack: true, tasks: true, approvals: true, notes: true, nudge: true, managersOnly: false, capture: false };
 export const withDefaults = (f?: Partial<GroupFeatures> | null): GroupFeatures => ({ ...DEFAULT_FEATURES, ...(f || {}) });
 export function featureOf(cmd: Command): keyof GroupFeatures | null {
   switch (cmd.kind) {
@@ -741,6 +746,10 @@ export const HELP_TEXT = [
   '/viec <việc> [hạn] [@một người] — tạo việc trong app Nhắc việc',
   '/xinphep <nội dung> — xin quản lý duyệt',
   '/ghi <nội dung> · /ghi ds — ghi nhanh',
+  '',
+  '📥 Triển khai (quản lý)',
+  'Chuyển tiếp tin triển khai (chữ, ảnh, PDF) cho bot trong chat riêng.',
+  '/xong — đọc ngay, không chờ 2 phút. Nháp hiện trong app: Bot LINE › Hộp triển khai',
   '',
   '🔗 Khác',
   '/lienket <mã 6 số> — liên kết tài khoản app (mã lấy trong app: Hồ sơ › Liên kết LINE)',

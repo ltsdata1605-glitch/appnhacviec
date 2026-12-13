@@ -36,6 +36,13 @@ Kiểm tra cú pháp lệnh, hạn chót, nhận diện trả lời, câu nhắc
 node tests/linebot.unit.cjs
 ```
 
+Hộp triển khai chạy trọn luồng thật trên emulator: webhook có chữ ký, lưu ảnh vào Storage, gom lượt, gọi AI (giả lập), đối chiếu số, đọc kỹ lại, duyệt và `/gui` nhiều nhóm:
+
+```bash
+npm --prefix functions run build
+npx firebase emulators:exec --only firestore,storage --project demo-nhacviec "node tests/linebot.inbox.emu.cjs"
+```
+
 ## Kiểm hàng (phần lõi, chạy bằng bộ kiểm thử của app Tools)
 
 ```bash

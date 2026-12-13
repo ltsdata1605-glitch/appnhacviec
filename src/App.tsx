@@ -38,6 +38,7 @@ import { isPending } from './lib/schedule';
 import { CelebrationLayer } from './ui/Celebration';
 import { ProfileNudge } from './screens/profile/ProfileNudge';
 import { LineBotScreen, LineRequestScreen } from './screens/linebot/LineBot';
+import { DraftScreen, InboxScreen } from './screens/linebot/Inbox';
 
 type TabKey = 'home' | 'tasks' | 'sales' | 'library' | 'people';
 
@@ -214,6 +215,8 @@ function Main() {
       else if (kind === 'quizzes') go('home', <QuizHomeScreen />);
       else if (kind === 'linereq' && id) go('tasks', <LineRequestScreen id={id} />);
       else if (kind === 'linebot' && manager) go('tasks', <LineBotScreen />);
+      else if (kind === 'lineinbox' && manager) go('tasks', <InboxScreen />);
+      else if (kind === 'linedraft' && id && manager) go('tasks', <DraftScreen id={id} />);
       else go('home');
     },
     [manager, tabKeys],

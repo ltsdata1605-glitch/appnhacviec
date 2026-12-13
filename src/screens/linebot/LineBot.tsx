@@ -35,6 +35,7 @@ import {
   updateLineGroup,
   type LineApproval,
   type LineBotDoc,
+  type LineDraft,
   type LineGroup,
   type LineGroupFeatures,
   type LineLink,
@@ -43,6 +44,7 @@ import {
   type LineRequest,
   type ReplyStatus,
 } from '../../lib/lineBot';
+import { AiSheet, InboxScreen } from './Inbox';
 
 const MIN = 60000;
 
@@ -102,11 +104,13 @@ export function LineBotScreen() {
   const requests = useWatch<LineRequest>('lineRequests', code ? [['storeCode', '==', code], ['createdAt', '>=', since]] : null);
   const approvals = useWatch<LineApproval>('lineApprovals', code ? [['storeCode', '==', code], ['status', '==', 'pending']] : null);
   const members = useWatch<LineMember>('lineMembers', code ? [['storeCode', '==', code]] : null);
+  const drafts = useWatch<LineDraft>('lineDrafts', code ? [['storeCode', '==', code], ['createdAt', '>=', since]] : null);
   const [refreshing, setRefreshing] = useState(false);
 
   const b = bot.data;
   const activeGroups = useMemo(() => groups.data.filter((g) => g.active).sort((a, c) => (c.lastEventAt || 0) - (a.lastEventAt || 0)), [groups.data]);
-  const open = useMemo(() => requests.data.filter((r) => r.status === 'open' || r.status === 'draft').sort((a, c) => a.deadline - c.deadline), [requests.data]);
+  // Mẫu thẻ gửi nhiều nhóm (từ Hộp triển khai) không hiện ở đây: mỗi nhóm nhận có yêu cầu riêng
+  const open = useMemo(() => requests.data.filter((r) => (r.status === 'open' || r.status === 'draft') && !r.multi).sort((a, c) => a.deadline - c.deadline), [requests.data]);
   const recent = useMemo(
     () => requests.data.filter((r) => r.status === 'closed').sort((a, c) => (c.closedAt || 0) - (a.closedAt || 0)).slice(0, 10),
     [requests.data],
@@ -179,6 +183,8 @@ export function LineBotScreen() {
   }
 
   const left = quotaLeft(b);
+  const waitingDrafts = drafts.data.filter((d) => d.status === 'draft').length;
+  const todayDrafts = drafts.data.filter((d) => d.day === vnDate(now) && d.status !== 'discarded').length;
   const limit = b.quota?.limit ?? null;
   const used = b.quota?.used ?? null;
 
@@ -210,6 +216,20 @@ export function LineBotScreen() {
             </Ring>
           </button>
         </div>
+      </Section>
+
+      <Section title="Hộp triển khai" footer="Chuyển tiếp tin triển khai cho bot trong chat riêng (chọn nhiều tin một lần). AI tóm tắt thành nháp; duyệt để thành Thông báo hoặc Việc.">
+        <Group cards>
+          <Cell
+            icon="sparkles"
+            iconColor="purple"
+            title={waitingDrafts ? `${waitingDrafts} nháp chờ duyệt` : 'Không có nháp chờ duyệt'}
+            sub={[`Hôm nay ${todayDrafts} triển khai`, b.ai?.keyHint ? (b.ai.enabled === false ? 'AI đang tắt' : 'AI: Claude Haiku 5.5') : 'Chưa cài khoá AI'].join(' · ')}
+            trailing={waitingDrafts ? <Pill sm color="orange">{waitingDrafts}</Pill> : undefined}
+            chevron
+            onClick={() => nav.push(<InboxScreen />)}
+          />
+        </Group>
       </Section>
 
       <Section title="Yêu cầu đang mở" action={open.length ? undefined : 'Tạo'} onAction={compose}>
@@ -292,6 +312,7 @@ export function LineBotScreen() {
           <Cell icon="compose" iconColor="orange" title="Ghi nhanh" sub="Các ghi chú gõ bằng /ghi" chevron onClick={() => nav.push(<NotesScreen />)} />
           <Cell icon="list" iconColor="indigo" title="Lệnh của bot" sub="Gõ trong nhóm: /yeucau, /nhac, /viec…" chevron onClick={() => ui.sheet((close) => <CommandsSheet close={close} />)} />
           <Cell icon="link" iconColor="green" title="Liên kết LINE của tôi" chevron onClick={() => ui.sheet((close) => <LineLinkSheet close={close} />)} />
+          <Cell icon="sparkles" iconColor="purple" title="Cài đặt AI" sub={b.ai?.keyHint ? `Khoá ${b.ai.keyHint}${b.ai.enabled === false ? ' · đang tắt' : ''}` : 'Chưa cài khoá Claude'} chevron onClick={() => ui.sheet((close) => <AiSheet close={close} bot={b} />)} />
           <Cell icon="sliders" iconColor="gray" title="Cài đặt bot" sub="Webhook, push đặc biệt, hạn mức" chevron onClick={() => ui.sheet((close) => <SettingsSheet close={close} bot={b} />)} />
         </Group>
       </Section>
@@ -710,6 +731,7 @@ const FEATURE_ROWS: { key: keyof LineGroupFeatures; title: string; sub: string }
   { key: 'approvals', title: 'Xin duyệt', sub: '/xinphep' },
   { key: 'notes', title: 'Ghi nhanh', sub: '/ghi' },
   { key: 'managersOnly', title: 'Chỉ quản lý được tạo yêu cầu', sub: 'Quản lý phải liên kết LINE với app' },
+  { key: 'capture', title: 'Tự thu triển khai (AI)', sub: 'Bot lưu im lặng mọi tin chữ, ảnh, tệp của nhóm; AI lọc thành nháp trong Hộp triển khai. Bật cho nhóm cấp trên gửi triển khai.' },
 ];
 
 function GroupSheet({ close, group, bot }: { close: () => void; group: LineGroup; bot: LineBotDoc }) {

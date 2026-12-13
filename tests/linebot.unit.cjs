@@ -6,6 +6,11 @@ const out = buildSync({ entryPoints: [path.join(__dirname, '../functions/src/lin
 const m = { exports: {} };
 new Function('module', 'exports', 'require', out.outputFiles[0].text)(m, m.exports, require);
 const L = m.exports;
+// Hộp triển khai (digest.ts dùng zod của functions)
+const outD = buildSync({ entryPoints: [path.join(__dirname, '../functions/src/lineBot/digest.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent', nodePaths: [path.join(__dirname, '../functions/node_modules')] });
+const md = { exports: {} };
+new Function('module', 'exports', 'require', outD.outputFiles[0].text)(md, md.exports, require);
+const D = md.exports;
 
 let pass = 0, fail = 0;
 const t = (name, fn) => {
@@ -231,6 +236,38 @@ t('mã ngắn không có ký tự dễ nhầm (I, O, 0, 1); mã liên kết 6 s�
   const codes = Array.from({ length: 200 }, () => L.newCode(4));
   return codes.every((c) => L.CODE_RE.test(c) && !/[IO01]/.test(c)) && /^\d{6}$/.test(L.newLinkCode());
 });
+
+console.log('Hộp triển khai');
+t('/xong là lệnh đọc ngay; "Tự thu" mặc định tắt', () => eq([L.parseCommand('/xong', NOW)?.kind, L.parseCommand('.Xong', NOW)?.kind, L.withDefaults({}).capture], ['flush', 'flush', false]));
+t('số giữ đúng như tin gốc thì không gắn cờ (1.500.000 ↔ 1500000, 15/12 ↔ 15/12/2026, 17:00 ↔ 17h)', () =>
+  eq(D.checkFacts('Giảm 1500000đ, hạn 15/12 lúc 17:00, giảm 20%', 'CTKM giảm 1.500.000 đ từ nay đến 15/12/2026, báo trước 17h. Ưu đãi 20%', ''), []));
+t('số AI tự viết sai bị gắn cờ "missing"', () => eq(D.checkFacts('Giảm 25% cho Galaxy A56', 'Giảm 20% cho Galaxy A56', ''), [{ value: '25', level: 'missing' }]));
+t('số chỉ có trong chữ đọc từ ảnh gắn cờ "image"', () => eq(D.checkFacts('Trả góp 0% kỳ hạn 12 tháng', 'Xem ảnh', 'TRẢ GÓP 0% KỲ HẠN 12 THÁNG'), [{ value: '0', level: 'image' }, { value: '12', level: 'image' }]));
+t('mã chương trình lạ bị gắn cờ, mã đúng thì không', () => eq(D.checkFacts('Áp dụng mã CTKM2512 và SM-A566', 'mã ctkm2512 cho SM-A556', ''), [{ value: 'SM-A566', level: 'missing' }]));
+t('số thứ tự một chữ số trong câu không gắn cờ (bước 1, 2)', () => eq(D.checkFacts('Bước 1 kiểm kệ, bước 2 chụp ảnh', 'Kiểm kệ rồi chụp ảnh', ''), []));
+t('hạn: ngày + giờ VN → ms; thiếu giờ lấy 17:00; ngày sai / quá xa bỏ', () => {
+  const a = D.dueOf('2026-12-12', '15:30', NOW);
+  const b = D.dueOf('2026-12-12', null, NOW);
+  return eq([L.hhmm(a), L.vnDay(a), L.hhmm(b), D.dueOf('12/12', null, NOW), D.dueOf('2028-01-01', null, NOW)], ['15:30', '2026-12-12', '17:00', null, null]);
+});
+t('gom tin: yên lặng 2 phút, hoặc chờ đã 10 phút, hoặc /xong', () =>
+  eq([D.readyToRun({ firstAt: NOW - 60000, lastAt: NOW - 60000 }, NOW), D.readyToRun({ firstAt: NOW - 3 * MIN, lastAt: NOW - 2 * MIN }, NOW), D.readyToRun({ firstAt: NOW - 11 * MIN, lastAt: NOW - 5000 }, NOW), D.readyToRun({ firstAt: NOW, lastAt: NOW, flush: true }, NOW)], [false, true, true, true]));
+t('kết quả AI → nháp: nguồn, hạn, cờ, trùng; ảnh bị bỏ sót vẫn giữ lại thành nháp riêng', () => {
+  const it = (o) => ({ id: 'x', storeCode: '1234', src: 'dm', chatId: 'U1', chatName: 'Chuyển tiếp', byKey: 'U1', byName: 'QL', at: NOW, status: 'pending', ...o });
+  const items = [it({ kind: 'text', text: 'Triển khai CTKM Tết: giảm 10% tivi, báo cáo trưng bày trước 15h 12/12' }), it({ kind: 'image', path: 'library/1234/a.jpg', url: 'u1', mime: 'image/jpeg' }), it({ kind: 'text', text: 'ok' }), it({ kind: 'image', path: 'library/1234/b.jpg', url: 'u2', mime: 'image/jpeg' })];
+  const digest = {
+    items: [{ sourceIds: [1, 2], category: 'campaign', asTask: true, title: 'CTKM Tết tivi giảm 10%', summary: 'Giảm 15% tivi.', actions: ['Báo cáo trưng bày trước 15h'], dueDate: '2026-12-12', dueTime: '15:00', audience: 'all', brand: null, duplicateOf: 'D:old1' }],
+    skipped: [3],
+    imageText: [{ n: 2, text: 'TẾT SALE 10%' }],
+  };
+  const r = D.draftsFrom(digest, { storeCode: '1234', runId: 'r1', model: 'claude-haiku-5-5', now: NOW, items, recent: [{ id: 'old1', title: 'CTKM Tết' }] });
+  const [a, b] = r.drafts;
+  return eq(
+    [r.drafts.length, a.kind, a.sources.map((s) => s.n), L.hhmm(a.dueAt), a.flags, a.duplicateOf, b.title, b.sources.map((s) => s.n), [...r.skipped]],
+    [2, 'task', [1, 2], '15:00', [{ value: '15', level: 'missing' }], { id: 'old1', title: 'CTKM Tết' }, 'Ảnh / tệp chưa phân loại', [4], [3]],
+  );
+});
+t('chi phí ước tính theo mô hình (đồng)', () => eq([D.costVnd('claude-haiku-5-5', 1e6, 0), D.costVnd('claude-sonnet-5-5', 0, 1e6)], [2600, 260000]));
 
 console.log(`\n${pass} đạt, ${fail} lỗi`);
 process.exit(fail ? 1 : 0);
