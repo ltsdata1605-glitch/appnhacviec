@@ -36,6 +36,24 @@ Kiểm tra cú pháp lệnh, hạn chót, nhận diện trả lời, câu nhắc
 node tests/linebot.unit.cjs
 ```
 
+Trợ lý nói tự nhiên (nhắc việc, xin nghỉ, ca, số tiền, lời khen):
+
+```bash
+node tests/nlu.unit.cjs
+```
+
+PMH / Coupon (tồn kho, thẻ mã, form xin mã, lệnh duyệt, lọc tin chuyển tiếp theo tên/mã NV), Chat BOT từ khoá, nhóm vai trò, lịch gửi:
+
+```bash
+node tests/pmh.unit.cjs
+```
+
+Trợ lý, PMH / Coupon (nạp mã, tk → chạm nhận mã, Đã dùng, huỷ, form + MĐH, tắt tự duyệt + DUYỆT, lọc), từ khoá và nhóm vai trò qua đúng webhook đã biên dịch trên Firestore Emulator (LINE giả lập, đọc chữ ảnh mẫu thật `tests/e2e/fixtures/sales.png`):
+
+```bash
+bash tests/e2e/run-linebot.sh
+```
+
 Hộp triển khai chạy trọn luồng thật trên emulator: webhook có chữ ký, lưu ảnh vào Storage, gom lượt, gọi AI (giả lập), đối chiếu số, đọc kỹ lại, duyệt và `/gui` nhiều nhóm:
 
 ```bash

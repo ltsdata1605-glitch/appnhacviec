@@ -1,14 +1,17 @@
+import { useMemo, useState } from 'react';
 import { useSession, useWatch } from '../../state/session';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Avatar, Cell, Empty, Group, Pill, Section } from '../../ui/controls';
+import { Avatar, Cell, Empty, Group, Pill, SearchBar, Section } from '../../ui/controls';
 import { CHAIN_LABEL, CHAIN_SHORT } from '../../lib/criteria';
 import { relative } from '../../lib/time';
 import { api } from '../../lib/backend';
 import { approveTransfer, approveUser, createStore, rejectTransfer, rejectUser } from '../../lib/actions';
-import { storeCodeOf } from '../../lib/text';
+import { storeCodeOf, strip } from '../../lib/text';
 import { useActor } from '../shared';
 import type { Chain, Store, UserProfile } from '../../lib/types';
+
+const STORE_ROWS = 60;
 
 export function AdminScreen() {
   const s = useSession();
@@ -21,6 +24,17 @@ export function AdminScreen() {
   const pending = managers.data.filter((m) => m.status === 'pending');
   const transfers = managers.data.filter((m) => m.status === 'active' && m.transferTo);
   const byStore = (code: string) => managers.data.filter((m) => m.storeCode === code && m.status === 'active');
+  // Hàng nghìn kho: tìm theo mã kho, tên siêu thị hoặc tên quản lý; chỉ vẽ tối đa STORE_ROWS dòng một lúc
+  const [q, setQ] = useState('');
+  const storeRows = useMemo(() => {
+    const key = strip(q.trim().toLowerCase());
+    const sorted = [...stores.data].sort((a, b) => a.code.localeCompare(b.code));
+    if (!key) return sorted;
+    return sorted.filter((st) =>
+      strip(`${st.code} ${st.name} ${byStore(st.code).map((m) => m.fullName).join(' ')}`.toLowerCase()).includes(key),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, stores.data, managers.data]);
 
   const onPending = async (u: UserProfile) => {
     const v = await ui.actions(
@@ -125,11 +139,20 @@ export function AdminScreen() {
         </Group>
       </Section>
 
-      <Section title={`Danh sách kho (${stores.data.length})`} small action="Thêm kho" onAction={newStore}>
-        {stores.data.length ? (
+      <Section
+        title={`Danh sách kho (${stores.data.length})`}
+        small
+        action="Thêm kho"
+        onAction={newStore}
+        footer={storeRows.length > STORE_ROWS ? `Đang hiện ${STORE_ROWS}/${storeRows.length} kho. Gõ mã kho, tên siêu thị hoặc tên quản lý để tìm.` : undefined}
+      >
+        {stores.data.length > 8 && <SearchBar value={q} onChange={setQ} placeholder="Tìm mã kho, tên siêu thị, quản lý" />}
+        {stores.data.length && !storeRows.length ? (
+          <div className="card t-sub c2">Không có kho khớp “{q.trim()}”.</div>
+        ) : stores.data.length ? (
           <Group>
-            {[...stores.data]
-              .sort((a, b) => a.code.localeCompare(b.code))
+            {storeRows
+              .slice(0, STORE_ROWS)
               .map((st) => {
                 const mg = byStore(st.code);
                 return (

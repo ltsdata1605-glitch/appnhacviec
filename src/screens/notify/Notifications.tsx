@@ -22,6 +22,7 @@ export function kindOf(link?: string | null): { icon: IconName; color: string; l
   if (link.startsWith('rollcall')) return { icon: 'checklist', color: 'purple', label: 'Điểm danh' };
   if (link.startsWith('cash')) return { icon: 'banknote', color: 'green', label: 'Kiểm quỹ' };
   if (link.startsWith('sales')) return { icon: 'chart', color: 'teal', label: 'Báo cáo' };
+  if (link.startsWith('shifts')) return { icon: 'calendar', color: 'indigo', label: 'Phân ca' };
   if (link === 'areas') return { icon: 'grid', color: 'orange', label: 'Khu vực 8NTTT' };
   return { icon: 'bell', color: 'gray', label: 'Nhắc việc' };
 }

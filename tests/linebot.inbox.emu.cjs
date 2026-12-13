@@ -127,7 +127,7 @@ const all = async (col, field, value) => (await db.collection(col).where(field, 
   check('webhook nhận tin có chữ ký', st1 === 200);
   check('tin đầu của lượt: bot trả lời đã nhận (miễn phí)', replies.some((r) => r.startsWith('📥 Đã nhận')), replies.at(-1));
   const nReplies = replies.length;
-  await webhook([dm(MGR_LINE, { type: 'image', id: 'img1', contentProvider: { type: 'line' } })]);
+  await webhook([dm(MGR_LINE, { type: 'image', id: '600000000001', contentProvider: { type: 'line' } })]);
   await webhook([dm(MGR_LINE, text('ok'))]);
   check('các tin sau trong lượt: bot im lặng', replies.length === nReplies);
   const inbox = await all('lineInbox', 'storeCode', STORE);
@@ -139,9 +139,10 @@ const all = async (col, field, value) => (await db.collection(col).where(field, 
   await webhook([dm(MGR_LINE, text('/xong'))]);
   check('/xong: bot báo đang đọc 3 tin', replies.at(-1).includes('Đang đọc 3 tin'), replies.at(-1));
 
-  console.log('Nhân viên nhắn riêng cho bot: không vào hộp');
+  console.log('Nhân viên nhắn riêng cho bot: trợ lý trả lời, không vào hộp');
+  const nStaff = replies.length;
   await webhook([dm(STAFF_LINE, text('Cho em hỏi'))]);
-  check('nhân viên được nhắc cách dùng, tin không lưu', replies.at(-1).includes('/hd') && (await all('lineInbox', 'storeCode', STORE)).length === 3);
+  check('nhân viên được trợ lý trả lời, tin không lưu', replies.length === nStaff + 1 && !replies.at(-1).startsWith('📥') && (await all('lineInbox', 'storeCode', STORE)).length === 3, replies.at(-1));
 
   console.log('AI đọc và tạo nháp');
   const tmr = new Date(Date.now() + 7 * 3600000 + 86400000).toISOString().slice(0, 10);
@@ -204,6 +205,17 @@ const all = async (col, field, value) => (await db.collection(col).where(field, 
   await webhook([inGroup(G2, STAFF_LINE, text('Nhóm kho không bật tự thu'))]);
   const grp = (await all('lineInbox', 'src', 'group'));
   check('chỉ nhóm bật Tự thu mới lưu tin, không trả lời trong nhóm', grp.length === 1 && grp[0].chatName === 'Nhóm Vùng', `${grp.length}`);
+
+  console.log('Quản lý nói với trợ lý và chuyển tiếp xen kẽ');
+  const nIn = (await all('lineInbox', 'storeCode', STORE)).length;
+  await webhook([dm(MGR_LINE, text('việc của tôi'))]);
+  check('câu ngắn trợ lý hiểu (không đang chuyển tiếp): trợ lý trả lời, không vào hộp', !replies.at(-1).startsWith('📥') && (await all('lineInbox', 'storeCode', STORE)).length === nIn, replies.at(-1));
+  await webhook([dm(MGR_LINE, text('Triển khai: kiểm kê máy lạnh trước 17h mai'))]);
+  check('tin triển khai: vào hộp, bot báo đã nhận', replies.at(-1).startsWith('📥'));
+  await webhook([dm(MGR_LINE, text('việc của tôi'))]);
+  check('đang trong lượt chuyển tiếp: câu ngắn cũng vào hộp (bot im lặng)', replies.at(-1).startsWith('📥') && (await all('lineInbox', 'storeCode', STORE)).length === nIn + 2);
+  await webhook([dm(MGR_LINE, text('/xong'))]);
+  await fn.lineInboxTick.run({});
 
   console.log('Không có khoá AI: vẫn giữ tin gốc');
   await callable(fn.lineAiSettings, { clear: true });

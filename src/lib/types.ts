@@ -107,9 +107,11 @@ export interface Photo {
   device?: boolean; // chụp/quay bằng máy ảnh của điện thoại
 }
 
+// Chỉ lưu khoảng cách tới siêu thị và sai số, không lưu toạ độ (gửi ngoài siêu thị không lộ nơi ở của nhân viên).
+// lat, lng chỉ có ở báo cáo cũ.
 export interface GeoStamp {
-  lat: number;
-  lng: number;
+  lat?: number;
+  lng?: number;
   accuracy: number;
   distance: number | null; // mét tới siêu thị
 }

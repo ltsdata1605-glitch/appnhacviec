@@ -552,8 +552,16 @@ export interface GroupFeatures {
   nudge: boolean; // nhắc ghép khi có người nhắn gần/quá hạn
   managersOnly: boolean; // chỉ quản lý (đã liên kết) được tạo yêu cầu
   capture: boolean; // Tự thu: bot lưu tin của nhóm để AI lọc thành nháp triển khai (mặc định tắt)
+  praise: boolean; // khen ghi nhận khi có người báo kết quả bán hàng (chữ hoặc ảnh) + gọi "bot ơi …"
+  pmhStock: boolean; // "tk": thẻ tồn kho PMH
+  pmhIssue: boolean; // xin mã: chạm thẻ tồn kho, form xin PMH, "cp", lệnh DUYỆT
+  pmhCancel: boolean; // "huy <mã>": trả mã về kho
+  pmhLookup: boolean; // dán 1 mã: tra đã dùng chưa
+  pmhFilter: boolean; // lọc mã đứng tên mình từ tin chuyển tiếp ("lọc …" trong nhóm), "csd"
+  keywords: boolean; // Chat BOT: trả lời theo thư viện từ khoá
+  tagGroups: boolean; // /nhom, @tên-nhóm
 }
-export const DEFAULT_FEATURES: GroupFeatures = { requests: true, ack: true, tasks: true, approvals: true, notes: true, nudge: true, managersOnly: false, capture: false };
+export const DEFAULT_FEATURES: GroupFeatures = { requests: true, ack: true, tasks: true, approvals: true, notes: true, nudge: true, managersOnly: false, praise: true, pmhStock: true, pmhIssue: true, pmhCancel: true, pmhLookup: true, pmhFilter: true, keywords: true, tagGroups: true, capture: false };
 export const withDefaults = (f?: Partial<GroupFeatures> | null): GroupFeatures => ({ ...DEFAULT_FEATURES, ...(f || {}) });
 export function featureOf(cmd: Command): keyof GroupFeatures | null {
   switch (cmd.kind) {
@@ -751,12 +759,26 @@ export const HELP_TEXT = [
   'Chuyển tiếp tin triển khai (chữ, ảnh, PDF) cho bot trong chat riêng.',
   '/xong — đọc ngay, không chờ 2 phút. Nháp hiện trong app: Bot LINE › Hộp triển khai',
   '',
+  '🤖 Trợ lý (nói tự nhiên)',
+  'Trong chat riêng cứ nhắn bình thường: “nhắc tôi 15h gọi khách”, “mai em xin nghỉ”, “ca của tôi tuần này”, “việc của tôi”, “sp 123456”.',
+  'Trong nhóm: gọi “bot ơi …” hoặc tag bot. Báo doanh thu (chữ hoặc ảnh) là bot khen ngay 🎉',
+  '',
+  '🎁 PMH / Coupon',
+  'tk — tồn kho, chạm sản phẩm để nhận mã · cp — cú pháp xin mã',
+  'Form: “📝 FORM MẪU LẤY PMH / Loại PMH: … / MĐH Áp dụng: …”',
+  'huy <mã|MĐH> — trả mã · dán 1 mã — tra đã dùng chưa',
+  'Chat riêng: chuyển tiếp tin gộp phát mã để lọc mã của bạn · csd · /tenloc',
+  'Người duyệt: DUYỆT · DUYỆT <MĐH>',
+  '',
+  '👥 Nhóm vai trò',
+  '/nhom vao <tên> · /nhom ra <tên> · /nhom ds — gọi cả nhóm: @tên-nhóm nội dung',
+  '',
   '🔗 Khác',
   '/lienket <mã 6 số> — liên kết tài khoản app (mã lấy trong app: Hồ sơ › Liên kết LINE)',
   '/thamgia — báo bot biết bạn ở trong nhóm',
   '/id — mã nhóm / mã người dùng',
   '',
-  'Tiền tố / . ! # đều được. Bot không tag ai, chỉ liệt kê tên.',
+  'Tiền tố / . ! # đều được. Bot chỉ tag khi bạn gọi nhóm vai trò (@tên-nhóm).',
 ].join('\n');
 
 /** Giới hạn tin văn bản của LINE: 5.000 ký tự */

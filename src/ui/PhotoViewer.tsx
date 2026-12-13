@@ -10,6 +10,7 @@ import { resolveSrc } from '../lib/image';
 import { stamp } from '../lib/time';
 import { fmtDur, isVideo } from '../lib/media';
 import type { Photo } from '../lib/types';
+import { safeUrl } from '../lib/safeUrl';
 
 const MAX_SCALE = 5;
 const DOUBLE_TAP_SCALE = 2.5;
@@ -592,7 +593,7 @@ function VideoSlide({ p, active, onDims }: { p: ViewerPhoto; active: boolean; on
       {failed && (
         <div className="pv-vid-err" onPointerDown={keep} onPointerUp={keep}>
           Máy này không phát được video này.{' '}
-          <a href={p.url} target="_blank" rel="noreferrer">
+          <a href={safeUrl(p.url) || undefined} target="_blank" rel="noreferrer">
             Mở video
           </a>
         </div>

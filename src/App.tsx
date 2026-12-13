@@ -39,6 +39,9 @@ import { CelebrationLayer } from './ui/Celebration';
 import { ProfileNudge } from './screens/profile/ProfileNudge';
 import { LineBotScreen, LineRequestScreen } from './screens/linebot/LineBot';
 import { DraftScreen, InboxScreen } from './screens/linebot/Inbox';
+import { CouponsScreen } from './screens/linebot/LineBotPmh';
+import { ShiftsScreen } from './screens/shifts/Shifts';
+import { ProductNotesScreen } from './screens/products/ProductNotes';
 
 type TabKey = 'home' | 'tasks' | 'sales' | 'library' | 'people';
 
@@ -214,7 +217,9 @@ function Main() {
       else if (kind === 'quiz' && id) go('home', quizScreenFor(dataRef.current?.quizzes.find((q) => q.id === id), id, manager, uidRef.current));
       else if (kind === 'quizzes') go('home', <QuizHomeScreen />);
       else if (kind === 'linereq' && id) go('tasks', <LineRequestScreen id={id} />);
-      else if (kind === 'linebot' && manager) go('tasks', <LineBotScreen />);
+      else if (kind === 'linebot' && manager) go('tasks', id === 'coupons' ? <CouponsScreen /> : <LineBotScreen />);
+      else if (kind === 'shifts') go('home', <ShiftsScreen weekStart={id || undefined} />);
+      else if (kind === 'products') go('home', <ProductNotesScreen />);
       else if (kind === 'lineinbox' && manager) go('tasks', <InboxScreen />);
       else if (kind === 'linedraft' && id && manager) go('tasks', <DraftScreen id={id} />);
       else go('home');

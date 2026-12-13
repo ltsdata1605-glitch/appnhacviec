@@ -5,7 +5,7 @@ export { cashDocHtml, installmentDocHtml, contactDocHtml, HOTLINE_BAOHANH } from
 export * from '../src/lib/installment';
 export { cashText } from '../src/lib/cashExport';
 export * from '../src/lib/cashStats';
-export { parseQuick, dueChoices, dueFromKey, dueText } from '../src/lib/quickTask';
+export { parseQuick, dueChoices, dueFromKey, dueText, defaultDue } from '../src/lib/quickTask';
 export { workload } from '../src/lib/workload';
 export { scheduleShowAt, collapseBatches, batchStats } from '../src/lib/tasks';
 export { mediaLabel, fmtDur, videoExt, videoMime, deviceFileProblem, lensStops, zoomLabel, ultraWideOf } from '../src/lib/media';

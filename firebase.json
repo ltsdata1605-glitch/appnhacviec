@@ -63,6 +63,10 @@
           {
             "key": "Permissions-Policy",
             "value": "camera=(self), geolocation=(self), microphone=()"
+          },
+          {
+            "key": "Content-Security-Policy",
+            "value": "frame-ancestors 'self' https://nhac-viec-90eb7.web.app https://nhac-viec-90eb7.firebaseapp.com; object-src 'none'; base-uri 'self'"
           }
         ]
       }

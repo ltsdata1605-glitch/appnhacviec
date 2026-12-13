@@ -36,7 +36,7 @@ import {
   type NewDraft,
 } from './digest';
 import { clip, endOfDay, newCode } from './core';
-import { messageContent } from './line';
+import { downloadContent } from './line';
 import { REGION, fs, isManagerUser, managerOrAdminOf, notifyApp, type AppUser } from './store';
 
 export const MODEL_FAST = 'claude-haiku-5-5';
@@ -125,7 +125,7 @@ export async function captureMessage(c: CaptureInput): Promise<number | null> {
   } else {
     if (!c.message.id) return null;
     if (c.message.contentProvider?.type && c.message.contentProvider.type !== 'line') return null; // ảnh từ link ngoài: bỏ
-    const got = await messageContent(c.token, c.message.id);
+    const got = await downloadContent(c.token, c.message.id);
     if (!got) return null;
     const name = `line_${c.now}_${c.message.id}.${extOf(got.mime, c.message.fileName)}`;
     const saved = await saveFile(c.storeCode, name, got.data, got.mime);
@@ -154,6 +154,12 @@ export async function captureMessage(c: CaptureInput): Promise<number | null> {
     );
     return before;
   });
+}
+
+/** Cuộc chat đang có lượt chuyển tiếp chưa đọc (tin chữ ngắn lúc này cũng thuộc lượt, không đưa cho trợ lý). */
+export async function batchOpen(storeCode: string, chatId: string): Promise<boolean> {
+  const cur = (await fs().doc(`lineInboxChats/${chatDocId(storeCode, chatId)}`).get()).data() as InboxChat | undefined;
+  return !!(cur?.pending && cur.count);
 }
 
 /** /xong: đọc ngay ở lượt hẹn giờ kế tiếp (trong vòng 1 phút). Trả số tin đang chờ. */

@@ -24,7 +24,8 @@ import { quizTick } from './quiz';
 import { repeatTick } from './repeat';
 
 initializeApp();
-setGlobalOptions({ region: 'asia-southeast1', maxInstances: 5 });
+// 1000 kho, hơn 2000 người: 5 máy chạy cùng lúc là nút cổ chai lúc cao điểm (07:30, 21:00). Chỉ tính tiền khi máy thật sự chạy.
+setGlobalOptions({ region: 'asia-southeast1', maxInstances: 20 });
 const db: Firestore = getFirestore();
 
 // ---------------- Tiện ích thời gian (giờ Việt Nam) ----------------
@@ -162,6 +163,21 @@ async function getStore(code: string): Promise<Store | null> {
   return store;
 }
 
+/** Chạy fn cho từng phần tử, tối đa `limit` việc cùng lúc. 1000 kho mà chạy lần lượt thì quá thời gian của hàm. */
+async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const item = items[next++];
+      await fn(item).catch((e) => logger.error('pool', (e as Error)?.message || e));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+/** Kho chạy song song trong các việc theo giờ */
+const STORE_CONCURRENCY = 20;
+
 async function members(storeCode: string): Promise<User[]> {
   const snap = await db.collection('users').where('storeCode', '==', storeCode).get();
   return snap.docs.map((d) => d.data() as User).filter((u) => u.status === 'active');
@@ -237,7 +253,8 @@ async function checkUserNote(n: FirebaseFirestore.DocumentData): Promise<{ level
 // ======================================================================
 // 1. Gửi thông báo đẩy
 // ======================================================================
-export const onNotificationCreated = onDocumentCreated('notifications/{id}', async (event) => {
+// Mỗi thông báo một lần gửi push: lúc 07:30 cả nghìn người nhận cùng lúc, nên cho nhiều máy hơn để push không bị trễ
+export const onNotificationCreated = onDocumentCreated({ document: 'notifications/{id}', maxInstances: 60 }, async (event) => {
   const n = event.data?.data();
   if (!n) return;
   let level: Level = n.level || (n.urgent ? 'urgent' : 'normal');
@@ -329,6 +346,19 @@ export const onUserWritten = onDocumentWritten('users/{uid}', async (event) => {
 
   // Đã chuyển kho hoặc bị vô hiệu hoá: gỡ khỏi khu vực phụ trách ở kho cũ
   const moved = before && before.storeCode !== after.storeCode;
+  if (moved) {
+    // Nhật ký kho cũ: người duyệt ở kho mới không có quyền ghi vào nhật ký kho khác, nên máy chủ ghi
+    await db.collection('audit').add({
+      storeCode: before!.storeCode,
+      actorUid: 'system',
+      actorName: 'Hệ thống',
+      action: `Chuyển sang kho ${after.storeCode}`,
+      targetUid: after.uid,
+      targetName: after.fullName || null,
+      detail: null,
+      at: Date.now(),
+    }).catch((e) => logger.warn('audit chuyển kho', (e as Error).message));
+  }
   const disabled = before && before.status === 'active' && after.status === 'disabled';
   if (moved || disabled) {
     const store = before!.storeCode;
@@ -449,12 +479,15 @@ async function taskReminders(now: number) {
       await createNotes(actors, t.storeCode, { title: 'Sắp đến hạn', body: `${t.title} · hạn ${time}`, link: `task:${t.id}`, level: levelOfPriority(t.priority) });
       patch['reminded.before'] = true;
     }
+    // Nhắc việc tự đặt qua trợ lý LINE: báo đúng giờ cho chính người đó, không báo quản lý khi quá hạn
+    const self = (t as Task & { selfReminder?: boolean }).selfReminder === true;
     if (!r.due && now >= t.dueAt && now < t.dueAt + 60 * 60000) {
-      await createNotes(actors, t.storeCode, { title: 'Đã đến hạn', body: `${t.title} chưa hoàn tất`, link: `task:${t.id}`, level: t.priority === 'urgent' ? 'urgent' : 'high' });
+      if (self) await createNotes(actors, t.storeCode, { title: '⏰ Nhắc việc', body: t.title, link: `task:${t.id}`, level: 'high' });
+      else await createNotes(actors, t.storeCode, { title: 'Đã đến hạn', body: `${t.title} chưa hoàn tất`, link: `task:${t.id}`, level: t.priority === 'urgent' ? 'urgent' : 'high' });
       patch['reminded.due'] = true;
     }
     const esc = (store?.escalateMinutes || 30) * 60000;
-    if (!r.escalated && now >= t.dueAt + esc) {
+    if (!self && !r.escalated && now >= t.dueAt + esc) {
       const managers = list.filter(isMgr).map((u) => u.uid);
       const who = t.scope === 'personal' ? list.find((u) => u.uid === t.assigneeUid)?.fullName || '' : `${actors.length} người`;
       await createNotes(managers, t.storeCode, { title: 'Việc quá hạn', body: `${t.title} · ${who} · quá hạn ${Math.round((now - t.dueAt) / 60000)} phút`, link: `task:${t.id}`, level: 'high' });
@@ -881,7 +914,8 @@ async function rollcallRepeats(now: number) {
 async function storeRoutines(now: number) {
   const stores = await db.collection('stores').get();
   const today = vnDate(now);
-  for (const sd of stores.docs) {
+  // Nhiều kho dùng chung giờ mặc định (07:30, 21:00): chạy song song để kho cuối danh sách vẫn được nhắc đúng giờ
+  await pool(stores.docs, STORE_CONCURRENCY, async (sd) => {
     const store = sd.data() as Store;
     const deadline8 = store.deadline || '21:00';
     const reminders8 = store.reminderTimes || [];
@@ -893,7 +927,7 @@ async function storeRoutines(now: number) {
     const reminderPriceHit = remindersPrice.some((t) => inWindow(t, now));
     const deadlinePriceHit = inWindow(deadlinePrice, now);
     const digestHit = inWindow(store.digestTime || '07:30', now);
-    if (!reminder8Hit && !deadline8Hit && !reminderPriceHit && !deadlinePriceHit && !digestHit) continue;
+    if (!reminder8Hit && !deadline8Hit && !reminderPriceHit && !deadlinePriceHit && !digestHit) return;
 
     const [areasSnap, leavesSnap, repSnap, list] = await Promise.all([
       db.collection('areas').where('storeCode', '==', store.code).get(),
@@ -982,7 +1016,7 @@ async function storeRoutines(now: number) {
         await createNotes([u.uid], store.code, { title: 'Hôm nay của bạn', body: parts.join(' · '), link: 'home' });
       }
     }
-  }
+  });
 }
 
 // ---------------- Báo cáo khai thác: cộng dồn số liệu ----------------
@@ -1213,7 +1247,8 @@ async function ensureStorageCors() {
   corsReady = true;
 }
 
-export const every5Minutes = onSchedule({ schedule: 'every 5 minutes', timeZone: 'Asia/Ho_Chi_Minh', retryCount: 0 }, async () => {
+// 1000 kho dùng chung giờ mặc định (07:30, 21:00) dồn vào một lượt: cho tối đa 5 phút thay vì 60 giây
+export const every5Minutes = onSchedule({ schedule: 'every 5 minutes', timeZone: 'Asia/Ho_Chi_Minh', retryCount: 0, timeoutSeconds: 300, memory: '1GiB' }, async () => {
   const now = Date.now();
   await Promise.all([
     ensureStorageCors().catch((e) => logger.error('ensureStorageCors', e)),
@@ -1267,10 +1302,24 @@ function dueOn(tpl: Template, date: string): boolean {
 
 async function generateRecurring(today: string) {
   const snap = await db.collection('taskTemplates').where('active', '==', true).get();
+  // Gom theo kho: mỗi kho lấy danh sách nhân viên một lần, các kho chạy song song (1000 kho chạy lần lượt sẽ quá giờ)
+  const byStore = new Map<string, FirebaseFirestore.QueryDocumentSnapshot[]>();
   for (const doc of snap.docs) {
+    const code = String(doc.get('storeCode') || '');
+    if (!byStore.has(code)) byStore.set(code, []);
+    byStore.get(code)!.push(doc);
+  }
+  await pool([...byStore.entries()], STORE_CONCURRENCY, async ([code, docs]) => {
+    let list: User[] | null = null;
+    for (const doc of docs) await generateOne(doc, today, async () => (list ??= await members(code)));
+  });
+}
+
+async function generateOne(doc: FirebaseFirestore.QueryDocumentSnapshot, today: string, membersOf: () => Promise<User[]>) {
+  {
     const tpl = { ...(doc.data() as Template), id: doc.id };
-    if (tpl.lastGenerated === today || !dueOn(tpl, today)) continue;
-    const list = await members(tpl.storeCode);
+    if (tpl.lastGenerated === today || !dueOn(tpl, today)) return;
+    const list = await membersOf();
     const targets: (string | null)[] = tpl.scope === 'personal' ? tpl.assigneeUids || [] : [null];
     for (const uid of targets) {
       const id = `tpl_${tpl.id}_${today}${uid ? `_${uid}` : ''}`;
@@ -1323,12 +1372,23 @@ const RETENTION_DAYS = 15;
 async function purgeOldPhotos(today: string) {
   const stores = await db.collection('stores').get();
   const bucket = getStorage().bucket();
-  for (const sd of stores.docs) {
+  // Xoá cùng lúc mọi tệp của một báo cáo (ảnh, ảnh thu nhỏ); các kho chạy song song
+  const removeAll = (photos: { path?: string; thumbPath?: string }[]) =>
+    Promise.all(photos.flatMap((p) => [p.path, p.thumbPath]).filter((x): x is string => !!x).map((path) => bucket.file(path).delete({ ignoreNotFound: true }).catch(() => {})));
+  // Ngày thường chỉ quét vài ngày vừa quá hạn. Quét lùi 60 ngày để dọn phần sót (ngày lỡ chạy, ảnh chụp muộn ở việc cũ)
+  // vào Chủ nhật, và ngay lần chạy đầu sau khi kho rút ngắn thời hạn lưu hoặc lần đầu gặp kho.
+  // Quét 60 ngày mỗi ngày với 1000 kho tốn hàng chục triệu lượt đọc mỗi tháng.
+  // serverState/purge ghi thời hạn lưu đã dùng ở lần chạy trước của từng kho (app không đọc được).
+  const stateRef = db.doc('serverState/purge');
+  const prev = ((await stateRef.get()).get('retention') || {}) as Record<string, number>;
+  const used: Record<string, number> = {};
+  const sunday = weekday(today) === 7;
+  await pool(stores.docs, STORE_CONCURRENCY, async (sd) => {
     // Xoá cuốn chiếu: mỗi ngày xoá ảnh vừa quá thời hạn lưu (mặc định 15 ngày).
-    // Quét lùi thêm 60 ngày để dọn cả ảnh tồn khi rút ngắn thời hạn hoặc khi có ngày lỡ chạy.
     const days = Number(sd.get('retentionDays')) || RETENTION_DAYS;
+    const sweep = sunday || !(prev[sd.id] <= days);
     const cutoff = addDays(today, -days);
-    const from = addDays(cutoff, -60);
+    const from = addDays(cutoff, sweep ? -60 : -3);
     const snap = await db.collection('reports').where('storeCode', '==', sd.id).where('date', '>=', from).where('date', '<', cutoff).get();
     for (const doc of snap.docs) {
       if (doc.get('photosPurged')) continue;
@@ -1339,30 +1399,30 @@ async function purgeOldPhotos(today: string) {
         ...Object.values(doc.get('marks') || {}),
         ...Object.values(doc.get('previousMarks') || {}),
       ] as { path?: string; thumbPath?: string }[];
-      for (const p of photos) {
-        for (const path of [p.path, p.thumbPath]) if (path) await bucket.file(path).delete({ ignoreNotFound: true }).catch(() => {});
-      }
+      await removeAll(photos);
       await doc.ref.update({ photosPurged: true, previousPhotos: FieldValue.delete(), previousMarks: FieldValue.delete() });
     }
     // Ảnh xác nhận hoàn tất công việc: cùng thời hạn lưu, tính theo lúc chụp từng ảnh
     // (việc tạo đã lâu nhưng mới chụp ảnh hoàn tất thì ảnh vẫn được giữ đủ thời hạn).
+    // Việc tạo sau mốc hạn thì mọi ảnh đều chụp sau mốc, chưa tới lúc xoá: chỉ đọc việc tạo trước mốc
     const cutoffMs = Date.parse(`${cutoff}T00:00:00+07:00`);
     const tasks = await db
       .collection('tasks')
       .where('storeCode', '==', sd.id)
-      .where('createdAt', '>=', cutoffMs - 60 * 86400000)
+      .where('createdAt', '>=', cutoffMs - (sweep ? 60 : 7) * 86400000)
+      .where('createdAt', '<', cutoffMs)
       .get();
     for (const doc of tasks.docs) {
       // Ảnh xác nhận hoàn tất và ảnh mô tả lúc giao việc
       const photos = [...(doc.get('photos') || []), ...(doc.get('brief') || [])] as { path?: string; thumbPath?: string; capturedAt?: number }[];
       if (!photos.length || doc.get('photosPurged')) continue;
       if (photos.some((p) => (p.capturedAt || 0) >= cutoffMs)) continue; // còn ảnh trong hạn
-      for (const p of photos) {
-        for (const path of [p.path, p.thumbPath]) if (path) await bucket.file(path).delete({ ignoreNotFound: true }).catch(() => {});
-      }
+      await removeAll(photos);
       await doc.ref.update({ photosPurged: true });
     }
-  }
+    used[sd.id] = days; // kho lỗi giữa chừng thì không ghi, lần sau quét lại đủ 60 ngày
+  });
+  await stateRef.set({ retention: used, at: Date.now() });
 }
 
 // ======================================================================
@@ -1419,7 +1479,7 @@ async function refreshReportMonths(today: string, all: boolean) {
     const [y, m] = oldest.split('-').map(Number);
     oldest = m === 1 ? `${y - 1}-12` : `${y}-${p2(m - 1)}`;
   }
-  for (const sd of stores.docs) {
+  await pool(stores.docs, STORE_CONCURRENCY, async (sd) => {
     const code = sd.id;
     const [first, have, areasSnap] = await Promise.all([
       db.collection('reports').where('storeCode', '==', code).orderBy('date').limit(1).select('date').get(),
@@ -1453,7 +1513,7 @@ async function refreshReportMonths(today: string, all: boolean) {
 
     await refreshKind('8nttt', firstYm8, (sd.get('deadline') as string) || '21:00');
     await refreshKind('price', firstYmPrice, (sd.get('priceDeadline') as string) || DEFAULT_PRICE_DEADLINE);
-  }
+  });
 }
 
 /** Mỗi lần máy chủ khởi động: tính các tháng còn thiếu (vd. ngay sau khi cập nhật) */
@@ -1467,16 +1527,47 @@ async function ensureReportMonths(now: number) {
   });
 }
 
-export const daily = onSchedule({ schedule: '5 0 * * *', timeZone: 'Asia/Ho_Chi_Minh', retryCount: 1 }, async () => {
+// 1000 kho: chạy tối đa 9 phút (mặc định chỉ 60 giây sẽ bị cắt giữa chừng, kho cuối danh sách không có việc lặp lại)
+export const daily = onSchedule({ schedule: '5 0 * * *', timeZone: 'Asia/Ho_Chi_Minh', retryCount: 1, timeoutSeconds: 540, memory: '1GiB' }, async () => {
+  const started = Date.now();
   const today = vnDate();
   await generateRecurring(today).catch((e) => logger.error('recurring', e));
   await purgeOldPhotos(today).catch((e) => logger.error('purge', e));
+  // Tối đa 1 phút mỗi đêm (còn tồn thì đêm sau làm tiếp), không lấn thời gian các bước sau
+  await stripReportCoords(Math.min(Date.now() + 60_000, started + 420_000)).catch((e) => logger.error('coords', e));
   await refreshReportMonths(today, true).catch((e) => logger.error('reportMonths', e));
-  // Dọn thông báo cũ hơn 30 ngày
-  const old = await db.collection('notifications').where('createdAt', '<', Date.now() - 30 * 86400000).limit(400).get();
-  if (!old.empty) {
+  // Dọn thông báo cũ hơn 30 ngày: 2000 người nhận hàng chục nghìn thông báo mỗi ngày, nên dọn theo vòng tới hết
+  // (trước đây mỗi ngày chỉ xoá 400 cái nên kho thông báo phình mãi). Chừa thời gian an toàn trước giới hạn 9 phút.
+  await deleteOlder('notifications', 'createdAt', Date.now() - 30 * 86400000, started + 500_000).catch((e) => logger.error('notifications', e));
+});
+
+/**
+ * Báo cáo 8NTTT gửi từ bản app cũ (trước khi app thôi lưu toạ độ, hoặc máy chưa cập nhật) còn vĩ độ, kinh độ
+ * của người gửi: xoá toạ độ, chỉ giữ khoảng cách tới siêu thị và sai số. Chỉ đọc báo cáo còn toạ độ;
+ * khi không còn báo cáo nào như vậy, mỗi ngày chỉ tốn 1 lượt đọc.
+ */
+async function stripReportCoords(stopAt: number) {
+  while (Date.now() < stopAt) {
+    const snap = await db.collection('reports').where('geo.lat', '!=', null).limit(400).get();
+    if (snap.empty) return;
+    const b = db.batch();
+    for (const d of snap.docs) {
+      const geo = (d.get('geo') || {}) as { accuracy?: number | null; distance?: number | null };
+      b.update(d.ref, { geo: { accuracy: geo.accuracy ?? null, distance: geo.distance ?? null } });
+    }
+    await b.commit();
+    if (snap.size < 400) return;
+  }
+}
+
+/** Xoá tài liệu có field < mốc, từng đợt 400, dừng khi hết hoặc tới hạn giờ (lần chạy sau dọn tiếp) */
+async function deleteOlder(col: string, field: string, before: number, stopAt: number) {
+  while (Date.now() < stopAt) {
+    const old = await db.collection(col).where(field, '<', before).limit(400).get();
+    if (old.empty) return;
     const b = db.batch();
     old.docs.forEach((d) => b.delete(d.ref));
     await b.commit();
+    if (old.size < 400) return;
   }
-});
+}
