@@ -18,6 +18,7 @@ const G2 = 'Cgroup2000000000000000000000000002';
 const replies = [];
 const claudeCalls = [];
 let claudeAnswer = null;
+const chatCalls = [];
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init = {}) => {
@@ -36,6 +37,20 @@ globalThis.fetch = async (input, init = {}) => {
   if (url.startsWith('https://api.anthropic.com/v1/messages')) {
     const body = JSON.parse(init.body);
     claudeCalls.push(body);
+    if (body.tools) {
+      // Trợ lý trò chuyện: giả lập Claude gọi công cụ rồi trả lời theo kết quả công cụ
+      chatCalls.push(body);
+      const last = body.messages[body.messages.length - 1];
+      const results = Array.isArray(last.content) ? last.content.filter((b) => b.type === 'tool_result') : [];
+      const said = typeof last.content === 'string' ? last.content : '';
+      let content;
+      let stop = 'end_turn';
+      if (results.length) content = [{ type: 'text', text: `**KQ** ${results.map((r) => r.content).join(' | ')}` }];
+      else if (/hoạt động/i.test(said)) (content = [{ type: 'tool_use', id: `tu${chatCalls.length}`, name: 'hoat_dong_nhom', input: {} }]), (stop = 'tool_use');
+      else if (/^triển khai/i.test(said)) (content = [{ type: 'tool_use', id: `tu${chatCalls.length}`, name: 'luu_trien_khai', input: {} }]), (stop = 'tool_use');
+      else content = [{ type: 'text', text: '😄 Chuyện vui: máy lạnh hỏi tủ lạnh "sao lạnh lùng thế?"' }];
+      return json({ id: `msg_${claudeCalls.length}`, type: 'message', role: 'assistant', model: body.model, content, stop_reason: stop, stop_sequence: null, usage: { input_tokens: 1500, output_tokens: 80 } });
+    }
     return json({
       id: `msg_${claudeCalls.length}`,
       type: 'message',
@@ -166,7 +181,7 @@ const all = async (col, field, value) => (await db.collection(col).where(field, 
     imageText: [{ n: 2, text: 'TẾT RỘN RÀNG - GIẢM 20%' }],
   };
   await fn.lineInboxTick.run({});
-  const call = claudeCalls[0];
+  const call = claudeCalls.find((c) => !c.tools);
   check('gọi Claude Haiku 5.5, có kèm ảnh, có khuôn JSON', call && call.model === 'claude-haiku-5-5' && JSON.stringify(call.messages).includes('"type":"image"') && !!call.output_config?.format);
   const drafts = await all('lineDrafts', 'storeCode', STORE);
   const d = drafts[0];
@@ -178,7 +193,7 @@ const all = async (col, field, value) => (await db.collection(col).where(field, 
   const notes = await all('notifications', 'uid', 'mgr');
   check('quản lý nhận thông báo app mở thẳng nháp', notes.some((n) => n.link === `linedraft:${d.id}`), notes.map((n) => n.title).join(' | '));
   const usage = (await db.doc(`lineBots/${STORE}`).get()).data().aiUsage;
-  check('ghi chi phí ước tính tháng này', usage && usage.runs === 1 && usage.vnd > 0, JSON.stringify(usage));
+  check('ghi chi phí ước tính tháng này', usage && usage.runs >= 1 && usage.vnd > 0, JSON.stringify(usage));
 
   console.log('Đọc kỹ lại bằng Sonnet');
   claudeAnswer = { ...claudeAnswer, items: [{ ...claudeAnswer.items[0], title: 'CTKM Tết: tivi giảm 20%', summary: 'Tivi giảm 20% dịp Tết. Áp dụng mã CTKM2512.' }] };
@@ -216,6 +231,33 @@ const all = async (col, field, value) => (await db.collection(col).where(field, 
   check('đang trong lượt chuyển tiếp: câu ngắn cũng vào hộp (bot im lặng)', replies.at(-1).startsWith('📥') && (await all('lineInbox', 'storeCode', STORE)).length === nIn + 2);
   await webhook([dm(MGR_LINE, text('/xong'))]);
   await fn.lineInboxTick.run({});
+
+  console.log('Trợ lý AI: chat riêng, đếm tin theo nhóm, chỉ trả lời khi được tag');
+  await webhook([inGroup(G2, STAFF_LINE, text('Em đã trưng bày xong khu tivi'))]);
+  await webhook([inGroup(G2, STAFF_LINE, text('Kho còn 3 máy lạnh 1HP'))]);
+  const act = (await all('lineActivity', 'storeCode', STORE)).find((x) => x.key === STAFF_LINE);
+  check('đếm tin theo nhóm, không lưu nội dung', act && act.groups[G2] >= 2 && act.groups[G1] >= 1 && !JSON.stringify(act).includes('trưng bày'), JSON.stringify(act && act.groups));
+  const nChat = chatCalls.length;
+  await webhook([dm(STAFF_LINE, text('Hôm nay tôi đã hoạt động ở các G nào?\nSố lượng tin ở mỗi nhóm'))]);
+  const askBody = chatCalls[nChat];
+  check('câu hỏi tự do: gọi Claude Haiku có công cụ, giọng vui', askBody && askBody.model === 'claude-haiku-5-5' && askBody.tools.some((t) => t.name === 'hoat_dong_nhom') && /vui tính/.test(askBody.system) && askBody.output_config?.effort === 'low');
+  check('nhân viên không có công cụ đưa vào Hộp triển khai', askBody && !askBody.tools.some((t) => t.name === 'luu_trien_khai'));
+  check('trả lời bằng số tin thật theo từng nhóm, bỏ markdown', /Nhóm Kho 910: \d+ tin/.test(replies.at(-1)) && /Nhóm Vùng: \d+ tin/.test(replies.at(-1)) && !replies.at(-1).includes('**'), replies.at(-1));
+  await webhook([dm(STAFF_LINE, text('kể chuyện vui đi'))]);
+  const hist = (await db.doc(`lineChats/${STORE}_${STAFF_LINE}`).get()).data();
+  check('chat riêng nhớ mạch chuyện (vài lượt gần nhất)', hist && hist.turns.length >= 4 && hist.turns.length <= 8 && chatCalls.at(-1).messages.length >= 5, `${hist && hist.turns.length}`);
+  check('trả lời chuyện vui', replies.at(-1).startsWith('😄'), replies.at(-1));
+  const nR = replies.length;
+  await webhook([inGroup(G2, STAFF_LINE, text('DT 25tr5 hôm nay'))]);
+  await webhook([inGroup(G2, STAFF_LINE, text('bot ơi kể chuyện vui'))]);
+  check('nhóm mặc định chỉ trả lời khi được tag: báo số, "bot ơi" không tag thì im lặng', replies.length === nR, replies.slice(nR).join(' | '));
+  await webhook([inGroup(G2, STAFF_LINE, { type: 'text', id: 'tg1', text: '@Bot kể chuyện vui', mention: { mentionees: [{ index: 0, length: 4, type: 'user', isSelf: true }] } })]);
+  check('được tag: Claude trả lời ngắn trong nhóm', replies.length === nR + 1 && replies.at(-1).startsWith('😄') && /trong nhóm LINE/.test(chatCalls.at(-1).system), replies.at(-1));
+  await webhook([inGroup(G2, STAFF_LINE, { type: 'text', id: 'tg2', text: '@Bot DT 25tr5 nè', mention: { mentionees: [{ index: 0, length: 4, type: 'user', isSelf: true }] } })]);
+  check('được tag kèm báo số: khen doanh số', replies.length === nR + 2 && /25,5 triệu/.test(replies.at(-1)), replies.at(-1));
+  await db.doc(`lineGroups/${STORE}_${G2}`).set({ features: { tagOnly: false } }, { merge: true });
+  await webhook([inGroup(G2, MGR_LINE, text('DT 30tr hôm nay'))]); // người khác: lời khen cùng một người cách nhau tối thiểu 3 phút
+  check('tắt "Chỉ trả lời khi được tag": báo số là khen ngay như cũ', replies.length === nR + 3, replies.at(-1));
 
   console.log('Không có khoá AI: vẫn giữ tin gốc');
   await callable(fn.lineAiSettings, { clear: true });

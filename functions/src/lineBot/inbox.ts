@@ -260,7 +260,7 @@ async function askClaude(apiKey: string, model: string, content: Block[], effort
   return { digest: res.parsed_output, input: res.usage.input_tokens + (res.usage.cache_read_input_tokens || 0) + (res.usage.cache_creation_input_tokens || 0), output: res.usage.output_tokens };
 }
 
-async function recordUsage(storeCode: string, model: string, input: number, output: number) {
+export async function recordUsage(storeCode: string, model: string, input: number, output: number) {
   const ref = fs().doc(`lineBots/${storeCode}`);
   const month = vnDay(Date.now()).slice(0, 7);
   const vnd = costVnd(model, input, output);

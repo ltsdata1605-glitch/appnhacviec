@@ -629,6 +629,16 @@ service cloud.firestore {
     match /lineInboxChats/{id} {
       allow read, write: if false;
     }
+    // Trợ lý AI: bộ đếm tin theo nhóm (chỉ số lượng), vài lượt hội thoại gần nhất, số lượt trong ngày. Chỉ máy chủ.
+    match /lineActivity/{id} {
+      allow read, write: if false;
+    }
+    match /lineChats/{id} {
+      allow read, write: if false;
+    }
+    match /lineChatCount/{id} {
+      allow read, write: if false;
+    }
     match /lineLinks/{uid} {
       allow get: if signedIn() && (request.auth.uid == uid || isManagerOf(resource.data.storeCode));
       allow list: if isManagerOf(resource.data.storeCode);

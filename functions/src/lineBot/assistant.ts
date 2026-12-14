@@ -40,9 +40,9 @@ export interface ASender {
   member: MemberDoc;
 }
 const hourOf = (ms: number) => new Date(ms + VN).getUTCHours();
-const LINK_HINT = '🔗 Để mình làm được việc này, bạn cần liên kết tài khoản app trước: trong app vào Hồ sơ › Liên kết LINE lấy mã 6 số, rồi nhắn cho mình “/lienket <mã>”.';
+export const LINK_HINT = '🔗 Để mình làm được việc này, bạn cần liên kết tài khoản app trước: trong app vào Hồ sơ › Liên kết LINE lấy mã 6 số, rồi nhắn cho mình “/lienket <mã>”.';
 
-async function appUser(ctx: ACtx, me: ASender): Promise<AppUser | null> {
+export async function appUser(ctx: ACtx, me: ASender): Promise<AppUser | null> {
   const u = await loadUser(me.member.uid);
   return u && u.status === 'active' && u.storeCode === ctx.storeCode ? u : null;
 }
@@ -96,7 +96,7 @@ async function handle(ctx: ACtx, me: ASender, intent: Intent, seed: number, inGr
 }
 
 // ───────────────────────── Nhắc việc cho chính mình ─────────────────────────
-async function remind(ctx: ACtx, u: AppUser, title: string, at: number, exact: boolean): Promise<string> {
+export async function remind(ctx: ACtx, u: AppUser, title: string, at: number, exact: boolean): Promise<string> {
   const ref = fs().collection('tasks').doc();
   const name = u.fullName || 'Nhân viên';
   await ref.set({
@@ -140,7 +140,7 @@ async function remind(ctx: ACtx, u: AppUser, title: string, at: number, exact: b
 }
 
 // ───────────────────────── Xin nghỉ ─────────────────────────
-async function requestLeave(ctx: ACtx, u: AppUser, date: string, reason: string): Promise<string> {
+export async function requestLeave(ctx: ACtx, u: AppUser, date: string, reason: string): Promise<string> {
   const id = `${ctx.storeCode}_${u.uid}_${date}`;
   const ref = fs().doc(`leaves/${id}`);
   const cur = await ref.get();
@@ -180,7 +180,7 @@ interface TaskLite {
   completions?: Record<string, unknown>;
   completionMode?: string;
 }
-async function myTasks(ctx: ACtx, u: AppUser, inGroup: boolean): Promise<string> {
+export async function myTasks(ctx: ACtx, u: AppUser, inGroup: boolean): Promise<string> {
   const col = fs().collection('tasks');
   const [mine, store] = await Promise.all([
     col.where('storeCode', '==', ctx.storeCode).where('assigneeUid', '==', u.uid).where('status', '==', 'open').limit(40).get(),
@@ -218,7 +218,7 @@ export const DEFAULT_SHIFTS: ShiftDef[] = [
 ];
 const shiftLine = (s: ShiftDef | undefined) => (!s ? 'chưa xếp ca' : s.off ? '🌴 Nghỉ' : `${s.name}${s.start ? ` ${s.start}–${s.end}` : ''}`);
 
-async function myShift(ctx: ACtx, u: AppUser, date: string, week: boolean): Promise<string> {
+export async function myShift(ctx: ACtx, u: AppUser, date: string, week: boolean): Promise<string> {
   const mon = mondayOf(date);
   const [wk, cfg] = await Promise.all([fs().doc(`shiftWeeks/${ctx.storeCode}_${mon}`).get(), fs().doc(`shiftConfigs/${ctx.storeCode}`).get()]);
   const w = wk.data() as { status?: string; plan?: Record<string, Record<string, string>> } | undefined;

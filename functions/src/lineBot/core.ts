@@ -552,6 +552,7 @@ export interface GroupFeatures {
   nudge: boolean; // nhắc ghép khi có người nhắn gần/quá hạn
   managersOnly: boolean; // chỉ quản lý (đã liên kết) được tạo yêu cầu
   capture: boolean; // Tự thu: bot lưu tin của nhóm để AI lọc thành nháp triển khai (mặc định tắt)
+  tagOnly: boolean; // chỉ trò chuyện / khen khi được tag bot (lệnh, PMH, từ khoá, thẻ yêu cầu vẫn chạy)
   praise: boolean; // khen ghi nhận khi có người báo kết quả bán hàng (chữ hoặc ảnh) + gọi "bot ơi …"
   pmhStock: boolean; // "tk": thẻ tồn kho PMH
   pmhIssue: boolean; // xin mã: chạm thẻ tồn kho, form xin PMH, "cp", lệnh DUYỆT
@@ -561,7 +562,7 @@ export interface GroupFeatures {
   keywords: boolean; // Chat BOT: trả lời theo thư viện từ khoá
   tagGroups: boolean; // /nhom, @tên-nhóm
 }
-export const DEFAULT_FEATURES: GroupFeatures = { requests: true, ack: true, tasks: true, approvals: true, notes: true, nudge: true, managersOnly: false, praise: true, pmhStock: true, pmhIssue: true, pmhCancel: true, pmhLookup: true, pmhFilter: true, keywords: true, tagGroups: true, capture: false };
+export const DEFAULT_FEATURES: GroupFeatures = { requests: true, ack: true, tasks: true, approvals: true, notes: true, nudge: true, managersOnly: false, praise: true, pmhStock: true, pmhIssue: true, pmhCancel: true, pmhLookup: true, pmhFilter: true, keywords: true, tagGroups: true, capture: false, tagOnly: true };
 export const withDefaults = (f?: Partial<GroupFeatures> | null): GroupFeatures => ({ ...DEFAULT_FEATURES, ...(f || {}) });
 export function featureOf(cmd: Command): keyof GroupFeatures | null {
   switch (cmd.kind) {
@@ -761,7 +762,7 @@ export const HELP_TEXT = [
   '',
   '🤖 Trợ lý (nói tự nhiên)',
   'Trong chat riêng cứ nhắn bình thường: “nhắc tôi 15h gọi khách”, “mai em xin nghỉ”, “ca của tôi tuần này”, “việc của tôi”, “sp 123456”.',
-  'Trong nhóm: gọi “bot ơi …” hoặc tag bot. Báo doanh thu (chữ hoặc ảnh) là bot khen ngay 🎉',
+  'Trong nhóm: tag @bot để hỏi, nhờ việc hay báo doanh thu (bot chỉ trò chuyện khi được tag) 🎉',
   '',
   '🎁 PMH / Coupon',
   'tk — tồn kho, chạm sản phẩm để nhận mã · cp — cú pháp xin mã',

@@ -745,6 +745,7 @@ const FEATURE_ROWS: { key: keyof LineGroupFeatures; title: string; sub: string }
   { key: 'approvals', title: 'Xin duyệt', sub: '/xinphep' },
   { key: 'notes', title: 'Ghi nhanh', sub: '/ghi' },
   { key: 'praise', title: 'Trợ lý & khen doanh số', sub: 'Báo doanh thu bằng chữ hoặc ảnh là bot khen ngay; gọi “bot ơi …” để hỏi ca, việc, xin nghỉ. Ảnh chỉ đọc trong máy chủ của app, không lưu' },
+  { key: 'tagOnly', title: 'Chỉ trả lời khi được tag', sub: 'Bot chỉ trò chuyện, khen doanh số khi có người tag @bot. Lệnh, PMH, từ khoá và thẻ yêu cầu vẫn chạy bình thường. Có khoá AI thì bot trả lời bằng Claude.' },
   { key: 'pmhStock', title: 'Tồn kho PMH (tk)', sub: '“tk”, “tk event”, “tk gv”…: thẻ tồn kho' },
   { key: 'pmhIssue', title: 'Xin cấp mã PMH', sub: 'Chạm sản phẩm trên thẻ tồn kho, form xin PMH, “cp”, lệnh DUYỆT' },
   { key: 'pmhCancel', title: 'Trả mã về kho', sub: '“huy <mã | MĐH>”' },

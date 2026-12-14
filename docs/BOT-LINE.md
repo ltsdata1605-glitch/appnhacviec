@@ -102,6 +102,17 @@ Trả lời: nhắn bất kỳ tin nào (hoặc trả lời trích dẫn thẻ) 
 
 ## Trợ lý nói tự nhiên & khen doanh số
 
+**Chỉ trả lời khi được tag (mặc định bật cho mọi nhóm)**: trong nhóm, bot chỉ trò chuyện, trả lời và khen doanh số khi có người **tag @bot**. Các lệnh (`/…`), PMH (`tk`, form xin mã, `DUYỆT`…), từ khoá Chat BOT và thẻ yêu cầu vẫn chạy như cũ. Muốn bot tự khen khi có người báo số như trước thì tắt công tắc này ở từng nhóm.
+
+**Trợ lý AI (khi kho đã cài khoá Claude ở Bot LINE › Cài đặt AI)**
+- Chat riêng và khi được tag trong nhóm, các câu trò chuyện hay câu hỏi tự do do Claude (Haiku) trả lời: vui tính, ngắn gọn, không bịa dữ liệu của kho.
+- Claude tự gọi các chức năng có sẵn khi cần: việc của tôi, ca làm, nhắc việc, xin nghỉ (chỉ chat riêng), ghi chú sản phẩm, và **số tin đã nhắn trong từng nhóm** (ví dụ: “Hôm nay tôi đã nhắn ở những nhóm nào, mỗi nhóm bao nhiêu tin?”). Quản lý hỏi được của người khác hoặc của cả kho.
+- Các câu trợ lý cũ hiểu chắc chắn (`nhắc tôi 15h…`, `việc của tôi`, `sp 123456`…) vẫn được làm ngay, không tốn tiền AI.
+- Chat riêng của quản lý: Claude tự phân biệt câu hỏi với tin triển khai được chuyển tiếp; tin triển khai được đưa vào Hộp triển khai.
+- Bot chỉ **đếm** số tin mỗi người nhắn trong từng nhóm, không lưu nội dung; số đếm bắt đầu từ ngày bật tính năng và giữ 35 ngày. Chat riêng giữ vài lượt gần nhất trong 30 phút để bot nhớ mạch chuyện, sau 1 ngày tự xoá.
+- Giới hạn chi phí: mỗi người 60 lượt AI/ngày, cả kho 600 lượt/ngày; vượt giới hạn, lỗi mạng hay chưa cài khoá thì trợ lý cũ (không AI) trả lời. Chi phí ước tính khoảng 10–30 đồng mỗi lượt (1.000 lượt ≈ 10.000–30.000 đồng), cộng vào mục chi phí ở Cài đặt AI.
+- Nội dung câu hỏi được gửi đến Anthropic để trả lời (chỉ khi kho đã cài khoá).
+
 Bật/tắt theo nhóm: app › Bot LINE › chọn nhóm › **Trợ lý & khen doanh số** (mặc định bật).
 
 **Chat riêng với bot** — nhắn bình thường, có dấu hay không dấu đều hiểu:

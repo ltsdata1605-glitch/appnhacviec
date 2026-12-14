@@ -31,6 +31,8 @@ export interface LineGroupFeatures {
   managersOnly: boolean;
   /** Tự thu: bot lưu tin của nhóm để AI lọc thành nháp triển khai (mặc định tắt) */
   capture: boolean;
+  /** Chỉ trò chuyện / khen khi được tag bot (lệnh, PMH, từ khoá, thẻ yêu cầu vẫn chạy) */
+  tagOnly: boolean;
   /** Khen ghi nhận khi có người báo kết quả bán hàng (chữ hoặc ảnh) + trả lời khi gọi "bot ơi …" */
   praise: boolean;
   /** PMH / Coupon (chuyển từ Bot LINE PMH của Dashboard YCX) */
@@ -61,6 +63,7 @@ export const DEFAULT_FEATURES: LineGroupFeatures = {
   keywords: true,
   tagGroups: true,
   capture: false,
+  tagOnly: true,
 };
 
 export interface LineGroup {

@@ -174,6 +174,8 @@ const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { typ
   console.log('Trong nhóm');
   r = await gm('Ulan', 'Chào cả nhà');
   check('tin nhắn thường trong nhóm: bot im lặng', r === '');
+  // Các ca dưới kiểm chế độ cũ (tự khen khi báo số, "bot ơi" không cần tag): tắt "Chỉ trả lời khi được tag"
+  await put(`lineGroups/${STORE}_Cg1`, { ...(await get(`lineGroups/${STORE}_Cg1`)), features: { tagOnly: false } });
   r = await gm('Uhoa', 'Báo cáo: DT 25tr5, hoàn thành 102% chỉ tiêu');
   check('báo doanh thu bằng chữ → khen có tên và số', /Hoa/.test(r) && /25,5 triệu/.test(r) && /102%/.test(r), r.replace(/\n/g, ' | '));
   check('người báo đầu tiên trong ngày được nhắc', /đầu tiên|sớm nhất/.test(r));
@@ -214,7 +216,7 @@ const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { typ
 
   // ───────── PMH / Coupon ─────────
   console.log('PMH / Coupon');
-  await put(`lineGroups/${STORE}_Cg1`, { ...(await get(`lineGroups/${STORE}_Cg1`)), features: {} });
+  await put(`lineGroups/${STORE}_Cg1`, { ...(await get(`lineGroups/${STORE}_Cg1`)), features: { tagOnly: false } });
   let denied = '';
   await admin({ op: 'couponsImport', items: [{ code: 'X1' }] }, 'u_hoa').catch((e) => (denied = e.code || e.message));
   check('nhân viên không nạp mã được', /permission/.test(denied), denied);

@@ -60,6 +60,10 @@ import {
 } from './store';
 import { aiReady, batchOpen, captureMessage, requestFlush } from './inbox';
 import { understand } from './nlu';
+import { aiChat, countActivity } from './chat';
+
+/** Câu trò chuyện / câu hỏi tự do (trợ lý cũ không có việc cụ thể để làm): để Claude trả lời */
+const CHAT_KINDS = new Set(['greet', 'thanks', 'unknown']);
 
 const MIN = 60000;
 /** Sau hạn bao lâu vẫn còn nhắc ghép "đã hết hạn" khi có người nhắn */
@@ -168,6 +172,12 @@ async function handleEvent(ctx: Ctx, ev: LineEvent) {
   }
   const member = await touchMember(ctx.storeCode, ctx.token, userId, chat, ctx.now);
   const me: Sender = { key: userId, name: memberName(member), member };
+  // Đếm số tin mỗi người nhắn trong từng nhóm (chỉ đếm, không lưu nội dung) để trợ lý trả lời "hôm nay tôi nhắn ở nhóm nào"
+  if (ev.type === 'message' && chat.type !== 'user') {
+    await countActivity(ctx.storeCode, ctx.now, chat.id, userId, me.name, member.uid || null).catch((e) =>
+      logger.warn('[lineBot] đếm tin lỗi', { storeCode: ctx.storeCode, message: (e as Error).message }),
+    );
+  }
 
   if (ev.type === 'postback' && ev.replyToken) {
     await handlePostback(ctx, chat, group, me, ev.postback?.data || '', ev.replyToken);
@@ -183,7 +193,8 @@ async function handleEvent(ctx: Ctx, ev: LineEvent) {
     if (chat.type !== 'user' && f.capture) await groupCapture(ctx, chat, group, me, msg);
     if (msg.type === 'image' && msg.id) {
       // Ảnh báo cáo bán hàng: đọc chữ ngay trong máy chủ rồi khen; không lưu ảnh. Ảnh khác: im lặng.
-      if (group && !f.praise) return;
+      // Nhóm bật "Chỉ trả lời khi được tag": ảnh không tag được bot nên không khen.
+      if (group && (!f.praise || f.tagOnly)) return;
       const text = await praiseImage(ctx, me, msg.id);
       if (text) await reply(ctx.token, replyToken, [lineText(text)]);
     }
@@ -231,19 +242,40 @@ async function handleEvent(ctx: Ctx, ev: LineEvent) {
   if (chat.type === 'user') {
     // Quản lý chuyển tiếp triển khai → Hộp triển khai. Câu ngắn nói với trợ lý ("nhắc tôi 15h…") vẫn do trợ lý trả lời.
     if (await handleDirect(ctx, chat, me, msg, replyToken, split.text, !!kw)) return;
-    // Chat riêng: từ khoá trước, rồi trợ lý hiểu câu nói tự nhiên (trả lời, miễn phí)
-    await reply(ctx.token, replyToken, kw || [lineText(await answer(ctx, me, split.text, false))]);
+    if (kw) {
+      await reply(ctx.token, replyToken, kw);
+      return;
+    }
+    // Việc cụ thể trợ lý cũ hiểu chắc chắn (nhắc giờ, xin nghỉ, ca, việc, sản phẩm, báo số): làm ngay, miễn phí.
+    // Còn lại (trò chuyện, câu hỏi tự do): Claude trả lời nếu kho đã cài khoá AI.
+    if (CHAT_KINDS.has(understand(split.text, ctx.now).kind)) {
+      const ai = await aiChat(ctx, me, split.text, { inGroup: false, canSave: true });
+      if (ai?.save) {
+        await captureDm(ctx, chat, me, msg, replyToken);
+        return;
+      }
+      if (ai) {
+        await reply(ctx.token, replyToken, [lineText(ai.text)]);
+        return;
+      }
+    }
+    await reply(ctx.token, replyToken, [lineText(await answer(ctx, me, split.text, false))]);
     return;
   }
   const praiseOn = f.praise;
-  // Gọi bot trong nhóm: "bot ơi …" hoặc tag bot
-  if (praiseOn && (mentionees.some((m) => m.isSelf) || /^\s*(bot|trợ lý|tro ly)\s*(ơi|oi)\b/i.test(split.text))) {
-    await reply(ctx.token, replyToken, [lineText(await answer(ctx, me, split.text, true))]);
+  const tagged = mentionees.some((m) => m.isSelf);
+  // Gọi bot trong nhóm: tag bot (hoặc "bot ơi …" khi nhóm tắt "Chỉ trả lời khi được tag")
+  if (praiseOn && (tagged || (!f.tagOnly && /^\s*(bot|trợ lý|tro ly)\s*(ơi|oi)\b/i.test(split.text)))) {
+    const hit = salesInText(split.text);
+    const p = hit ? await praiseFor(ctx, me, hit, false) : null;
+    const ai = p ? null : await aiChat(ctx, me, split.text, { inGroup: true, groupName: group?.name || null, canSave: false });
+    await reply(ctx.token, replyToken, [lineText(p || ai?.text || (await answer(ctx, me, split.text, true)))]);
     return;
   }
-  // Báo kết quả bán hàng bằng chữ: khen ngay (vẫn ghi nhận là câu trả lời cho yêu cầu đang mở nếu có)
+  // Báo kết quả bán hàng bằng chữ: khen ngay (vẫn ghi nhận là câu trả lời cho yêu cầu đang mở nếu có).
+  // Nhóm bật "Chỉ trả lời khi được tag": không tự khen.
   const lead: Lead[] = [...(kw || [])];
-  const sales = praiseOn ? salesInText(split.text) : null;
+  const sales = praiseOn && !f.tagOnly ? salesInText(split.text) : null;
   if (sales) {
     const p = await praiseFor(ctx, me, sales, false);
     if (p) lead.push(p);
@@ -274,9 +306,21 @@ async function handleDirect(ctx: Ctx, chat: Chat, me: Sender, msg: NonNullable<L
   if (!me.member.uid) return false;
   const user = await loadUser(me.member.uid);
   if (!isManagerUser(user, ctx.storeCode)) return false;
-  if (msg.type === 'text' && (botAnswers || forAssistant(text, ctx.now)) && !(await batchOpen(ctx.storeCode, chat.id))) return false;
+  if (msg.type === 'text' && !(await batchOpen(ctx.storeCode, chat.id))) {
+    if (botAnswers || forAssistant(text, ctx.now)) return false;
+    // Tin ngắn khi đã cài AI: để Claude phân biệt câu hỏi / trò chuyện với tin triển khai chuyển tiếp
+    const t = text.trim();
+    if (t.length <= 400 && t.split('\n').length < 5 && (await aiReady(ctx.storeCode))) return false;
+  }
   if (msg.type !== 'text' && msg.type !== 'image' && msg.type !== 'file') return false;
-  const before = await captureMessage({ storeCode: ctx.storeCode, token: ctx.token, now: ctx.now, src: 'dm', chatId: chat.id, chatName: `Chuyển tiếp · ${user!.fullName || me.name}`, byKey: me.key, byName: user!.fullName || me.name, byUid: user!.uid, message: msg });
+  return captureDm(ctx, chat, me, msg, replyToken, user!);
+}
+
+/** Đưa tin chat riêng của quản lý vào Hộp triển khai; trả lời "📥 Đã nhận" ở tin đầu mỗi lượt */
+async function captureDm(ctx: Ctx, chat: Chat, me: Sender, msg: NonNullable<LineEvent['message']>, replyToken: string, known?: AppUser): Promise<boolean> {
+  const user = known || (me.member.uid ? await loadUser(me.member.uid) : null);
+  if (!user) return false;
+  const before = await captureMessage({ storeCode: ctx.storeCode, token: ctx.token, now: ctx.now, src: 'dm', chatId: chat.id, chatName: `Chuyển tiếp · ${user.fullName || me.name}`, byKey: me.key, byName: user.fullName || me.name, byUid: user.uid, message: msg });
   if (before === null) {
     if (msg.type === 'image' || msg.type === 'file') await reply(ctx.token, replyToken, [lineText('⚠️ Bot chưa tải được ảnh / tệp này (quá lớn hoặc đã hết hạn). Gửi lại giúp mình nhé.')]);
     return true;
