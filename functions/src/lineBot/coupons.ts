@@ -458,11 +458,11 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
     const snap = await fs().collection('lineFiltered').where('storeCode', '==', ctx.storeCode).where('byKey', '==', me.key).where('month', '==', vnMonth(ctx.now)).limit(200).get();
     const rows = snap.docs.map((d) => ({ ...(d.data() as FilteredDoc), id: d.id })).filter((x) => x.status !== 'USED');
     if (!rows.length) {
-      await say([quoteFree('🎉 Tháng này bạn không còn thẻ PMH nào chưa dùng.')]);
+      await say([quoteFree('🎉 Tháng này chưa có thẻ PMH nào đứng tên bạn.')]);
       return true;
     }
     rows.sort((a, b) => (a.cardIndex || 0) - (b.cardIndex || 0));
-    await say(cardMessages(rows.slice(0, 50).map(filteredCard), `🎁 ${rows.length} thẻ PMH chưa dùng`));
+    await say(cardMessages(rows.slice(0, 50).map(filteredCard), `🎁 ${rows.length} thẻ PMH tháng này`));
     return true;
   }
 
@@ -504,8 +504,7 @@ const filteredCard = (x: FilteredDoc & { id: string }) =>
     orderId: x.orderId || undefined,
     note: x.note || undefined,
     cardIndex: x.cardIndex,
-    source: 'filter',
-    usedData: JSON.stringify({ a: 'fu', id: x.id }),
+    source: 'filter', // không có nút "Đã dùng": thẻ lọc chỉ để copy mã
     used: x.status === 'USED',
   });
 
@@ -568,7 +567,7 @@ async function saveFiltered(ctx: PCtx, picked: { it: PmhItem; key: string; name:
     snaps.forEach((s) => s.exists && existing.add(s.id));
   }
   const fresh = r.items.map((it, i) => ({ it, id: ids[i], key: picked[i].key, name: picked[i].name })).filter((x) => !existing.has(x.id));
-  if (!fresh.length) return [lineText(`ℹ️ ${r.items.length} mã trong tin này đã được lọc trước đó. Gõ "csd" để xem thẻ chưa dùng.`)];
+  if (!fresh.length) return [lineText(`ℹ️ ${r.items.length} mã trong tin này đã được lọc trước đó. Gõ "csd" để xem lại thẻ.`)];
   // Đánh số theo loại
   const byKind = new Map<string, number[]>();
   fresh.forEach((x, i) => {
@@ -638,7 +637,7 @@ export async function handlePmhPostback(ctx: PCtx, chat: PChat, group: GroupDoc 
     const x = s.data() as FilteredDoc | undefined;
     if (!x || x.storeCode !== ctx.storeCode) return null;
     if (x.status === 'USED') return `ℹ️ Mã này đã được ghi nhận dùng${x.usedAt ? ` lúc ${vnTime(x.usedAt, ctx.now)}` : ''}.`;
-    if (x.byKey !== me.key) return '⛔ Chỉ người đã lọc thẻ này bấm được.';
+    if (x.byKey !== me.key) return null; // thẻ cũ còn nút: người khác bấm thì im lặng
     tx.update(ref, { status: 'USED', usedAt: ctx.now, usedBy: me.name });
     return `👉 ${couponKind(x.category) === 'event' ? 'Coupon Event' : couponKind(x.category) === 'gvgs' ? 'Coupon GVGS' : 'PMH'} ${pmhLabel(x.cardIndex)} sử dụng lúc ${vnTime(ctx.now, ctx.now)}!\n↳ ${me.name}`;
   });

@@ -308,7 +308,7 @@ export function couponBubble(p: {
   used?: boolean;
 }): Record<string, unknown> {
   const meta = categoryMeta(p.category);
-  const color = couponKind(p.category) === 'event' ? '#06C755' : meta.color;
+  const color = p.source === 'filter' || couponKind(p.category) === 'event' ? '#06C755' : meta.color; // thẻ lọc: xanh như nút copy
   const kv = (k: string, v: string) => ({
     type: 'box',
     layout: 'baseline',
@@ -717,6 +717,6 @@ export const PMH_HELP = [
   '  MĐH Áp dụng: <mã đơn>',
   '• huy <mã | MĐH> — trả mã về kho',
   '• Dán 1 mã — xem mã đã dùng chưa',
-  '• Chat riêng: chuyển tiếp tin gộp phát mã → bot lọc mã của bạn; csd — thẻ chưa dùng tháng này',
+  '• Chat riêng: chuyển tiếp tin gộp phát mã → bot lọc mã của bạn; csd — xem lại thẻ PMH tháng này',
   '• Người duyệt: DUYỆT (tất cả) · DUYỆT <MĐH>',
 ].join('\n');

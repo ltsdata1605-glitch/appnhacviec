@@ -147,6 +147,10 @@ t('mũi tên ➔ (tin thật trong nhóm) vẫn nhận', () => {
   const m = '——————\nTC_910_TUẤN_22094\n➔ PMH DGD100 : RWLEAM9T0N\n——————';
   return eq([P.looksLikePmhList(m, false), P.filterPmh(m, ['TC_910_TUẤN_22094']).items.map((i) => i.code)], [true, ['RWLEAM9T0N']]);
 });
+t('thẻ lọc: đầu xanh như nút copy, không có nút "Đã dùng"', () => {
+  const b = P.couponBubble({ name: 'TC_910_TUẤN_22094', productName: 'PMH ML200', category: 'ML200', code: 'OIWO1KOJKT', cardIndex: 2, source: 'filter' });
+  return eq([b.header.backgroundColor, 'footer' in b, JSON.stringify(b).includes('OIWO1KOJKT')], ['#06C755', false, true]);
+});
 t('mã hợp lệ', () => eq(['AKY950Q6DX', '0', '3673', '12345678', 'het-han'].map(P.isValidCouponCode), [true, false, false, true, false]));
 t('id thẻ lọc an toàn cho Firestore', () => /^[A-Za-z0-9_-]+$/.test(P.filteredId('910', 'AKY950Q6DX', 'TC_910_TUẤN_22094 ✌')));
 
