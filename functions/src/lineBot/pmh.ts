@@ -541,7 +541,8 @@ export function isValidCouponCode(code: string): boolean {
   if (/(?:phiếu|phieu|triệu|trieu|nghìn|nghin|\btr\b|\bvnd\b|hết|het|hạn|han)/i.test(c)) return false;
   return /^[A-Za-z0-9_-]+$/.test(c);
 }
-const ARROW = '(?:➜|->|=>|►|•)';
+// Mũi tên trước dòng mã: hệ thống phát mã dùng nhiều kiểu (➔ U+2794, ➜ U+279C, →, ➤, ▶…)
+const ARROW = '(?:[➔➙➛➜➝➞➟➠➡➢➣➤➥➦→⇒⟶►▶▸•]|->|=>)';
 const PMH_LINE = new RegExp(`${ARROW}?\\s*(?:pmh|phiếu)\\s*([^:]*?)\\s*:\\s*([A-Za-z0-9_-]{4,40})`, 'i');
 
 /** Tách tin gộp thành từng khối phát mã */

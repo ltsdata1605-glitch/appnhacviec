@@ -273,8 +273,12 @@ const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { typ
   r = await dm('Ulan', FWD);
   const filtered = await query('lineFiltered', 'storeCode', STORE);
   check('lọc tin chuyển tiếp → chỉ mã đứng tên mình', filtered.length === 2 && filtered.every((x) => /AKY950Q6DX|ALDHBTRU5B/.test(x.code)), JSON.stringify(filtered.map((x) => x.code)));
-  r = await gm('Ulan', FWD);
-  check('trong nhóm không tự lọc (phải gõ "lọc")', !/AKY950Q6DX/.test(JSON.stringify(rawReplies.at(-1) || '')) || r === '');
+  // Trong nhóm: tin phát mã (mũi tên ➔ như tin thật) tự lọc cho đúng người đứng tên
+  r = await gm('Uhoa', '——————\nTC_910_TUẤN_22094\n➔ PMH DGD100 : RWLEAM9T0N\n——————');
+  const gf = (await query('lineFiltered', 'storeCode', STORE)).find((x) => x.code === 'RWLEAM9T0N');
+  check('nhóm: tin phát mã ➔ tự lọc cho người đứng tên (Lan)', !!gf && gf.byKey === 'Ulan', JSON.stringify(gf || null) + ' | ' + r.slice(0, 80));
+  r = await gm('Uhoa', 'TC_1331_Trân_168500\n➔ PMH ICT200 : ZZQ5TPWMD9');
+  check('nhóm: mã không của ai trong kho → im lặng', r === '' && !(await query('lineFiltered', 'storeCode', STORE)).some((x) => x.code === 'ZZQ5TPWMD9'), r);
 
   // Chat BOT từ khoá
   console.log('Chat BOT & nhóm vai trò');

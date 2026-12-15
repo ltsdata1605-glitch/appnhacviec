@@ -143,6 +143,10 @@ t('lọc đúng 2 mã của Tuấn trong 7 khối', () => {
   return eq([r.total, r.items.map((i) => i.code), r.items[0].productName, r.items[0].recipient], [6, ['AKY950Q6DX', 'ALDHBTRU5B'], 'PMH ICT50', 'TC_910_TUẤN_22094']);
 });
 t('tin thống kê tồn kho không bị coi là tin phát mã', () => eq([P.isStatsReport('THỐNG KÊ PMH 20H\nICT50: 12 Phiếu\nICT200: 3 Phiếu'), P.pmhBlocks('THỐNG KÊ 20H00\nPMH còn lại: 3 Phiếu'), P.looksLikePmhList(FWD, false)], [true, [], true]));
+t('mũi tên ➔ (tin thật trong nhóm) vẫn nhận', () => {
+  const m = '——————\nTC_910_TUẤN_22094\n➔ PMH DGD100 : RWLEAM9T0N\n——————';
+  return eq([P.looksLikePmhList(m, false), P.filterPmh(m, ['TC_910_TUẤN_22094']).items.map((i) => i.code)], [true, ['RWLEAM9T0N']]);
+});
 t('mã hợp lệ', () => eq(['AKY950Q6DX', '0', '3673', '12345678', 'het-han'].map(P.isValidCouponCode), [true, false, false, true, false]));
 t('id thẻ lọc an toàn cho Firestore', () => /^[A-Za-z0-9_-]+$/.test(P.filteredId('910', 'AKY950Q6DX', 'TC_910_TUẤN_22094 ✌')));
 

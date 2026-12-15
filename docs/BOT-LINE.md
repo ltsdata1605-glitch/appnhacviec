@@ -148,7 +148,7 @@ Chép từ Bot LINE của repo `report` (màn hình “BOT LINE PMH”), **trừ
 - `huy <mã|MĐH>` trả mã về kho (người nhận hoặc người duyệt; mã đã dùng thì không). `cp` cú pháp, `csd` mã chưa dùng, `pmh` hướng dẫn, dán 1 mã → tra trạng thái.
 - Tuỳ chọn: tự trả mã về kho sau N phút chưa dùng (mặc định tắt), ngưỡng báo sắp hết.
 
-**Coupon lọc (tin chuyển tiếp)**: chuyển tiếp tin gộp phát mã vào chat riêng với bot (trong nhóm thì bắt đầu bằng `lọc`) → bot chỉ trả các mã đứng tên mình (theo tên LINE, tên app, mã NV). Thêm tên/mã NV: `/tenloc Nguyễn Văn A, 12345`. Quản lý xem/xoá trong app.
+**Coupon lọc (tin chuyển tiếp)**: chuyển tiếp tin gộp phát mã vào chat riêng với bot → bot chỉ trả các mã đứng tên mình (theo tên LINE, tên app, mã NV). **Trong nhóm** (tính năng Lọc PMH bật): tin phát mã (`TC_910_TÊN_MÃNV` + `➔/➜ PMH … : MÃ`) được tự lọc, mỗi mã gắn cho người trong kho đứng tên; mã không khớp ai thì bot im lặng. Gõ `lọc` + tin để chỉ lấy mã của chính mình. Nhận mọi kiểu mũi tên (➔ ➜ → ▶ -> =>). Thêm tên/mã NV: `/tenloc Nguyễn Văn A, 12345`. Quản lý xem/xoá trong app.
 
 **Chat BOT tự động**: từ khoá → câu trả lời và/hoặc tối đa 4 ảnh (ảnh nén trong máy rồi lưu vào Storage của app, `lineMedia/<kho>/`). Khớp chính xác hoặc “có trong tin”. `tukhoa` liệt kê từ khoá, `dsbc` liệt kê lệnh lấy ảnh báo cáo. Bot nhớ danh sách 30 giây nên từ khoá mới có hiệu lực sau tối đa 30 giây.
 

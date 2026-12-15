@@ -45,6 +45,7 @@ import {
   vnMonth,
   vnTime,
   type CouponLike,
+  type PmhItem,
 } from './pmh';
 import { featuresOf, fs, isManagerUser, loadUser, memberDocId, notifyApp, type GroupDoc, type MemberDoc } from './store';
 
@@ -444,10 +445,13 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
     return true;
   }
 
-  // Lọc tin chuyển tiếp: chat riêng; trong nhóm chỉ khi bắt đầu bằng "lọc"
+  // Lọc tin phát mã: chat riêng (mã đứng tên mình); trong nhóm tự lọc khi thấy tin phát mã (như bot cũ),
+  // mã đứng tên ai thì thẻ thuộc người đó. "lọc …" trong nhóm: chỉ lọc mã của người gửi, luôn trả lời.
   const explicit = /^[./!#]?(?:lọc|loc)\b/i.test(raw.normalize('NFC'));
-  if ((!inGroup || explicit) && f.pmhFilter && looksLikePmhList(raw, explicit)) {
-    await say(await filterForSender(ctx, me, raw, inGroup, explicit));
+  if (f.pmhFilter && looksLikePmhList(raw, explicit)) {
+    const out = inGroup && !explicit ? await filterForGroup(ctx, me, raw) : await filterForSender(ctx, me, raw, inGroup, explicit);
+    if (!out.length) return false; // nhóm: không mã nào khớp người trong kho → im lặng
+    await say(out);
     return true;
   }
   if (isUnusedList(raw) && f.pmhFilter) {
@@ -525,7 +529,37 @@ async function filterForSender(ctx: PCtx, me: PSender, text: string, inGroup: bo
   if (!r.items.length) {
     return [lineText(`🔍 Không có mã nào đứng tên ${names.slice(0, 3).join(', ') || 'bạn'} trong ${r.total} mã chuyển tiếp.\n💡 Thêm tên/mã NV để lọc: /tenloc Nguyễn Văn A, 12345`)];
   }
-  // Bỏ mã đã lọc trước đó
+  void inGroup;
+  void explicit;
+  return saveFiltered(ctx, r.items.map((it) => ({ it, key: me.key, name: me.name })));
+}
+
+/**
+ * Tin phát mã đăng trong nhóm: mỗi mã giao cho người trong kho có tên khớp (người gửi xét trước).
+ * Không mã nào khớp ai: trả [] để bot im lặng.
+ */
+async function filterForGroup(ctx: PCtx, me: PSender, text: string): Promise<unknown[]> {
+  const snap = await fs().collection('lineMembers').where('storeCode', '==', ctx.storeCode).limit(800).get();
+  const others = snap.docs.map((d) => d.data() as MemberDoc & { pmhNames?: string[] }).filter((m) => m.lineUserId && m.lineUserId !== me.key);
+  const people = [{ key: me.key, name: me.name, names: namesOf(me.member as MemberDoc & { pmhNames?: string[] }) }, ...others.map((m) => ({ key: m.lineUserId, name: m.appName || m.lineName, names: namesOf(m) }))];
+  const taken = new Set<string>();
+  const picked: { it: PmhItem; key: string; name: string }[] = [];
+  for (const p of people) {
+    if (!p.names.length) continue;
+    for (const it of filterPmh(text, p.names).items) {
+      const k = `${it.code}|${it.recipient.toLowerCase()}`;
+      if (taken.has(k)) continue;
+      taken.add(k);
+      picked.push({ it, key: p.key, name: p.name });
+    }
+  }
+  if (!picked.length) return [];
+  return saveFiltered(ctx, picked);
+}
+
+/** Lưu thẻ đã lọc (bỏ mã đã lọc trước đó), đánh số theo loại, trả thẻ để gửi */
+async function saveFiltered(ctx: PCtx, picked: { it: PmhItem; key: string; name: string }[]): Promise<unknown[]> {
+  const r = { items: picked.map((x) => x.it) };
   const ids = r.items.map((it) => filteredId(ctx.storeCode, it.code, it.recipient));
   const existing = new Set<string>();
   for (let i = 0; i < ids.length; i += 100) {
@@ -533,7 +567,7 @@ async function filterForSender(ctx: PCtx, me: PSender, text: string, inGroup: bo
     const snaps = await fs().getAll(...refs);
     snaps.forEach((s) => s.exists && existing.add(s.id));
   }
-  const fresh = r.items.map((it, i) => ({ it, id: ids[i] })).filter((x) => !existing.has(x.id));
+  const fresh = r.items.map((it, i) => ({ it, id: ids[i], key: picked[i].key, name: picked[i].name })).filter((x) => !existing.has(x.id));
   if (!fresh.length) return [lineText(`ℹ️ ${r.items.length} mã trong tin này đã được lọc trước đó. Gõ "csd" để xem thẻ chưa dùng.`)];
   // Đánh số theo loại
   const byKind = new Map<string, number[]>();
@@ -558,8 +592,8 @@ async function filterForSender(ctx: PCtx, me: PSender, text: string, inGroup: bo
     note: x.it.note || null,
     cardIndex: index[i] || i + 1,
     status: 'UNUSED',
-    byKey: me.key,
-    byName: me.name,
+    byKey: fresh[i].key,
+    byName: fresh[i].name,
     month: vnMonth(ctx.now),
     filteredAt: ctx.now,
   }));
@@ -568,8 +602,6 @@ async function filterForSender(ctx: PCtx, me: PSender, text: string, inGroup: bo
     batch.set(fs().doc(`lineFiltered/${id}`), data, { merge: true });
   }
   await batch.commit();
-  void inGroup;
-  void explicit;
   return cardMessages(docs.map(filteredCard), `🎁 Lọc được ${docs.length} mã PMH`);
 }
 
