@@ -458,11 +458,11 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
     const snap = await fs().collection('lineFiltered').where('storeCode', '==', ctx.storeCode).where('byKey', '==', me.key).where('month', '==', vnMonth(ctx.now)).limit(200).get();
     const rows = snap.docs.map((d) => ({ ...(d.data() as FilteredDoc), id: d.id })).filter((x) => x.status !== 'USED');
     if (!rows.length) {
-      await say([quoteFree('🎉 Tháng này chưa có thẻ PMH nào đứng tên bạn.')]);
+      await say([quoteFree('🎉 Tháng này bạn không còn thẻ PMH nào chưa dùng.')]);
       return true;
     }
     rows.sort((a, b) => (a.cardIndex || 0) - (b.cardIndex || 0));
-    await say(cardMessages(rows.slice(0, 50).map(filteredCard), `🎁 ${rows.length} thẻ PMH tháng này`));
+    await say(cardMessages(rows.slice(0, 50).map(filteredCard), `🎁 ${rows.length} thẻ PMH chưa dùng`));
     return true;
   }
 
@@ -477,6 +477,12 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
   }
   return false;
 }
+
+/** Tin trả lời kèm nút copy mã ở thanh trả lời nhanh (một chạm là chép) */
+export const copyReply = (text: string, code: string) => ({
+  ...lineText(text),
+  quickReply: { items: [{ type: 'action', action: { type: 'clipboard', label: '📋 Copy mã', clipboardText: code } }] },
+});
 
 interface FilteredDoc {
   storeCode: string;
@@ -494,6 +500,7 @@ interface FilteredDoc {
   filteredAt: number;
   usedAt?: number;
   usedBy?: string;
+  usedByKey?: string;
 }
 const filteredCard = (x: FilteredDoc & { id: string }) =>
   couponBubble({
@@ -504,8 +511,8 @@ const filteredCard = (x: FilteredDoc & { id: string }) =>
     orderId: x.orderId || undefined,
     note: x.note || undefined,
     cardIndex: x.cardIndex,
-    source: 'filter', // không có nút "Đã dùng": thẻ lọc chỉ để copy mã
-    used: x.status === 'USED',
+    source: 'filter', // một nút "Chạm để copy": ghi đã dùng + trả mã kèm nút copy
+    usedData: JSON.stringify({ a: 'fu', id: x.id }),
   });
 
 function statusText(docs: CouponDoc[], now: number): string {
@@ -567,7 +574,7 @@ async function saveFiltered(ctx: PCtx, picked: { it: PmhItem; key: string; name:
     snaps.forEach((s) => s.exists && existing.add(s.id));
   }
   const fresh = r.items.map((it, i) => ({ it, id: ids[i], key: picked[i].key, name: picked[i].name })).filter((x) => !existing.has(x.id));
-  if (!fresh.length) return [lineText(`ℹ️ ${r.items.length} mã trong tin này đã được lọc trước đó. Gõ "csd" để xem lại thẻ.`)];
+  if (!fresh.length) return [lineText(`ℹ️ ${r.items.length} mã trong tin này đã được lọc trước đó. Gõ "csd" để xem thẻ chưa dùng.`)];
   // Đánh số theo loại
   const byKind = new Map<string, number[]>();
   fresh.forEach((x, i) => {
@@ -630,18 +637,18 @@ export async function handlePmhPostback(ctx: PCtx, chat: PChat, group: GroupDoc 
     if (res) await say([lineText(res.text)]);
     return true;
   }
-  // a === 'fu': thẻ đã lọc
+  // a === 'fu': thẻ đã lọc — ai bấm "Chạm để copy" thì ghi người đó đã sử dụng, trả mã + nút copy
   const ref = fs().doc(`lineFiltered/${p.id}`);
   const res = await fs().runTransaction(async (tx) => {
     const s = await tx.get(ref);
     const x = s.data() as FilteredDoc | undefined;
     if (!x || x.storeCode !== ctx.storeCode) return null;
-    if (x.status === 'USED') return `ℹ️ Mã này đã được ghi nhận dùng${x.usedAt ? ` lúc ${vnTime(x.usedAt, ctx.now)}` : ''}.`;
-    if (x.byKey !== me.key) return null; // thẻ cũ còn nút: người khác bấm thì im lặng
-    tx.update(ref, { status: 'USED', usedAt: ctx.now, usedBy: me.name });
-    return `👉 ${couponKind(x.category) === 'event' ? 'Coupon Event' : couponKind(x.category) === 'gvgs' ? 'Coupon GVGS' : 'PMH'} ${pmhLabel(x.cardIndex)} sử dụng lúc ${vnTime(ctx.now, ctx.now)}!\n↳ ${me.name}`;
+    const label = `${x.productName} · ${couponKind(x.category) === 'event' ? 'Coupon Event' : couponKind(x.category) === 'gvgs' ? 'Coupon GVGS' : 'PMH'} ${pmhLabel(x.cardIndex)}`;
+    if (x.status === 'USED') return { code: x.code, text: `ℹ️ ${label} đã sử dụng${x.usedAt ? ` lúc ${vnTime(x.usedAt, ctx.now)}` : ''}\n↳ ${x.usedBy || '—'}\n🔑 ${x.code}` };
+    tx.update(ref, { status: 'USED', usedAt: ctx.now, usedBy: me.name, usedByKey: me.key });
+    return { code: x.code, text: `👉 ${me.name} đã sử dụng ${label} lúc ${vnTime(ctx.now, ctx.now)}\n🔑 ${x.code}` };
   });
-  if (res) await say([lineText(res)]);
+  if (res) await say([copyReply(res.text, res.code)]);
   void chat;
   return true;
 }

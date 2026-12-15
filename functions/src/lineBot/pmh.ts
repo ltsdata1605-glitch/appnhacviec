@@ -343,7 +343,8 @@ export function couponBubble(p: {
           backgroundColor: '#06C755',
           cornerRadius: 'lg',
           paddingAll: '10px',
-          action: { type: 'clipboard', label: 'Chạm để copy', clipboardText: p.code },
+          // Thẻ lọc: bấm → bot ghi "đã sử dụng" và trả nút copy (nút clipboard của LINE không báo về bot)
+          action: p.source === 'filter' && p.usedData ? { type: 'postback', label: 'Chạm để copy', data: p.usedData } : { type: 'clipboard', label: 'Chạm để copy', clipboardText: p.code },
           contents: [{ type: 'text', text: '➜ Chạm để copy', weight: 'bold', size: 'md', color: '#FFFFFF', align: 'center' }],
         },
     ...(p.note ? [{ type: 'text', text: p.note, size: 'xxs', color: '#D97706', wrap: true, margin: 'xs' }] : []),
@@ -378,7 +379,7 @@ export function couponBubble(p: {
       ],
     },
     body: { type: 'box', layout: 'vertical', paddingAll: '12px', contents: body },
-    ...(p.usedData && !p.used
+    ...(p.usedData && !p.used && p.source !== 'filter'
       ? {
           footer: {
             type: 'box',
@@ -717,6 +718,6 @@ export const PMH_HELP = [
   '  MĐH Áp dụng: <mã đơn>',
   '• huy <mã | MĐH> — trả mã về kho',
   '• Dán 1 mã — xem mã đã dùng chưa',
-  '• Chat riêng: chuyển tiếp tin gộp phát mã → bot lọc mã của bạn; csd — xem lại thẻ PMH tháng này',
+  '• Chat riêng: chuyển tiếp tin gộp phát mã → bot lọc mã của bạn; csd — thẻ chưa dùng tháng này',
   '• Người duyệt: DUYỆT (tất cả) · DUYỆT <MĐH>',
 ].join('\n');
