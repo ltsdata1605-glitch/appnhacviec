@@ -288,7 +288,9 @@ const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { typ
   const usedDoc = (await query('lineFiltered', 'storeCode', STORE)).find((x) => x.code === 'RWLEAM9T0N');
   check('thẻ đã bấm → ghi đã dùng', usedDoc?.status === 'USED' && usedDoc.usedByKey === 'Uhoa');
   r = await pb('Ulan', fuBtn);
-  check('bấm lại → báo đã dùng, vẫn cho copy', /đã sử dụng/.test(r) && /"type":"clipboard"/.test(JSON.stringify(rawReplies.at(-1))), r);
+  check('bấm lại thẻ đã dùng → im lặng (chỉ bấm 1 lần)', r === '', r);
+  r = await pb('Uhoa', fuBtn);
+  check('người bấm đầu bấm lại → cũng im lặng', r === '', r);
   r = await dm('Ulan', 'csd');
   check('csd chỉ hiện thẻ chưa dùng', !/RWLEAM9T0N|DGD100/.test(JSON.stringify(rawReplies.at(-1))) && /chưa dùng/.test(JSON.stringify(rawReplies.at(-1))), r.slice(0, 80));
 

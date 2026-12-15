@@ -644,9 +644,9 @@ export async function handlePmhPostback(ctx: PCtx, chat: PChat, group: GroupDoc 
     const x = s.data() as FilteredDoc | undefined;
     if (!x || x.storeCode !== ctx.storeCode) return null;
     const label = `${x.productName} · ${couponKind(x.category) === 'event' ? 'Coupon Event' : couponKind(x.category) === 'gvgs' ? 'Coupon GVGS' : 'PMH'} ${pmhLabel(x.cardIndex)}`;
-    if (x.status === 'USED') return { code: x.code, text: `ℹ️ ${label} đã sử dụng${x.usedAt ? ` lúc ${vnTime(x.usedAt, ctx.now)}` : ''}\n↳ ${x.usedBy || '—'}\n🔑 ${x.code}` };
+    if (x.status === 'USED') return null; // chỉ bấm 1 lần: thẻ đã dùng thì bấm lại im lặng
     tx.update(ref, { status: 'USED', usedAt: ctx.now, usedBy: me.name, usedByKey: me.key });
-    return { code: x.code, text: `👉 ${me.name} đã sử dụng ${label} lúc ${vnTime(ctx.now, ctx.now)}\n🔑 ${x.code}` };
+    return { code: x.code, text: `👉 ${me.name} đã sử dụng ${label} lúc ${vnTime(ctx.now, ctx.now)}\n🔑 ${x.code}\n📋 Chạm "Copy mã" bên dưới hoặc nhấn giữ mã để chép.` };
   });
   if (res) await say([copyReply(res.text, res.code)]);
   void chat;
