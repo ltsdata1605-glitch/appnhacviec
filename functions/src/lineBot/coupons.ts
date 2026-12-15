@@ -478,12 +478,6 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
   return false;
 }
 
-/** Tin trả lời kèm nút copy mã ở thanh trả lời nhanh (một chạm là chép) */
-export const copyReply = (text: string, code: string) => ({
-  ...lineText(text),
-  quickReply: { items: [{ type: 'action', action: { type: 'clipboard', label: '📋 Copy mã', clipboardText: code } }] },
-});
-
 interface FilteredDoc {
   storeCode: string;
   code: string;
@@ -511,7 +505,7 @@ const filteredCard = (x: FilteredDoc & { id: string }) =>
     orderId: x.orderId || undefined,
     note: x.note || undefined,
     cardIndex: x.cardIndex,
-    source: 'filter', // một nút "Chạm để copy": ghi đã dùng + trả mã kèm nút copy
+    source: 'filter', // nút xanh chép mã ngay + dòng nhỏ "Báo đã dùng"
     usedData: JSON.stringify({ a: 'fu', id: x.id }),
   });
 
@@ -637,7 +631,7 @@ export async function handlePmhPostback(ctx: PCtx, chat: PChat, group: GroupDoc 
     if (res) await say([lineText(res.text)]);
     return true;
   }
-  // a === 'fu': thẻ đã lọc — ai bấm "Chạm để copy" thì ghi người đó đã sử dụng, trả mã + nút copy
+  // a === 'fu': thẻ đã lọc — ai bấm "Báo đã dùng" thì ghi người đó đã sử dụng (chỉ 1 lần)
   const ref = fs().doc(`lineFiltered/${p.id}`);
   const res = await fs().runTransaction(async (tx) => {
     const s = await tx.get(ref);
@@ -646,9 +640,9 @@ export async function handlePmhPostback(ctx: PCtx, chat: PChat, group: GroupDoc 
     const label = `${x.productName} · ${couponKind(x.category) === 'event' ? 'Coupon Event' : couponKind(x.category) === 'gvgs' ? 'Coupon GVGS' : 'PMH'} ${pmhLabel(x.cardIndex)}`;
     if (x.status === 'USED') return null; // chỉ bấm 1 lần: thẻ đã dùng thì bấm lại im lặng
     tx.update(ref, { status: 'USED', usedAt: ctx.now, usedBy: me.name, usedByKey: me.key });
-    return { code: x.code, text: `👉 ${me.name} đã sử dụng ${label} lúc ${vnTime(ctx.now, ctx.now)}\n🔑 ${x.code}\n📋 Chạm "Copy mã" bên dưới hoặc nhấn giữ mã để chép.` };
+    return `👉 ${me.name} đã sử dụng ${label} lúc ${vnTime(ctx.now, ctx.now)}`;
   });
-  if (res) await say([copyReply(res.text, res.code)]);
+  if (res) await say([lineText(res)]);
   void chat;
   return true;
 }

@@ -281,10 +281,10 @@ const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { typ
   check('nhóm: mã không của ai trong kho → im lặng', r === '' && !(await query('lineFiltered', 'storeCode', STORE)).some((x) => x.code === 'ZZQ5TPWMD9'), r);
   // Thẻ lọc: một nút "Chạm để copy" → ai bấm thì ghi người đó đã dùng, trả mã + nút copy
   const fuBtn = postbacks(3).find((d) => d.includes('"a":"fu"') && d.includes(gf ? gf.id || '' : '')) || postbacks(3).find((d) => d.includes('"a":"fu"'));
-  check('thẻ lọc nhóm: chỉ 1 nút, không có nút "Đã dùng"', !!fuBtn && rawReplies.slice(-3).map((x) => JSON.stringify(x)).filter((j) => j.includes('\\"a\\":\\"fu\\"')).every((j) => !/Đã dùng mã này/.test(j)));
+  check('thẻ lọc nhóm: không có nút xám "Đã dùng mã này"', !!fuBtn && rawReplies.slice(-3).map((x) => JSON.stringify(x)).filter((j) => j.includes('\\"a\\":\\"fu\\"')).every((j) => !/Đã dùng mã này/.test(j)));
   r = await pb('Uhoa', fuBtn);
   const cp = JSON.stringify(rawReplies.at(-1));
-  check('bấm copy → "<người bấm> đã sử dụng <PMH> <STT>" + nút copy mã', /Hoa.*đã sử dụng PMH DGD100 · PMH \d{4}/.test(r) && /"type":"clipboard"/.test(cp) && /RWLEAM9T0N/.test(cp), r);
+  check('bấm "Báo đã dùng" → "<người bấm> đã sử dụng <PMH> <STT>"', /Hoa.*đã sử dụng PMH DGD100 · PMH \d{4}/.test(r), r + cp.slice(0, 0));
   const usedDoc = (await query('lineFiltered', 'storeCode', STORE)).find((x) => x.code === 'RWLEAM9T0N');
   check('thẻ đã bấm → ghi đã dùng', usedDoc?.status === 'USED' && usedDoc.usedByKey === 'Uhoa');
   r = await pb('Ulan', fuBtn);

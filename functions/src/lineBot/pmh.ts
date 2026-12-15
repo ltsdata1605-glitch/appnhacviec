@@ -343,10 +343,13 @@ export function couponBubble(p: {
           backgroundColor: '#06C755',
           cornerRadius: 'lg',
           paddingAll: '10px',
-          // Thẻ lọc: bấm → bot ghi "đã sử dụng" và trả nút copy (nút clipboard của LINE không báo về bot)
-          action: p.source === 'filter' && p.usedData ? { type: 'postback', label: 'Chạm để copy', data: p.usedData } : { type: 'clipboard', label: 'Chạm để copy', clipboardText: p.code },
+          action: { type: 'clipboard', label: 'Chạm để copy', clipboardText: p.code },
           contents: [{ type: 'text', text: '➜ Chạm để copy', weight: 'bold', size: 'md', color: '#FFFFFF', align: 'center' }],
         },
+    // Thẻ lọc: chạm xanh là chép mã ngay (LINE không báo về bot) → dòng chữ nhỏ để báo đã dùng
+    ...(p.source === 'filter' && p.usedData && !p.used
+      ? [{ type: 'text', text: '✓ Báo đã dùng', size: 'xs', color: '#64748B', align: 'center', margin: 'md', decoration: 'underline', action: { type: 'postback', label: 'Báo đã dùng', data: p.usedData } }]
+      : []),
     ...(p.note ? [{ type: 'text', text: p.note, size: 'xxs', color: '#D97706', wrap: true, margin: 'xs' }] : []),
   ];
   return {
