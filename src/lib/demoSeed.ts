@@ -395,6 +395,15 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
     createdBy: 'u-quan', createdByName: 'Trần Minh Quân', createdAt: t - 8 * 3600000, updatedAt: t - 8 * 3600000, reminded: {},
   });
 
+  // Điểm danh đã qua hạn mà chưa đóng (nằm ở tab Quá hạn), bắt buộc ảnh xác nhận
+  put('rollcalls', {
+    id: 'rc2', storeCode: STORE, title: 'Chụp ảnh khu trưng bày máy lạnh sau khi sắp xếp',
+    body: 'Sắp xếp lại khu máy lạnh theo sơ đồ mới, chụp ảnh gửi kèm để xác nhận.',
+    media: [], items: [{ id: 'i1', text: 'Sắp xếp máy lạnh theo sơ đồ' }, { id: 'i2', text: 'Gắn bảng giá đầy đủ' }],
+    audience: { type: 'all' }, dueAt: vnAt(addDays(today, -1), '18:00'), remindBefore: 60, requirePhoto: true,
+    createdBy: 'u-quan', createdByName: 'Trần Minh Quân', createdAt: t - 30 * 3600000, updatedAt: t - 30 * 3600000, reminded: {},
+  });
+
   // Kiểm quỹ
   put('cashCounts', {
     id: 'cc1', storeCode: STORE, name: `Ca sáng ${today.slice(8)}/${today.slice(5, 7)} · Lan`,

@@ -673,6 +673,8 @@ interface RollcallDoc {
   createdAt?: number;
   /** Người phụ trách (không chọn thì người tạo phụ trách) */
   owners?: string[];
+  /** Bắt buộc ảnh xác nhận mới tính hoàn tất */
+  requirePhoto?: boolean;
   repeatMinutes?: number | null;
   repeatNextAt?: number | null;
   closed?: boolean;
@@ -684,6 +686,7 @@ interface RollcallProgressDoc {
   storeCode: string;
   uid: string;
   items?: Record<string, number>;
+  photos?: unknown[];
   doneAt?: number | null;
 }
 
@@ -739,8 +742,12 @@ async function checkAllDone(rref: FirebaseFirestore.DocumentReference) {
 }
 
 /** Hoàn tất khi đã xác nhận đủ mọi việc hiện có của điểm danh */
-function completeAt(items: RollcallDoc['items'], got: Record<string, number> | undefined, claimed?: number | null): number | null {
+/** Đủ việc (và có ảnh nếu điểm danh bắt buộc ảnh) mới tính hoàn tất */
+function completeAt(r: Pick<RollcallDoc, 'items' | 'requirePhoto'>, p: Pick<RollcallProgressDoc, 'items' | 'photos'>, claimed?: number | null): number | null {
+  const items = r.items || [];
+  const got = p.items;
   if (!items.length || !got || !items.every((i) => got[i.id])) return null;
+  if (r.requirePhoto && !(p.photos || []).length) return null;
   return claimed || Math.max(...items.map((i) => got[i.id]));
 }
 
@@ -762,7 +769,7 @@ export const onRollcallProgressWritten = onDocumentWritten('rollcallProgress/{pi
     return;
   }
   const r = rc.data() as RollcallDoc;
-  const doneAt = d ? completeAt(r.items || [], d.items, d.doneAt) : null;
+  const doneAt = d ? completeAt(r, d, d.doneAt) : null;
   if (d && (d.doneAt ?? null) !== doneAt) await after!.ref.update({ doneAt });
   const cur = r.doneBy?.[ref0.uid] ?? null;
   if (cur !== doneAt) await rref.update({ [`doneBy.${ref0.uid}`]: doneAt ?? FieldValue.delete() });
@@ -782,13 +789,13 @@ export const onRollcallWritten = onDocumentWritten('rollcalls/{id}', async (even
   }
   const a = after.data() as RollcallDoc;
   const b = before?.exists ? (before.data() as RollcallDoc) : null;
-  const ids = (r: RollcallDoc | null) => (r?.items || []).map((i) => i.id).join('|');
+  const ids = (r: RollcallDoc | null) => (r?.items || []).map((i) => i.id).join('|') + (r?.requirePhoto ? '|photo' : '');
   if (!b || ids(a) === ids(b)) return;
   const snap = await progress();
   const doneBy: Record<string, number> = {};
   for (const doc of snap.docs) {
     const p = doc.data() as RollcallProgressDoc;
-    const doneAt = completeAt(a.items || [], p.items, null);
+    const doneAt = completeAt(a, p, null);
     if ((p.doneAt ?? null) !== doneAt) await doc.ref.update({ doneAt });
     if (doneAt) doneBy[p.uid] = doneAt;
   }

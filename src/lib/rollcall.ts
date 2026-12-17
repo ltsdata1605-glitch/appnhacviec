@@ -120,6 +120,19 @@ export function doneAtOf(rc: Rollcall, uid: string, mine?: RollcallProgress | nu
   return rc.doneBy?.[uid] || rc.progress?.[uid]?.doneAt || null;
 }
 
+/** Ảnh xác nhận tối đa mỗi người gửi cho một điểm danh */
+export const RC_MAX_PHOTOS = 6;
+
+export const photosOf = (mine?: RollcallProgress | null) => mine?.photos || [];
+
+/** Đủ điều kiện hoàn tất: tích đủ mọi việc, và có ảnh nếu điểm danh bắt buộc ảnh */
+export function completeNow(rc: Pick<Rollcall, 'items' | 'requirePhoto'>, items: Record<string, number>, photoCount: number): boolean {
+  return rc.items.length > 0 && rc.items.every((i) => items[i.id]) && (!rc.requirePhoto || photoCount > 0);
+}
+
+/** Quá hạn: còn mở, đã qua hạn chót */
+export const isOverdue = (rc: Rollcall, at = Date.now()) => !rc.closed && !!rc.dueAt && rc.dueAt < at;
+
 export const rollcallDone = (rc: Rollcall, uid: string, mine?: RollcallProgress | null) => !!doneAtOf(rc, uid, mine);
 
 /** Điểm danh tôi còn phải làm (chưa xong, chưa đóng) */
