@@ -687,6 +687,8 @@ interface RollcallProgressDoc {
   uid: string;
   items?: Record<string, number>;
   photos?: unknown[];
+  /** Ảnh đã bị dọn theo thời hạn lưu: vẫn tính là đã gửi ảnh */
+  photosPurged?: boolean;
   doneAt?: number | null;
 }
 
@@ -743,11 +745,11 @@ async function checkAllDone(rref: FirebaseFirestore.DocumentReference) {
 
 /** Hoàn tất khi đã xác nhận đủ mọi việc hiện có của điểm danh */
 /** Đủ việc (và có ảnh nếu điểm danh bắt buộc ảnh) mới tính hoàn tất */
-function completeAt(r: Pick<RollcallDoc, 'items' | 'requirePhoto'>, p: Pick<RollcallProgressDoc, 'items' | 'photos'>, claimed?: number | null): number | null {
+function completeAt(r: Pick<RollcallDoc, 'items' | 'requirePhoto'>, p: Pick<RollcallProgressDoc, 'items' | 'photos' | 'photosPurged'>, claimed?: number | null): number | null {
   const items = r.items || [];
   const got = p.items;
   if (!items.length || !got || !items.every((i) => got[i.id])) return null;
-  if (r.requirePhoto && !(p.photos || []).length) return null;
+  if (r.requirePhoto && !(p.photos || []).length && !p.photosPurged) return null;
   return claimed || Math.max(...items.map((i) => got[i.id]));
 }
 
@@ -783,8 +785,12 @@ export const onRollcallWritten = onDocumentWritten('rollcalls/{id}', async (even
   const before = event.data?.before;
   const progress = () => db.collection('rollcallProgress').where('rollcallId', '==', id).get();
   if (!after?.exists) {
+    // Xoá điểm danh: xoá tiến độ và ảnh xác nhận đi kèm
     const snap = await progress();
-    for (const doc of snap.docs) await doc.ref.delete();
+    for (const doc of snap.docs) {
+      await deletePhotoFiles((doc.get('photos') || []) as ProofPhoto[]);
+      await doc.ref.delete();
+    }
     return;
   }
   const a = after.data() as RollcallDoc;
@@ -1369,7 +1375,27 @@ async function purgeOldPhotos(today: string) {
       }
       await doc.ref.update({ photosPurged: true });
     }
+    // Ảnh xác nhận điểm danh: cùng thời hạn lưu, tính theo lúc chụp ảnh mới nhất của từng người.
+    // Giữ danh sách ảnh và đánh dấu photosPurged để người đã xong vẫn được tính hoàn tất.
+    const progs = await db
+      .collection('rollcallProgress')
+      .where('storeCode', '==', sd.id)
+      .where('rcCreatedAt', '>=', cutoffMs - 60 * 86400000)
+      .get();
+    for (const doc of progs.docs) {
+      const photos = (doc.get('photos') || []) as ProofPhoto[];
+      if (!photos.length || doc.get('photosPurged')) continue;
+      if (photos.some((p) => (p.capturedAt || 0) >= cutoffMs)) continue;
+      await deletePhotoFiles(photos);
+      await doc.ref.update({ photosPurged: true });
+    }
   }
+}
+
+type ProofPhoto = { path?: string; thumbPath?: string; capturedAt?: number };
+async function deletePhotoFiles(photos: ProofPhoto[]) {
+  const bucket = getStorage().bucket();
+  for (const p of photos) for (const path of [p.path, p.thumbPath]) if (path) await bucket.file(path).delete({ ignoreNotFound: true }).catch(() => {});
 }
 
 // ======================================================================

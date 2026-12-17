@@ -251,6 +251,8 @@ export function RollcallDetailScreen({ id }: { id: string }) {
   const pending = isPending(r.showAt);
   const canTick = forMe && !r.closed && !pending;
   const myPhotos = photosOf(mine);
+  // Ảnh đã được máy chủ dọn theo thời hạn lưu: không xem, không thêm / xoá được nữa
+  const purged = !!mine?.photosPurged;
   // Đã tích đủ việc nhưng điểm danh bắt buộc ảnh mà chưa gửi ảnh
   const needPhoto = !!r.requirePhoto && myPhotos.length === 0;
 
@@ -284,7 +286,7 @@ export function RollcallDetailScreen({ id }: { id: string }) {
     uploadShots(shots.slice(0, RC_MAX_PHOTOS - myPhotos.length), (sh, i) => `rollcallProofs/${r.storeCode}/${r.id}/${actor.uid}/${sh.capturedAt}_${i}`);
 
   const addPhotos = async () => {
-    if (!canTick || myPhotos.length >= RC_MAX_PHOTOS) return;
+    if (!canTick || purged || myPhotos.length >= RC_MAX_PHOTOS) return;
     let shots: Shot[] | null;
     try {
       shots = await pickShots();
@@ -589,7 +591,9 @@ export function RollcallDetailScreen({ id }: { id: string }) {
           small
           footer={r.requirePhoto ? 'Bắt buộc: gửi ít nhất 1 ảnh mới được tính hoàn tất.' : 'Không bắt buộc. Gửi ảnh để người phụ trách thấy kết quả bạn đã làm.'}
         >
-          {myPhotos.length > 0 && (
+          {purged ? (
+            <div className="card t-sub c2">Đã gửi {myPhotos.length} ảnh. Ảnh đã được tự động xoá theo chính sách lưu trữ.</div>
+          ) : myPhotos.length > 0 && (
             <div className="photo-grid" style={{ marginBottom: canTick && myPhotos.length < RC_MAX_PHOTOS ? 10 : 0 }}>
               {myPhotos.map((p, i) => (
                 <button key={p.url} className="ph" onClick={() => photoActions(i)}>
@@ -598,7 +602,7 @@ export function RollcallDetailScreen({ id }: { id: string }) {
               ))}
             </div>
           )}
-          {canTick && myPhotos.length < RC_MAX_PHOTOS && (
+          {canTick && !purged && myPhotos.length < RC_MAX_PHOTOS && (
             <button className={`btn ${needPhoto ? '' : 'tinted '}md block`} onClick={addPhotos} disabled={uploading || saving}>
               {uploading ? <span className="spinner" style={needPhoto ? { borderTopColor: '#fff' } : undefined} /> : <Icon name="camera" size={18} stroke={2.2} />}
               {uploading ? 'Đang gửi ảnh…' : myPhotos.length ? 'Thêm ảnh' : 'Chụp / tải ảnh xác nhận'}
@@ -620,7 +624,7 @@ export function RollcallDetailScreen({ id }: { id: string }) {
 
       <ProgressPanel r={r} canClose={canClose} onClose={() => setClosed(true)} />
       {viewer !== null && <PhotoViewer photos={images.map((m) => ({ url: m.url, thumbUrl: m.thumbUrl || m.url, capturedAt: 0 }))} index={viewer} title={r.title} onClose={() => setViewer(null)} />}
-      {proofViewer !== null && myPhotos.length > 0 && (
+      {proofViewer !== null && !purged && myPhotos.length > 0 && (
         <PhotoViewer photos={myPhotos} index={Math.min(proofViewer, myPhotos.length - 1)} title={`Ảnh xác nhận · ${r.title}`} onClose={() => setProofViewer(null)} />
       )}
       {proof.element}
@@ -705,7 +709,7 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
     );
     if (v === 'nudge') await nudge([m], m.fullName);
     if (v === 'items')
-      ui.sheet((c) => <PersonProgressSheet r={r} name={m.fullName} at={at} items={items} photos={photosOf(byUid.get(m.uid))} close={c} />);
+      ui.sheet((c) => <PersonProgressSheet r={r} name={m.fullName} at={at} items={items} photos={photosOf(byUid.get(m.uid))} purged={!!byUid.get(m.uid)?.photosPurged} close={c} />);
   };
 
   const others = notDone.filter((m) => m.uid !== actor.uid);
@@ -897,7 +901,7 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
 }
 
 /** Việc và ảnh xác nhận của một người (ai trong kho cũng xem được) */
-function PersonProgressSheet({ r, name, at, items, photos, close }: { r: Rollcall; name: string; at: number | null; items: Record<string, number>; photos: Photo[]; close: () => void }) {
+function PersonProgressSheet({ r, name, at, items, photos, purged, close }: { r: Rollcall; name: string; at: number | null; items: Record<string, number>; photos: Photo[]; purged: boolean; close: () => void }) {
   const [viewer, setViewer] = useState<number | null>(null);
   return (
     <>
@@ -912,7 +916,9 @@ function PersonProgressSheet({ r, name, at, items, photos, close }: { r: Rollcal
         </Section>
         {(photos.length > 0 || r.requirePhoto) && (
           <Section small title={`Ảnh xác nhận (${photos.length})`}>
-            {photos.length ? (
+            {purged ? (
+              <div className="card t-sub c2">Ảnh đã được tự động xoá theo chính sách lưu trữ.</div>
+            ) : photos.length ? (
               <div className="photo-grid">
                 {photos.map((p, i) => (
                   <button key={p.url} className="ph" onClick={() => setViewer(i)}>

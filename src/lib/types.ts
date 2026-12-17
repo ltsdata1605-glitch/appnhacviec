@@ -500,6 +500,8 @@ export interface RollcallProgress {
   items: Record<string, number>; // id việc → lúc xác nhận
   /** Ảnh xác nhận hoàn tất (tối đa RC_MAX_PHOTOS) */
   photos?: Photo[];
+  /** Máy chủ đã dọn ảnh theo thời hạn lưu (danh sách ảnh giữ lại để vẫn tính đã gửi ảnh) */
+  photosPurged?: boolean;
   doneAt: number | null;
   rcCreatedAt: number; // để lọc theo thời gian cùng điểm danh
   updatedAt: number;

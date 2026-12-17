@@ -135,11 +135,11 @@ export async function createDemoBackend(): Promise<Backend> {
 
   // Giả lập máy chủ: cộng tiến độ điểm danh của từng người vào doneBy của điểm danh
   const aggregateProgress = (pid: string) => {
-    const p = colOf('rollcallProgress')[pid] as unknown as { rollcallId: string; uid: string; items: Record<string, number>; photos?: unknown[]; doneAt: number | null } | undefined;
+    const p = colOf('rollcallProgress')[pid] as unknown as { rollcallId: string; uid: string; items: Record<string, number>; photos?: unknown[]; photosPurged?: boolean; doneAt: number | null } | undefined;
     if (!p) return;
     const rc = colOf('rollcalls')[p.rollcallId] as unknown as { items: { id: string }[]; requirePhoto?: boolean; doneBy?: Record<string, number> } | undefined;
     if (!rc) return;
-    const complete = rc.items.length > 0 && rc.items.every((i) => p.items?.[i.id]) && (!rc.requirePhoto || (p.photos || []).length > 0);
+    const complete = rc.items.length > 0 && rc.items.every((i) => p.items?.[i.id]) && (!rc.requirePhoto || (p.photos || []).length > 0 || !!p.photosPurged);
     const doneAt = complete ? p.doneAt || Math.max(...rc.items.map((i) => p.items[i.id])) : null;
     (p as { doneAt: number | null }).doneAt = doneAt;
     const doneBy = { ...(rc.doneBy || {}) };
