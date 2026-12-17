@@ -66,6 +66,13 @@ service firebase.storage {
       allow delete: if can(store, 'assign');
     }
 
+    // Ảnh xác nhận hoàn tất điểm danh: rollcallProofs/{kho}/{điểm danh}/{uid}/{tệp}
+    match /rollcallProofs/{store}/{rc}/{uid}/{file} {
+      allow read: if inStore(store);
+      allow create: if request.auth.uid == uid && inStore(store) && jpeg(4);
+      allow delete: if request.auth.uid == uid || isManagerOf(store);
+    }
+
     // Ảnh chuẩn khu vực
     match /areas/{store}/{file} {
       allow read: if inStore(store);

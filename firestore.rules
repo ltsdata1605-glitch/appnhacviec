@@ -434,9 +434,12 @@ service cloud.firestore {
     // Máy chủ tự cộng ai đã xong vào doneBy của điểm danh.
     match /rollcallProgress/{pid} {
       function validProg(d) {
-        return d.keys().hasOnly(['id', 'rollcallId', 'storeCode', 'uid', 'name', 'items', 'doneAt', 'rcCreatedAt', 'updatedAt'])
+        return d.keys().hasOnly(['id', 'rollcallId', 'storeCode', 'uid', 'name', 'items', 'photos', 'photosPurged', 'doneAt', 'rcCreatedAt', 'updatedAt'])
           && d.uid == request.auth.uid && pid == d.rollcallId + '_' + d.uid
           && d.items is map && d.items.size() <= 100
+          // Ảnh xác nhận hoàn tất: tối đa 6 ảnh
+          && (d.get('photos', []) is list && d.get('photos', []).size() <= 6)
+          && d.get('photosPurged', false) is bool
           && d.name is string && d.name.size() <= 80
           && (d.doneAt == null || d.doneAt is int)
           && d.rcCreatedAt is int && d.updatedAt is int;

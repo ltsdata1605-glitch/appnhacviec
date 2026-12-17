@@ -10,7 +10,7 @@ import { extractMentions } from './mentions';
 import { areaKind, areaOwners, REPORT_META, reportId, reportKindOf } from './reports';
 import { inventoryReportId } from './inventory';
 import { contribOf, sumAggs } from './sales';
-import { firstRepeatAt, isTarget, itemsOf, markNudged } from './rollcall';
+import { RC_MAX_PHOTOS, completeNow, firstRepeatAt, isTarget, itemsOf, markNudged, photosOf } from './rollcall';
 import { fmt } from './money';
 import type {
   Activity,
@@ -855,7 +855,7 @@ export async function submitHandover(storeCode: string, by: Actor, shift: string
 export { inAudience, rollcallDone } from './rollcall';
 
 /** Phần quản lý được sửa; tiến độ (doneBy, progress) không bao giờ ghi đè từ máy người sửa */
-const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'showAt', 'remindBefore', 'reminded', 'owners', 'repeatMinutes', 'repeatNextAt', 'repeat', 'repeatDate'] as const;
+const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'showAt', 'remindBefore', 'reminded', 'owners', 'repeatMinutes', 'repeatNextAt', 'repeat', 'repeatDate', 'requirePhoto'] as const;
 
 /**
  * Tạo / sửa điểm danh. Người phụ trách mới được báo riêng; người điểm danh được báo khi tạo.
@@ -955,29 +955,54 @@ export async function toggleRollcallItem(rc: Rollcall, itemId: string, by: Actor
   const on = !items[itemId];
   if (on) items[itemId] = now();
   else delete items[itemId];
-  const allDone = rc.items.every((i) => items[i.id]);
+  const allDone = completeNow(rc, items, photosOf(mine).length);
   const doneAt = allDone ? now() : null;
   const id = progressId(rc.id, by.uid);
   if (mine) await api().update('rollcallProgress', id, { [`items.${itemId}`]: on ? items[itemId] : F.del(), doneAt, updatedAt: now() });
-  else await writeProgress(rc, by, items, doneAt);
+  else await writeProgress(rc, by, items, doneAt, []);
   return allDone;
 }
 
-/** Xác nhận một lần tất cả việc còn lại (một lần lưu) */
-export async function confirmAllRollcall(rc: Rollcall, by: Actor, mine?: RollcallProgress | null) {
+/** Xác nhận một lần tất cả việc còn lại (một lần lưu). Bắt buộc ảnh mà chưa có ảnh thì chưa tính hoàn tất. */
+export async function confirmAllRollcall(rc: Rollcall, by: Actor, mine?: RollcallProgress | null, photos: Photo[] = photosOf(mine)) {
   const t = now();
   const items = { ...itemsOf(rc, by.uid, mine) };
   for (const i of rc.items) if (!items[i.id]) items[i.id] = t;
-  await writeProgress(rc, by, items, t);
+  const all = photos.slice(0, RC_MAX_PHOTOS);
+  const done = completeNow(rc, items, all.length);
+  await writeProgress(rc, by, items, done ? t : null, all);
+  return done;
 }
 
-function writeProgress(rc: Rollcall, by: Actor, items: Record<string, number>, doneAt: number | null) {
+/** Thêm ảnh xác nhận; đủ việc và đủ ảnh thì tính hoàn tất. Trả về đã hoàn tất chưa. */
+export async function addRollcallPhotos(rc: Rollcall, by: Actor, mine: RollcallProgress | null | undefined, added: Photo[]) {
+  const items = itemsOf(rc, by.uid, mine);
+  const photos = [...photosOf(mine), ...added].slice(0, RC_MAX_PHOTOS);
+  const done = completeNow(rc, items, photos.length);
+  const doneAt = done ? mine?.doneAt || now() : null;
+  if (mine) await api().update('rollcallProgress', progressId(rc.id, by.uid), { photos, doneAt, updatedAt: now() });
+  else await writeProgress(rc, by, items, doneAt, photos);
+  return done;
+}
+
+/** Bỏ một ảnh xác nhận (bỏ hết ảnh mà điểm danh bắt buộc ảnh thì thôi tính hoàn tất) */
+export async function removeRollcallPhoto(rc: Rollcall, by: Actor, mine: RollcallProgress, index: number) {
+  const old = photosOf(mine)[index];
+  if (!old) return;
+  const photos = photosOf(mine).filter((_, i) => i !== index);
+  const done = completeNow(rc, itemsOf(rc, by.uid, mine), photos.length);
+  await api().update('rollcallProgress', progressId(rc.id, by.uid), { photos, doneAt: done ? mine.doneAt || now() : null, updatedAt: now() });
+  for (const p of [old.path, old.thumbPath]) if (p) void api().removeFile(p).catch(() => {});
+}
+
+function writeProgress(rc: Rollcall, by: Actor, items: Record<string, number>, doneAt: number | null, photos: Photo[]) {
   return api().set('rollcallProgress', progressId(rc.id, by.uid), {
     rollcallId: rc.id,
     storeCode: rc.storeCode,
     uid: by.uid,
     name: by.name.slice(0, 80),
     items,
+    photos,
     doneAt,
     rcCreatedAt: rc.createdAt,
     updatedAt: now(),
