@@ -158,7 +158,8 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
     const termLen = (t: string) => (t.split(/[+-]/).pop() || '').length;
     let next: string | null = null;
     if (k === 'clear') next = '';
-    else if (k === 'back') next = fresh.current ? '' : before.slice(0, -1);
+    // ⌫ luôn xoá một chữ số cuối (như Kiểm quỹ), kể cả vừa chạm vào ô: sửa số gõ nhầm không phải gõ lại từ đầu
+    else if (k === 'back') next = before.slice(0, -1);
     else if (/^(\d|000|00)$/.test(k)) {
       const t = (base + k).replace(/^0+(?=\d)/, '');
       if (termLen(t) <= maxDigits) next = t;
@@ -312,8 +313,11 @@ export function SalesForm({ report, onSaved }: { report?: SalesReport | null; on
             onMouseDown={(e) => e.preventDefault()}
             onClick={(e) => {
               e.stopPropagation();
-              set({ revenueExpr: draft.revenueExpr && !/[+-]$/.test(draft.revenueExpr) ? `${draft.revenueExpr}+` : draft.revenueExpr });
+              const before = draft.revenueExpr;
+              set({ revenueExpr: before && !/[+-]$/.test(before) ? `${before}+` : before });
               activate('rev');
+              // Số gõ sau dấu cộng là khoản mới, nối tiếp; không thay mất các khoản đã nhập
+              if (before) fresh.current = false;
             }}
           >
             +

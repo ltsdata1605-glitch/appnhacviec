@@ -107,9 +107,11 @@ export interface Photo {
   device?: boolean; // chụp/quay bằng máy ảnh của điện thoại
 }
 
+// Chỉ lưu khoảng cách tới siêu thị và sai số, không lưu toạ độ (gửi ngoài siêu thị không lộ nơi ở của nhân viên).
+// lat, lng chỉ có ở báo cáo cũ.
 export interface GeoStamp {
-  lat: number;
-  lng: number;
+  lat?: number;
+  lng?: number;
   accuracy: number;
   distance: number | null; // mét tới siêu thị
 }
@@ -473,6 +475,8 @@ export interface Rollcall {
   repeatNextAt?: number | null;
   /** Người phụ trách: theo dõi, nhắc, đóng điểm danh; nhận báo cáo khi hết hạn và khi mọi người xong */
   owners?: string[];
+  /** Bắt buộc gửi ít nhất 1 ảnh xác nhận mới được tính hoàn tất */
+  requirePhoto?: boolean;
   /** Kiểu cũ: tiến độ của mọi người nằm chung trong điểm danh. Bản mới lưu mỗi người một bản ghi rollcallProgress. */
   progress?: Record<string, { items: Record<string, number>; doneAt?: number | null; name: string }>;
   /** Ai đã hoàn tất, lúc nào: máy chủ cộng từ rollcallProgress (app không tự ghi) */
@@ -496,6 +500,10 @@ export interface RollcallProgress {
   uid: string;
   name: string;
   items: Record<string, number>; // id việc → lúc xác nhận
+  /** Ảnh xác nhận hoàn tất (tối đa RC_MAX_PHOTOS) */
+  photos?: Photo[];
+  /** Máy chủ đã dọn ảnh theo thời hạn lưu (danh sách ảnh giữ lại để vẫn tính đã gửi ảnh) */
+  photosPurged?: boolean;
   doneAt: number | null;
   rcCreatedAt: number; // để lọc theo thời gian cùng điểm danh
   updatedAt: number;

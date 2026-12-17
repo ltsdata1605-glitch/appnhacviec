@@ -18,6 +18,7 @@ import { InventoryAreaCard, InventorySessionScreen } from '../inventory/Inventor
 import { PostDetailScreen } from '../library/PostDetail';
 import { AreaCard } from '../reports/AreaCard';
 import { QuickActions } from './QuickActions';
+import { MyShiftCard, ShiftsScreen } from '../shifts/Shifts';
 import { RollcallDetailScreen } from '../rollcall/Rollcall';
 import { itemsOf, myPendingRollcalls } from '../../lib/rollcall';
 import { quizzesToDo } from '../../lib/quiz';
@@ -260,12 +261,14 @@ function RestReminder() {
 
 export function TodayScreen({ goTab }: { goTab: (k: string) => void }) {
   const s = useSession();
+  const nav = useNav();
   const me = s.profile!;
   return (
     <Page title="Hôm nay" kicker={`${greeting()}, ${shortName(me.fullName)} · ${longDate()}`} right={<NavActions />}>
       <InstallBanner />
       <PushBanner />
       <RestReminder />
+      <MyShiftCard onOpen={() => nav.push(<ShiftsScreen />)} />
       <QuickActions />
       <MyDaySections goTab={goTab} />
     </Page>

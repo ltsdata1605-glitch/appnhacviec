@@ -16,6 +16,9 @@ export interface LineBotDoc {
   connectedByName?: string;
   connectedAt?: number;
   lastEventAt?: number;
+  /** Hộp triển khai: khoá Claude của kho (khoá thật chỉ ở máy chủ) */
+  ai?: { enabled?: boolean; keyHint?: string | null; updatedAt?: number; updatedByName?: string } | null;
+  aiUsage?: { month?: string; vnd?: number; runs?: number } | null;
 }
 
 export interface LineGroupFeatures {
@@ -26,8 +29,42 @@ export interface LineGroupFeatures {
   notes: boolean;
   nudge: boolean;
   managersOnly: boolean;
+  /** Tự thu: bot lưu tin của nhóm để AI lọc thành nháp triển khai (mặc định tắt) */
+  capture: boolean;
+  /** Chỉ trò chuyện / khen khi được tag bot (lệnh, PMH, từ khoá, thẻ yêu cầu vẫn chạy) */
+  tagOnly: boolean;
+  /** Khen ghi nhận khi có người báo kết quả bán hàng (chữ hoặc ảnh) + trả lời khi gọi "bot ơi …" */
+  praise: boolean;
+  /** PMH / Coupon (chuyển từ Bot LINE PMH của Dashboard YCX) */
+  pmhStock: boolean;
+  pmhIssue: boolean;
+  pmhCancel: boolean;
+  pmhLookup: boolean;
+  pmhFilter: boolean;
+  /** Chat BOT: trả lời theo thư viện từ khoá */
+  keywords: boolean;
+  /** Nhóm vai trò: /nhom, @tên-nhóm */
+  tagGroups: boolean;
 }
-export const DEFAULT_FEATURES: LineGroupFeatures = { requests: true, ack: true, tasks: true, approvals: true, notes: true, nudge: true, managersOnly: false };
+export const DEFAULT_FEATURES: LineGroupFeatures = {
+  requests: true,
+  ack: true,
+  tasks: true,
+  approvals: true,
+  notes: true,
+  nudge: true,
+  managersOnly: false,
+  praise: true,
+  pmhStock: true,
+  pmhIssue: true,
+  pmhCancel: true,
+  pmhLookup: true,
+  pmhFilter: true,
+  keywords: true,
+  tagGroups: true,
+  capture: false,
+  tagOnly: true,
+};
 
 export interface LineGroup {
   id: string;
@@ -90,6 +127,10 @@ export interface LineRequest {
   openAudience?: boolean;
   answers: Record<string, LineAnswer>;
   status: 'draft' | 'open' | 'closed' | 'cancelled';
+  /** Mẫu thẻ gửi được vào nhiều nhóm (tạo từ Hộp triển khai) */
+  multi?: boolean;
+  draftId?: string | null;
+  parentId?: string | null;
   push?: boolean;
   reminded?: { appBefore?: number; appAfter?: number; nudgeBefore?: number; nudgeAfter?: number; pushBefore?: number; pushSkip?: string };
   closedAt?: number | null;
@@ -126,6 +167,54 @@ export interface LineLink {
   lineName: string;
   linkedAt: number;
 }
+
+// ───────── Hộp triển khai (functions/src/lineBot/digest.ts) ─────────
+export type DraftCategory = 'campaign' | 'policy' | 'process' | 'notice' | 'rules' | 'forms';
+export interface DraftSource {
+  n: number;
+  kind: 'text' | 'image' | 'file';
+  text?: string;
+  url?: string | null;
+  path?: string | null;
+  mime?: string | null;
+  fileName?: string | null;
+  byName: string;
+  chatName: string;
+  at: number;
+}
+export interface FactFlag {
+  value: string;
+  level: 'missing' | 'image';
+}
+export interface LineDraft {
+  id: string;
+  storeCode: string;
+  day: string;
+  status: 'draft' | 'approved' | 'discarded';
+  kind: 'post' | 'task';
+  category: DraftCategory;
+  title: string;
+  summary: string;
+  actions: string[];
+  dueAt: number | null;
+  audience: 'all' | 'staff' | 'pg' | 'manager';
+  brand: string | null;
+  imageText: string;
+  sources: DraftSource[];
+  flags: FactFlag[];
+  duplicateOf: { id: string; title: string } | null;
+  model: string;
+  chatName: string;
+  src: 'dm' | 'group';
+  createdAt: number;
+  updatedAt: number;
+  reread?: boolean;
+  aiError?: string | null;
+  approved?: { type: 'post' | 'task'; id: string; byName: string; at: number } | null;
+  discardedByName?: string | null;
+  shareCode?: string | null;
+}
+export const modelLabel = (m: string) => (m.includes('sonnet') ? 'Claude Sonnet 5.5' : m.includes('haiku') ? 'Claude Haiku 5.5' : 'Chưa qua AI');
 
 // ───────── Trạng thái phản hồi (giống functions/src/lineBot/core.ts) ─────────
 const answerKey = (key: string) => key.replace(/[.\/\[\]*`~]/g, '_');
@@ -214,6 +303,13 @@ export const getLineLinkCode = () => api().call<{ code: string; expiresAt: numbe
 export const unlinkLine = () => api().call<{ ok: boolean }>('lineUnlink');
 export const decideLineApproval = (storeCode: string, id: string, decision: 'ok' | 'no') => api().call<{ ok: boolean }>('lineApprovalDecide', { ...scope(storeCode), id, decision });
 export const deleteLineNote = (storeCode: string, id: string) => api().call<{ ok: boolean }>('lineNoteDelete', { ...scope(storeCode), id });
+
+export const setLineAi = (storeCode: string, input: { apiKey?: string; enabled?: boolean; clear?: boolean }) => api().call<{ ok: boolean }>('lineAiSettings', { ...scope(storeCode), ...input });
+export const rereadDraft = (storeCode: string, id: string) => api().call<{ ok: boolean; flags: number }>('lineDraftReread', { ...scope(storeCode), id });
+export const setDraftStatus = (storeCode: string, id: string, action: 'approve' | 'discard' | 'restore', ref?: { type: 'post' | 'task'; id: string }) =>
+  api().call<{ ok: boolean }>('lineDraftSet', { ...scope(storeCode), id, action, type: ref?.type, refId: ref?.id });
+export const shareDraft = (storeCode: string, id: string, input: { title?: string; body?: string; deadline?: number | null } = {}) =>
+  api().call<{ code: string; deadline: number }>('lineDraftShare', { ...scope(storeCode), id, ...input });
 
 export function errText(e: unknown): string {
   const m = e instanceof Error ? e.message : '';

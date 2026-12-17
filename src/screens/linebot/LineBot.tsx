@@ -35,6 +35,7 @@ import {
   updateLineGroup,
   type LineApproval,
   type LineBotDoc,
+  type LineDraft,
   type LineGroup,
   type LineGroupFeatures,
   type LineLink,
@@ -43,6 +44,9 @@ import {
   type LineRequest,
   type ReplyStatus,
 } from '../../lib/lineBot';
+import { AiSheet, InboxScreen } from './Inbox';
+import { openSafe } from '../../lib/safeUrl';
+import { AdminsScreen, CouponsScreen, FilteredScreen, KeywordsScreen, SchedulesScreen, TagGroupsScreen, usePendingCouponReqs } from './LineBotPmh';
 
 const MIN = 60000;
 
@@ -79,7 +83,7 @@ async function copy(text: string, ui: ReturnType<typeof useUI>, done = 'Đã sao
     await ui.alert({ title: 'Sao chép thủ công', message: text });
   }
 }
-const openUrl = (url: string) => window.open(url, '_blank', 'noopener');
+const openUrl = (url: string) => openSafe(url);
 
 const STATUS_PILL: Record<ReplyStatus, { color: string; label: (ack: boolean) => string }> = {
   replied: { color: 'green', label: (ack) => (ack ? 'Đã nhận' : 'Đã trả lời') },
@@ -102,11 +106,14 @@ export function LineBotScreen() {
   const requests = useWatch<LineRequest>('lineRequests', code ? [['storeCode', '==', code], ['createdAt', '>=', since]] : null);
   const approvals = useWatch<LineApproval>('lineApprovals', code ? [['storeCode', '==', code], ['status', '==', 'pending']] : null);
   const members = useWatch<LineMember>('lineMembers', code ? [['storeCode', '==', code]] : null);
+  const drafts = useWatch<LineDraft>('lineDrafts', code ? [['storeCode', '==', code], ['createdAt', '>=', since]] : null);
+  const couponReqs = usePendingCouponReqs(code);
   const [refreshing, setRefreshing] = useState(false);
 
   const b = bot.data;
   const activeGroups = useMemo(() => groups.data.filter((g) => g.active).sort((a, c) => (c.lastEventAt || 0) - (a.lastEventAt || 0)), [groups.data]);
-  const open = useMemo(() => requests.data.filter((r) => r.status === 'open' || r.status === 'draft').sort((a, c) => a.deadline - c.deadline), [requests.data]);
+  // Mẫu thẻ gửi nhiều nhóm (từ Hộp triển khai) không hiện ở đây: mỗi nhóm nhận có yêu cầu riêng
+  const open = useMemo(() => requests.data.filter((r) => (r.status === 'open' || r.status === 'draft') && !r.multi).sort((a, c) => a.deadline - c.deadline), [requests.data]);
   const recent = useMemo(
     () => requests.data.filter((r) => r.status === 'closed').sort((a, c) => (c.closedAt || 0) - (a.closedAt || 0)).slice(0, 10),
     [requests.data],
@@ -179,6 +186,8 @@ export function LineBotScreen() {
   }
 
   const left = quotaLeft(b);
+  const waitingDrafts = drafts.data.filter((d) => d.status === 'draft').length;
+  const todayDrafts = drafts.data.filter((d) => d.day === vnDate(now) && d.status !== 'discarded').length;
   const limit = b.quota?.limit ?? null;
   const used = b.quota?.used ?? null;
 
@@ -210,6 +219,20 @@ export function LineBotScreen() {
             </Ring>
           </button>
         </div>
+      </Section>
+
+      <Section title="Hộp triển khai" footer="Chuyển tiếp tin triển khai cho bot trong chat riêng (chọn nhiều tin một lần). AI tóm tắt thành nháp; duyệt để thành Thông báo hoặc Việc.">
+        <Group cards>
+          <Cell
+            icon="sparkles"
+            iconColor="purple"
+            title={waitingDrafts ? `${waitingDrafts} nháp chờ duyệt` : 'Không có nháp chờ duyệt'}
+            sub={[`Hôm nay ${todayDrafts} triển khai`, b.ai?.keyHint ? (b.ai.enabled === false ? 'AI đang tắt' : 'AI: Claude Haiku 5.5') : 'Chưa cài khoá AI'].join(' · ')}
+            trailing={waitingDrafts ? <Pill sm color="orange">{waitingDrafts}</Pill> : undefined}
+            chevron
+            onClick={() => nav.push(<InboxScreen />)}
+          />
+        </Group>
       </Section>
 
       <Section title="Yêu cầu đang mở" action={open.length ? undefined : 'Tạo'} onAction={compose}>
@@ -279,6 +302,17 @@ export function LineBotScreen() {
         </Section>
       )}
 
+      <Section title="PMH / Coupon & Chat BOT" footer="Trong nhóm: “tk” xem tồn kho và chạm để nhận mã, gửi form xin PMH, “huy <mã>”, dán mã để tra. Chat riêng: chuyển tiếp tin gộp để lọc mã của mình.">
+        <Group>
+          <Cell icon="tag" iconColor="green" title="Coupon PMH" sub={couponReqs.data.length ? `${couponReqs.data.length} yêu cầu chờ duyệt` : 'Kho mã, nạp mã, duyệt cấp mã'} trailing={couponReqs.data.length ? <Pill sm color="red">{couponReqs.data.length}</Pill> : undefined} chevron onClick={() => nav.push(<CouponsScreen />)} />
+          <Cell icon="search" iconColor="teal" title="Coupon lọc" sub="Thẻ lọc từ tin chuyển tiếp" chevron onClick={() => nav.push(<FilteredScreen />)} />
+          <Cell icon="message" iconColor="blue" title="Chat BOT tự động" sub="Từ khoá → câu trả lời, ảnh báo cáo" chevron onClick={() => nav.push(<KeywordsScreen />)} />
+          <Cell icon="shield" iconColor="purple" title="Khai báo Admin" sub="Người duyệt cấp mã trên bot" chevron onClick={() => nav.push(<AdminsScreen />)} />
+          <Cell icon="people" iconColor="indigo" title="Nhóm vai trò" sub="/nhom vao · @tên-nhóm" chevron onClick={() => nav.push(<TagGroupsScreen />)} />
+          <Cell icon="clock" iconColor="orange" title="Lịch gửi tin" sub={b.pushEnabled ? 'Push theo lịch (tốn hạn mức)' : 'Cần bật push đặc biệt'} chevron onClick={() => nav.push(<SchedulesScreen bot={b} />)} />
+        </Group>
+      </Section>
+
       <Section>
         <Group>
           <Cell
@@ -292,6 +326,7 @@ export function LineBotScreen() {
           <Cell icon="compose" iconColor="orange" title="Ghi nhanh" sub="Các ghi chú gõ bằng /ghi" chevron onClick={() => nav.push(<NotesScreen />)} />
           <Cell icon="list" iconColor="indigo" title="Lệnh của bot" sub="Gõ trong nhóm: /yeucau, /nhac, /viec…" chevron onClick={() => ui.sheet((close) => <CommandsSheet close={close} />)} />
           <Cell icon="link" iconColor="green" title="Liên kết LINE của tôi" chevron onClick={() => ui.sheet((close) => <LineLinkSheet close={close} />)} />
+          <Cell icon="sparkles" iconColor="purple" title="Cài đặt AI" sub={b.ai?.keyHint ? `Khoá ${b.ai.keyHint}${b.ai.enabled === false ? ' · đang tắt' : ''}` : 'Chưa cài khoá Claude'} chevron onClick={() => ui.sheet((close) => <AiSheet close={close} bot={b} />)} />
           <Cell icon="sliders" iconColor="gray" title="Cài đặt bot" sub="Webhook, push đặc biệt, hạn mức" chevron onClick={() => ui.sheet((close) => <SettingsSheet close={close} bot={b} />)} />
         </Group>
       </Section>
@@ -709,7 +744,17 @@ const FEATURE_ROWS: { key: keyof LineGroupFeatures; title: string; sub: string }
   { key: 'tasks', title: 'Giao việc vào app', sub: '/viec' },
   { key: 'approvals', title: 'Xin duyệt', sub: '/xinphep' },
   { key: 'notes', title: 'Ghi nhanh', sub: '/ghi' },
+  { key: 'praise', title: 'Trợ lý & khen doanh số', sub: 'Báo doanh thu bằng chữ hoặc ảnh là bot khen ngay; gọi “bot ơi …” để hỏi ca, việc, xin nghỉ. Ảnh chỉ đọc trong máy chủ của app, không lưu' },
+  { key: 'tagOnly', title: 'Chỉ trả lời khi được tag', sub: 'Bot chỉ trò chuyện, khen doanh số khi có người tag @bot. Lệnh, PMH, từ khoá và thẻ yêu cầu vẫn chạy bình thường. Có khoá AI thì bot trả lời bằng Claude.' },
+  { key: 'pmhStock', title: 'Tồn kho PMH (tk)', sub: '“tk”, “tk event”, “tk gv”…: thẻ tồn kho' },
+  { key: 'pmhIssue', title: 'Xin cấp mã PMH', sub: 'Chạm sản phẩm trên thẻ tồn kho, form xin PMH, “cp”, lệnh DUYỆT' },
+  { key: 'pmhCancel', title: 'Trả mã về kho', sub: '“huy <mã | MĐH>”' },
+  { key: 'pmhLookup', title: 'Tra cứu mã', sub: 'Dán 1 mã coupon: đã dùng chưa' },
+  { key: 'pmhFilter', title: 'Lọc PMH', sub: 'Trong nhóm chỉ khi tin bắt đầu bằng “lọc”; chat riêng luôn lọc. “csd”: thẻ chưa dùng' },
+  { key: 'keywords', title: 'Chat BOT tự động', sub: 'Trả lời theo thư viện từ khoá' },
+  { key: 'tagGroups', title: 'Nhóm vai trò', sub: '/nhom vao · @tên-nhóm để gọi cả nhóm' },
   { key: 'managersOnly', title: 'Chỉ quản lý được tạo yêu cầu', sub: 'Quản lý phải liên kết LINE với app' },
+  { key: 'capture', title: 'Tự thu triển khai (AI)', sub: 'Bot lưu im lặng mọi tin chữ, ảnh, tệp của nhóm; AI lọc thành nháp trong Hộp triển khai. Bật cho nhóm cấp trên gửi triển khai.' },
 ];
 
 function GroupSheet({ close, group, bot }: { close: () => void; group: LineGroup; bot: LineBotDoc }) {
@@ -982,6 +1027,15 @@ function CommandsSheet({ close }: { close: () => void }) {
     ['/viec <việc> [hạn] [@một người]', 'Tạo việc trong app Nhắc việc. Tag một người đã liên kết: giao cá nhân.'],
     ['/xinphep <nội dung>', 'Xin quản lý duyệt bằng nút Duyệt / Từ chối.'],
     ['/ghi <nội dung> · /ghi ds', 'Ghi nhanh và xem 10 ghi chú gần nhất.'],
+    ['tk · tk event · tk gv', 'Thẻ tồn kho PMH. Chạm sản phẩm để nhận mã (thẻ có nút “Chạm để copy” và “Đã dùng”).'],
+    ['📝 FORM MẪU LẤY PMH', 'Dòng sau: “Loại PMH: <sản phẩm>” và “MĐH Áp dụng: <mã đơn>”. Đúng form là bot cấp mã (hoặc chờ duyệt).'],
+    ['cp', 'Cú pháp xin mã của từng sản phẩm.'],
+    ['huy <mã | MĐH>', 'Trả mã về kho (người nhận hoặc người duyệt).'],
+    ['<dán 1 mã>', 'Tra mã đã dùng chưa, ai dùng, lúc nào.'],
+    ['DUYỆT · DUYỆT <MĐH>', 'Người duyệt cấp mã cho yêu cầu đang chờ (khi tắt tự động duyệt).'],
+    ['(chuyển tiếp tin gộp) · csd · /tenloc', 'Chat riêng: bot lọc mã đứng tên bạn; csd = thẻ chưa dùng tháng này; /tenloc = thêm tên / mã NV để lọc.'],
+    ['/nhom vao <tên> · /nhom ra · /nhom ds', 'Nhóm vai trò. Gọi cả nhóm: @tên-nhóm nội dung.'],
+    ['dsbc · tukhoa', 'Danh sách lệnh ảnh báo cáo / từ khoá của Chat BOT.'],
     ['/lienket <mã>', 'Liên kết tài khoản app (mã lấy trong Hồ sơ › Liên kết LINE).'],
     ['/thamgia · /id · /hd', 'Báo bot biết bạn trong nhóm · mã nhóm · hướng dẫn.'],
   ];
@@ -989,7 +1043,7 @@ function CommandsSheet({ close }: { close: () => void }) {
     <>
       <SheetHead title="Lệnh của bot" onDone={close} doneLabel="Xong" />
       <div className="sheet-body">
-        <Section footer="Tiền tố / . ! # đều được, có dấu hay không dấu đều được. Thành viên trả lời yêu cầu bằng cách nhắn bình thường trong nhóm (hoặc trích dẫn thẻ). Bot không tag ai, chỉ liệt kê tên.">
+        <Section footer="Tiền tố / . ! # đều được, có dấu hay không dấu đều được. Thành viên trả lời yêu cầu bằng cách nhắn bình thường trong nhóm (hoặc trích dẫn thẻ). Bot chỉ tag khi gọi nhóm vai trò (@tên-nhóm).">
           <Group>
             {rows.map(([cmd, desc]) => (
               <Cell key={cmd} title={<code style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{cmd}</code>} sub={<span style={{ whiteSpace: 'normal' }}>{desc}</span>} />

@@ -6,7 +6,8 @@ service firebase.storage {
     function signedIn() { return request.auth != null; }
     function user() { return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data; }
     function isAdmin() {
-      return signedIn() && firestore.exists(/databases/(default)/documents/admins/$(request.auth.token.email.lower()));
+      return signedIn() && request.auth.token.email_verified == true
+        && firestore.exists(/databases/(default)/documents/admins/$(request.auth.token.email.lower()));
     }
     function inStore(s) { return isAdmin() || (signedIn() && user().status == 'active' && user().storeCode == s); }
     function isManagerOf(s) {
@@ -51,7 +52,9 @@ service firebase.storage {
     // Tệp đính kèm thư viện
     match /library/{store}/{file} {
       allow read: if inStore(store);
-      allow create: if can(store, 'library') && request.resource.size < 15 * 1024 * 1024;
+      // Không nhận trang web, SVG, mã chạy được (mở ra có thể chạy mã thay người xem)
+      allow create: if can(store, 'library') && request.resource.size < 15 * 1024 * 1024
+        && !request.resource.contentType.matches('(?i)(text/html|application/xhtml|image/svg|text/xml|application/xml|text/javascript|application/javascript|application/ecmascript).*');
       allow delete: if can(store, 'library');
     }
 
@@ -61,6 +64,13 @@ service firebase.storage {
       allow create: if can(store, 'assign') && request.resource.size < 100 * 1024 * 1024
         && (request.resource.contentType.matches('image/.*') || request.resource.contentType.matches('video/.*'));
       allow delete: if can(store, 'assign');
+    }
+
+    // Ảnh xác nhận hoàn tất điểm danh: rollcallProofs/{kho}/{điểm danh}/{uid}/{tệp}
+    match /rollcallProofs/{store}/{rc}/{uid}/{file} {
+      allow read: if inStore(store);
+      allow create: if request.auth.uid == uid && inStore(store) && jpeg(4);
+      allow delete: if request.auth.uid == uid || isManagerOf(store);
     }
 
     // Ảnh chuẩn khu vực
@@ -74,6 +84,13 @@ service firebase.storage {
     match /quizzes/{store}/{file} {
       allow read: if inStore(store);
       allow create: if isManagerOf(store) && jpeg(4);
+      allow delete: if isManagerOf(store);
+    }
+
+    // Ảnh trả lời của Chat BOT LINE (thư viện từ khoá): lineMedia/{kho}/{tệp}. LINE tải ảnh qua đường dẫn có mã của Storage.
+    match /lineMedia/{store}/{file} {
+      allow read: if isManagerOf(store);
+      allow create: if isManagerOf(store) && jpeg(1);
       allow delete: if isManagerOf(store);
     }
 

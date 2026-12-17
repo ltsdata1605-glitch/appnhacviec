@@ -88,6 +88,9 @@ async function trigger(fn) {
   await put('tasks/due', { ...base, title: 'Việc vừa đến hạn', dueAt: now - 10 * 60000, remindBefore: null });
   await put('tasks/late', { ...base, title: 'Việc quá hạn lâu', dueAt: now - 45 * 60000, remindBefore: null });
   await put('tasks/later', { ...base, title: 'Việc còn xa', dueAt: now + 5 * 3600000, remindBefore: 30 });
+  // Nhắc việc tự đặt qua trợ lý LINE: báo đúng giờ cho chính người đó, không báo quản lý khi quá hạn
+  await put('tasks/selfDue', { ...base, createdBy: 's930', selfReminder: true, source: 'line', title: 'Gọi khách Lan', dueAt: now - 2 * 60000, remindBefore: null });
+  await put('tasks/selfLate', { ...base, createdBy: 's930', selfReminder: true, source: 'line', title: 'Tự nhắc đã quá lâu', dueAt: now - 50 * 60000, remindBefore: null });
   // Việc giao nhóm (Quản lý / Nhân viên AIO / PG): nhóm có người thì nhắc người trong nhóm; nhóm chưa có ai thì nhắc cả kho
   await put('tasks/roleStaff', { ...base, shared: true, scope: 'role', role: 'staff', label: 'Kho', assigneeUid: null, title: 'Việc nhóm Nhân viên AIO', dueAt: now + 20 * 60000, remindBefore: 30 });
   // Việc hẹn giờ: một việc tới giờ hiện (phải báo), một việc còn hẹn (chưa báo, chưa nhắc)
@@ -185,6 +188,8 @@ async function trigger(fn) {
   check('Nhắc "Đã đến hạn"', s.some((n) => n.title === 'Đã đến hạn' && n.body.includes('Việc vừa đến hạn')));
   check('Báo Quản lý khi quá hạn 30 phút', m.some((n) => n.title === 'Việc quá hạn' && n.body.includes('Việc quá hạn lâu')));
   check('Chưa nhắc việc còn xa hạn', !s.some((n) => n.body.includes('Việc còn xa')));
+  check('Nhắc tự đặt qua LINE: báo "⏰ Nhắc việc" đúng giờ', s.some((n) => n.title === '⏰ Nhắc việc' && n.body === 'Gọi khách Lan'));
+  check('Nhắc tự đặt qua LINE: không báo quản lý khi quá hạn', !m.some((n) => /Gọi khách Lan|Tự nhắc đã quá lâu/.test(n.body)));
   check('Việc giao nhóm Nhân viên AIO: nhắc nhân viên trong nhóm', s.some((n) => n.title === 'Sắp đến hạn' && n.body.includes('Việc nhóm Nhân viên AIO')));
   check('Việc giao nhóm Nhân viên AIO: không nhắc người ngoài nhóm (quản lý)', !m.some((n) => n.body.includes('Việc nhóm Nhân viên AIO')));
   check('Việc hẹn giờ tới lúc hiện: báo "Việc mới" cho người nhận', s.some((n) => n.title === 'Việc mới · Việc hẹn đã tới giờ'));
@@ -276,6 +281,12 @@ async function trigger(fn) {
   check('Test CTKM: chạy lần 2 không nhắc trùng, không chấm lại', s2.filter((n) => n.link === 'quiz:qzSoon').length === 1 && (await get('quizResults/qzExp_s930'))?.attempts === 1);
 
   console.log('\n■ Hàm daily (0h05 hằng ngày)');
+  // Toạ độ người gửi: báo cáo cũ (đã dọn ảnh) và báo cáo gửi từ máy chưa cập nhật app còn vĩ độ, kinh độ
+  const geoReport = (date, geo, extra = {}) =>
+    put(`reports/930_${date}_geo`, { storeCode: '930', date, areaId: 'geo', areaName: 'Kho', uid: 's930', userName: 'Nhân Viên Ba', photos: [], submittedAt: Date.parse(`${date}T09:00:00+07:00`), attempt: 1, geo, ...extra });
+  await geoReport(oldDate, { lat: 10.7769, lng: 106.7009, accuracy: 12, distance: 35 }, { photosPurged: true });
+  await geoReport(d14, { lat: 10.78, lng: 106.7, accuracy: 9, distance: 20 });
+  await geoReport(today, { accuracy: 8, distance: 15 });
   await trigger('daily');
   await sleep(300);
   const gen = await get(`tasks/tpl_tplA_${today}`);
@@ -299,6 +310,31 @@ async function trigger(fn) {
   const sOld = mOld?.people?.s930;
   check('Tổng hợp tháng đã qua theo từng người, tháng cũ được chốt', !!sOld && sOld.required >= 1 && sOld.ontime + sOld.late >= 1 && mOld.final === true && mOld.storeCode === '930', JSON.stringify(mOld?.people));
   check('Không tổng hợp tháng đang chạy (app tự tính trực tiếp)', !(await get(`reportMonths/930_${today.slice(0, 7)}`)));
+
+  const geoOf = async (date) => (await get(`reports/930_${date}_geo`))?.geo;
+  const coordsGone = (g, accuracy, distance) => !!g && g.accuracy === accuracy && g.distance === distance && !('lat' in g) && !('lng' in g);
+  check('Xoá toạ độ người gửi ở báo cáo cũ, giữ khoảng cách và sai số', coordsGone(await geoOf(oldDate), 12, 35), JSON.stringify(await geoOf(oldDate)));
+  check('Báo cáo gửi từ máy chưa cập nhật app: cũng xoá toạ độ', coordsGone(await geoOf(d14), 9, 20), JSON.stringify(await geoOf(d14)));
+  check('Báo cáo không có toạ độ: giữ nguyên', coordsGone(await geoOf(today), 8, 15));
+
+  // Dọn ảnh: ngày thường chỉ đọc vài ngày vừa quá hạn; quét lùi 60 ngày vào Chủ nhật hoặc khi kho vừa rút thời hạn lưu
+  check('Ghi lại thời hạn lưu đã dùng của từng kho', (await get('serverState/purge'))?.retention?.['930'] === 15);
+  const photoReport = (date, area) =>
+    put(`reports/930_${date}_${area}`, { storeCode: '930', date, areaId: area, areaName: 'Kho', uid: 's930', userName: 'Nhân Viên Ba', photos: [{ url: 'x', thumbUrl: 'y', path: `reports/930/${date}/${area}/s930/1.jpg`, thumbPath: `reports/930/${date}/${area}/s930/1_t.jpg`, capturedAt: Date.parse(`${date}T09:00:00+07:00`) }], submittedAt: Date.parse(`${date}T09:00:00+07:00`), attempt: 1 });
+  const d40 = vnDate(now - 40 * 864e5);
+  await photoReport(d40, 'ar930');
+  await put('serverState/purge', { retention: { 930: 30 } }); // lần chạy trước kho còn giữ ảnh 30 ngày
+  await trigger('daily');
+  await sleep(300);
+  check('Kho rút thời hạn lưu 30 → 15 ngày: lần chạy sau xoá ngay ảnh 40 ngày, không chờ Chủ nhật', (await get(`reports/930_${d40}_ar930`))?.photosPurged === true);
+  const d45 = vnDate(now - 45 * 864e5);
+  await photoReport(d45, 'ar930');
+  await trigger('daily');
+  await sleep(300);
+  const sunday = new Date(Date.parse(`${today}T12:00:00+07:00`)).getUTCDay() === 0;
+  const purged45 = (await get(`reports/930_${d45}_ar930`))?.photosPurged === true;
+  if (sunday) check('Chủ nhật: quét lùi 60 ngày, dọn ảnh còn sót', purged45);
+  else check('Ngày thường, thời hạn không đổi: không đọc lại báo cáo cũ (để Chủ nhật quét)', !purged45);
 
   const pass = results.filter(Boolean).length;
   console.log(`\n==== KẾT QUẢ HÀM THEO GIỜ: ${pass}/${results.length} đạt ====`);

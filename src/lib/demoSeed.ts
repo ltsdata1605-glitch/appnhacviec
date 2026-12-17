@@ -1,7 +1,7 @@
 // Dữ liệu mẫu cho chế độ xem thử. Tên người và mã kho đều là giả lập.
 import { CRITERIA, PRICE_CRITERIA_DEFAULT } from './criteria';
 import { defaultStore } from './constants';
-import { addDays, now, vnAt, vnDate, vnTime } from './time';
+import { addDays, now, vnAt, vnDate, vnTime, weekRange } from './time';
 import { contribOf, DEFAULT_CATALOG, emptyDraft, salesText, sumAggs, summarize, vndText } from './sales';
 import type { Area, Leave, Post, Report, SalesReport, Task, UserProfile } from './types';
 
@@ -174,7 +174,7 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
         })),
         checks: a.criteria.map(() => r() > 0.05),
         note: r() > 0.85 ? 'Đèn line trên cùng chập chờn, đã báo kỹ thuật.' : '',
-        geo: { lat: 10.7329, lng: 106.7219, accuracy: 18, distance: Math.round(5 + r() * 40) },
+        geo: { accuracy: 18, distance: Math.round(5 + r() * 40) },
         submittedAt: at,
         attempt: 1,
         review:
@@ -209,7 +209,7 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
         })),
         checks: a.criteria.map(() => r() > 0.05),
         note: '',
-        geo: { lat: 10.7329, lng: 106.7219, accuracy: 18, distance: Math.round(5 + r() * 35) },
+        geo: { accuracy: 18, distance: Math.round(5 + r() * 35) },
         submittedAt: at,
         attempt: 1,
         review: back > 0 && r() > 0.35 ? { result: 'pass', failed: [], note: '', by: 'u-quan', byName: 'Trần Minh Quân', at: at + 3600000 } : null,
@@ -393,6 +393,15 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
     audience: { type: 'all' }, dueAt: vnAt(today, '20:00'), remindBefore: 60,
     progress: { 'u-lan': { items: { i1: t - 7000000, i2: t - 6900000, i3: t - 6800000 }, doneAt: t - 6800000, name: 'Nguyễn Thị Lan' }, 'u-nam': { items: { i1: t - 3600000 }, doneAt: null, name: 'Lê Hoàng Nam' } },
     createdBy: 'u-quan', createdByName: 'Trần Minh Quân', createdAt: t - 8 * 3600000, updatedAt: t - 8 * 3600000, reminded: {},
+  });
+
+  // Điểm danh đã qua hạn mà chưa đóng (nằm ở tab Quá hạn), bắt buộc ảnh xác nhận
+  put('rollcalls', {
+    id: 'rc2', storeCode: STORE, title: 'Chụp ảnh khu trưng bày máy lạnh sau khi sắp xếp',
+    body: 'Sắp xếp lại khu máy lạnh theo sơ đồ mới, chụp ảnh gửi kèm để xác nhận.',
+    media: [], items: [{ id: 'i1', text: 'Sắp xếp máy lạnh theo sơ đồ' }, { id: 'i2', text: 'Gắn bảng giá đầy đủ' }],
+    audience: { type: 'all' }, dueAt: vnAt(addDays(today, -1), '18:00'), remindBefore: 60, requirePhoto: true,
+    createdBy: 'u-quan', createdByName: 'Trần Minh Quân', createdAt: t - 30 * 3600000, updatedAt: t - 30 * 3600000, reminded: {},
   });
 
   // Kiểm quỹ
@@ -582,6 +591,87 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
     review: null,
   } as unknown as Doc);
 
+  // ───── Bot LINE + Hộp triển khai (xem thử giao diện) ─────
+  put('lineBots', { id: STORE, storeCode: STORE, connected: true, botName: 'Bot Kho 1234', basicId: '@123abcd', webhookOk: true, pushEnabled: false, quota: { limit: 200, used: 0, at: t }, ai: { enabled: true, keyHint: '…x7Qa', updatedByName: 'Trần Minh Quân' }, aiUsage: { month: today.slice(0, 7), vnd: 1240, runs: 46 } });
+  put('lineGroups', { id: `${STORE}_Cvung`, storeCode: STORE, groupId: 'Cvung', chatType: 'group', name: 'Triển khai Vùng 7', active: true, features: { capture: true }, memberCount: 38, lastEventAt: t - 20 * 60000 });
+  const slide = (title: string, line: string) =>
+    `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect width="600" height="600" fill="#fff3cd"/><text x="40" y="120" font-size="48" font-family="sans-serif" font-weight="700" fill="#b45309">${title}</text><text x="40" y="220" font-size="34" font-family="sans-serif" fill="#1f2937">${line}</text></svg>`)}`;
+  const src = (n: number, kind: 'text' | 'image', text: string, at: number, byName = 'Trần Minh Quân', chatName = 'Chuyển tiếp · Trần Minh Quân') =>
+    kind === 'text' ? { n, kind, text, byName, chatName, at } : { n, kind, url: text, mime: 'image/svg+xml', byName, chatName, at };
+  put('lineDrafts', {
+    id: 'ld1', storeCode: STORE, day: today, status: 'draft', kind: 'post', category: 'campaign',
+    title: 'CTKM Tết: Tivi Samsung giảm đến 25%, tặng loa thanh',
+    summary: 'Từ 15/12 đến 31/12/2026, tivi Samsung 55 inch trở lên giảm đến 20%, tặng kèm loa thanh HW-B450. Áp dụng mã CTKM2512 khi lên đơn. Không áp dụng đồng thời với trả góp 0%.',
+    actions: ['Thay bảng giá khu tivi trước 9h ngày 15/12', 'Nhắc khách nhập mã CTKM2512 khi lên đơn'],
+    dueAt: null, audience: 'all', brand: null, imageText: 'TẾT SALE · TIVI SAMSUNG GIẢM ĐẾN 20% · TẶNG LOA THANH HW-B450 · 15/12 – 31/12',
+    sources: [src(1, 'text', 'Triển khai CTKM Tết Samsung: tivi 55" trở lên giảm đến 20% + tặng loa thanh HW-B450, từ 15/12 đến 31/12/2026. Mã CTKM2512. Không áp dụng cùng trả góp 0%. ST thay bảng giá trước 9h 15/12.', t - 25 * 60000), src(2, 'image', slide('TẾT SALE', 'Tivi Samsung giảm đến 20%'), t - 25 * 60000)],
+    flags: [{ value: '25', level: 'missing' }], duplicateOf: null, model: 'claude-haiku-5-5', chatName: 'Chuyển tiếp · Trần Minh Quân', src: 'dm', createdAt: t - 23 * 60000, updatedAt: t - 23 * 60000,
+  });
+  put('lineDrafts', {
+    id: 'ld2', storeCode: STORE, day: today, status: 'draft', kind: 'task', category: 'process',
+    title: 'Báo cáo tồn kho máy lạnh trước 16h hôm nay',
+    summary: 'Vùng yêu cầu các siêu thị đếm tồn thực tế máy lạnh Daikin và Panasonic, chụp ảnh kệ và báo cáo trước 16:00 hôm nay.',
+    actions: ['Đếm tồn thực tế máy lạnh Daikin, Panasonic', 'Chụp ảnh kệ trưng bày', 'Gửi báo cáo trước 16:00'],
+    dueAt: t + 3 * 3600000, audience: 'staff', brand: null, imageText: '',
+    sources: [src(1, 'text', '@All Các ST đếm tồn thực tế máy lạnh Daikin + Panasonic, chụp kệ, báo cáo trước 16h hôm nay nhé.', t - 50 * 60000, 'Anh Tuấn QLV', 'Triển khai Vùng 7')],
+    flags: [], duplicateOf: null, model: 'claude-haiku-5-5', chatName: 'Triển khai Vùng 7', src: 'group', createdAt: t - 48 * 60000, updatedAt: t - 48 * 60000,
+  });
+  put('lineDrafts', {
+    id: 'ld3', storeCode: STORE, day: today, status: 'approved', kind: 'post', category: 'policy',
+    title: 'Chính sách đổi trả mới cho phụ kiện',
+    summary: 'Phụ kiện dưới 1.000.000đ được đổi mới trong 30 ngày nếu lỗi nhà sản xuất.',
+    actions: [], dueAt: null, audience: 'all', brand: null, imageText: '',
+    sources: [src(1, 'text', 'Áp dụng từ hôm nay: phụ kiện dưới 1.000.000đ lỗi NSX đổi mới trong 30 ngày.', t - 4 * 3600000)],
+    flags: [], duplicateOf: null, model: 'claude-haiku-5-5', chatName: 'Chuyển tiếp · Trần Minh Quân', src: 'dm', createdAt: t - 4 * 3600000, updatedAt: t - 3 * 3600000,
+    approved: { type: 'post', id: 'p1', byName: 'Trần Minh Quân', at: t - 3 * 3600000 }, shareCode: 'K7Q2',
+  });
+
   void vnAt;
+  // ---- Phân ca tuần: tuần này đã công bố, tuần sau đang soạn nháp; một yêu cầu đổi ca chờ duyệt ----
+  {
+    const ws = weekRange(today).from;
+    const staff = people.map(([id]) => id).filter((id) => id !== 'u-quan');
+    const rota = ['S', 'C', 'S', 'C', 'HC', 'S', 'C'];
+    const planOf = (start: string) =>
+      Object.fromEntries(
+        [['u-quan', 'HC'] as const, ...staff.map((id, i) => [id, rota[i % rota.length]] as const)].map(([id, base], i) => [
+          id,
+          Object.fromEntries(Array.from({ length: 7 }, (_, k) => [addDays(start, k), (k + i) % 7 === 6 ? 'OFF' : k % 2 && base !== 'HC' ? (base === 'S' ? 'C' : 'S') : base])),
+        ]),
+      );
+    put('shiftWeeks', { id: `${STORE}_${ws}`, storeCode: STORE, weekStart: ws, status: 'published', plan: planOf(ws), updatedAt: t - 3 * 86400000, updatedBy: 'u-quan', updatedByName: 'Trần Minh Quân', publishedAt: t - 3 * 86400000 } as unknown as Doc);
+    const next = addDays(ws, 7);
+    put('shiftWeeks', { id: `${STORE}_${next}`, storeCode: STORE, weekStart: next, status: 'draft', plan: planOf(next), updatedAt: t - 3600000, updatedBy: 'u-quan', updatedByName: 'Trần Minh Quân', publishedAt: null } as unknown as Doc);
+    const swapDay = addDays(today, 1) < addDays(ws, 7) ? addDays(today, 1) : today;
+    const cur = planOf(ws) as Record<string, Record<string, string>>;
+    put('shiftSwaps', { id: 'sw-1', storeCode: STORE, uid: 'u-nam', userName: 'Lê Hoàng Nam', date: swapDay, weekStart: ws, fromKey: cur['u-nam'][swapDay], toKey: cur['u-nam'][swapDay] === 'S' ? 'C' : 'S', withUid: null, withName: null, reason: 'Có việc gia đình', status: 'pending', createdAt: t - 2 * 3600000 } as unknown as Doc);
+  }
+
+  // ---- Ghi chú bán hàng theo mã sản phẩm ----
+  const productSeed: [string, string, string, string, boolean][] = [
+    ['QA55Q60D', 'Tivi Samsung QLED 55" Q60D', 'Màu Quantum Dot 100% dải màu, Tizen 7 năm cập nhật, chơi game 60Hz mượt. Chốt: “Xem bóng đá màu thật như sân”.', 'Giảm 3 triệu + tặng loa thanh đến 31/12', true],
+    ['SM-A556', 'Galaxy A55 5G 8/128', 'Khung kim loại, IP67, pin 2 ngày, 4 đời Android. So với đối thủ cùng giá: camera chống rung OIS.', 'Thu cũ đổi mới trợ giá 1 triệu', false],
+    ['8935244812345', 'Nồi chiên không dầu 6L', 'Lòng nồi chống dính, hẹn giờ 60 phút, dễ vệ sinh. Bán kèm giấy lót.', 'Mua kèm giấy lót giảm 50%', false],
+  ];
+  productSeed.forEach(([code, name, pitch, gift, pinned], i) =>
+    put('productNotes', {
+      id: `${STORE}_${code}`,
+      storeCode: STORE,
+      code,
+      name,
+      pitch,
+      gift,
+      stock: i === 0 ? 'Còn 2 máy trưng bày, hàng về thứ 6' : '',
+      display: i === 0 ? 'Kệ đầu dãy A, chạy video HDR' : '',
+      faq: i === 1 ? 'Có sạc nhanh 25W, không kèm củ sạc.' : '',
+      pinned,
+      createdAt: t - (i + 2) * 86400000,
+      createdBy: 'u-quan',
+      updatedAt: t - (i + 1) * 3600000,
+      updatedBy: i === 1 ? 'u-mai' : 'u-quan',
+      updatedByName: i === 1 ? 'Võ Thị Mai' : 'Trần Minh Quân',
+    } as unknown as Doc),
+  );
+
   return db;
 }

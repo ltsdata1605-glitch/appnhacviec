@@ -28,6 +28,28 @@ export function dueFromKey(key: string, t = now()): number | null {
   return null;
 }
 
+/** Giờ làm việc để đặt hạn mặc định (giờ Việt Nam): ngoài khung này, "3 giờ nữa" rơi vào ban đêm */
+const WORK_START = '07:00';
+const WORK_END = '21:00';
+
+/**
+ * Hạn mặc định khi chưa chọn:
+ * - trong ngày: 3 giờ nữa (làm tròn 15 phút);
+ * - chiều tối (3 giờ nữa đã quá 21:00): 21:00 hôm nay, trước giờ đóng cửa, nếu còn ít nhất 30 phút;
+ * - khuya: 9:00 sáng mai (việc sẽ tự hẹn gửi 07:00 sáng mai, không làm phiền ban đêm);
+ * - rạng sáng: 9:00 sáng nay.
+ */
+export function defaultDue(t = now()): number {
+  const plus3 = dueFromKey('+180', t)!;
+  const today = vnDate(t);
+  const start = vnAt(today, WORK_START);
+  const end = vnAt(today, WORK_END);
+  if (plus3 >= start && plus3 <= end) return plus3;
+  if (t < start) return vnAt(today, '09:00');
+  if (end - t >= 30 * 60000) return end;
+  return vnAt(addDays(today, 1), '09:00');
+}
+
 /** Các nút chọn hạn nhanh, chỉ hiện mốc trong ngày còn ít nhất 30 phút */
 export function dueChoices(t = now()): DueChoice[] {
   const today = vnDate(t);
@@ -178,7 +200,7 @@ export function parseQuick(text: string, people: UserProfile[], labels: string[]
     if (!f.day && dueAt <= t) dueAt = vnAt(addDays(today, 1), f.hm); // giờ đã qua: hiểu là mai
   } else if (f.day) dueAt = vnAt(f.day, '09:00');
   else {
-    dueAt = dueFromKey('+180', t)!;
+    dueAt = defaultDue(t);
     dueSet = false;
   }
 

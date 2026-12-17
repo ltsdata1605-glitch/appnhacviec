@@ -14,23 +14,27 @@ import { SendTimeSection } from '../../ui/Schedule';
 import { vnDate } from '../../lib/time';
 import type { Attachment, Post, PostCategory } from '../../lib/types';
 
-export function PostEditor({ close, post }: { close: () => void; post?: Post }) {
+/**
+ * preset: điền sẵn bài MỚI (ví dụ duyệt nháp từ Hộp triển khai). onSaved: gọi sau khi đăng / lưu thành công.
+ */
+export function PostEditor({ close, post, preset, onSaved }: { close: () => void; post?: Post; preset?: Partial<Post>; onSaved?: (id: string) => void }) {
   const s = useSession();
   const d = useStoreData();
   const ui = useUI();
   const actor = useActor();
   const store = s.store!;
-  const [category, setCategory] = useState<PostCategory>(post?.category || 'notice');
-  const [title, setTitle] = useState(post?.title || '');
-  const [body, setBody] = useState(post?.body || '');
-  const [audience, setAudience] = useState<Post['audience']>(post?.audience || { type: 'all' });
-  const [pinned, setPinned] = useState(post?.pinned || false);
-  const [requireAck, setRequireAck] = useState(post?.requireAck ?? true);
-  const [effectiveFrom, setEffectiveFrom] = useState(post?.effectiveFrom || '');
-  const [expiresOn, setExpiresOn] = useState(post?.expiresOn || '');
+  const init = post || preset;
+  const [category, setCategory] = useState<PostCategory>(init?.category || 'notice');
+  const [title, setTitle] = useState(init?.title || '');
+  const [body, setBody] = useState(init?.body || '');
+  const [audience, setAudience] = useState<Post['audience']>(init?.audience || { type: 'all' });
+  const [pinned, setPinned] = useState(init?.pinned || false);
+  const [requireAck, setRequireAck] = useState(init?.requireAck ?? true);
+  const [effectiveFrom, setEffectiveFrom] = useState(init?.effectiveFrom || '');
+  const [expiresOn, setExpiresOn] = useState(init?.expiresOn || '');
   // Bật/tắt ngày hết hiệu lực: tắt thì bài không tự hết hạn
-  const [hasExpiry, setHasExpiry] = useState(!!post?.expiresOn);
-  const [attachments, setAttachments] = useState<Attachment[]>(post?.attachments || []);
+  const [hasExpiry, setHasExpiry] = useState(!!init?.expiresOn);
+  const [attachments, setAttachments] = useState<Attachment[]>(init?.attachments || []);
   const [bump, setBump] = useState(true);
   // Hẹn giờ gửi: chọn khi đăng bài mới hoặc bài còn đang hẹn
   const wasPending = isPending(post?.showAt);
@@ -103,9 +107,10 @@ export function PostEditor({ close, post }: { close: () => void; post?: Post }) 
         showAt,
       };
       const recipients = d.active.filter((m) => visibleTo(data as Post, m, false)).map((m) => m.uid);
-      await savePost(data, actor, recipients, !!post && bump && !wasPending, wasPending);
+      const id = await savePost(data, actor, recipients, !!post && bump && !wasPending, wasPending);
       ui.toast({ text: showAt ? `Đã hẹn đăng lúc ${sendAtText(showAt)}` : post && !wasPending ? 'Đã cập nhật bài viết' : 'Đã đăng bài', icon: showAt ? 'send' : 'check', color: 'green' });
       close();
+      onSaved?.(id);
     } catch (e) {
       ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });
     } finally {
