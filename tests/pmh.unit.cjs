@@ -73,11 +73,15 @@ t('thẻ tồn kho có nút chạm nhận mã (postback ≤ 300 ký tự)', () =
   const p = P.parsePmhPostback(row.action.data);
   return row.action.data.length <= 300 && p.a === 'pc' && p.c === 'EVENT';
 });
-t('popup giữ mã: template confirm, chữ ≤ 240, nhãn ≤ 20, nút Xác nhận/Huỷ', () => {
-  const m = P.holdPopup({ id: '910_EVA1B2C3D4', name: 'Hoa', productName: 'Bếp gas '.repeat(60), category: 'Giờ Vàng', orderId: '88776655', holdUntil: NOW + 15 * 60000, now: NOW });
-  const [yes, no] = m.template.actions;
-  return m.type === 'template' && m.template.type === 'confirm' && m.template.text.length <= 240 && /15 phút/.test(m.template.text) && /09:53/.test(m.template.text) &&
-    eq([P.parsePmhPostback(yes.data), P.parsePmhPostback(no.data)], [{ a: 'pk', id: '910_EVA1B2C3D4' }, { a: 'px', id: '910_EVA1B2C3D4' }]) && [yes, no].every((a) => a.label.length <= 20);
+t('thẻ giữ mã: chưa lộ mã, nút "Chạm để copy" là postback pk, hạn 15 phút', () => {
+  const m = P.holdCard({ id: '910_GVZ9Y8X7W6', name: 'Hoa', productName: 'Tủ lạnh', category: 'Giờ Vàng', orderId: '88776655', holdUntil: NOW + 15 * 60000, now: NOW });
+  const j = JSON.stringify(m);
+  const datas = j.match(/"data":"((?:[^"\\]|\\.)*)"/g).map((x) => P.parsePmhPostback(JSON.parse(`{${x}}`).data));
+  return m.type === 'flex' && /Chạm để copy/.test(j) && /09:53/.test(j) && /PMH GIỜ VÀNG/.test(j) && eq(datas, [{ a: 'pk', id: '910_GVZ9Y8X7W6' }, { a: 'px', id: '910_GVZ9Y8X7W6' }]) && !/clipboard/.test(j);
+});
+t('thẻ copy mã: hiện mã, nút copy của LINE, dòng ghi nhận người dùng + số thẻ', () => {
+  const j = JSON.stringify(P.copyCard({ name: 'Hoa', productName: 'Tủ lạnh', category: 'Giờ Vàng', code: 'GVZ9Y8X7W6', cardIndex: 3, usedAt: NOW, now: NOW }));
+  return /"clipboardText":"GVZ9Y8X7W6"/.test(j) && /Coupon GVGS 0003 · Hoa dùng lúc 09:38/.test(j);
 });
 t('popup đã dùng thẻ lọc: Đã dùng / Không', () => {
   const m = P.filteredUsedPopup({ id: 'abc_1', label: 'DGD100 · PMH 0003' });

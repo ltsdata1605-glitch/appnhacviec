@@ -195,7 +195,7 @@ export function CouponsScreen() {
                     c.cardIndex ? `PMH ${pmhLabel(c.cardIndex)}` : null,
                     c.recipient ? `👤 ${c.recipient}` : null,
                     c.orderId ? `MĐH ${c.orderId}` : null,
-                    c.status === 'USED' ? `dùng ${when(c.usedAt)}${c.usedBy ? ` · ${c.usedBy}` : ''}` : c.status === 'SENT' ? (c.holdUntil && c.confirmed === false ? `chờ xác nhận đến ${when(c.holdUntil)}` : `cấp ${when(c.sentAt)}`) : null,
+                    c.status === 'USED' ? `dùng ${when(c.usedAt)}${c.usedBy ? ` · ${c.usedBy}` : ''}` : c.status === 'SENT' ? (c.holdUntil && c.confirmed === false ? `chờ chạm copy đến ${when(c.holdUntil)}` : `cấp ${when(c.sentAt)}`) : null,
                     c.expiryDate ? `hạn ${displayDate(c.expiryDate)}` : null,
                   ]
                     .filter(Boolean)

@@ -17,7 +17,7 @@ export interface LineCoupon {
   recipient?: string;
   cardIndex?: number;
   sentAt?: number;
-  /** Đang giữ chờ người xin bấm "Xác nhận" trên popup LINE (quá hạn thì tự hoàn về kho) */
+  /** Đang giữ chờ người xin chạm "Chạm để copy" trên LINE (quá 15 phút thì tự hoàn về kho) */
   holdUntil?: number;
   confirmed?: boolean;
   usedAt?: number;
