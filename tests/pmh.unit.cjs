@@ -73,6 +73,16 @@ t('thẻ tồn kho có nút chạm nhận mã (postback ≤ 300 ký tự)', () =
   const p = P.parsePmhPostback(row.action.data);
   return row.action.data.length <= 300 && p.a === 'pc' && p.c === 'EVENT';
 });
+t('popup giữ mã: template confirm, chữ ≤ 240, nhãn ≤ 20, nút Xác nhận/Huỷ', () => {
+  const m = P.holdPopup({ id: '910_EVA1B2C3D4', name: 'Hoa', productName: 'Bếp gas '.repeat(60), category: 'Giờ Vàng', orderId: '88776655', holdUntil: NOW + 15 * 60000, now: NOW });
+  const [yes, no] = m.template.actions;
+  return m.type === 'template' && m.template.type === 'confirm' && m.template.text.length <= 240 && /15 phút/.test(m.template.text) && /09:53/.test(m.template.text) &&
+    eq([P.parsePmhPostback(yes.data), P.parsePmhPostback(no.data)], [{ a: 'pk', id: '910_EVA1B2C3D4' }, { a: 'px', id: '910_EVA1B2C3D4' }]) && [yes, no].every((a) => a.label.length <= 20);
+});
+t('popup đã dùng thẻ lọc: Đã dùng / Không', () => {
+  const m = P.filteredUsedPopup({ id: 'abc_1', label: 'DGD100 · PMH 0003' });
+  return eq(m.template.actions.map((a) => P.parsePmhPostback(a.data).a), ['fk', 'fx']);
+});
 t('tìm mã theo cú pháp / tên / model', () =>
   eq(
     [

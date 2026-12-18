@@ -20,8 +20,11 @@ import {
   couponFlex,
   couponKind,
   displayDate,
+  filteredUsedPopup,
   filterPmh,
   filteredId,
+  HOLD_MIN,
+  holdPopup,
   inventory,
   inventoryFlex,
   inventoryText,
@@ -75,6 +78,10 @@ export interface CouponDoc extends CouponLike {
   chatId?: string;
   cardIndex?: number;
   sentAt?: number;
+  /** Mã xin qua bot đang được GIỮ chờ người xin bấm "Xác nhận" trên popup (chỉ có khi chưa xác nhận) */
+  holdUntil?: number;
+  confirmed?: boolean;
+  confirmedAt?: number;
   usedAt?: number;
   usedBy?: string;
   createdAt?: number;
@@ -150,6 +157,58 @@ async function reserve(id: string, patch: Partial<CouponDoc>): Promise<boolean> 
   });
 }
 
+/** Các trường xoá khi mã quay về kho */
+const backToStock = (now: number, reason: string) => ({
+  status: 'UNUSED',
+  orderId: '',
+  recipient: '',
+  recipientKey: '',
+  recipientUid: null,
+  chatId: '',
+  holdUntil: FieldValue.delete(),
+  confirmed: FieldValue.delete(),
+  revokedAt: now,
+  revokeReason: reason,
+  updatedAt: now,
+});
+const HOLD_REASON = `Tự hoàn về kho: người xin không bấm Xác nhận trong ${HOLD_MIN} phút`;
+const isHeld = (c: Pick<CouponDoc, 'status' | 'holdUntil' | 'confirmed'>) => c.status === 'SENT' && !!c.holdUntil && c.confirmed !== true;
+
+/**
+ * Hoàn về kho các mã đang giữ đã quá hạn xác nhận. Có `storeCode`: chỉ kho đó (gọi khi có người xin / xem tồn kho);
+ * không có: mọi kho (lịch chạy 5 phút). Không gửi tin. Trả số mã đã hoàn.
+ */
+export async function releaseHolds(now: number, storeCode?: string): Promise<number> {
+  // Chỉ lọc theo một trường (holdUntil) để không cần chỉ mục ghép; mã đã xác nhận / đã hoàn thì trường này bị xoá
+  const snap = await fs().collection('lineCoupons').where('holdUntil', '<=', now).limit(500).get();
+  const due = snap.docs.filter((d) => {
+    const c = d.data() as CouponDoc;
+    return (!storeCode || c.storeCode === storeCode) && isHeld(c);
+  });
+  let n = 0;
+  for (const d of due) {
+    // Giao dịch: người xin vừa bấm Xác nhận cùng lúc thì không hoàn nhầm
+    const ok = await fs()
+      .runTransaction(async (tx) => {
+        const s = await tx.get(d.ref);
+        const c = s.data() as CouponDoc | undefined;
+        if (!c || !isHeld(c) || Number(c.holdUntil) > now) return false;
+        tx.update(d.ref, backToStock(now, HOLD_REASON) as FirebaseFirestore.UpdateData<FirebaseFirestore.DocumentData>);
+        return true;
+      })
+      .catch(() => false);
+    if (ok) n++;
+  }
+  // Mã đã xác nhận / đã dùng mà còn sót holdUntil (không nên có): dọn để lần sau không đọc lại
+  const stray = snap.docs.filter((d) => !isHeld(d.data() as CouponDoc) && (!storeCode || (d.data() as CouponDoc).storeCode === storeCode));
+  if (stray.length) {
+    const b = fs().batch();
+    stray.forEach((d) => b.update(d.ref, { holdUntil: FieldValue.delete() }));
+    await b.commit().catch(() => undefined);
+  }
+  return n;
+}
+
 /** Trả các mã đã cấp quá lâu mà chưa bấm "Đã dùng" về kho (tuỳ chọn, mặc định tắt). Không gửi tin. */
 export async function revokeStale(storeCode: string, minutes: number, now: number): Promise<number> {
   if (!minutes) return 0;
@@ -160,8 +219,7 @@ export async function revokeStale(storeCode: string, minutes: number, now: numbe
   });
   if (!stale.length) return 0;
   const batch = fs().batch();
-  for (const d of stale)
-    batch.update(d.ref, { status: 'UNUSED', orderId: '', recipient: '', recipientKey: '', recipientUid: null, chatId: '', revokedAt: now, revokeReason: `Tự trả về kho sau ${minutes} phút chưa dùng`, updatedAt: now });
+  for (const d of stale) batch.update(d.ref, backToStock(now, `Tự trả về kho sau ${minutes} phút chưa dùng`) as FirebaseFirestore.UpdateData<FirebaseFirestore.DocumentData>);
   await batch.commit();
   return stale.length;
 }
@@ -191,6 +249,7 @@ interface IssueInput {
 
 /** Cấp một mã (tự duyệt) hoặc ghi yêu cầu chờ duyệt. Trả null nếu sản phẩm không thuộc kho này (form của bot khác → im lặng). */
 async function issue(ctx: PCtx, chat: PChat, me: PSender, inp: IssueInput, cfg: PmhConfig): Promise<unknown[] | null> {
+  await releaseHolds(ctx.now, ctx.storeCode).catch(() => 0);
   await revokeStale(ctx.storeCode, cfg.autoRevokeMin, ctx.now).catch(() => 0);
   const all = await loadCoupons(ctx.storeCode);
   if (!all.length) return inp.fromForm ? null : [lineText('📭 Kho chưa có mã nào. Quản lý nạp mã trong app: Bot LINE › Coupon.')];
@@ -239,9 +298,10 @@ async function issue(ctx: PCtx, chat: PChat, me: PSender, inp: IssueInput, cfg: 
     return [lineText(`${tag}\n📋 Đã ghi nhận yêu cầu lấy PMH [${productOf(free[0])}]${inp.orderId ? `\nMĐH: ${inp.orderId}` : ''}\n⏳ Chờ người duyệt (gõ "${cfg.approveCommand}").`)];
   }
 
+  // GIỮ mã cho người xin, chưa đưa mã: người xin phải bấm "Xác nhận" trên popup trong HOLD_MIN phút,
+  // không bấm thì mã tự hoàn về kho (releaseHolds). Số thẻ PMH chỉ cấp khi đã xác nhận (không bị nhảy số).
   const chosen = free[0];
-  const kind = couponKind(couponCategory(chosen).name);
-  const idx = await nextIndex(ctx.storeCode, kind, 1, ctx.now);
+  const holdUntil = ctx.now + HOLD_MIN * 60000;
   const ok = await reserve(chosen.id, {
     status: 'SENT',
     sentAt: ctx.now,
@@ -251,13 +311,58 @@ async function issue(ctx: PCtx, chat: PChat, me: PSender, inp: IssueInput, cfg: 
     recipient: me.name,
     recipientKey: me.key,
     recipientUid: me.member.uid || null,
-    ...(idx ? { cardIndex: idx } : {}),
+    confirmed: false,
+    holdUntil,
     updatedAt: ctx.now,
   });
   if (!ok) return [lineText(BUSY)];
-  const left = free.length - 1;
-  const note = left < cfg.lowStock ? (left === 0 ? `🚨 [${productOf(chosen)}] vừa hết mã — quản lý nạp thêm.` : `⚠️ [${productOf(chosen)}] chỉ còn ${left} mã.`) : undefined;
-  return [{ type: 'flex', altText: `🎁 Mã coupon — ${productOf(chosen)}`, contents: issuedCard(chosen, me.name, { orderId: inp.orderId, warehouse: inp.warehouse, note, cardIndex: idx }) }];
+  return [holdPopup({ id: chosen.id, name: me.name, productName: productOf(chosen), category: couponCategory(chosen).name, orderId: inp.orderId, holdUntil, now: ctx.now })];
+}
+
+/** Người xin bấm "Xác nhận" trên popup: cấp số thẻ, đưa thẻ mã (nút chép mã + "Đã dùng") */
+async function confirmHold(ctx: PCtx, me: PSender, id: string, cfg: PmhConfig): Promise<unknown[] | null> {
+  const ref = fs().doc(`lineCoupons/${id}`);
+  const res = await fs().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    const c = s.data() as CouponDoc | undefined;
+    if (!c || c.storeCode !== ctx.storeCode) return null;
+    if (c.status === 'SENT' && c.confirmed !== false && !c.holdUntil) {
+      // Đã xác nhận trước đó (bấm 2 lần): người nhận thì im lặng, người khác thì báo
+      return c.recipientKey === me.key ? { kind: 'noop' as const } : { kind: 'text' as const, text: `⛔ Phiếu này đã cấp cho ${c.recipient || 'người khác'}.` };
+    }
+    if (c.status === 'USED') return { kind: 'text' as const, text: 'ℹ️ Mã này đã được sử dụng.' };
+    if (!isHeld(c)) return { kind: 'text' as const, text: `⌛ Phiếu không còn giữ cho bạn (quá ${HOLD_MIN} phút hoặc đã huỷ) — mã đã hoàn về kho. Gõ "tk" để xin lại.` };
+    if (c.recipientKey !== me.key) return { kind: 'text' as const, text: `⛔ Phiếu này đang giữ cho ${c.recipient || 'người khác'}; chỉ người xin mới xác nhận được.` };
+    if (Number(c.holdUntil) <= ctx.now) {
+      tx.update(ref, backToStock(ctx.now, HOLD_REASON) as FirebaseFirestore.UpdateData<FirebaseFirestore.DocumentData>);
+      return { kind: 'text' as const, text: `⌛ Đã quá ${HOLD_MIN} phút chưa xác nhận — mã đã hoàn về kho. Gõ "tk" để xin lại.` };
+    }
+    tx.update(ref, { confirmed: true, confirmedAt: ctx.now, holdUntil: FieldValue.delete(), updatedAt: ctx.now });
+    return { kind: 'ok' as const, c: { ...c, id } };
+  });
+  if (!res || res.kind === 'noop') return null;
+  if (res.kind === 'text') return [lineText(`@${me.name}\n${res.text}`)];
+  const c = res.c;
+  const idx = await nextIndex(ctx.storeCode, couponKind(couponCategory(c).name), 1, ctx.now);
+  if (idx) await ref.update({ cardIndex: idx }).catch(() => undefined);
+  const all = await loadCoupons(ctx.storeCode).catch(() => [] as (CouponDoc & { id: string })[]);
+  const left = all.filter((x) => x.status === 'UNUSED' && !isExpired(x, ctx.now) && productOf(x) === productOf(c)).length;
+  const note = all.length && left < cfg.lowStock ? (left === 0 ? `🚨 [${productOf(c)}] vừa hết mã — quản lý nạp thêm.` : `⚠️ [${productOf(c)}] chỉ còn ${left} mã.`) : undefined;
+  return [{ type: 'flex', altText: `🎁 Mã coupon — ${productOf(c)}`, contents: issuedCard(c, me.name, { orderId: c.orderId, warehouse: c.warehouse, note, cardIndex: idx }) }];
+}
+
+/** Người xin bấm "Huỷ" trên popup: trả mã về kho ngay */
+async function cancelHold(ctx: PCtx, me: PSender, id: string): Promise<unknown[] | null> {
+  const ref = fs().doc(`lineCoupons/${id}`);
+  const text = await fs().runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    const c = s.data() as CouponDoc | undefined;
+    if (!c || c.storeCode !== ctx.storeCode || !isHeld(c)) return null; // đã xác nhận / đã hoàn: bỏ qua
+    if (c.recipientKey !== me.key) return `⛔ Phiếu này đang giữ cho ${c.recipient || 'người khác'}; chỉ người xin mới huỷ được.`;
+    tx.update(ref, backToStock(ctx.now, `Người xin huỷ trên popup (${me.name})`) as FirebaseFirestore.UpdateData<FirebaseFirestore.DocumentData>);
+    return `↩️ Đã huỷ, mã [${productOf(c)}] đã hoàn về kho.`;
+  });
+  return text ? [lineText(text)] : null;
 }
 
 async function approverUids(storeCode: string): Promise<string[]> {
@@ -349,6 +454,7 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
   const tk = parseTk(raw);
   if (tk && f.pmhStock) {
     const cfg = await cfgP;
+    await releaseHolds(ctx.now, ctx.storeCode).catch(() => 0);
     await revokeStale(ctx.storeCode, cfg.autoRevokeMin, ctx.now).catch(() => 0);
     const all = await loadCoupons(ctx.storeCode);
     if (!all.length) {
@@ -423,7 +529,7 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
       await say([quoteFree('⛔ Chỉ người đã nhận mã (hoặc người duyệt của bot) mới trả mã được.')]);
       return true;
     }
-    await doc.ref.update({ status: 'UNUSED', orderId: '', recipient: '', recipientKey: '', recipientUid: null, chatId: '', revokedAt: ctx.now, revokeReason: `Trả qua bot bởi ${me.name}`, updatedAt: ctx.now });
+    await doc.ref.update(backToStock(ctx.now, `Trả qua bot bởi ${me.name}`) as FirebaseFirestore.UpdateData<FirebaseFirestore.DocumentData>);
     await say([quoteFree(`✅ Đã trả mã về kho.\n🛍️ ${productOf(c)}${c.cardIndex ? `\n➜ PMH ${pmhLabel(c.cardIndex)}` : ''}`)]);
     return true;
   }
@@ -514,8 +620,9 @@ function statusText(docs: CouponDoc[], now: number): string {
   const d = used || docs[0];
   const label = d.cardIndex ? `PMH ${pmhLabel(d.cardIndex)}` : 'Mã này';
   if (used) return `👉 ${label} đã được sử dụng${used.usedAt ? ` lúc ${vnTime(used.usedAt, now)}` : ''}!\n↳ ${used.usedBy || 'Người dùng LINE'}`;
-  const extra = [productOf(d) ? `🛍️ ${productOf(d)}` : '', d.recipient ? `👤 Cấp cho: ${d.recipient}` : ''].filter(Boolean).join('\n');
-  return `✅ ${label} CHƯA được sử dụng.${d.status === 'UNUSED' && !d.recipient ? '\n📦 Đang trong kho.' : ''}${extra ? `\n${extra}` : ''}`;
+  const extra = [productOf(d) ? `🛍️ ${productOf(d)}` : '', d.recipient ? `👤 ${isHeld(d) ? 'Đang giữ cho' : 'Cấp cho'}: ${d.recipient}` : ''].filter(Boolean).join('\n');
+  const held = isHeld(d) && Number(d.holdUntil) > now ? `\n⏳ Chờ người xin xác nhận đến ${vnTime(Number(d.holdUntil), now)}, quá hạn tự hoàn về kho.` : '';
+  return `✅ ${label} CHƯA được sử dụng.${d.status === 'UNUSED' && !d.recipient ? '\n📦 Đang trong kho.' : ''}${extra ? `\n${extra}` : ''}${held}`;
 }
 
 /** Tên để lọc: tên LINE, tên trong app, và tên/mã NV người dùng tự khai (/tenloc) */
@@ -616,6 +723,17 @@ export async function handlePmhPostback(ctx: PCtx, chat: PChat, group: GroupDoc 
     if (out) await say(out);
     return true;
   }
+  if (p.a === 'pk') {
+    const out = await confirmHold(ctx, me, p.id, await loadPmhConfig(ctx.storeCode));
+    if (out) await say(out);
+    return true;
+  }
+  if (p.a === 'px') {
+    const out = await cancelHold(ctx, me, p.id);
+    if (out) await say(out);
+    return true;
+  }
+  if (p.a === 'fx') return true; // "Không" trên popup đã dùng thẻ lọc: không làm gì
   if (p.a === 'pu') {
     const ref = fs().doc(`lineCoupons/${p.id}`);
     const res = await fs().runTransaction(async (tx) => {
@@ -624,6 +742,7 @@ export async function handlePmhPostback(ctx: PCtx, chat: PChat, group: GroupDoc 
       if (!c || c.storeCode !== ctx.storeCode) return null;
       if (c.status === 'USED') return { text: `ℹ️ Mã này đã được ghi nhận dùng${c.usedAt ? ` lúc ${vnTime(c.usedAt, ctx.now)}` : ''} (${c.usedBy || '—'}).` };
       if (c.status !== 'SENT') return { text: 'ℹ️ Mã này đã được trả về kho.' };
+      if (isHeld(c)) return { text: '⏳ Phiếu chưa được xác nhận — người xin bấm "Xác nhận" trên popup trước.' };
       if (c.recipientKey && c.recipientKey !== me.key) return { text: `⛔ Mã này cấp cho ${c.recipient || 'người khác'}; chỉ người nhận bấm được.` };
       tx.update(ref, { status: 'USED', usedAt: ctx.now, usedBy: me.name, updatedAt: ctx.now });
       return { text: `👉 ${c.cardIndex ? `PMH ${pmhLabel(c.cardIndex)}` : 'Mã'} sử dụng lúc ${vnTime(ctx.now, ctx.now)}!\n↳ ${me.name}\n🛍️ ${productOf(c)}` };
@@ -631,13 +750,21 @@ export async function handlePmhPostback(ctx: PCtx, chat: PChat, group: GroupDoc 
     if (res) await say([lineText(res.text)]);
     return true;
   }
-  // a === 'fu': thẻ đã lọc — ai bấm "Báo đã dùng" thì ghi người đó đã sử dụng (chỉ 1 lần)
+  // Thẻ đã lọc: "Báo đã dùng" (fu) mở popup xác nhận; bấm "Đã dùng" trên popup (fk) mới ghi người đó đã sử dụng (chỉ 1 lần)
   const ref = fs().doc(`lineFiltered/${p.id}`);
+  const fLabel = (x: FilteredDoc) => `${x.productName} · ${couponKind(x.category) === 'event' ? 'Coupon Event' : couponKind(x.category) === 'gvgs' ? 'Coupon GVGS' : 'PMH'} ${pmhLabel(x.cardIndex)}`.trim();
+  if (p.a === 'fu') {
+    const s = await ref.get();
+    const x = s.data() as FilteredDoc | undefined;
+    if (!x || x.storeCode !== ctx.storeCode || x.status === 'USED') return true; // đã dùng: bấm lại im lặng
+    await say([filteredUsedPopup({ id: p.id, label: fLabel(x) })]);
+    return true;
+  }
   const res = await fs().runTransaction(async (tx) => {
     const s = await tx.get(ref);
     const x = s.data() as FilteredDoc | undefined;
     if (!x || x.storeCode !== ctx.storeCode) return null;
-    const label = `${x.productName} · ${couponKind(x.category) === 'event' ? 'Coupon Event' : couponKind(x.category) === 'gvgs' ? 'Coupon GVGS' : 'PMH'} ${pmhLabel(x.cardIndex)}`;
+    const label = fLabel(x);
     if (x.status === 'USED') return null; // chỉ bấm 1 lần: thẻ đã dùng thì bấm lại im lặng
     tx.update(ref, { status: 'USED', usedAt: ctx.now, usedBy: me.name, usedByKey: me.key });
     return `👉 ${me.name} đã sử dụng ${label} lúc ${vnTime(ctx.now, ctx.now)}`;

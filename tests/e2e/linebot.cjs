@@ -233,7 +233,12 @@ const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { typ
   check('tk → thẻ tồn kho có nút chạm cấp mã', claims.length >= 2 && /iPhone 16/.test(claims.join()), r.split('\n')[0]);
   r = await pb('Uhoa', claims.find((d) => /iPhone/.test(d)));
   const issued = (await query('lineCoupons', 'storeCode', STORE)).filter((c) => c.status === 'SENT');
-  check('chạm sản phẩm → cấp 1 mã đứng tên người chạm', issued.length === 1 && issued[0].recipientKey && /iPhone/.test(issued[0].productName) && /EVA1B2C3D/.test(JSON.stringify(rawReplies.at(-1))), JSON.stringify(issued.map((c) => [c.code, c.recipient])));
+  check('chạm sản phẩm → GIỮ 1 mã cho người chạm, chưa lộ mã, hiện popup xác nhận', issued.length === 1 && issued[0].confirmed === false && issued[0].holdUntil > Date.now() && JSON.stringify(rawReplies.at(-1)).includes('"type":"confirm"') && !/EVA1B2C3D/.test(JSON.stringify(rawReplies.at(-1)).replace(/"data":"(?:[^"\\]|\\.)*"/g, '')), JSON.stringify(issued.map((c) => [c.code, c.recipient])));
+  const okBtn = postbacks().find((d) => /"a":"pk"/.test(d));
+  r = await pb('Ulan', okBtn);
+  check('người khác không xác nhận thay được', /chỉ người xin/.test(r) && (await get(`lineCoupons/${issued[0].id}`)).confirmed === false, r);
+  r = await pb('Uhoa', okBtn);
+  check('người xin bấm Xác nhận → nhận thẻ mã', /EVA1B2C3D/.test(JSON.stringify(rawReplies.at(-1))) && (await get(`lineCoupons/${issued[0].id}`)).confirmed === true);
   const usedBtn = postbacks().find((d) => /"a":"pu"/.test(d));
   r = await pb('Ulan', usedBtn);
   check('người khác không bấm "Đã dùng" thay được', (await get(`lineCoupons/${issued[0].id}`)).status === 'SENT');
@@ -245,11 +250,23 @@ const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { typ
   check('dán mã khi chat riêng → tra trạng thái', /sử dụng/i.test(r), r.split('\n')[0]);
   r = await gm('Ulan', 'Form mẫu lấy PMH\nKho: 910\nMĐH: 88776655\nSản phẩm: iPhone 16');
   const byOrder = (await query('lineCoupons', 'orderId', '88776655'));
-  check('form xin mã → cấp mã kèm MĐH', byOrder.length === 1 && byOrder[0].status === 'SENT', r.split('\n')[0]);
+  check('form xin mã → giữ mã kèm MĐH, chờ xác nhận', byOrder.length === 1 && byOrder[0].status === 'SENT' && byOrder[0].confirmed === false, r.split('\n')[0]);
   r = await gm('Ulan', 'Form mẫu lấy PMH\nKho: 910\nMĐH: 88776655\nSản phẩm: iPhone 16');
   check('trùng MĐH → cảnh báo, không cấp thêm', /TRÙNG MÃ ĐƠN/.test(r));
   r = await gm('Ulan', 'huy 88776655');
   check('huỷ theo MĐH → mã về kho', /Đã trả mã/.test(r) && (await get(`lineCoupons/${byOrder[0].id}`)).status === 'UNUSED');
+  // Huỷ trên popup → mã về kho ngay; không bấm gì quá 15 phút → tự hoàn về kho
+  r = await pb('Uhoa', claims.find((d) => /iPhone/.test(d)));
+  const held1 = (await query('lineCoupons', 'storeCode', STORE)).find((c) => c.confirmed === false);
+  r = await pb('Uhoa', postbacks().find((d) => /"a":"px"/.test(d)));
+  check('bấm Huỷ trên popup → mã về kho', /hoàn về kho/.test(r) && (await get(`lineCoupons/${held1.id}`)).status === 'UNUSED');
+  r = await pb('Uhoa', claims.find((d) => /iPhone/.test(d)));
+  const held2 = (await query('lineCoupons', 'storeCode', STORE)).find((c) => c.confirmed === false);
+  const lateBtn = postbacks().find((d) => /"a":"pk"/.test(d));
+  await put(`lineCoupons/${held2.id}`, { ...(await get(`lineCoupons/${held2.id}`)), holdUntil: Date.now() - 1000 });
+  r = await pb('Uhoa', lateBtn);
+  check('xác nhận sau 15 phút → báo quá hạn, mã đã hoàn về kho', /15 phút/.test(r) && (await get(`lineCoupons/${held2.id}`)).status === 'UNUSED');
+
   r = await gm('Uhoa', 'trời đẹp ghê');
   check('chat thường trong nhóm không bị PMH bắt', !/PMH|mã/.test(r));
   r = await gm('Uhoa', 'duyệt nhé');
@@ -283,8 +300,11 @@ const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { typ
   const fuBtn = postbacks(3).find((d) => d.includes('"a":"fu"') && d.includes(gf ? gf.id || '' : '')) || postbacks(3).find((d) => d.includes('"a":"fu"'));
   check('thẻ lọc nhóm: không có nút xám "Đã dùng mã này"', !!fuBtn && rawReplies.slice(-3).map((x) => JSON.stringify(x)).filter((j) => j.includes('\\"a\\":\\"fu\\"')).every((j) => !/Đã dùng mã này/.test(j)));
   r = await pb('Uhoa', fuBtn);
+  const fkBtn = postbacks().find((d) => /"a":"fk"/.test(d));
+  check('bấm "Báo đã dùng" → popup xác nhận, chưa ghi đã dùng', !!fkBtn && /"type":"confirm"/.test(JSON.stringify(rawReplies.at(-1))) && (await query('lineFiltered', 'storeCode', STORE)).find((x) => x.code === 'RWLEAM9T0N')?.status !== 'USED');
+  r = await pb('Uhoa', fkBtn);
   const cp = JSON.stringify(rawReplies.at(-1));
-  check('bấm "Báo đã dùng" → "<người bấm> đã sử dụng <PMH> <STT>"', /Hoa.*đã sử dụng PMH DGD100 · PMH \d{4}/.test(r), r + cp.slice(0, 0));
+  check('bấm "Đã dùng" trên popup → "<người bấm> đã sử dụng <PMH> <STT>"', /Hoa.*đã sử dụng PMH DGD100 · PMH \d{4}/.test(r), r + cp.slice(0, 0));
   const usedDoc = (await query('lineFiltered', 'storeCode', STORE)).find((x) => x.code === 'RWLEAM9T0N');
   check('thẻ đã bấm → ghi đã dùng', usedDoc?.status === 'USED' && usedDoc.usedByKey === 'Uhoa');
   r = await pb('Ulan', fuBtn);

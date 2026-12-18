@@ -206,12 +206,18 @@ export function inventoryText(cat: InvCategory): string {
 export function claimData(catId: string, product: string): string {
   return JSON.stringify({ a: 'pc', c: catId.slice(0, 30), p: clip(product, 200) });
 }
-export type PmhPostback = { a: 'pc'; c: string; p: string } | { a: 'pu'; id: string } | { a: 'fu'; id: string };
+/**
+ *  pc: chạm sản phẩm trên thẻ tồn kho        pu: "Đã dùng" trên thẻ mã kho      fu: "Báo đã dùng" trên thẻ lọc (mở popup xác nhận)
+ *  pk: popup "Xác nhận lấy phiếu"            px: popup "Huỷ" (trả mã về kho)     fk / fx: popup đã dùng thẻ lọc (Đã dùng / Không)
+ */
+export type PmhIdAction = 'pu' | 'fu' | 'pk' | 'px' | 'fk' | 'fx';
+export type PmhPostback = { a: 'pc'; c: string; p: string } | { a: PmhIdAction; id: string };
+const ID_ACTIONS: PmhIdAction[] = ['pu', 'fu', 'pk', 'px', 'fk', 'fx'];
 export function parsePmhPostback(data: string): PmhPostback | null {
   try {
     const p = JSON.parse(String(data || ''));
     if (p?.a === 'pc' && typeof p.c === 'string' && typeof p.p === 'string' && p.p) return { a: 'pc', c: p.c, p: p.p };
-    if ((p?.a === 'pu' || p?.a === 'fu') && typeof p.id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(p.id)) return { a: p.a, id: p.id };
+    if (ID_ACTIONS.includes(p?.a) && typeof p.id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(p.id)) return { a: p.a, id: p.id };
   } catch {
     /* không phải nút PMH */
   }
@@ -394,6 +400,42 @@ export function couponBubble(p: {
       : {}),
   };
 }
+/** Mã xin từ kho được giữ bao lâu chờ người xin bấm "Xác nhận" trên popup; quá hạn thì tự hoàn về kho */
+export const HOLD_MIN = 15;
+
+/**
+ * Popup xác nhận của LINE (template "confirm": khung có hai nút). Chữ tối đa 240 ký tự, nhãn nút tối đa 20.
+ * Dữ liệu nút ≤ 300 ký tự.
+ */
+export function confirmPopup(p: { alt: string; text: string; yes: { label: string; data: string; display?: string }; no: { label: string; data: string; display?: string } }): Record<string, unknown> {
+  const act = (b: { label: string; data: string; display?: string }) => ({ type: 'postback', label: clip(b.label, 20), data: b.data.slice(0, 300), ...(b.display ? { displayText: clip(b.display, 300) } : {}) });
+  return { type: 'template', altText: clip(p.alt, 400), template: { type: 'confirm', text: clip(p.text, 240), actions: [act(p.yes), act(p.no)] } };
+}
+
+/** Popup giữ mã: người xin phải bấm "Xác nhận" trong HOLD_MIN phút mới nhận được mã */
+export function holdPopup(p: { id: string; name: string; productName: string; category: string; orderId?: string; holdUntil: number; now: number }): Record<string, unknown> {
+  const mins = Math.max(1, Math.round((p.holdUntil - p.now) / 60000));
+  const head = `@${p.name.replace(/^[@\s]+/, '') || 'Bạn'} · ${categoryMeta(p.category).title}`;
+  const tail = `${p.orderId ? `\nMĐH: ${p.orderId}` : ''}\n⏳ Bấm Xác nhận trong ${mins} phút (đến ${vnTime(p.holdUntil, p.now)}) để lấy phiếu, quá hạn mã tự hoàn về kho.`;
+  const room = 240 - head.length - tail.length - 5;
+  return confirmPopup({
+    alt: `🎁 Giữ mã ${categoryMeta(p.category).name} — ${p.productName}: bấm Xác nhận trong ${mins} phút`,
+    text: `${head}\n🛍️ ${clip(p.productName, Math.max(20, room))}${tail}`,
+    yes: { label: 'Xác nhận', data: JSON.stringify({ a: 'pk', id: p.id }), display: '✅ Xác nhận lấy phiếu' },
+    no: { label: 'Huỷ', data: JSON.stringify({ a: 'px', id: p.id }), display: '↩️ Không lấy phiếu' },
+  });
+}
+
+/** Popup trước khi ghi "đã dùng" cho thẻ PMH lọc (bấm nhầm thì chọn Không) */
+export function filteredUsedPopup(p: { id: string; label: string }): Record<string, unknown> {
+  return confirmPopup({
+    alt: `Xác nhận đã dùng ${p.label}?`,
+    text: `Xác nhận ĐÃ DÙNG ${p.label}?\nSau khi xác nhận không đổi lại được.`,
+    yes: { label: 'Đã dùng', data: JSON.stringify({ a: 'fk', id: p.id }), display: '✅ Xác nhận đã dùng' },
+    no: { label: 'Không', data: JSON.stringify({ a: 'fx', id: p.id }) },
+  });
+}
+
 export function couponFlex(p: Parameters<typeof couponBubble>[0]): Record<string, unknown> {
   return { type: 'flex', altText: clip(`🎁 Mã coupon ${categoryMeta(p.category).name} — ${p.productName}`, 400), contents: couponBubble(p) };
 }

@@ -195,7 +195,7 @@ export function CouponsScreen() {
                     c.cardIndex ? `PMH ${pmhLabel(c.cardIndex)}` : null,
                     c.recipient ? `👤 ${c.recipient}` : null,
                     c.orderId ? `MĐH ${c.orderId}` : null,
-                    c.status === 'USED' ? `dùng ${when(c.usedAt)}${c.usedBy ? ` · ${c.usedBy}` : ''}` : c.status === 'SENT' ? `cấp ${when(c.sentAt)}` : null,
+                    c.status === 'USED' ? `dùng ${when(c.usedAt)}${c.usedBy ? ` · ${c.usedBy}` : ''}` : c.status === 'SENT' ? (c.holdUntil && c.confirmed === false ? `chờ xác nhận đến ${when(c.holdUntil)}` : `cấp ${when(c.sentAt)}`) : null,
                     c.expiryDate ? `hạn ${displayDate(c.expiryDate)}` : null,
                   ]
                     .filter(Boolean)
@@ -261,7 +261,7 @@ function CouponSheet({ close, c }: { close: () => void; c: LineCoupon }) {
             <Cell
               icon="info"
               iconColor="gray"
-              title={c.status === 'USED' ? `Đã dùng ${when(c.usedAt)}` : c.status === 'SENT' ? `Đã cấp cho ${c.recipient || '—'}` : 'Trong kho'}
+              title={c.status === 'USED' ? `Đã dùng ${when(c.usedAt)}` : c.status === 'SENT' ? `${c.holdUntil && c.confirmed === false ? 'Đang giữ cho' : 'Đã cấp cho'} ${c.recipient || '—'}` : 'Trong kho'}
               sub={[c.cardIndex ? `PMH ${pmhLabel(c.cardIndex)}` : null, c.orderId ? `MĐH ${c.orderId}` : null, c.warehouse ? `kho ${c.warehouse}` : null, c.usedBy || null].filter(Boolean).join(' · ') || undefined}
             />
             {c.status !== 'UNUSED' && <Cell icon="undo" iconColor="orange" title="Trả về kho" onClick={() => run(() => updateCoupons(sc, [c.id], { status: 'UNUSED' }), 'Đã trả về kho')} />}
