@@ -751,6 +751,9 @@ export function filterPmh(text: string, names: string[]): { total: number; items
     }
   return { total: blocks.length, items };
 }
+/** "nhận phiếu", "nhan phieu", "lấy phiếu": mở lại popup xác nhận các phiếu đang giữ cho mình */
+export const isTakeHeld = (text: string) => /^[./!#]?(?:nhận|nhan|lấy|lay)\s*(?:phiếu|phieu|pmh|mã|ma)$/i.test(String(text || '').normalize('NFC').trim());
+
 export const filteredId = (storeCode: string, code: string, recipient: string) => `${storeCode}_${`${code}_${recipient}`.replace(/[^a-zA-Z0-9_-]/g, '_')}`.slice(0, 300);
 
 export const PMH_HELP = [
@@ -761,6 +764,8 @@ export const PMH_HELP = [
   '  📝 FORM MẪU LẤY PMH',
   '  Loại PMH: <tên sản phẩm>',
   '  MĐH Áp dụng: <mã đơn>',
+  '• Xin / được duyệt mã → bấm Xác nhận trên popup trong 15 phút, quá hạn mã tự hoàn về kho',
+  '• nhận phiếu — mở lại popup xác nhận các phiếu đang giữ cho bạn',
   '• huy <mã | MĐH> — trả mã về kho',
   '• Dán 1 mã — xem mã đã dùng chưa',
   '• Chat riêng: chuyển tiếp tin gộp phát mã → bot lọc mã của bạn; csd — thẻ chưa dùng tháng này',

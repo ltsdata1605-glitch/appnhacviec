@@ -32,6 +32,7 @@ import {
   isCmdList,
   isExpired,
   isPmhForm,
+  isTakeHeld,
   isPmhHelp,
   isUnusedList,
   looksLikePmhList,
@@ -345,6 +346,9 @@ async function confirmHold(ctx: PCtx, me: PSender, id: string, cfg: PmhConfig): 
   const c = res.c;
   const idx = await nextIndex(ctx.storeCode, couponKind(couponCategory(c).name), 1, ctx.now);
   if (idx) await ref.update({ cardIndex: idx }).catch(() => undefined);
+  // Mã được duyệt (DUYỆT / app): giờ người xin đã xác nhận mới ghi mã vào yêu cầu
+  const req = await fs().collection('lineCouponReqs').where('couponId', '==', id).limit(3).get().catch(() => null);
+  for (const d of req?.docs || []) if (d.get('storeCode') === ctx.storeCode) await d.ref.update({ code: c.code, cardIndex: idx || null, confirmedAt: ctx.now }).catch(() => undefined);
   const all = await loadCoupons(ctx.storeCode).catch(() => [] as (CouponDoc & { id: string })[]);
   const left = all.filter((x) => x.status === 'UNUSED' && !isExpired(x, ctx.now) && productOf(x) === productOf(c)).length;
   const note = all.length && left < cfg.lowStock ? (left === 0 ? `🚨 [${productOf(c)}] vừa hết mã — quản lý nạp thêm.` : `⚠️ [${productOf(c)}] chỉ còn ${left} mã.`) : undefined;
@@ -372,26 +376,40 @@ async function approverUids(storeCode: string): Promise<string[]> {
   return [...out];
 }
 
-/** Cấp mã cho các yêu cầu đang chờ (lệnh DUYỆT trên bot hoặc nút Duyệt trong app) */
-export async function approvePending(storeCode: string, ids: string[] | null, orderId: string | null, approverName: string, now: number): Promise<{ cards: Record<string, unknown>[]; lines: string[]; none: boolean; empty: boolean }> {
+/**
+ * Duyệt các yêu cầu đang chờ (lệnh DUYỆT trên bot hoặc nút Duyệt trong app). Như khi tự xin: mã chỉ được GIỮ cho người xin,
+ * người xin phải bấm "Xác nhận" trên popup trong HOLD_MIN phút mới nhận được mã, quá hạn tự hoàn về kho.
+ * `max`: số yêu cầu duyệt tối đa một lần (trên bot mỗi lần trả lời chỉ chứa được 5 tin: 1 dòng tóm tắt + 4 popup).
+ */
+export async function approvePending(
+  storeCode: string,
+  ids: string[] | null,
+  orderId: string | null,
+  approverName: string,
+  now: number,
+  max = 50,
+): Promise<{ popups: Record<string, unknown>[]; lines: string[]; none: boolean; empty: boolean; more: number }> {
   let q = fs().collection('lineCouponReqs').where('storeCode', '==', storeCode).where('status', '==', 'pending');
   if (orderId) q = q.where('orderId', '==', orderId);
   const snap = await q.limit(50).get();
-  const reqs = snap.docs.filter((d) => !ids || ids.includes(d.id));
-  if (!reqs.length) return { cards: [], lines: [], none: true, empty: false };
+  const reqs = snap.docs.filter((d) => !ids || ids.includes(d.id)).sort((a, b) => (Number(a.get('createdAt')) || 0) - (Number(b.get('createdAt')) || 0));
+  if (!reqs.length) return { popups: [], lines: [], none: true, empty: false, more: 0 };
+  await releaseHolds(now, storeCode).catch(() => 0);
   const all = await loadCoupons(storeCode);
   const free = all.filter((c) => c.status === 'UNUSED' && !isExpired(c, now));
-  if (!free.length) return { cards: [], lines: [], none: false, empty: true };
-  const cards: Record<string, unknown>[] = [];
+  if (!free.length) return { popups: [], lines: [], none: false, empty: true, more: 0 };
+  const popups: Record<string, unknown>[] = [];
   const lines: string[] = [];
+  const holdUntil = now + HOLD_MIN * 60000;
+  let done = 0;
   for (const r of reqs) {
+    if (done >= max) break;
     const d = r.data() as { product: string; categoryId?: string; orderId?: string; warehouse?: string; requesterName: string; requesterKey: string; requesterUid?: string | null; chatId?: string };
     const low = d.product.toLowerCase();
     let i = free.findIndex((c) => productOf(c).toLowerCase() === low);
     if (i < 0) i = free.findIndex((c) => matchesProduct(c, d.product));
     if (i < 0) continue;
     const c = free.splice(i, 1)[0];
-    const idx = await nextIndex(storeCode, couponKind(couponCategory(c).name), 1, now);
     const ok = await reserve(c.id, {
       status: 'SENT',
       sentAt: now,
@@ -401,16 +419,26 @@ export async function approvePending(storeCode: string, ids: string[] | null, or
       recipient: d.requesterName,
       recipientKey: d.requesterKey,
       recipientUid: d.requesterUid || null,
-      ...(idx ? { cardIndex: idx } : {}),
+      confirmed: false,
+      holdUntil,
       updatedAt: now,
     });
     if (!ok) continue;
-    await r.ref.update({ status: 'approved', couponId: c.id, code: c.code, cardIndex: idx || null, decidedByName: approverName, decidedAt: now });
-    cards.push(issuedCard(c, d.requesterName, { orderId: d.orderId, warehouse: d.warehouse, cardIndex: idx }));
-    lines.push(`${d.requesterName} ➜ ${productOf(c)}${idx ? ` (PMH ${pmhLabel(idx)})` : ''}`);
-    if (d.requesterUid) await notifyApp([d.requesterUid], storeCode, { title: '🎁 Đã duyệt cấp mã', body: `${productOf(c)}: ${c.code}${d.orderId ? ` · MĐH ${d.orderId}` : ''}`, link: null });
+    done++;
+    // Mã chưa ghi vào yêu cầu (người xin chưa xác nhận); số thẻ PMH cấp khi xác nhận
+    await r.ref.update({ status: 'approved', couponId: c.id, decidedByName: approverName, decidedAt: now });
+    popups.push(holdPopup({ id: c.id, name: d.requesterName, productName: productOf(c), category: couponCategory(c).name, orderId: d.orderId, holdUntil, now }));
+    lines.push(`${d.requesterName} ➜ ${productOf(c)} (chờ xác nhận đến ${vnTime(holdUntil, now)})`);
+    if (d.requesterUid)
+      await notifyApp([d.requesterUid], storeCode, {
+        title: '🎁 Đã duyệt cấp mã — cần xác nhận',
+        body: `${productOf(c)}${d.orderId ? ` · MĐH ${d.orderId}` : ''}. Bấm "Xác nhận" trên popup trong nhóm LINE (hoặc gõ "nhận phiếu") trước ${vnTime(holdUntil, now)}, quá hạn mã tự hoàn về kho.`,
+        link: null,
+        level: 'high',
+      });
   }
-  return { cards, lines, none: false, empty: false };
+  const more = reqs.length - done > 0 && done >= max ? reqs.length - done : 0;
+  return { popups, lines, none: false, empty: false, more };
 }
 
 const quoteFree = (t: string) => lineText(t);
@@ -441,13 +469,37 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
         await say([quoteFree('⛔ Chỉ người duyệt của bot (quản lý của kho hoặc Admin bot vai trò Toàn quyền / Duyệt đơn) mới duyệt cấp mã được.')]);
         return true;
       }
-      const r = await approvePending(ctx.storeCode, null, 'orderId' in ap ? ap.orderId : null, me.name, ctx.now);
+      const r = await approvePending(ctx.storeCode, null, 'orderId' in ap ? ap.orderId : null, me.name, ctx.now, 4);
       if (r.none) await say([quoteFree('orderId' in ap ? `⚠️ Không có yêu cầu chờ duyệt cho đơn [${ap.orderId}].` : 'Không có yêu cầu nào đang chờ duyệt.')]);
       else if (r.empty) await say([quoteFree('❌ Kho đã hết mã khả dụng để duyệt. Nạp thêm mã trong app.')]);
-      else if (!r.cards.length) await say([quoteFree('❌ Không đủ mã phù hợp trong kho cho các yêu cầu đang chờ.')]);
-      else await say(cardMessages(r.cards, `✅ Đã duyệt ${r.cards.length} mã`));
+      else if (!r.popups.length) await say([quoteFree('❌ Không đủ mã phù hợp trong kho cho các yêu cầu đang chờ.')]);
+      else
+        await say([
+          quoteFree(
+            `✅ Đã duyệt ${r.popups.length} mã:\n${r.lines.map((l) => `• ${l}`).join('\n')}\n⏳ Người xin bấm Xác nhận trong ${HOLD_MIN} phút để lấy phiếu, quá hạn mã tự hoàn về kho.${r.more ? `\n📋 Còn ${r.more} yêu cầu chờ — gõ "${cfg.approveCommand}" lần nữa.` : ''}`,
+          ),
+          ...r.popups,
+        ]);
       return true;
     }
+  }
+
+  // Mở lại popup xác nhận các phiếu đang giữ cho mình (khi được duyệt trong app, hoặc lỡ trôi popup)
+  if (isTakeHeld(raw) && f.pmhIssue) {
+    await releaseHolds(ctx.now, ctx.storeCode).catch(() => 0);
+    const snap = await fs().collection('lineCoupons').where('storeCode', '==', ctx.storeCode).where('recipientKey', '==', me.key).limit(200).get();
+    const held = snap.docs
+      .map((d) => ({ ...(d.data() as CouponDoc), id: d.id }))
+      .filter((c) => isHeld(c) && Number(c.holdUntil) > ctx.now)
+      .sort((a, b) => Number(a.holdUntil) - Number(b.holdUntil));
+    if (!held.length) {
+      const any = await fs().collection('lineCoupons').where('storeCode', '==', ctx.storeCode).limit(1).get();
+      if (any.empty && inGroup) return false;
+      await say([quoteFree(`@${me.name}\nℹ️ Không có phiếu nào đang giữ chờ bạn xác nhận.`)]);
+      return true;
+    }
+    await say(held.slice(0, 5).map((c) => holdPopup({ id: c.id, name: me.name, productName: productOf(c), category: couponCategory(c).name, orderId: c.orderId, holdUntil: Number(c.holdUntil), now: ctx.now })));
+    return true;
   }
 
   // Tồn kho

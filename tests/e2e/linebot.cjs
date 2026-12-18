@@ -281,7 +281,16 @@ const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { typ
   check('nhân viên gõ DUYỆT → từ chối', /Chỉ người duyệt/.test(r));
   await put(`lineMembers/${STORE}_Umgr`, { storeCode: STORE, lineUserId: 'Umgr', lineName: 'QL', uid: 'u_mgr', appName: 'Quản Lý', lastSeen: Date.now(), groups: [] });
   r = await gm('Umgr', 'DUYỆT');
-  check('quản lý gõ DUYỆT → cấp mã cho người xin', /Đã duyệt 1/.test(r) && (await query('lineCoupons', 'orderId', '99887766'))[0]?.status === 'SENT');
+  const appr = (await query('lineCoupons', 'orderId', '99887766'))[0];
+  check('quản lý gõ DUYỆT → giữ mã cho người xin, kèm popup xác nhận', /Đã duyệt 1/.test(r) && appr?.status === 'SENT' && appr.confirmed === false && JSON.stringify(rawReplies.at(-1)).includes('"type":"confirm"'), r.split('\n')[0]);
+  r = await pb('Umgr', postbacks().find((d) => /"a":"pk"/.test(d)));
+  check('quản lý không xác nhận thay người xin', /chỉ người xin/.test(r));
+  r = await gm('Ulan', 'nhận phiếu');
+  const takeBtn = postbacks().find((d) => /"a":"pk"/.test(d));
+  check('"nhận phiếu" → mở lại popup phiếu đang giữ', !!takeBtn && JSON.stringify(rawReplies.at(-1)).includes('"type":"confirm"'));
+  r = await pb('Ulan', takeBtn);
+  const apprReq = (await query('lineCouponReqs', 'storeCode', STORE))[0];
+  check('người xin xác nhận → nhận thẻ mã, yêu cầu ghi mã', (await get(`lineCoupons/${appr.id}`)).confirmed === true && apprReq.code === appr.code && JSON.stringify(rawReplies.at(-1)).includes(appr.code));
   await admin({ op: 'configSave', config: { autoApprove: true } });
 
   // Lọc tin chuyển tiếp (chat riêng)
