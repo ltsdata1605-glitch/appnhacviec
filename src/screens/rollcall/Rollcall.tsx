@@ -99,7 +99,7 @@ export function RollcallListScreen() {
   const me = s.profile;
   const canCreate = s.can('assign');
   const [seg, setSeg] = useState<'todo' | 'overdue' | 'done' | 'closed'>('todo');
-  // Làm tròn theo phút: danh sách tự chuyển mục sang Quá hạn khi màn hình vẽ lại
+  // Làm tròn theo phút: mục Quá hạn tự cập nhật khi màn hình vẽ lại
   const t = Math.floor(now() / 60000) * 60000;
   const list = useMemo(() => {
     const forMe = (r: Rollcall) => !!me && isTarget(r, me);
@@ -108,9 +108,10 @@ export function RollcallListScreen() {
     // Quản lý thấy mọi điểm danh của kho; người khác thấy điểm danh mình phải làm hoặc phụ trách
     const base = canCreate ? d.rollcalls : d.rollcalls.filter((r) => involves(r, me));
     if (seg === 'closed') return base.filter((r) => r.closed);
-    // Quá hạn: còn mở mà đã qua hạn chót, tách riêng khỏi điểm danh đang mở
+    // Quá hạn: còn mở mà đã qua hạn chót (lọc riêng để dễ xem)
     if (seg === 'overdue') return base.filter((r) => isOverdue(r, t));
-    const open = base.filter((r) => !r.closed && !isOverdue(r, t));
+    // Đang mở: mọi điểm danh chưa đóng, kể cả đã quá hạn (quá hạn lên đầu vì hạn sớm nhất)
+    const open = base.filter((r) => !r.closed);
     if (seg === 'done') return open.filter((r) => forMe(r) && doneMe(r) && !follow(r));
     // Cần làm: tôi chưa xong, hoặc tôi phụ trách / tạo (theo dõi tới khi đóng)
     return open.filter((r) => (forMe(r) && !doneMe(r)) || follow(r) || (canCreate && !forMe(r)));
@@ -139,7 +140,7 @@ export function RollcallListScreen() {
             value={seg}
             onChange={setSeg}
             options={[
-              { value: 'todo', label: 'Đang mở', count: pendingMine.length - overdueMine },
+              { value: 'todo', label: 'Đang mở', count: pendingMine.length },
               { value: 'overdue', label: 'Quá hạn', count: overdueMine, dot: overdueMine ? 'red' : undefined },
               { value: 'done', label: 'Tôi đã xong' },
               { value: 'closed', label: 'Đã đóng' },
