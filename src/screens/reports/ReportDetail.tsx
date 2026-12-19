@@ -49,6 +49,7 @@ export function ReportDetailScreen({ id }: { id: string }) {
   // Ảnh đã khoanh lỗi hiện thay ảnh gốc
   const shown = markedPhotos(r.photos, r.marks);
   const marksCount = Object.keys(r.marks || {}).length;
+  const geoOk = r.geo?.distance != null && !!s.store && r.geo.distance <= (s.store.radius || 200) + 100;
 
   const pass = async () => {
     await reviewReport(r, actor, 'pass', [], '', d.areas);
@@ -108,6 +109,27 @@ export function ReportDetailScreen({ id }: { id: string }) {
           {rv && r.attempt > 1 && <Pill color="gray">Lần {r.attempt}</Pill>}
         </div>
       </div>
+
+      {/* Người chụp + ngày, giờ gửi, vị trí: gọn trong một thẻ ở đầu */}
+      <Section>
+        <Group>
+          <Cell
+            leading={<Avatar name={r.userName} src={user?.photoURL} size={36} />}
+            title={r.userName}
+            sub={
+              <>
+                <div>{user ? (user.role === 'pg' ? `PG ${user.brand}` : [ROLE_LABEL[user.role], user.userCode].filter(Boolean).join(' · ')) : 'Người chụp'}</div>
+                <div className="row gap8 wrap" style={{ fontSize: 13, marginTop: 4 }}>
+                  <span className="row gap4"><Icon name="calendar" size={13} /> {dmy(r.date)}</span>
+                  <span className="row gap4"><Icon name="clock" size={13} /> {vnTime(r.submittedAt)}</span>
+                  <span className={`row gap4${geoOk ? ' c-green' : ''}`}><Icon name="location" size={13} /> {r.geo ? (r.geo.distance != null ? formatDistance(r.geo.distance) : 'Có vị trí') : 'Không có vị trí'}</span>
+                </div>
+                {team.length > 1 && <div style={{ marginTop: 4 }}>Nhóm: {team.map((u) => d.nameOf(u)).join(', ')}</div>}
+              </>
+            }
+          />
+        </Group>
+      </Section>
 
       {!rv && r.attempt > 1 && (
         <Section>
@@ -190,33 +212,6 @@ export function ReportDetailScreen({ id }: { id: string }) {
             So với ảnh chuẩn
           </button>
         )}
-      </Section>
-
-      <Section>
-        <Group>
-          <Cell
-            leading={<Avatar name={r.userName} src={user?.photoURL} size={36} />}
-            sepInset={64}
-            title={r.userName}
-            sub={`Người chụp${user ? ` · ${user.role === 'pg' ? `PG ${user.brand}` : [ROLE_LABEL[user.role], user.userCode].filter(Boolean).join(' · ')}` : ''}`}
-          />
-          {team.length > 1 && (
-            <Cell
-              icon="people"
-              iconColor="teal"
-              title={`Nhóm phụ trách (${team.length})`}
-              sub={team.map((u) => d.nameOf(u)).join(', ')}
-            />
-          )}
-          <Cell icon="calendar" iconColor="red" title="Ngày báo cáo" detail={dmy(r.date)} />
-          <Cell icon="clock" iconColor="blue" title="Gửi lúc" detail={stamp(r.submittedAt)} />
-          <Cell
-            icon="location"
-            iconColor={r.geo?.distance != null && s.store && r.geo.distance <= (s.store.radius || 200) + 100 ? 'green' : 'gray'}
-            title="Vị trí"
-            detail={r.geo ? (r.geo.distance != null ? `Cách ${formatDistance(r.geo.distance)}` : 'Đã ghi nhận') : 'Không có'}
-          />
-        </Group>
       </Section>
 
       {criteria.length > 0 && (
