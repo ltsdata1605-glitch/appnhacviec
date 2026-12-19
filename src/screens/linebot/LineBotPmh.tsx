@@ -3,11 +3,12 @@
 import { useMemo, useRef, useState } from 'react';
 import { useDoc, useSession, useWatch } from '../../state/session';
 import { Page } from '../../ui/Page';
+import { useNav } from '../../ui/Nav';
 import { SheetHead, useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Empty, Group, Pill, SearchBar, Section, Segmented, SkeletonList, SwipeRow } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { ToggleCell } from '../shared';
-import { now as clock, vnTime } from '../../lib/time';
+import { now as clock, vnDate, vnTime } from '../../lib/time';
 import { compressImageFile } from '../../lib/image';
 import { errText, memberName, type LineBotDoc, type LineGroup, type LineMember } from '../../lib/lineBot';
 import {
@@ -98,46 +99,126 @@ const productSub = (p: Product) =>
   [p.n.used ? `đã dùng ${p.n.used}` : null, p.n.held ? `đang giữ ${p.n.held}` : null, p.n.sent ? `đã cấp ${p.n.sent}` : null, p.n.expired ? `hết hạn ${p.n.expired}` : null, expRange(p)].filter(Boolean).join(' · ') ||
   'Chưa dùng mã nào';
 
+/** Lần nạp: mã nạp cùng một lần (importBatchId); mã cũ chưa có thì gom theo ngày tạo */
+interface Batch {
+  key: string;
+  at: number;
+  by?: string;
+  list: LineCoupon[];
+  cats: string[];
+  products: number;
+  free: number;
+  used: number;
+}
+const batchKey = (c: LineCoupon) => c.importBatchId || `d${c.createdAt ? vnDate(c.createdAt) : 'cu'}`;
+const stamp = (t: number) => `${displayDate(vnDate(t)).slice(0, 5)} ${vnTime(t)}`;
+function toBatches(coupons: LineCoupon[], now: number): Batch[] {
+  const m = new Map<string, Batch>();
+  for (const c of coupons) {
+    const key = batchKey(c);
+    let b = m.get(key);
+    if (!b) m.set(key, (b = { key, at: c.createdAt || 0, by: (c as LineCoupon & { createdByName?: string }).createdByName, list: [], cats: [], products: 0, free: 0, used: 0 }));
+    b.list.push(c);
+    if (c.createdAt && c.createdAt < b.at) b.at = c.createdAt;
+    const k = kindOf(c, now);
+    if (k === 'free') b.free++;
+    if (k === 'used') b.used++;
+  }
+  for (const b of m.values()) {
+    b.cats = [...new Set(b.list.map(categoryName))].sort((x, y) => catRank(x) - catRank(y));
+    b.products = new Set(b.list.map((c) => `${categoryName(c)}|${productName(c)}`)).size;
+  }
+  return [...m.values()].sort((a, b) => b.at - a.at);
+}
+const batchTitle = (b: Batch) => `Nạp ${b.at ? stamp(b.at) : 'trước đây'} · ${b.cats.slice(0, 2).join(', ')}${b.cats.length > 2 ? '…' : ''}`;
+
+/** Danh sách sản phẩm theo loại (dùng ở màn lần nạp và khi tìm kiếm) */
+function ProductList({ products, lowStock, onOpen, empty }: { products: Product[]; lowStock: number; onOpen: (p: Product) => void; empty?: string }) {
+  const [tab, setTab] = useState<'stock' | 'out'>('stock');
+  const inStock = (p: Product) => p.n.free + p.n.held > 0;
+  const count = { stock: products.filter(inStock).length, out: products.filter((p) => !inStock(p)).length };
+  const sections = useMemo(() => {
+    const m = new Map<string, Product[]>();
+    for (const p of products.filter((p) => (tab === 'stock' ? inStock(p) : !inStock(p)))) m.set(p.category, [...(m.get(p.category) || []), p]);
+    return [...m.entries()]
+      .sort((a, b) => catRank(a[0]) - catRank(b[0]))
+      .map(([k, v]) => [k, v.sort((a, b) => a.n.free - b.n.free || a.name.localeCompare(b.name, 'vi'))] as const);
+  }, [products, tab]);
+  if (!products.length) return empty ? <Empty icon="search" title={empty} /> : null;
+  return (
+    <>
+      <Section>
+        <Segmented
+          fill
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'stock', label: `Còn mã ${count.stock || ''}`.trim() },
+            { value: 'out', label: `Hết mã ${count.out || ''}`.trim() },
+          ]}
+        />
+      </Section>
+      {sections.map(([category, list]) => (
+        <Section key={category} title={`${category} · ${list.length} sản phẩm`}>
+          <Group cards>
+            {list.map((p) => (
+              <Cell
+                key={p.key}
+                icon="tag"
+                iconColor={p.n.free === 0 ? 'gray' : p.n.free < lowStock ? 'orange' : 'green'}
+                title={p.name}
+                sub={productSub(p)}
+                detail={
+                  <span style={{ fontWeight: 700, color: p.n.free === 0 ? 'var(--red)' : p.n.free < lowStock ? 'var(--orange)' : 'var(--green)' }}>
+                    {p.n.free}
+                    <span style={{ color: 'var(--text3, #94a3b8)', fontWeight: 500 }}>/{p.list.length}</span>
+                  </span>
+                }
+                chevron
+                onClick={() => onOpen(p)}
+              />
+            ))}
+          </Group>
+        </Section>
+      ))}
+      {!sections.length && <Empty icon="tag" title={tab === 'stock' ? 'Không có sản phẩm còn mã' : 'Không có sản phẩm hết mã'} />}
+    </>
+  );
+}
+
+// Màn chính: các LẦN NẠP mã (mới nhất trước). Bấm một lần nạp → sản phẩm của lần đó → bấm sản phẩm → chi tiết sản phẩm.
 export function CouponsScreen() {
   const s = useSession();
   const ui = useUI();
+  const nav = useNav();
   const sc = s.storeCode;
   const coupons = useWatch<LineCoupon>('lineCoupons', sc ? [['storeCode', '==', sc]] : null);
   const reqs = useWatch<LineCouponReq>('lineCouponReqs', sc ? [['storeCode', '==', sc], ['status', '==', 'pending']] : null);
   const cfg = useDoc<Partial<PmhConfig>>('lineBotConfig', sc);
   const [cat, setCat] = useState<string>('');
-  const [tab, setTab] = useState<'stock' | 'out'>('stock');
   const [q, setQ] = useState('');
   const now = clock();
   const config: PmhConfig = { ...PMH_DEFAULTS, ...(cfg.data || {}) };
 
-  const products = useMemo(() => toProducts(coupons.data, now), [coupons.data, now]);
   const cats = useMemo(() => {
     const m = new Map<string, { total: number; free: number }>();
-    for (const p of products) {
-      const v = m.get(p.category) || { total: 0, free: 0 };
-      v.total += p.list.length;
-      v.free += p.n.free;
-      m.set(p.category, v);
+    for (const c of coupons.data) {
+      const k = categoryName(c);
+      const v = m.get(k) || { total: 0, free: 0 };
+      v.total++;
+      if (kindOf(c, now) === 'free') v.free++;
+      m.set(k, v);
     }
     return [...m.entries()].sort((a, b) => catRank(a[0]) - catRank(b[0]) || b[1].free - a[1].free);
-  }, [products]);
-  const inStock = (p: Product) => p.n.free + p.n.held > 0;
-  const shown = useMemo(() => {
+  }, [coupons.data, now]);
+  const inCat = useMemo(() => coupons.data.filter((c) => !cat || categoryName(c) === cat), [coupons.data, cat]);
+  const batches = useMemo(() => toBatches(inCat, now), [inCat, now]);
+  // Đang tìm: hiện thẳng các sản phẩm khớp (mọi lần nạp)
+  const found = useMemo(() => {
     const ql = q.trim().toLowerCase();
-    const hit = (p: Product) =>
-      !ql || p.name.toLowerCase().includes(ql) || p.list.some((c) => [c.code, c.syntax, c.recipient, c.orderId, c.usedBy].some((v) => (v || '').toLowerCase().includes(ql)));
-    return products.filter((p) => (!cat || p.category === cat) && hit(p));
-  }, [products, cat, q]);
-  const tabCount = { stock: shown.filter(inStock).length, out: shown.filter((p) => !inStock(p)).length };
-  // Theo loại → sản phẩm; sản phẩm sắp hết lên trước để quản lý thấy cần nạp
-  const sections = useMemo(() => {
-    const m = new Map<string, Product[]>();
-    for (const p of shown.filter((p) => (tab === 'stock' ? inStock(p) : !inStock(p)))) m.set(p.category, [...(m.get(p.category) || []), p]);
-    return [...m.entries()]
-      .sort((a, b) => catRank(a[0]) - catRank(b[0]))
-      .map(([k, v]) => [k, v.sort((a, b) => a.n.free - b.n.free || a.name.localeCompare(b.name, 'vi'))] as const);
-  }, [shown, tab]);
+    if (!ql) return null;
+    return toProducts(inCat, now).filter((p) => p.name.toLowerCase().includes(ql) || p.list.some((c) => [c.code, c.syntax, c.recipient, c.orderId, c.usedBy].some((v) => (v || '').toLowerCase().includes(ql))));
+  }, [inCat, q, now]);
 
   const decide = async (ids: string[], d: 'ok' | 'no') => {
     if (!sc) return;
@@ -204,45 +285,32 @@ export function CouponsScreen() {
         )}
       </Section>
 
-      {products.length > 0 && (
-        <Section>
-          <Segmented
-            fill
-            value={tab}
-            onChange={setTab}
-            options={[
-              { value: 'stock', label: `Còn mã ${tabCount.stock || ''}`.trim() },
-              { value: 'out', label: `Hết mã ${tabCount.out || ''}`.trim() },
-            ]}
-          />
-        </Section>
-      )}
-
-      {sections.map(([category, list]) => (
-        <Section key={category} title={`${category} · ${list.length} sản phẩm`}>
-          <Group cards>
-            {list.map((p) => (
-              <Cell
-                key={p.key}
-                icon="tag"
-                iconColor={p.n.free === 0 ? 'gray' : p.n.free < config.lowStock ? 'orange' : 'green'}
-                title={p.name}
-                sub={productSub(p)}
-                detail={
-                  <span style={{ fontWeight: 700, color: p.n.free === 0 ? 'var(--red)' : p.n.free < config.lowStock ? 'var(--orange)' : 'var(--green)' }}>
-                    {p.n.free}
-                    <span style={{ color: 'var(--text3, #94a3b8)', fontWeight: 500 }}>/{p.list.length}</span>
-                  </span>
-                }
-                chevron
-                onClick={() => openProduct(p)}
-              />
-            ))}
-          </Group>
-        </Section>
-      ))}
-      {!coupons.loading && products.length > 0 && !sections.length && (
-        <Empty icon="search" title={tab === 'stock' ? 'Không có sản phẩm còn mã' : 'Không có sản phẩm hết mã'} text={q ? 'Thử từ khoá khác.' : undefined} />
+      {found ? (
+        <ProductList products={found} lowStock={config.lowStock} onOpen={openProduct} empty="Không có sản phẩm nào khớp" />
+      ) : (
+        batches.length > 0 && (
+          <Section title={`Các lần nạp (${batches.length})`} footer="Bấm một lần nạp để xem các sản phẩm của lần đó.">
+            <Group cards>
+              {batches.map((b) => (
+                <Cell
+                  key={b.key}
+                  icon="box"
+                  iconColor={b.free === 0 ? 'gray' : 'blue'}
+                  title={batchTitle(b)}
+                  sub={[`${b.products} sản phẩm`, b.used ? `đã dùng ${b.used}` : null, b.by ? `bởi ${b.by}` : null].filter(Boolean).join(' · ')}
+                  detail={
+                    <span style={{ fontWeight: 700, color: b.free ? 'var(--green)' : 'var(--red)' }}>
+                      {b.free}
+                      <span style={{ color: 'var(--text3, #94a3b8)', fontWeight: 500 }}>/{b.list.length}</span>
+                    </span>
+                  }
+                  chevron
+                  onClick={() => nav.push(<BatchScreen batch={b.key} title={batchTitle(b)} />)}
+                />
+              ))}
+            </Group>
+          </Section>
+        )
       )}
 
       <Section>
@@ -250,6 +318,52 @@ export function CouponsScreen() {
           <Cell icon="sliders" iconColor="gray" title="Cú pháp & duyệt cấp mã" sub={`${config.groupClaim ? 'Lấy mã cả trong nhóm' : 'Lấy mã: chỉ chat riêng'} · ${config.autoApprove ? 'Tự động duyệt' : `Duyệt thủ công: “${config.approveCommand}”`}${config.autoRevokeMin ? ` · tự trả về kho sau ${config.autoRevokeMin} phút` : ''}`} chevron onClick={() => ui.sheet((close) => <PmhConfigSheet close={close} config={config} />)} />
         </Group>
       </Section>
+    </Page>
+  );
+}
+
+/** Một lần nạp: các sản phẩm của lần nạp đó; bấm sản phẩm → chi tiết sản phẩm (chỉ các mã của lần nạp này) */
+function BatchScreen({ batch, title }: { batch: string; title: string }) {
+  const s = useSession();
+  const ui = useUI();
+  const nav = useNav();
+  const sc = s.storeCode || '';
+  const coupons = useWatch<LineCoupon>('lineCoupons', sc ? [['storeCode', '==', sc]] : null);
+  const cfg = useDoc<Partial<PmhConfig>>('lineBotConfig', sc);
+  const lowStock = { ...PMH_DEFAULTS, ...(cfg.data || {}) }.lowStock;
+  const now = clock();
+  const list = useMemo(() => coupons.data.filter((c) => batchKey(c) === batch), [coupons.data, batch]);
+  const products = useMemo(() => toProducts(list, now), [list, now]);
+  const expired = list.filter((c) => kindOf(c, now) === 'expired').map((c) => c.id);
+  const free = list.filter((c) => kindOf(c, now) === 'free').length;
+  const del = async (ids: string[], what: string) => {
+    if (!ids.length || !(await ui.confirm(`Xoá ${ids.length} mã ${what}?`, 'Không khôi phục được.', 'Xoá', true))) return;
+    try {
+      await deleteCoupons(sc, ids);
+      ok(ui, `Đã xoá ${ids.length} mã`);
+      if (ids.length === list.length) nav.pop();
+    } catch (e) {
+      fail(ui, e);
+    }
+  };
+  return (
+    <Page title={title}>
+      {coupons.loading ? (
+        <SkeletonList rows={4} />
+      ) : (
+        <>
+          <Section footer={`${products.length} sản phẩm · còn ${free}/${list.length} mã`}>{null}</Section>
+          <ProductList products={products} lowStock={lowStock} onOpen={(p) => ui.sheet((close) => <ProductSheet close={close} p={p} lowStock={lowStock} />)} empty="Lần nạp này không còn mã nào" />
+          {list.length > 0 && (
+            <Section title="Dọn lần nạp này">
+              <Group>
+                {expired.length > 0 && <Cell icon="trash" iconColor="red" title={`Xoá ${expired.length} mã hết hạn`} onClick={() => del(expired, 'hết hạn')} />}
+                <Cell icon="trash" iconColor="red" title={`Xoá cả lần nạp (${list.length} mã)`} destructive onClick={() => del(list.map((c) => c.id), 'của lần nạp này')} />
+              </Group>
+            </Section>
+          )}
+        </>
+      )}
     </Page>
   );
 }
