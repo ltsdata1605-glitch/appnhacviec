@@ -3,6 +3,7 @@
  * Quyền: quản lý / phó quản lý của kho (Admin xem được mọi kho). Firestore rules không cho app ghi trực tiếp.
  * Một hàm, nhiều thao tác (op) để giữ số hàm triển khai ít.
  */
+import { FieldValue } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { approvePending, couponDocId, PMH_DEFAULTS, type CouponDoc } from './coupons';
 import { tagSlug } from './extras';
@@ -69,15 +70,16 @@ export const linePmhAdmin = onCall({ ...REGION, timeoutSeconds: 120 }, async (re
       return { ok: true, added: fresh.length, skipped: clean.length - fresh.length };
     }
     case 'couponsUpdate': {
-      const list = await owned('lineCoupons', ids(data.ids), sc);
+      const list = await owned('lineCoupons', ids(data.ids, 2000), sc);
       const p = (data.patch || {}) as Data;
       const patch: Data = { updatedAt: now };
       if (typeof p.type === 'string' && p.type.trim()) patch.type = str(p.type, 40);
       if (typeof p.productName === 'string') patch.productName = str(p.productName, 200);
       if (typeof p.syntax === 'string') patch.syntax = str(p.syntax, 120);
       if (typeof p.expiryDate === 'string') patch.expiryDate = DATE.test(p.expiryDate) ? p.expiryDate : '';
-      if (p.status === 'UNUSED') Object.assign(patch, { status: 'UNUSED', orderId: '', recipient: '', recipientKey: '', recipientUid: null, chatId: '', revokedAt: now, revokeReason: `Trả về kho trong app bởi ${me.name}` });
-      if (p.status === 'USED') Object.assign(patch, { status: 'USED', usedAt: now, usedBy: `${me.name} (app)` });
+      // Trả về kho / đánh dấu đã dùng trong app: bỏ trạng thái "đang giữ" (nếu có) để bot không hoàn nhầm
+      if (p.status === 'UNUSED') Object.assign(patch, { status: 'UNUSED', orderId: '', recipient: '', recipientKey: '', recipientUid: null, chatId: '', holdUntil: FieldValue.delete(), confirmed: FieldValue.delete(), revokedAt: now, revokeReason: `Trả về kho trong app bởi ${me.name}` });
+      if (p.status === 'USED') Object.assign(patch, { status: 'USED', usedAt: now, usedBy: `${me.name} (app)`, holdUntil: FieldValue.delete(), confirmed: true });
       await commitInChunks(list.map((s) => (b) => b.update(s.ref, patch as FirebaseFirestore.UpdateData<FirebaseFirestore.DocumentData>)));
       return { ok: true, count: list.length };
     }

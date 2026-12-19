@@ -53,14 +53,50 @@ const when = (t?: number) => (t ? vnTime(t) : '');
 const input = (extra: React.CSSProperties = {}) => ({ className: 'textarea', style: { minHeight: 0, height: 46, ...extra } });
 
 // ═════════════════════════ Coupon (kho mã) ═════════════════════════
-type CouponTab = 'free' | 'sent' | 'used' | 'expired';
-const STATUS_TEXT: Record<string, { label: string; color: string }> = {
+// Màn chính: mỗi SẢN PHẨM một dòng (tên + còn/tổng, đã dùng, đang giữ, hết hạn), không liệt kê mã.
+// Chạm sản phẩm → sửa chung cho mọi mã của sản phẩm, dọn mã hết hạn / đã dùng, xem mã khi cần.
+type Kind = 'free' | 'held' | 'sent' | 'used' | 'expired';
+const kindOf = (c: LineCoupon, now: number): Kind =>
+  c.status === 'USED' ? 'used' : c.status === 'SENT' ? (c.holdUntil && c.confirmed === false ? 'held' : 'sent') : isExpired(c, now) ? 'expired' : 'free';
+const KIND_TEXT: Record<Kind, { label: string; color: string }> = {
   free: { label: 'Còn', color: 'green' },
+  held: { label: 'Đang giữ', color: 'orange' },
   sent: { label: 'Đã cấp', color: 'blue' },
   used: { label: 'Đã dùng', color: 'gray' },
   expired: { label: 'Hết hạn', color: 'red' },
 };
-const tabOf = (c: LineCoupon, now: number): CouponTab => (c.status === 'USED' ? 'used' : c.status === 'SENT' ? 'sent' : isExpired(c, now) ? 'expired' : 'free');
+interface Product {
+  key: string;
+  category: string;
+  name: string;
+  list: LineCoupon[];
+  n: Record<Kind, number>;
+  minExp?: string;
+  maxExp?: string;
+}
+const productName = (c: LineCoupon) => (c.productName || c.type || 'Sản phẩm khác').trim();
+function toProducts(coupons: LineCoupon[], now: number): Product[] {
+  const m = new Map<string, Product>();
+  for (const c of coupons) {
+    const category = categoryName(c);
+    const name = productName(c);
+    const key = `${category}|${name}`;
+    let p = m.get(key);
+    if (!p) m.set(key, (p = { key, category, name, list: [], n: { free: 0, held: 0, sent: 0, used: 0, expired: 0 } }));
+    p.list.push(c);
+    p.n[kindOf(c, now)]++;
+    if (c.expiryDate && (kindOf(c, now) === 'free' || kindOf(c, now) === 'held')) {
+      if (!p.minExp || c.expiryDate < p.minExp) p.minExp = c.expiryDate;
+      if (!p.maxExp || c.expiryDate > p.maxExp) p.maxExp = c.expiryDate;
+    }
+  }
+  return [...m.values()];
+}
+const expRange = (p: Pick<Product, 'minExp' | 'maxExp'>) =>
+  p.minExp ? (p.minExp === p.maxExp ? `hạn ${displayDate(p.minExp)}` : `hạn ${displayDate(p.minExp).slice(0, 5)} – ${displayDate(p.maxExp).slice(0, 5)}`) : null;
+const productSub = (p: Product) =>
+  [p.n.used ? `đã dùng ${p.n.used}` : null, p.n.held ? `đang giữ ${p.n.held}` : null, p.n.sent ? `đã cấp ${p.n.sent}` : null, p.n.expired ? `hết hạn ${p.n.expired}` : null, expRange(p)].filter(Boolean).join(' · ') ||
+  'Chưa dùng mã nào';
 
 export function CouponsScreen() {
   const s = useSession();
@@ -69,37 +105,39 @@ export function CouponsScreen() {
   const coupons = useWatch<LineCoupon>('lineCoupons', sc ? [['storeCode', '==', sc]] : null);
   const reqs = useWatch<LineCouponReq>('lineCouponReqs', sc ? [['storeCode', '==', sc], ['status', '==', 'pending']] : null);
   const cfg = useDoc<Partial<PmhConfig>>('lineBotConfig', sc);
-  const [tab, setTab] = useState<CouponTab>('free');
+  const [cat, setCat] = useState<string>('');
+  const [tab, setTab] = useState<'stock' | 'out'>('stock');
   const [q, setQ] = useState('');
   const now = clock();
+  const config: PmhConfig = { ...PMH_DEFAULTS, ...(cfg.data || {}) };
 
-  const stats = useMemo(() => {
+  const products = useMemo(() => toProducts(coupons.data, now), [coupons.data, now]);
+  const cats = useMemo(() => {
     const m = new Map<string, { total: number; free: number }>();
-    for (const c of coupons.data) {
-      const k = categoryName(c);
-      const v = m.get(k) || { total: 0, free: 0 };
-      v.total++;
-      if (tabOf(c, now) === 'free') v.free++;
-      m.set(k, v);
+    for (const p of products) {
+      const v = m.get(p.category) || { total: 0, free: 0 };
+      v.total += p.list.length;
+      v.free += p.n.free;
+      m.set(p.category, v);
     }
     return [...m.entries()].sort((a, b) => catRank(a[0]) - catRank(b[0]) || b[1].free - a[1].free);
-  }, [coupons.data, now]);
-  const counts = useMemo(() => {
-    const c: Record<CouponTab, number> = { free: 0, sent: 0, used: 0, expired: 0 };
-    for (const x of coupons.data) c[tabOf(x, now)]++;
-    return c;
-  }, [coupons.data, now]);
-  // Nhóm theo sản phẩm cho dễ xem
-  const groups = useMemo(() => {
+  }, [products]);
+  const inStock = (p: Product) => p.n.free + p.n.held > 0;
+  const shown = useMemo(() => {
     const ql = q.trim().toLowerCase();
-    const list = coupons.data.filter((c) => tabOf(c, now) === tab && (!ql || [c.code, c.productName, c.type, c.recipient, c.orderId].some((v) => (v || '').toLowerCase().includes(ql))));
-    const m = new Map<string, LineCoupon[]>();
-    for (const c of list) {
-      const k = `${categoryName(c)} · ${c.productName || c.type}`;
-      m.set(k, [...(m.get(k) || []), c]);
-    }
-    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'vi')).map(([k, v]) => [k, v.sort((a, b) => (b.sentAt || b.createdAt || 0) - (a.sentAt || a.createdAt || 0))] as const);
-  }, [coupons.data, tab, q, now]);
+    const hit = (p: Product) =>
+      !ql || p.name.toLowerCase().includes(ql) || p.list.some((c) => [c.code, c.syntax, c.recipient, c.orderId, c.usedBy].some((v) => (v || '').toLowerCase().includes(ql)));
+    return products.filter((p) => (!cat || p.category === cat) && hit(p));
+  }, [products, cat, q]);
+  const tabCount = { stock: shown.filter(inStock).length, out: shown.filter((p) => !inStock(p)).length };
+  // Theo loại → sản phẩm; sản phẩm sắp hết lên trước để quản lý thấy cần nạp
+  const sections = useMemo(() => {
+    const m = new Map<string, Product[]>();
+    for (const p of shown.filter((p) => (tab === 'stock' ? inStock(p) : !inStock(p)))) m.set(p.category, [...(m.get(p.category) || []), p]);
+    return [...m.entries()]
+      .sort((a, b) => catRank(a[0]) - catRank(b[0]))
+      .map(([k, v]) => [k, v.sort((a, b) => a.n.free - b.n.free || a.name.localeCompare(b.name, 'vi'))] as const);
+  }, [shown, tab]);
 
   const decide = async (ids: string[], d: 'ok' | 'no') => {
     if (!sc) return;
@@ -110,16 +148,7 @@ export function CouponsScreen() {
       fail(ui, e);
     }
   };
-  const config: PmhConfig = { ...PMH_DEFAULTS, ...(cfg.data || {}) };
-  const deleteAll = async (ids: string[], what: string) => {
-    if (!sc || !ids.length || !(await ui.confirm(`Xoá ${ids.length} mã ${what}?`, 'Không khôi phục được.', 'Xoá', true))) return;
-    try {
-      await deleteCoupons(sc, ids);
-      ok(ui, `Đã xoá ${ids.length} mã`);
-    } catch (e) {
-      fail(ui, e);
-    }
-  };
+  const openProduct = (p: Product) => ui.sheet((close) => <ProductSheet close={close} p={p} lowStock={config.lowStock} />);
 
   return (
     <Page
@@ -129,10 +158,10 @@ export function CouponsScreen() {
           <Icon name="plus" size={22} stroke={2.4} />
         </button>
       }
-      headerExtra={<div style={{ marginBottom: 8 }}><SearchBar value={q} onChange={setQ} placeholder="Tìm mã, sản phẩm, người nhận, MĐH" /></div>}
+      headerExtra={<div style={{ marginBottom: 8 }}><SearchBar value={q} onChange={setQ} placeholder="Tìm sản phẩm, mã, người nhận, MĐH" /></div>}
     >
       {reqs.data.length > 0 && (
-        <Section title={`Chờ duyệt cấp mã (${reqs.data.length})`} action={reqs.data.length > 1 ? 'Duyệt tất cả' : undefined} onAction={() => decide(reqs.data.map((r) => r.id), 'ok')} footer={`Tự động duyệt đang tắt. Duyệt ở đây (người xin nhận mã qua thông báo app nếu đã liên kết) hoặc gõ “${config.approveCommand}” trong nhóm LINE để bot gửi thẻ mã.`}>
+        <Section title={`Chờ duyệt cấp mã (${reqs.data.length})`} action={reqs.data.length > 1 ? 'Duyệt tất cả' : undefined} onAction={() => decide(reqs.data.map((r) => r.id), 'ok')} footer={`Tự động duyệt đang tắt. Duyệt ở đây hoặc gõ “${config.approveCommand}” trên LINE; người xin chạm “Chạm để copy” trong 15 phút để lấy mã.`}>
           <Group cards>
             {reqs.data
               .sort((a, b) => a.createdAt - b.createdAt)
@@ -151,15 +180,23 @@ export function CouponsScreen() {
         </Section>
       )}
 
-      <Section title="Tồn kho theo loại" footer="Trong nhóm LINE: gõ “tk” để xem thẻ tồn kho và chạm sản phẩm để nhận mã.">
+      <Section
+        title="Tồn kho"
+        footer={config.groupClaim ? 'Nhân viên gõ “tk” trong nhóm hoặc chat riêng với bot để lấy mã.' : 'Nhân viên chat riêng với bot, gõ “tk” để lấy mã (lấy mã trong nhóm đang tắt).'}
+      >
         {coupons.loading ? (
           <SkeletonList rows={2} title={false} />
-        ) : stats.length ? (
+        ) : cats.length ? (
           <div className="chip-row">
-            {stats.map(([name, v]) => (
-              <span key={name} className="chip" style={{ cursor: 'default' }}>
-                {name}: <b style={{ marginLeft: 4, color: v.free < config.lowStock ? 'var(--red)' : 'var(--green)' }}>{v.free}</b>/{v.total}
-              </span>
+            {cats.length > 1 && (
+              <button className={`chip${!cat ? ' on' : ''}`} onClick={() => setCat('')}>
+                Tất cả
+              </button>
+            )}
+            {cats.map(([name, v]) => (
+              <button key={name} className={`chip${cat === name || cats.length === 1 ? ' on' : ''}`} onClick={() => setCat(cat === name ? '' : name)}>
+                {name}: <b style={{ marginLeft: 4, color: cat === name || cats.length === 1 ? undefined : v.free ? 'var(--green)' : 'var(--red)' }}>{v.free}</b>/{v.total}
+              </button>
             ))}
           </div>
         ) : (
@@ -167,49 +204,46 @@ export function CouponsScreen() {
         )}
       </Section>
 
-      <Section>
-        <Segmented
-          fill
-          value={tab}
-          onChange={setTab}
-          options={(['free', 'sent', 'used', 'expired'] as CouponTab[]).map((k) => ({ value: k, label: `${STATUS_TEXT[k].label} ${counts[k] || ''}`.trim() }))}
-        />
-      </Section>
+      {products.length > 0 && (
+        <Section>
+          <Segmented
+            fill
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: 'stock', label: `Còn mã ${tabCount.stock || ''}`.trim() },
+              { value: 'out', label: `Hết mã ${tabCount.out || ''}`.trim() },
+            ]}
+          />
+        </Section>
+      )}
 
-      {groups.map(([title, list]) => (
-        <Section
-          key={title}
-          title={`${title} (${list.length})`}
-          action={tab === 'expired' || tab === 'used' ? 'Xoá hết' : undefined}
-          onAction={() => deleteAll(list.map((c) => c.id), STATUS_TEXT[tab].label.toLowerCase())}
-        >
+      {sections.map(([category, list]) => (
+        <Section key={category} title={`${category} · ${list.length} sản phẩm`}>
           <Group cards>
-            {list.slice(0, 100).map((c) => (
+            {list.map((p) => (
               <Cell
-                key={c.id}
+                key={p.key}
                 icon="tag"
-                iconColor={STATUS_TEXT[tab].color}
-                title={<span style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{c.code}</span>}
-                sub={
-                  [
-                    c.cardIndex ? `PMH ${pmhLabel(c.cardIndex)}` : null,
-                    c.recipient ? `👤 ${c.recipient}` : null,
-                    c.orderId ? `MĐH ${c.orderId}` : null,
-                    c.status === 'USED' ? `dùng ${when(c.usedAt)}${c.usedBy ? ` · ${c.usedBy}` : ''}` : c.status === 'SENT' ? (c.holdUntil && c.confirmed === false ? `chờ chạm copy đến ${when(c.holdUntil)}` : `cấp ${when(c.sentAt)}`) : null,
-                    c.expiryDate ? `hạn ${displayDate(c.expiryDate)}` : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ') || 'Trong kho'
+                iconColor={p.n.free === 0 ? 'gray' : p.n.free < config.lowStock ? 'orange' : 'green'}
+                title={p.name}
+                sub={productSub(p)}
+                detail={
+                  <span style={{ fontWeight: 700, color: p.n.free === 0 ? 'var(--red)' : p.n.free < config.lowStock ? 'var(--orange)' : 'var(--green)' }}>
+                    {p.n.free}
+                    <span style={{ color: 'var(--text3, #94a3b8)', fontWeight: 500 }}>/{p.list.length}</span>
+                  </span>
                 }
                 chevron
-                onClick={() => ui.sheet((close) => <CouponSheet close={close} c={c} />)}
+                onClick={() => openProduct(p)}
               />
             ))}
-            {list.length > 100 && <Cell icon="info" iconColor="gray" title={`… và ${list.length - 100} mã nữa`} sub="Tìm theo mã để xem" />}
           </Group>
         </Section>
       ))}
-      {!coupons.loading && coupons.data.length > 0 && !groups.length && <Empty icon="search" title="Không có mã nào" text="Thử mục khác hoặc từ khoá khác." />}
+      {!coupons.loading && products.length > 0 && !sections.length && (
+        <Empty icon="search" title={tab === 'stock' ? 'Không có sản phẩm còn mã' : 'Không có sản phẩm hết mã'} text={q ? 'Thử từ khoá khác.' : undefined} />
+      )}
 
       <Section>
         <Group>
@@ -217,6 +251,140 @@ export function CouponsScreen() {
         </Group>
       </Section>
     </Page>
+  );
+}
+
+const TYPES = ['Event', 'Giờ Vàng', 'Honor', 'Vivo', 'Samsung', 'Apple', 'Oppo', 'Xiaomi'];
+
+/** Một sản phẩm: số liệu, sửa chung cho mọi mã, dọn mã, lịch sử dùng, danh sách mã (ẩn, mở khi cần) */
+function ProductSheet({ close, p, lowStock }: { close: () => void; p: Product; lowStock: number }) {
+  const s = useSession();
+  const ui = useUI();
+  const sc = s.storeCode || '';
+  const now = clock();
+  const first = p.list[0];
+  const common = <K extends 'type' | 'syntax'>(k: K) => {
+    const v = first?.[k] || '';
+    return p.list.every((c) => (c[k] || '') === v) ? v : '';
+  };
+  const [name, setName] = useState(p.name);
+  const [type, setType] = useState(common('type'));
+  const [syntax, setSyntax] = useState(common('syntax'));
+  const [expiry, setExpiry] = useState('');
+  const [showCodes, setShowCodes] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const ids = (k?: Kind) => p.list.filter((c) => !k || kindOf(c, now) === k).map((c) => c.id);
+
+  const patch: Partial<Pick<LineCoupon, 'type' | 'productName' | 'syntax' | 'expiryDate'>> = {};
+  if (name.trim() && name.trim() !== p.name) patch.productName = name.trim();
+  if (type.trim() && type.trim() !== common('type')) patch.type = type.trim();
+  if (syntax.trim() !== common('syntax') && (syntax.trim() || common('syntax'))) patch.syntax = syntax.trim();
+  if (expiry) patch.expiryDate = expiry;
+  const changed = Object.keys(patch).length > 0;
+
+  const run = async (fn: () => Promise<unknown>, msg: string) => {
+    if (!sc) return;
+    setBusy(true);
+    try {
+      await fn();
+      ok(ui, msg);
+      close();
+    } catch (e) {
+      fail(ui, e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = () => (changed ? run(() => updateCoupons(sc, ids(), patch), `Đã sửa ${p.list.length} mã`) : close());
+  const del = async (list: string[], what: string) =>
+    list.length && (await ui.confirm(`Xoá ${list.length} mã ${what}?`, `${p.name}. Không khôi phục được.`, 'Xoá', true)) && run(() => deleteCoupons(sc, list), `Đã xoá ${list.length} mã`);
+
+  const used = p.list.filter((c) => c.status === 'USED').sort((a, b) => (b.usedAt || 0) - (a.usedAt || 0));
+  const codes = [...p.list].sort((a, b) => ['held', 'free', 'sent', 'used', 'expired'].indexOf(kindOf(a, now)) - ['held', 'free', 'sent', 'used', 'expired'].indexOf(kindOf(b, now)) || (a.expiryDate || '').localeCompare(b.expiryDate || ''));
+  const stat = (k: Kind) => (
+    <div key={k} style={{ flex: 1, textAlign: 'center', padding: '10px 4px' }}>
+      <div style={{ fontSize: 22, fontWeight: 800, color: `var(--${KIND_TEXT[k].color})` }}>{p.n[k]}</div>
+      <div className="t-sub c2" style={{ fontSize: 12 }}>{KIND_TEXT[k].label}</div>
+    </div>
+  );
+
+  return (
+    <>
+      <SheetHead title={p.name} onCancel={close} onDone={save} doneLabel={changed ? 'Lưu' : 'Xong'} busy={busy} />
+      <div className="sheet-body">
+        <Section footer={p.n.free < lowStock ? (p.n.free ? `Sắp hết: còn ${p.n.free} mã — nạp thêm bằng nút + ở màn trước.` : 'Hết mã — nạp thêm bằng nút + ở màn trước.') : undefined}>
+          <Group>
+            <div style={{ display: 'flex' }}>{(['free', 'held', 'used', 'expired'] as Kind[]).map(stat)}</div>
+          </Group>
+        </Section>
+
+        <Section title={`Sửa chung cho ${p.list.length} mã`} footer={`Chỉ ô bạn đổi mới được ghi. Hạn dùng: để trống là giữ nguyên hạn từng mã${expRange(p) ? ` (đang ${expRange(p)})` : ''}; chọn ngày là đặt cùng một hạn cho mọi mã.`}>
+          <Group>
+            <div style={{ padding: 12, display: 'grid', gap: 8 }}>
+              <span className="t-sub c2">Tên sản phẩm</span>
+              <input {...input()} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} />
+              <span className="t-sub c2">Cú pháp (mã model)</span>
+              <input {...input()} placeholder={common('syntax') ? undefined : 'Các mã đang khác nhau — nhập để đặt chung'} value={syntax} onChange={(e) => setSyntax(e.target.value)} maxLength={120} />
+              <span className="t-sub c2">Loại</span>
+              <div className="chip-row" style={{ padding: 0 }}>
+                {TYPES.map((t) => (
+                  <button key={t} className={`chip${type === t ? ' on' : ''}`} onClick={() => setType(t)}>
+                    {t}
+                  </button>
+                ))}
+              </div>
+              <span className="t-sub c2">Hạn dùng (đặt chung)</span>
+              <input {...input()} type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} />
+            </div>
+          </Group>
+        </Section>
+
+        {used.length > 0 && (
+          <Section title={`Đã dùng gần đây (${used.length})`}>
+            <Group>
+              {used.slice(0, 10).map((c) => (
+                <Cell key={c.id} icon="check" iconColor="gray" title={c.usedBy || c.recipient || '—'} sub={[when(c.usedAt), c.cardIndex ? `PMH ${pmhLabel(c.cardIndex)}` : null, c.orderId ? `MĐH ${c.orderId}` : null].filter(Boolean).join(' · ')} />
+              ))}
+            </Group>
+          </Section>
+        )}
+
+        <Section title="Dọn kho">
+          <Group>
+            {p.n.expired > 0 && <Cell icon="trash" iconColor="red" title={`Xoá ${p.n.expired} mã hết hạn`} onClick={() => del(ids('expired'), 'hết hạn')} />}
+            {p.n.used > 0 && <Cell icon="trash" iconColor="gray" title={`Xoá ${p.n.used} mã đã dùng`} onClick={() => del(ids('used'), 'đã dùng')} />}
+            <Cell icon="trash" iconColor="red" title={`Xoá cả sản phẩm (${p.list.length} mã)`} destructive onClick={() => del(ids(), 'của sản phẩm này')} />
+          </Group>
+        </Section>
+
+        <Section>
+          <Group>
+            <Cell icon="list" iconColor="gray" title={showCodes ? 'Ẩn danh sách mã' : `Xem danh sách mã (${p.list.length})`} sub="Chạm một mã để sửa riêng, trả về kho hoặc xoá" onClick={() => setShowCodes(!showCodes)} />
+          </Group>
+        </Section>
+        {showCodes && (
+          <Section>
+            <Group cards>
+              {codes.slice(0, 200).map((c) => {
+                const k = kindOf(c, now);
+                return (
+                  <Cell
+                    key={c.id}
+                    icon="tag"
+                    iconColor={KIND_TEXT[k].color}
+                    title={<span style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{c.code}</span>}
+                    sub={[KIND_TEXT[k].label, c.recipient && k !== 'free' ? c.recipient : null, c.expiryDate ? `hạn ${displayDate(c.expiryDate)}` : null].filter(Boolean).join(' · ')}
+                    chevron
+                    onClick={() => ui.sheet((close2) => <CouponSheet close={close2} c={c} />)}
+                  />
+                );
+              })}
+              {codes.length > 200 && <Cell icon="info" iconColor="gray" title={`… và ${codes.length - 200} mã nữa`} sub="Tìm theo mã ở màn trước" />}
+            </Group>
+          </Section>
+        )}
+      </div>
+    </>
   );
 }
 
