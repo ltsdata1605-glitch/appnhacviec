@@ -8,6 +8,7 @@ import { Cell, Empty, Group, Loading, Pill, Section, SearchBar, SwipeRow, Switch
 import { Icon } from '../../ui/Icon';
 import { dm, vnTime } from '../../lib/time';
 import { saveFiles } from '../../lib/download';
+import { shareText } from '../../lib/cashExport';
 import {
   addScanCode,
   createScanList,
@@ -337,6 +338,16 @@ export function ScanListScreen({ id }: { id: string }) {
     }
   };
 
+  // Chia sẻ danh sách mã dạng chữ qua bảng chia sẻ của điện thoại (Zalo, LINE…); máy không hỗ trợ thì chép vào bộ nhớ
+  const share = async () => {
+    if (!list.items.length) return void ui.toast({ text: 'Danh sách chưa có mã', icon: 'warning' });
+    const items = [...list.items].sort((a, b) => a.at - b.at);
+    const total = items.reduce((n, x) => n + x.qty, 0);
+    const text = [`${list.name} — ${items.length} mã · tổng SL ${total}`, ...items.map((x) => (x.qty > 1 ? `${x.code} x${x.qty}` : x.code))].join('\n');
+    const r = await shareText(text);
+    if (r === 'copied') ui.toast({ text: 'Đã chép danh sách, dán vào Zalo/LINE để gửi', icon: 'check', color: 'green' });
+  };
+
   const rename = () => ui.sheet((close) => <NameSheet title="Đổi tên danh sách" initial={list.name} close={close} onSave={(n) => renameScanList(id, n)} />);
 
   const duplicate = async () => {
@@ -405,11 +416,15 @@ export function ScanListScreen({ id }: { id: string }) {
               ));
             }}>
             <Icon name="camera" size={16} />
-            Quét bằng camera
+            Quét
           </button>
           <button className="btn sm tinted grow" onClick={exportExcel}>
             <Icon name="download" size={16} />
-            Xuất Excel
+            Excel
+          </button>
+          <button className="btn sm tinted grow" onClick={share}>
+            <Icon name="share" size={16} />
+            Chia sẻ
           </button>
         </div>
 
