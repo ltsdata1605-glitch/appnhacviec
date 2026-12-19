@@ -315,6 +315,7 @@ export function CouponsScreen() {
 
       <Section>
         <Group>
+          <Cell icon="chart" iconColor="purple" title="Thống kê nhận mã" sub="Ai đã nhận mã, sản phẩm nào dùng nhiều" chevron onClick={() => nav.push(<StatsScreen />)} />
           <Cell icon="sliders" iconColor="gray" title="Cú pháp & duyệt cấp mã" sub={`${config.groupClaim ? 'Lấy mã cả trong nhóm' : 'Lấy mã: chỉ chat riêng'} · ${config.autoApprove ? 'Tự động duyệt' : `Duyệt thủ công: “${config.approveCommand}”`}${config.autoRevokeMin ? ` · tự trả về kho sau ${config.autoRevokeMin} phút` : ''}`} chevron onClick={() => ui.sheet((close) => <PmhConfigSheet close={close} config={config} />)} />
         </Group>
       </Section>
@@ -362,6 +363,165 @@ function BatchScreen({ batch, title }: { batch: string; title: string }) {
               </Group>
             </Section>
           )}
+        </>
+      )}
+    </Page>
+  );
+}
+
+/** Thống kê: ai đã nhận (copy) mã PMH và sản phẩm nào được dùng nhiều — tính trên mã đã dùng (USED) */
+type StatPeriod = 'today' | '7' | '30' | 'all';
+const PERIOD_LABEL: Record<StatPeriod, string> = { today: 'Hôm nay', '7': '7 ngày', '30': '30 ngày', all: 'Tất cả' };
+interface StatRow {
+  key: string;
+  name: string;
+  list: LineCoupon[];
+}
+function groupBy(list: LineCoupon[], keyOf: (c: LineCoupon) => string): StatRow[] {
+  const m = new Map<string, StatRow>();
+  for (const c of list) {
+    const k = keyOf(c);
+    let r = m.get(k);
+    if (!r) m.set(k, (r = { key: k, name: k, list: [] }));
+    r.list.push(c);
+  }
+  return [...m.values()].map((r) => ({ ...r, list: r.list.sort((a, b) => (b.usedAt || 0) - (a.usedAt || 0)) })).sort((a, b) => b.list.length - a.list.length || a.name.localeCompare(b.name, 'vi'));
+}
+const personOf = (c: LineCoupon) => (c.usedBy || c.recipient || 'Không rõ').trim();
+const stampOf = (c: LineCoupon) => (c.usedAt ? stamp(c.usedAt) : '');
+
+function StatsScreen() {
+  const s = useSession();
+  const ui = useUI();
+  const sc = s.storeCode || '';
+  const coupons = useWatch<LineCoupon>('lineCoupons', sc ? [['storeCode', '==', sc]] : null);
+  const [by, setBy] = useState<'person' | 'product'>('person');
+  const [period, setPeriod] = useState<StatPeriod>('today');
+  const [cat, setCat] = useState('');
+  const now = clock();
+  const used = useMemo(() => coupons.data.filter((c) => c.status === 'USED'), [coupons.data]);
+  const inPeriod = useMemo(() => {
+    const today = vnDate(now);
+    const from = now - Number(period) * 86400000;
+    return used.filter((c) => {
+      if (period === 'all') return true;
+      if (!c.usedAt) return false;
+      return period === 'today' ? vnDate(c.usedAt) === today : c.usedAt >= from;
+    });
+  }, [used, period, now]);
+  const cats = useMemo(() => [...new Set(inPeriod.map(categoryName))].sort((a, b) => catRank(a) - catRank(b)), [inPeriod]);
+  const list = useMemo(() => inPeriod.filter((c) => !cat || categoryName(c) === cat), [inPeriod, cat]);
+  const rows = useMemo(() => groupBy(list, by === 'person' ? personOf : productName), [list, by]);
+  const people = useMemo(() => new Set(list.map(personOf)).size, [list]);
+  const products = useMemo(() => new Set(list.map(productName)).size, [list]);
+  const max = rows[0]?.list.length || 1;
+
+  const open = (r: StatRow) =>
+    ui.sheet((close) => {
+      const sub = groupBy(r.list, by === 'person' ? productName : personOf);
+      return (
+        <>
+          <SheetHead title={r.name} onCancel={close} />
+          <Section footer={`${r.list.length} mã · ${PERIOD_LABEL[period]}${cat ? ` · ${cat}` : ''}`}>
+            <Group>
+              {sub.map((x) => (
+                <Cell key={x.key} icon={by === 'person' ? 'tag' : undefined} iconColor="purple" leading={by === 'person' ? undefined : <Avatar name={x.name} size={34} />} title={x.name} sub={x.list[0]?.usedAt ? `gần nhất ${stampOf(x.list[0])}` : undefined} detail={<b>{x.list.length}</b>} />
+              ))}
+            </Group>
+          </Section>
+          <Section title="Chi tiết">
+            <Group>
+              {r.list.map((c) => (
+                <Cell key={c.id} title={by === 'person' ? productName(c) : personOf(c)} sub={[c.code, c.orderId ? `MĐH ${c.orderId}` : null].filter(Boolean).join(' · ')} detail={<span style={{ fontSize: 13 }}>{stampOf(c)}</span>} />
+              ))}
+            </Group>
+          </Section>
+        </>
+      );
+    });
+
+  return (
+    <Page
+      title="Thống kê nhận mã"
+      headerExtra={
+        <div style={{ margin: '0 16px 8px' }}>
+          <Segmented fill value={by} onChange={setBy} options={[{ value: 'person', label: 'Theo người nhận' }, { value: 'product', label: 'Theo sản phẩm' }]} />
+        </div>
+      }
+    >
+      <Section>
+        <div className="chip-row">
+          {(['today', '7', '30', 'all'] as StatPeriod[]).map((k) => (
+            <button key={k} className={`chip${period === k ? ' on' : ''}`} onClick={() => setPeriod(k)}>
+              {PERIOD_LABEL[k]}
+            </button>
+          ))}
+        </div>
+        {cats.length > 1 && (
+          <div className="chip-row" style={{ marginTop: 8 }}>
+            <button className={`chip${!cat ? ' on' : ''}`} onClick={() => setCat('')}>
+              Tất cả loại
+            </button>
+            {cats.map((k) => (
+              <button key={k} className={`chip${cat === k ? ' on' : ''}`} onClick={() => setCat(cat === k ? '' : k)}>
+                {k}
+              </button>
+            ))}
+          </div>
+        )}
+      </Section>
+      {coupons.loading ? (
+        <SkeletonList rows={4} />
+      ) : !list.length ? (
+        <Empty icon="tag" title="Chưa có mã nào được nhận" text={`Trong ${PERIOD_LABEL[period].toLowerCase()} chưa ai lấy mã PMH.`} />
+      ) : (
+        <>
+          <Section>
+            <Group cards>
+              <div style={{ display: 'flex', padding: '6px 0' }}>
+                {[
+                  ['Mã đã nhận', list.length, 'blue'],
+                  ['Người nhận', people, 'green'],
+                  ['Sản phẩm', products, 'purple'],
+                ].map(([l, n, c]) => (
+                  <div key={l as string} style={{ flex: 1, textAlign: 'center', padding: '8px 4px' }}>
+                    <div style={{ fontSize: 22, fontWeight: 800, color: `var(--${c})` }}>{n}</div>
+                    <div style={{ fontSize: 12, color: 'var(--label-2)' }}>{l}</div>
+                  </div>
+                ))}
+              </div>
+            </Group>
+          </Section>
+          <Section title={by === 'person' ? `Người nhận (${rows.length})` : `Sản phẩm (${rows.length})`} footer="Tính các mã nhân viên đã chạm copy (đã dùng). Bấm một dòng để xem chi tiết.">
+            <Group cards>
+              {rows.map((r) => {
+                const top = groupBy(r.list, by === 'person' ? productName : personOf);
+                return (
+                  <Cell
+                    key={r.key}
+                    icon={by === 'product' ? 'tag' : undefined}
+                    iconColor="purple"
+                    leading={by === 'person' ? <Avatar name={r.name} size={36} /> : undefined}
+                    title={r.name}
+                    sub={
+                      <>
+                        <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {top.slice(0, 2).map((x) => `${x.name}${x.list.length > 1 ? ` ×${x.list.length}` : ''}`).join(', ')}
+                          {top.length > 2 ? ` +${top.length - 2}` : ''}
+                        </span>
+                        <span className="stat-bar" style={{ display: 'block', height: 4, borderRadius: 2, marginTop: 5, background: 'var(--fill-3)' }}>
+                          <span style={{ display: 'block', height: '100%', borderRadius: 2, width: `${(r.list.length / max) * 100}%`, background: 'var(--tint)' }} />
+                        </span>
+                      </>
+                    }
+                    detail={<span style={{ fontWeight: 800, fontSize: 17, color: 'var(--label)' }}>{r.list.length}</span>}
+                    chevron
+                    onClick={() => open(r)}
+                  />
+                );
+              })}
+            </Group>
+          </Section>
         </>
       )}
     </Page>

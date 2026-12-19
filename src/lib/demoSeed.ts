@@ -593,6 +593,29 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
 
   // ───── Bot LINE + Hộp triển khai (xem thử giao diện) ─────
   put('lineBots', { id: STORE, storeCode: STORE, connected: true, botName: 'Bot Kho 1234', basicId: '@123abcd', webhookOk: true, pushEnabled: false, quota: { limit: 200, used: 0, at: t }, ai: { enabled: true, keyHint: '…x7Qa', updatedByName: 'Trần Minh Quân' }, aiUsage: { month: today.slice(0, 7), vnd: 1240, runs: 46 } });
+  // Coupon PMH demo: một lần nạp Giờ Vàng, một số mã đã được nhân viên lấy (để xem Thống kê nhận mã)
+  {
+    const prods = ['Tủ lạnh Aqua 189L', 'Máy giặt LG 9kg', 'Nồi chiên Philips', 'Quạt Toshiba', 'Tivi Samsung 55"'];
+    const who = ['Nguyễn Văn Hùng', 'Phạm Thị Lan', 'Lê Hoàng Nam', 'Võ Thanh Bảo', 'Trần Minh Quân'];
+    for (let i = 0; i < 30; i++) {
+      const usedIdx = i < 18 ? i : -1;
+      const by = usedIdx >= 0 ? who[(usedIdx * 7) % 5 === 4 && usedIdx % 3 ? 0 : (usedIdx * 3) % 5] : undefined;
+      put('lineCoupons', {
+        id: `cp${i}`,
+        storeCode: STORE,
+        code: `GV${(482910 + i * 37).toString(36).toUpperCase()}`,
+        type: 'Giờ Vàng',
+        productName: prods[i % 5],
+        status: usedIdx >= 0 ? 'USED' : 'UNUSED',
+        usedBy: by,
+        usedAt: usedIdx >= 0 ? t - usedIdx * (usedIdx < 8 ? 25 : 300) * 60000 : undefined,
+        recipient: by || '',
+        importBatchId: 'demo1',
+        createdByName: 'Trần Minh Quân',
+        createdAt: t - 3 * 86400000,
+      } as unknown as Doc);
+    }
+  }
   put('lineGroups', { id: `${STORE}_Cvung`, storeCode: STORE, groupId: 'Cvung', chatType: 'group', name: 'Triển khai Vùng 7', active: true, features: { capture: true }, memberCount: 38, lastEventAt: t - 20 * 60000 });
   const slide = (title: string, line: string) =>
     `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect width="600" height="600" fill="#fff3cd"/><text x="40" y="120" font-size="48" font-family="sans-serif" font-weight="700" fill="#b45309">${title}</text><text x="40" y="220" font-size="34" font-family="sans-serif" fill="#1f2937">${line}</text></svg>`)}`;
