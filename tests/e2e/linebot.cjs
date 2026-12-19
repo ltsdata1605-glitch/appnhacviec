@@ -240,7 +240,11 @@ const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { typ
   r = await dpb('Uhoa', dmClaim);
   const dmHeld = (await query('lineCoupons', 'storeCode', STORE)).find((c) => c.confirmed === false);
   check('chat riêng: chọn sản phẩm → thẻ "Chạm để copy"', !!dmHeld && /Chạm để copy/.test(JSON.stringify(rawReplies.at(-1))));
-  r = await dpb('Uhoa', postbacks().find((d) => /"a":"px"/.test(d)));
+  r = await dm('Uhoa', 'csd');
+  check('chat riêng: csd → hiện thẻ mã kho đang giữ (Chạm để copy)', /Chạm để copy/.test(JSON.stringify(rawReplies.at(-1))) && postbacks(3).some((d) => d.includes(`"a":"pk"`) && d.includes(dmHeld.id)), r.slice(0, 120));
+  r = await gm('Uhoa', 'csd');
+  check('nhóm (lấy mã trong nhóm tắt): csd → chỉ nhắc mã đang giữ, không mở thẻ', /1 mã kho đang giữ/.test(r) && !postbacks(1).some((d) => d.includes(dmHeld.id)), r.slice(0, 120));
+  r = await dpb('Uhoa', postbacks(3).find((d) => /"a":"px"/.test(d)) || '');
   check('chat riêng: không lấy → mã về kho', (await get(`lineCoupons/${dmHeld.id}`)).status === 'UNUSED');
   await admin({ op: 'configSave', config: { groupClaim: true } });
   r = await gm('Uhoa', 'tk');

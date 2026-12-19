@@ -858,6 +858,6 @@ export const PMH_HELP = [
   '• nhận phiếu — mở lại thẻ các mã đang giữ cho bạn',
   '• huy <mã | MĐH> — trả mã về kho',
   '• Dán 1 mã — xem mã đã dùng chưa',
-  '• Chat riêng: chuyển tiếp tin gộp phát mã → bot lọc mã của bạn; csd — thẻ chưa dùng tháng này',
+  '• Chat riêng: chuyển tiếp tin gộp phát mã → bot lọc mã của bạn; csd — thẻ chưa dùng tháng này + mã kho đang giữ cho bạn',
   '• Người duyệt: DUYỆT (tất cả) · DUYỆT <MĐH>',
 ].join('\n');
