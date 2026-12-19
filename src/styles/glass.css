@@ -4219,6 +4219,7 @@ html.vp-stuck:not(.kb-fit) .app {
 .shift-grid thead th span { display: block; color: var(--label); font-size: 15px; }
 .shift-grid thead th.today span { color: #fff; background: #ff3b30; border-radius: 999px; width: 26px; margin: 2px auto 0; line-height: 26px; }
 .shift-grid .shift-name { position: sticky; left: 0; z-index: 1; background: var(--bg-2); text-align: left; padding-left: 12px; min-width: 96px; max-width: 120px; font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shift-grid .shift-sub { display: block; font-size: 11px; font-weight: 400; color: var(--label-2); overflow: hidden; text-overflow: ellipsis; }
 .shift-grid tbody tr.me .shift-name { color: var(--blue, #0a84ff); font-weight: 700; }
 .shift-cell { --sc: transparent; width: 100%; min-width: 44px; height: 38px; border-radius: 10px; border: 1px dashed var(--sep); background: transparent; color: var(--label); font: inherit; font-weight: 700; font-size: 13px; }
 .shift-cell.set { border: 0; background: color-mix(in srgb, var(--sc) 18%, transparent); color: var(--sc); }

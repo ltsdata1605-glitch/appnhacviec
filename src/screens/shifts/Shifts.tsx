@@ -79,7 +79,7 @@ function Chip({ def, on, onClick }: { def: ShiftDef; on?: boolean; onClick?: () 
 }
 
 /** Lưới nhân viên × ngày. onTap chỉ có khi được sửa. */
-function Grid({ plan, days, people, defs, leaveOf, onTap, meUid }: { plan: Plan; days: string[]; people: { uid: string; name: string }[]; defs: ShiftDef[]; leaveOf: (u: string, d: string) => boolean; onTap?: (u: string, d: string) => void; meUid?: string }) {
+function Grid({ plan, days, people, defs, leaveOf, onTap, meUid }: { plan: Plan; days: string[]; people: { uid: string; name: string; sub?: string }[]; defs: ShiftDef[]; leaveOf: (u: string, d: string) => boolean; onTap?: (u: string, d: string) => void; meUid?: string }) {
   const byKey = new Map(defs.map((x) => [x.key, x]));
   const today = vnDate();
   const cov = coverage(plan, days, people.map((p) => p.uid), leaveOf);
@@ -114,7 +114,10 @@ function Grid({ plan, days, people, defs, leaveOf, onTap, meUid }: { plan: Plan;
         <tbody>
           {people.map((p) => (
             <tr key={p.uid} className={p.uid === meUid ? 'me' : ''}>
-              <th className="shift-name">{p.name}</th>
+              <th className="shift-name">
+                {p.name}
+                {p.sub && <small className="shift-sub">{p.sub}</small>}
+              </th>
               {days.map((d) => {
                 const k = plan[p.uid]?.[d];
                 const def = k ? byKey.get(k) : undefined;
@@ -173,8 +176,15 @@ function ManagerShifts({ initial }: { initial?: string }) {
     () =>
       d.active
         .filter((u) => dept === 'all' || deptOf(u) === dept)
-        .sort((a, b) => Number(b.role === 'manager') - Number(a.role === 'manager') || a.fullName.localeCompare(b.fullName, 'vi'))
-        .map((u) => ({ uid: u.uid, name: shortName(u.fullName) })),
+        // Quản lý trước, rồi gom theo bộ phận / hãng (PG cùng hãng đứng cạnh nhau), trong nhóm theo tên
+        .sort(
+          (a, b) =>
+            Number(b.role === 'manager') - Number(a.role === 'manager') ||
+            Number(a.role === 'pg') - Number(b.role === 'pg') ||
+            deptOf(a).localeCompare(deptOf(b), 'vi') ||
+            a.fullName.localeCompare(b.fullName, 'vi'),
+        )
+        .map((u) => ({ uid: u.uid, name: shortName(u.fullName), sub: deptOf(u) })),
     [d.active, dept],
   );
   const leaves = useMemo(() => new Set(d.leaves.filter((l: Leave) => l.status === 'approved').map((l) => `${l.uid}|${l.date}`)), [d.leaves]);
