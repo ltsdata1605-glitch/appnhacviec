@@ -44,7 +44,7 @@ export function QuickActions() {
         <QuickTile icon="box" color="orange" label="Kiểm kê" badge={invBadge} onClick={() => nav.push(<InventoryHomeScreen />)} />
         <QuickTile icon="printer" color="purple" label="In phiếu" onClick={() => nav.push(<AccountSlipScreen />)} />
         {!pg && <QuickTile icon="checklist" color="teal" label="Kiểm hàng" onClick={() => nav.push(<KiemHangScreen />)} />}
-        <QuickTile icon="grid" color="blue" label="Quét mã" onClick={() => nav.push(<ScanHomeScreen />)} />
+        <QuickTile icon="grid" color="blue" label="Tạo QR" onClick={() => nav.push(<ScanHomeScreen />)} />
         <QuickTile icon="calendar" color="indigo" label="Phân ca" onClick={() => nav.push(<ShiftsScreen />)} />
         <QuickTile icon="doc" color="orange" label="Ghi chú SP" onClick={() => nav.push(<ProductNotesScreen />)} />
         <QuickTile icon="quiz" color="pink" label="Test CTKM" badge={quizBadge} onClick={() => nav.push(<QuizHomeScreen />)} />
