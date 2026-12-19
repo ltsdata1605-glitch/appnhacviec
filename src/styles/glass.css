@@ -4238,3 +4238,17 @@ html.vp-stuck:not(.kb-fit) .app {
 .shift-color { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; padding: 0; }
 .shift-color.on { border-color: var(--label); }
 .shift-badge { --sc: #0a84ff; display: inline-grid; place-items: center; min-width: 40px; height: 32px; padding: 0 6px; border-radius: 10px; font-weight: 700; font-size: 13px; color: var(--sc); background: color-mix(in srgb, var(--sc) 16%, transparent); }
+
+/* Quét mã: mã vừa quét / nhập (đứng đầu danh sách) tô nền xanh nhạt, viền trái xanh, nháy nhẹ khi vừa thêm */
+.scan-item.latest {
+  background: color-mix(in srgb, var(--tint) 12%, var(--bg-2));
+  box-shadow: inset 4px 0 0 var(--tint);
+  animation: scan-latest 0.9s var(--ease-out);
+}
+.scan-item.latest .cell { background: transparent; }
+.scan-item.latest .scan-code { color: var(--tint); font-weight: 700; }
+@keyframes scan-latest {
+  0% { background: color-mix(in srgb, var(--tint) 35%, var(--bg-2)); }
+  100% { background: color-mix(in srgb, var(--tint) 12%, var(--bg-2)); }
+}
+@media (prefers-reduced-motion: reduce) { .scan-item.latest { animation: none; } }

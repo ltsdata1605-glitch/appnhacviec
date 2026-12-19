@@ -297,6 +297,8 @@ export function ScanListScreen({ id }: { id: string }) {
   }
 
   const totals = listTotals(list);
+  // Mã vừa quét / nhập: lần quét gần nhất
+  const latestId = list.items.length ? list.items.reduce((a, b) => (b.at > a.at ? b : a)).id : null;
   const focus = focusId ? list.items.find((it) => it.id === focusId) : undefined;
   const showQtyPanel = list.qtyMode && !!focus;
 
@@ -476,11 +478,12 @@ export function ScanListScreen({ id }: { id: string }) {
           <Group cards>
             {list.items.map((it) => (
               <SwipeRow key={it.id} actions={[{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => removeItem(it) }]}>
-                <div className="scan-item">
+                {/* Mã vừa quét / nhập (luôn đứng đầu): tô màu để dễ thấy; key theo giờ để nháy lại mỗi lần quét */}
+                <div className={`scan-item${it.id === latestId ? ' latest' : ''}`} key={it.id === latestId ? it.at : undefined}>
                   <div className="grow scan-item-cell">
                     <Cell
                       title={<span className="scan-code">{it.code}</span>}
-                      sub={`Lúc ${vnTime(it.at)}`}
+                      sub={it.id === latestId ? <span className="semibold" style={{ color: "var(--tint)" }}>Vừa nhập · {vnTime(it.at)}</span> : `Lúc ${vnTime(it.at)}`}
                       sepInset={16}
                       onClick={() => ui.sheet((close) => <ItemSheet listId={id} item={it} close={close} />)}
                       trailing={
