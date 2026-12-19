@@ -15,6 +15,7 @@ import { QuizHomeScreen } from '../quiz/QuizHome';
 import { ScanHomeScreen } from '../scan/ScanScreens';
 import { KiemHangScreen } from '../kiemhang/KiemHang';
 import { LineBotScreen } from '../linebot/LineBot';
+import { ToolsLinkScreen } from '../tools/ToolsLinkScreen';
 import { ShiftsScreen } from '../shifts/Shifts';
 import { ProductNotesScreen } from '../products/ProductNotes';
 import { quizzesToDo } from '../../lib/quiz';
@@ -49,6 +50,7 @@ export function QuickActions() {
         <QuickTile icon="doc" color="orange" label="Ghi chú SP" onClick={() => nav.push(<ProductNotesScreen />)} />
         <QuickTile icon="quiz" color="pink" label="Test CTKM" badge={quizBadge} onClick={() => nav.push(<QuizHomeScreen />)} />
         {s.isManager && <QuickTile icon="message" color="green" label="Bot LINE" onClick={() => nav.push(<LineBotScreen />)} />}
+        {s.isManager && <QuickTile icon="link" color="teal" label="Giao Tools" onClick={() => nav.push(<ToolsLinkScreen />)} />}
       </div>
     </Section>
   );
