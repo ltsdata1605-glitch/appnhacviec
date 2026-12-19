@@ -4231,12 +4231,18 @@ html.vp-stuck:not(.kb-fit) .app {
 .shift-tools { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .shift-footer { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
 .shift-decide { display: flex; gap: 6px; }
-.shift-def { display: flex; align-items: center; gap: 8px; padding: 10px 12px 0; }
-.shift-def .input { min-width: 0; flex: 1; }
-.shift-def .shift-key { flex: 0 0 64px; text-align: center; font-weight: 700; }
-.shift-colors { display: flex; gap: 6px; flex-wrap: wrap; }
-.shift-color { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; padding: 0; }
-.shift-color.on { border-color: var(--label); }
+/* Bảng "Các ca của kho": mỗi ca một thẻ gọn, viền trái theo màu ca */
+.shift-card { background: var(--bg-2); border-radius: 16px; padding: 10px 12px 10px 14px; margin: 0 16px 10px; display: flex; flex-direction: column; gap: 8px; box-shadow: inset 4px 0 0 var(--sc), var(--shadow-card); }
+.shift-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.shift-in { height: 36px; min-width: 0; padding: 0 10px; border: 0; outline: none; border-radius: 10px; background: var(--fill-3, rgba(118, 118, 128, 0.12)); font: inherit; font-size: 16px; color: var(--label); }
+.shift-in.shift-key { flex: 0 0 56px; width: 56px; text-align: center; font-weight: 700; color: var(--sc); }
+.shift-in.shift-time { flex: 0 0 auto; width: 92px; padding: 0 6px; text-align: center; font-variant-numeric: tabular-nums; }
+.shift-in.shift-time::-webkit-calendar-picker-indicator { display: none; }
+.shift-del { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
+.shift-del:disabled { opacity: 0.35; }
+.shift-colors { display: flex; gap: 8px; flex-wrap: wrap; }
+.shift-color { width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; box-shadow: 0 0 0 2px var(--bg-2); }
+.shift-color.on { box-shadow: 0 0 0 2px var(--bg-2), 0 0 0 4px var(--sc); }
 .shift-badge { --sc: #0a84ff; display: inline-grid; place-items: center; min-width: 40px; height: 32px; padding: 0 6px; border-radius: 10px; font-weight: 700; font-size: 13px; color: var(--sc); background: color-mix(in srgb, var(--sc) 16%, transparent); }
 
 /* Quét mã: mã vừa quét / nhập (đứng đầu danh sách) tô nền xanh nhạt, viền trái xanh, nháy nhẹ khi vừa thêm */

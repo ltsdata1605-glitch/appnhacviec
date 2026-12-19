@@ -324,27 +324,36 @@ function ConfigSheet({ close, defs }: { close: () => void; defs: ShiftDef[] }) {
       <SheetHead title="Các ca của kho" onCancel={close} onDone={save} doneLabel="Lưu" busy={busy} />
       <div className="sheet-body">
         {list.map((x, i) => (
-          <Group key={i}>
-            <div className="shift-def">
-              <input className="input shift-key" aria-label="Mã ca" value={x.key} maxLength={4} onChange={(e) => set(i, { key: e.target.value.toUpperCase() })} />
-              <input className="input" aria-label="Tên ca" value={x.name} maxLength={30} onChange={(e) => set(i, { name: e.target.value })} />
-              <button className="glass-btn icon" aria-label="Bỏ ca này" disabled={list.length <= 1} onClick={() => setList(list.filter((_, k) => k !== i))}>
-                <Icon name="minus" size={18} />
+          // Mỗi ca một thẻ gọn: mã + tên + xoá / giờ vào–ra + nghỉ / màu
+          <div className="shift-card" key={i} style={{ ['--sc' as string]: x.color }}>
+            <div className="shift-row">
+              <input className="shift-in shift-key" aria-label="Mã ca" value={x.key} maxLength={4} onChange={(e) => set(i, { key: e.target.value.toUpperCase() })} />
+              <input className="shift-in grow" aria-label="Tên ca" value={x.name} maxLength={30} onChange={(e) => set(i, { name: e.target.value })} />
+              <button className="shift-del" aria-label="Bỏ ca này" disabled={list.length <= 1} onClick={() => setList(list.filter((_, k) => k !== i))}>
+                <Icon name="trash" size={16} />
               </button>
             </div>
-            <div className="shift-def">
-              {!x.off && <input className="input" type="time" aria-label="Giờ vào" value={x.start} onChange={(e) => set(i, { start: e.target.value })} />}
-              {!x.off && <input className="input" type="time" aria-label="Giờ ra" value={x.end} onChange={(e) => set(i, { end: e.target.value })} />}
-              <span className="shift-colors">
-                {SHIFT_COLORS.map((c) => (
-                  <button key={c} className={`shift-color${x.color === c ? ' on' : ''}`} style={{ background: c }} aria-label={`Màu ${c}`} onClick={() => set(i, { color: c })} />
-                ))}
-              </span>
+            <div className="shift-row">
+              {x.off ? (
+                <span className="t-foot c2 grow">Ngày nghỉ, không có giờ làm</span>
+              ) : (
+                <span className="row gap6 grow">
+                  <input className="shift-in shift-time" type="time" aria-label="Giờ vào" value={x.start} onChange={(e) => set(i, { start: e.target.value })} />
+                  <span className="c2">–</span>
+                  <input className="shift-in shift-time" type="time" aria-label="Giờ ra" value={x.end} onChange={(e) => set(i, { end: e.target.value })} />
+                </span>
+              )}
+              <span className="t-foot c2">Nghỉ</span>
+              <Switch checked={!!x.off} onChange={(v) => set(i, { off: v, start: v ? '' : '08:00', end: v ? '' : '17:00' })} label="Là ngày nghỉ (OFF)" />
             </div>
-            <Cell title="Là ngày nghỉ (OFF)" trailing={<Switch checked={!!x.off} onChange={(v) => set(i, { off: v, start: v ? '' : '08:00', end: v ? '' : '17:00' })} label="Ngày nghỉ" />} />
-          </Group>
+            <div className="shift-colors">
+              {SHIFT_COLORS.map((c) => (
+                <button key={c} className={`shift-color${x.color === c ? ' on' : ''}`} style={{ background: c }} aria-label={`Màu ${c}`} aria-pressed={x.color === c} onClick={() => set(i, { color: c })} />
+              ))}
+            </div>
+          </div>
         ))}
-        <button className="btn sm gray" style={{ width: '100%', marginTop: 8 }} disabled={list.length >= 10} onClick={add}>
+        <button className="btn sm gray" style={{ width: 'calc(100% - 32px)', margin: '4px 16px 0' }} disabled={list.length >= 10} onClick={add}>
           <Icon name="plus" size={16} /> Thêm ca
         </button>
       </div>
