@@ -289,7 +289,7 @@ export function CouponsScreen() {
         <ProductList products={found} lowStock={config.lowStock} onOpen={openProduct} empty="Không có sản phẩm nào khớp" />
       ) : (
         batches.length > 0 && (
-          <Section title={`Các lần nạp (${batches.length})`} footer="Bấm một lần nạp để xem các sản phẩm của lần đó.">
+          <Section title={`Các lần nạp (${batches.length})`} footer="Bấm một lần nạp để sửa mã, sản phẩm, loại, hạn dùng — giống lúc nạp.">
             <Group cards>
               {batches.map((b) => (
                 <Cell
@@ -305,7 +305,19 @@ export function CouponsScreen() {
                     </span>
                   }
                   chevron
-                  onClick={() => nav.push(<BatchScreen batch={b.key} title={batchTitle(b)} />)}
+                  onClick={() =>
+                    ui.sheet((close) => (
+                      <BatchEditSheet
+                        close={close}
+                        list={b.list}
+                        title={batchTitle(b)}
+                        onView={() => {
+                          close();
+                          nav.push(<BatchScreen batch={b.key} title={batchTitle(b)} />);
+                        }}
+                      />
+                    ))
+                  }
                 />
               ))}
             </Group>
@@ -352,7 +364,13 @@ function BatchScreen({ batch, title }: { batch: string; title: string }) {
         <SkeletonList rows={4} />
       ) : (
         <>
-          <Section footer={`${products.length} sản phẩm · còn ${free}/${list.length} mã`}>{null}</Section>
+          <Section footer={`${products.length} sản phẩm · còn ${free}/${list.length} mã`}>
+            {list.length > 0 && (
+              <Group>
+                <Cell icon="pencil" iconColor="blue" title="Sửa lần nạp" sub="Sửa mã, sản phẩm, loại, hạn dùng" chevron onClick={() => ui.sheet((close) => <BatchEditSheet close={close} list={list} title={title} />)} />
+              </Group>
+            )}
+          </Section>
           <ProductList products={products} lowStock={lowStock} onOpen={(p) => ui.sheet((close) => <ProductSheet close={close} p={p} lowStock={lowStock} />)} empty="Lần nạp này không còn mã nào" />
           {list.length > 0 && (
             <Section title="Dọn lần nạp này">
@@ -551,6 +569,121 @@ function CouponSheet({ close, c }: { close: () => void; c: LineCoupon }) {
             <Cell icon="trash" title="Xoá mã" destructive onClick={async () => (await ui.confirm('Xoá mã này?', c.code, 'Xoá', true)) && run(() => deleteCoupons(sc, [c.id]), 'Đã xoá')} />
           </Group>
         </Section>
+      </div>
+    </>
+  );
+}
+
+/** Một dòng của lần nạp, cùng dạng bảng dán lúc nạp: Mã · Sản phẩm · Loại · Hạn dd/mm/yyyy · Cú pháp */
+const couponLine = (c: LineCoupon) => [c.code, c.productName || '', c.type || '', c.expiryDate ? displayDate(c.expiryDate) : '', c.syntax || ''].join('\t');
+
+/** Sửa một lần nạp: hiện lại danh sách mã như lúc nạp để sửa sản phẩm, loại, hạn, cú pháp; thêm dòng = nạp thêm, bỏ dòng = xoá mã còn trong kho */
+function BatchEditSheet({ close, list, title, onView }: { close: () => void; list: LineCoupon[]; title: string; onView?: () => void }) {
+  const s = useSession();
+  const ui = useUI();
+  const sc = s.storeCode || '';
+  const initial = useMemo(
+    () =>
+      [...list]
+        .sort((a, b) => catRank(categoryName(a)) - catRank(categoryName(b)) || productName(a).localeCompare(productName(b), 'vi') || a.code.localeCompare(b.code))
+        .map(couponLine)
+        .join('\n'),
+    [list],
+  );
+  const [text, setText] = useState(initial);
+  const [typeAll, setTypeAll] = useState('');
+  const [expAll, setExpAll] = useState('');
+  const [busy, setBusy] = useState(false);
+  const plan = useMemo(() => {
+    const byCode = new Map(list.map((c) => [c.code.toUpperCase(), c]));
+    const parsed = parseCouponList(text, 'Event');
+    // So với chính danh sách ban đầu đã đọc lại, để phần tự đoán loại / cú pháp không bị tính là sửa
+    const base = new Map(parseCouponList(initial, 'Event').items.map((it) => [it.code, it]));
+    const seen = new Set<string>();
+    const changes = new Map<string, { patch: { type: string; productName: string; syntax: string; expiryDate: string }; ids: string[] }>();
+    const added: typeof parsed.items = [];
+    let changed = 0;
+    for (const it0 of parsed.items) {
+      const it = { ...it0, type: typeAll || it0.type, expiryDate: expAll || it0.expiryDate || '' };
+      const c = byCode.get(it.code);
+      if (!c) {
+        added.push(it);
+        continue;
+      }
+      seen.add(it.code);
+      // Ô nào không đổi so với lúc mở thì giữ nguyên giá trị đang lưu (không ghi phần tự đoán)
+      const b = base.get(it.code);
+      const keep = <K extends 'type' | 'productName' | 'syntax' | 'expiryDate'>(k: K) => (b && (it[k] || '') === (b[k] || '') ? c[k] || '' : it[k] || '');
+      const patch = { type: keep('type'), productName: keep('productName'), syntax: keep('syntax'), expiryDate: keep('expiryDate') };
+      if (patch.type === (c.type || '') && patch.productName === (c.productName || '') && patch.syntax === (c.syntax || '') && patch.expiryDate === (c.expiryDate || '')) continue;
+      changed++;
+      const k = JSON.stringify(patch);
+      const g = changes.get(k);
+      if (g) g.ids.push(c.id);
+      else changes.set(k, { patch, ids: [c.id] });
+    }
+    const missing = list.filter((c) => !seen.has(c.code.toUpperCase()));
+    const removable = missing.filter((c) => c.status === 'UNUSED');
+    return { changes: [...changes.values()], changed, added, removable, kept: missing.length - removable.length, duplicates: parsed.duplicates.length };
+  }, [text, typeAll, expAll, list, initial]);
+  const dirty = plan.changed + plan.added.length + plan.removable.length > 0;
+  const save = async () => {
+    if (!sc || !dirty) return;
+    if (plan.removable.length && !(await ui.confirm(`Xoá ${plan.removable.length} mã đã bỏ khỏi danh sách?`, plan.removable.slice(0, 5).map((c) => c.code).join(', ') + (plan.removable.length > 5 ? '…' : ''), 'Lưu và xoá', true))) return;
+    setBusy(true);
+    try {
+      for (const g of plan.changes) await updateCoupons(sc, g.ids, g.patch);
+      const r = plan.added.length ? await importCoupons(sc, plan.added) : null;
+      if (plan.removable.length) await deleteCoupons(sc, plan.removable.map((c) => c.id));
+      ok(ui, [plan.changed ? `Đã sửa ${plan.changed} mã` : null, r ? `thêm ${r.added}${r.skipped ? ` (bỏ ${r.skipped} mã đã có)` : ''}` : null, plan.removable.length ? `xoá ${plan.removable.length}` : null].filter(Boolean).join(' · '));
+      close();
+    } catch (e) {
+      fail(ui, e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const summary = [
+    plan.changed ? `Sửa ${plan.changed} mã` : null,
+    plan.added.length ? `nạp thêm ${plan.added.length} mã` : null,
+    plan.removable.length ? `xoá ${plan.removable.length} mã đã bỏ` : null,
+    plan.kept ? `giữ ${plan.kept} mã đã cấp/đã dùng dù đã bỏ dòng` : null,
+    plan.duplicates ? `bỏ ${plan.duplicates} dòng trùng` : null,
+  ].filter(Boolean);
+  return (
+    <>
+      <SheetHead title="Sửa lần nạp" onCancel={close} onDone={save} doneLabel="Lưu" doneDisabled={!dirty} busy={busy} />
+      <div className="sheet-body">
+        <Section title={title} footer="Mỗi dòng: Mã · Sản phẩm · Loại · Hạn dd/mm/yyyy · Cú pháp (cách nhau bằng Tab). Sửa trực tiếp; thêm dòng để nạp thêm mã; xoá dòng để xoá mã còn trong kho.">
+          <Group>
+            <div style={{ padding: 12 }}>
+              <textarea className="textarea" style={{ minHeight: 220, fontFamily: 'ui-monospace, monospace', fontSize: 13 }} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
+            </div>
+          </Group>
+        </Section>
+        <Section title="Đổi cho cả lần nạp" footer="Để trống / Giữ nguyên thì dùng loại và hạn ghi trên từng dòng.">
+          <div className="chip-row">
+            {['', ...TYPES].map((t) => (
+              <button key={t || 'keep'} className={`chip${typeAll === t ? ' on' : ''}`} onClick={() => setTypeAll(t)}>
+                {t || 'Giữ nguyên'}
+              </button>
+            ))}
+          </div>
+          <Group style={{ marginTop: 10 }}>
+            <div style={{ padding: 12, display: 'flex', gap: 10, alignItems: 'center' }}>
+              <span className="t-sub c2" style={{ flex: 1 }}>Hạn dùng chung</span>
+              <input type="date" value={expAll} onChange={(e) => setExpAll(e.target.value)} />
+            </div>
+          </Group>
+        </Section>
+        <Section footer={summary.length ? summary.join(' · ') + '.' : 'Chưa có thay đổi.'}>{null}</Section>
+        {onView && (
+          <Section>
+            <Group>
+              <Cell icon="box" iconColor="blue" title="Xem sản phẩm của lần nạp" chevron onClick={onView} />
+            </Group>
+          </Section>
+        )}
       </div>
     </>
   );
