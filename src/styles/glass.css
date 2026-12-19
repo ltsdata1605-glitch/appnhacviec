@@ -4224,11 +4224,20 @@ html.vp-stuck:not(.kb-fit) .app {
 .shift-cell.set { border: 0; background: color-mix(in srgb, var(--sc) 18%, transparent); color: var(--sc); }
 .shift-cell.leave { border: 0; background: color-mix(in srgb, #30a46c 16%, transparent); color: #30a46c; font-size: 12px; }
 .shift-cell:disabled { opacity: 1; }
-.shift-grid tfoot td, .shift-grid tfoot th { font-size: 12px; color: var(--label-2); border-top: 0.5px solid var(--sep); padding: 6px 3px; }
-.shift-grid tfoot td { font-weight: 600; color: var(--label); }
-.shift-grid tfoot td.zero { color: #ff3b30; }
+/* Số người mỗi ca: các dòng đầu lưới */
+.shift-grid tr.shift-cov td, .shift-grid tr.shift-cov th { font-size: 12px; color: var(--label-2); padding: 4px 3px; font-weight: 500; }
+.shift-grid tr.shift-cov td { font-weight: 600; color: var(--label); }
+.shift-grid tr.shift-cov th { padding-left: 12px; }
+.shift-grid thead tr.shift-cov th .shift-dot { display: inline-block; margin-right: 4px; }
+.shift-grid tr.shift-cov td.zero { color: #ff3b30; }
+.shift-grid tr.shift-cov.last td, .shift-grid tr.shift-cov.last th { padding-bottom: 8px; border-bottom: 1px solid var(--shift-line-strong); }
+/* Đường kẻ xám nhạt giữa các dòng và các cột */
+.shift-grid { --shift-line: color-mix(in srgb, var(--label) 8%, transparent); --shift-line-strong: color-mix(in srgb, var(--label) 16%, transparent); }
+.shift-grid tbody td, .shift-grid tbody th { border-bottom: 1px solid var(--shift-line); }
+.shift-grid tbody tr:last-child td, .shift-grid tbody tr:last-child th { border-bottom: 0; }
+.shift-grid td { border-left: 1px solid var(--shift-line); }
 .shift-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: middle; }
-.shift-tools { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.shift-tools { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
 .shift-footer { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
 .shift-decide { display: flex; gap: 6px; }
 /* Bảng "Các ca của kho": mỗi ca một thẻ gọn, viền trái theo màu ca */
