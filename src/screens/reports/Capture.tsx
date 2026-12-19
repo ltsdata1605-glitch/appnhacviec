@@ -603,17 +603,10 @@ function Compose({
     !store.location || (geo.status === 'ok' && geo.distance !== null && geo.distance - Math.min(geo.pos.accuracy, 100) <= radius);
   const tooOld = shots.some((x) => now() - x.capturedAt > MAX_AGE_MS);
   const unchecked = checks.filter((c) => !c).length;
-  const canSend = shots.length >= minPhotos && geoOk && !tooOld && !busy;
+  // Phải tích đủ mọi tiêu chí Tự kiểm tra mới gửi được
+  const canSend = shots.length >= minPhotos && geoOk && !tooOld && unchecked === 0 && !busy;
 
   const send = async () => {
-    if (unchecked > 0) {
-      const ok = await ui.confirm(
-        `Còn ${unchecked} tiêu chí chưa đạt`,
-        'Các tiêu chí chưa đánh dấu sẽ được ghi nhận là chưa đạt. Hãy ghi chú lý do để quản lý nắm.',
-        'Vẫn gửi',
-      );
-      if (!ok) return;
-    }
     setBusy(true);
     try {
       const date = vnDate();
@@ -716,8 +709,7 @@ function Compose({
         <Section
           title={`Tự kiểm tra (${checks.filter(Boolean).length}/${checks.length})`}
           small
-          action={checks.every(Boolean) ? 'Bỏ chọn' : 'Đạt tất cả'}
-          onAction={() => setChecks((c) => c.map(() => !c.every(Boolean)))}
+          footer={unchecked ? 'Chạm từng tiêu chí để xác nhận. Phải tích đủ tất cả mới gửi được báo cáo.' : undefined}
         >
           <Group>
             {area.criteria.map((c, i) => (
@@ -756,6 +748,8 @@ function Compose({
             `Cần thêm ${minPhotos - shots.length} ảnh hoặc video`
           ) : !geoOk ? (
             'Chưa xác nhận vị trí'
+          ) : unchecked > 0 ? (
+            `Còn ${unchecked} tiêu chí chưa tích`
           ) : (
             'Gửi báo cáo'
           )}
