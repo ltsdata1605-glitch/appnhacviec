@@ -86,6 +86,8 @@ export interface CouponDoc extends CouponLike {
   confirmedAt?: number;
   /** Lần chạm "Chạm để copy" (= lấy & dùng mã) */
   copiedAt?: number;
+  /** holdUntil của lần giữ đã được chạm copy (chặn thẻ cũ) */
+  takenHold?: number;
   /** Mã vừa tự hoàn về kho: báo vào nhóm ở lần trả lời PMH kế tiếp (hoặc push nếu bật), rồi xoá */
   returnNotice?: { chatId: string; name: string; product: string; at: number } | null;
   usedAt?: number;
@@ -253,7 +255,7 @@ export async function releaseHolds(now: number, storeCode?: string): Promise<Rel
 /** Câu báo các mã vừa hoàn về kho (dùng cho trả lời trong nhóm và push) */
 export function returnNoticeText(list: { name: string; product: string }[]): string {
   const rows = list.slice(0, 10).map((x) => `• ${x.name} ➜ ${x.product}`);
-  return `↩️ ${list.length} mã PMH đã hoàn về kho (quá ${HOLD_MIN} phút không chạm copy):\n${rows.join('\n')}${list.length > 10 ? `\n… và ${list.length - 10} mã khác` : ''}`;
+  return `↩️ Quá ${HOLD_MIN} phút, mã đã về kho:\n${rows.join('\n')}${list.length > 10 ? `\n… và ${list.length - 10} mã khác` : ''}`;
 }
 
 /** Lấy (và xoá) các báo "mã đã hoàn về kho" chưa báo của một nhóm/chat */
@@ -372,30 +374,31 @@ async function issue(ctx: PCtx, chat: PChat, me: PSender, inp: IssueInput, cfg: 
 
 /**
  * Người xin chạm "Chạm để copy" trên thẻ giữ mã: ghi nhận đã lấy & DÙNG mã (tồn kho giảm), cấp số thẻ PMH,
- * mở thẻ copy mã. Chạm lại: mở lại thẻ copy (không ghi thêm).
+ * mở thẻ copy mã. Chạm lại: chỉ báo "đã lấy" (không mở lại, không ghi thêm). Thẻ của lần giữ cũ (đã trả / hết hạn) không dùng được.
  */
-async function takeHold(ctx: PCtx, me: PSender, id: string, cfg: PmhConfig): Promise<unknown[] | null> {
+async function takeHold(ctx: PCtx, me: PSender, id: string, cfg: PmhConfig, h?: number): Promise<unknown[] | null> {
   const ref = fs().doc(`lineCoupons/${id}`);
   const res = await fs().runTransaction(async (tx) => {
     const s = await tx.get(ref);
     const c = s.data() as CouponDoc | undefined;
     if (!c || c.storeCode !== ctx.storeCode) return null;
-    if (c.copiedAt && c.recipientKey === me.key && c.status !== 'UNUSED') return { kind: 'again' as const, c: { ...c, id } };
-    if (c.status === 'USED') return { kind: 'text' as const, text: `ℹ️ Mã này đã được ${c.usedBy || 'người khác'} sử dụng${c.usedAt ? ` lúc ${vnTime(c.usedAt, ctx.now)}` : ''}.` };
-    if (!isHeld(c)) return { kind: 'text' as const, text: `⌛ Mã không còn giữ cho bạn (quá ${HOLD_MIN} phút hoặc đã trả) — mã đã hoàn về kho. Gõ "tk" để xin lại.` };
-    if (c.recipientKey !== me.key) return { kind: 'text' as const, text: `⛔ Mã này đang giữ cho ${c.recipient || 'người khác'}; chỉ người xin mới chạm copy được.` };
+    const mine = c.recipientKey === me.key;
+    // Đã chạm copy rồi: không mở lại thẻ (thẻ copy vẫn nằm trong chat)
+    if (c.copiedAt && mine && c.status !== 'UNUSED' && (!h || c.takenHold === h)) return { kind: 'text' as const, text: '✅ Bạn đã lấy mã này rồi.' };
+    if (c.status === 'USED') return { kind: 'text' as const, text: '⛔ Mã đã có người dùng.' };
+    // Thẻ của lần giữ cũ (đã trả / đã hết hạn, mã có thể đang giữ lần mới): không dùng được
+    if (!isHeld(c) || (h && Number(c.holdUntil) !== h)) return { kind: 'text' as const, text: '⌛ Thẻ đã hết hiệu lực. Gõ "tk" để lấy lại.' };
+    if (!mine) return { kind: 'text' as const, text: `⛔ Mã đang giữ cho ${c.recipient || 'người khác'}, chỉ người xin mới chạm được.` };
     if (Number(c.holdUntil) <= ctx.now) {
       tx.update(ref, backToStock(ctx.now, HOLD_REASON) as FirebaseFirestore.UpdateData<FirebaseFirestore.DocumentData>);
-      return { kind: 'text' as const, text: `⌛ Đã quá ${HOLD_MIN} phút chưa chạm copy — mã đã hoàn về kho. Gõ "tk" để xin lại.` };
+      return { kind: 'text' as const, text: '⌛ Thẻ đã hết hiệu lực. Gõ "tk" để lấy lại.' };
     }
-    tx.update(ref, { status: 'USED', confirmed: true, confirmedAt: ctx.now, copiedAt: ctx.now, usedAt: ctx.now, usedBy: me.name, holdUntil: FieldValue.delete(), updatedAt: ctx.now });
+    tx.update(ref, { status: 'USED', confirmed: true, confirmedAt: ctx.now, copiedAt: ctx.now, usedAt: ctx.now, usedBy: me.name, takenHold: Number(c.holdUntil), holdUntil: FieldValue.delete(), updatedAt: ctx.now });
     return { kind: 'ok' as const, c: { ...c, id } };
   });
   if (!res) return null;
-  if (res.kind === 'text') return [lineText(`@${me.name}\n${res.text}`)];
+  if (res.kind === 'text') return [lineText(res.text)];
   const c = res.c;
-  if (res.kind === 'again')
-    return [copyCard({ name: c.usedBy || me.name, productName: productOf(c), category: couponCategory(c).name, code: c.code, orderId: c.orderId, cardIndex: c.cardIndex, usedAt: Number(c.usedAt || c.copiedAt), now: ctx.now })];
   const idx = await nextIndex(ctx.storeCode, couponKind(couponCategory(c).name), 1, ctx.now);
   if (idx) await ref.update({ cardIndex: idx }).catch(() => undefined);
   // Mã được duyệt (DUYỆT / app): người xin đã chạm mới ghi mã vào yêu cầu
@@ -403,7 +406,7 @@ async function takeHold(ctx: PCtx, me: PSender, id: string, cfg: PmhConfig): Pro
   for (const d of req?.docs || []) if (d.get('storeCode') === ctx.storeCode) await d.ref.update({ code: c.code, cardIndex: idx || null, confirmedAt: ctx.now }).catch(() => undefined);
   const all = await loadCoupons(ctx.storeCode).catch(() => [] as (CouponDoc & { id: string })[]);
   const left = all.filter((x) => x.status === 'UNUSED' && !isExpired(x, ctx.now) && productOf(x) === productOf(c)).length;
-  const note = all.length ? (left === 0 ? `🚨 [${productOf(c)}] vừa hết mã — quản lý nạp thêm.` : `📦 Tồn kho [${productOf(c)}]: còn ${left} mã${left < cfg.lowStock ? ' — sắp hết' : ''}.`) : undefined;
+  const note = all.length ? (left === 0 ? '🚨 hết mã' : `còn ${left} mã${left < cfg.lowStock ? ' (sắp hết)' : ''}`) : undefined;
   return [copyCard({ name: me.name, productName: productOf(c), category: couponCategory(c).name, code: c.code, orderId: c.orderId, cardIndex: idx, usedAt: ctx.now, now: ctx.now, note })];
 }
 
@@ -420,15 +423,15 @@ const heldCardOf = (ctx: PCtx, me: PSender, c: CouponDoc & { id: string }) =>
   holdCard({ id: c.id, name: me.name, productName: productOf(c), category: couponCategory(c).name, orderId: c.orderId, warehouse: c.warehouse, holdUntil: Number(c.holdUntil), now: ctx.now });
 
 /** Người xin chạm "Không lấy, trả mã" trên thẻ giữ mã: trả mã về kho ngay */
-async function cancelHold(ctx: PCtx, me: PSender, id: string): Promise<unknown[] | null> {
+async function cancelHold(ctx: PCtx, me: PSender, id: string, h?: number): Promise<unknown[] | null> {
   const ref = fs().doc(`lineCoupons/${id}`);
   const text = await fs().runTransaction(async (tx) => {
     const s = await tx.get(ref);
     const c = s.data() as CouponDoc | undefined;
-    if (!c || c.storeCode !== ctx.storeCode || !isHeld(c)) return null; // đã chạm copy / đã hoàn: bỏ qua
-    if (c.recipientKey !== me.key) return `⛔ Mã này đang giữ cho ${c.recipient || 'người khác'}; chỉ người xin mới trả được.`;
+    if (!c || c.storeCode !== ctx.storeCode || !isHeld(c) || (h && Number(c.holdUntil) !== h)) return null; // đã chạm copy / đã hoàn: bỏ qua
+    if (c.recipientKey !== me.key) return `⛔ Mã đang giữ cho ${c.recipient || 'người khác'}.`;
     tx.update(ref, backToStock(ctx.now, `Người xin không lấy (${me.name})`) as FirebaseFirestore.UpdateData<FirebaseFirestore.DocumentData>);
-    return `↩️ ${me.name} không lấy, mã [${productOf(c)}] đã hoàn về kho.`;
+    return '↩️ Đã trả mã về kho.';
   });
   return text ? [lineText(text)] : null;
 }
@@ -860,12 +863,12 @@ export async function handlePmhPostback(ctx: PCtx, chat: PChat, group: GroupDoc 
     return true;
   }
   if (p.a === 'pk') {
-    const out = await takeHold(ctx, me, p.id, await loadPmhConfig(ctx.storeCode));
+    const out = await takeHold(ctx, me, p.id, await loadPmhConfig(ctx.storeCode), p.h);
     if (out) await say(out);
     return true;
   }
   if (p.a === 'px') {
-    const out = await cancelHold(ctx, me, p.id);
+    const out = await cancelHold(ctx, me, p.id, p.h);
     if (out) await say(out);
     return true;
   }

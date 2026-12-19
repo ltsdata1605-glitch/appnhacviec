@@ -261,11 +261,11 @@ const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { typ
   check('người khác chạm copy thay → từ chối, mã vẫn giữ', /chỉ người xin/.test(r) && (await get(`lineCoupons/${issued[0].id}`)).status === 'SENT', r);
   r = await pb('Uhoa', copyBtn);
   const gvDoc = await get(`lineCoupons/${issued[0].id}`);
-  check('người xin chạm → thẻ copy mã + ghi nhận đã dùng', /"clipboardText":"GVZ9Y8X7W6"/.test(JSON.stringify(rawReplies.at(-1))) && gvDoc.status === 'USED' && gvDoc.usedBy && gvDoc.copiedAt && gvDoc.cardIndex >= 1 && /dùng lúc/.test(JSON.stringify(rawReplies.at(-1))));
+  check('người xin chạm → thẻ copy mã + ghi nhận đã dùng', /"clipboardText":"GVZ9Y8X7W6"/.test(JSON.stringify(rawReplies.at(-1))) && gvDoc.status === 'USED' && gvDoc.usedBy && gvDoc.copiedAt && gvDoc.cardIndex >= 1 && /Coupon GVGS \d{4} · \d\d:\d\d/.test(JSON.stringify(rawReplies.at(-1))));
   r = await gm('Uhoa', 'tk gv');
   check('tồn kho GVGS giảm sau khi chạm copy', /0\/1|HẾT MÃ/.test(r + JSON.stringify(rawReplies.at(-1))), r.slice(0, 120));
   r = await pb('Uhoa', copyBtn);
-  check('chạm lại → mở lại thẻ copy, không ghi thêm', /"clipboardText":"GVZ9Y8X7W6"/.test(JSON.stringify(rawReplies.at(-1))) && (await get(`lineCoupons/${issued[0].id}`)).usedAt === gvDoc.usedAt);
+  check('chạm lại → chỉ báo đã lấy, không mở lại thẻ, không ghi thêm', /đã lấy mã này/.test(r) && !/clipboardText/.test(JSON.stringify(rawReplies.at(-1))) && (await get(`lineCoupons/${issued[0].id}`)).usedAt === gvDoc.usedAt, r);
   issued = [gvDoc];
   r = await gm('Uhoa', `huy ${issued[0].code}`);
   check('mã đã dùng không trả về kho được', /SỬ DỤNG/.test(r));
@@ -282,18 +282,25 @@ const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { typ
   r = await pb('Uhoa', claims.find((d) => /iPhone/.test(d)));
   const held1 = (await query('lineCoupons', 'storeCode', STORE)).find((c) => c.confirmed === false);
   r = await pb('Uhoa', postbacks().find((d) => /"a":"px"/.test(d)));
-  check('chạm "Không lấy, trả mã" → mã về kho', /hoàn về kho/.test(r) && (await get(`lineCoupons/${held1.id}`)).status === 'UNUSED');
+  const oldBtn = postbacks(2).find((d) => /"a":"pk"/.test(d)) || '';
+  check('chạm "Không lấy" → mã về kho', /Đã trả mã về kho/.test(r) && (await get(`lineCoupons/${held1.id}`)).status === 'UNUSED', r);
   r = await pb('Uhoa', claims.find((d) => /iPhone/.test(d)));
+  {
+    const again = (await query('lineCoupons', 'storeCode', STORE)).find((c) => c.confirmed === false);
+    const reused = again && again.id === held1.id;
+    const rr = await pb('Uhoa', oldBtn);
+    check('thẻ cũ (đã trả) bấm copy → hết hiệu lực, không lấy được mã giữ lần mới', /hết hiệu lực/.test(rr) && (await get(`lineCoupons/${again.id}`)).status === 'SENT', `${rr} reused=${reused}`);
+  }
   const held2 = (await query('lineCoupons', 'storeCode', STORE)).find((c) => c.confirmed === false);
-  const lateBtn = postbacks().find((d) => /"a":"pk"/.test(d));
+  const lateBtn = postbacks(2).find((d) => /"a":"pk"/.test(d));
   await put(`lineCoupons/${held2.id}`, { ...(await get(`lineCoupons/${held2.id}`)), holdUntil: Date.now() - 1000 });
   r = await gm('Ulan', 'tk');
   const back = await get(`lineCoupons/${held2.id}`);
-  check('quá 15 phút không chạm → mã hoàn về kho, nhóm được báo', back.status === 'UNUSED' && /hoàn về kho/.test(r) && /Hoa/.test(r), r.slice(0, 160));
+  check('quá 15 phút không chạm → mã hoàn về kho, nhóm được báo', back.status === 'UNUSED' && /về kho/.test(r) && /Hoa/.test(r), r.slice(0, 160));
   r = await gm('Ulan', 'tk');
-  check('báo hoàn về kho chỉ một lần', !/hoàn về kho/.test(r));
+  check('báo hoàn về kho chỉ một lần', !/về kho/.test(r));
   r = await pb('Uhoa', lateBtn);
-  check('chạm copy sau khi đã hoàn → báo mã đã hoàn về kho', /hoàn về kho/.test(r) && (await get(`lineCoupons/${held2.id}`)).status === 'UNUSED', r);
+  check('chạm copy sau khi đã hoàn → thẻ hết hiệu lực', /hết hiệu lực/.test(r) && (await get(`lineCoupons/${held2.id}`)).status === 'UNUSED', r);
 
   r = await gm('Uhoa', 'trời đẹp ghê');
   check('chat thường trong nhóm không bị PMH bắt', !/PMH|mã/.test(r));
