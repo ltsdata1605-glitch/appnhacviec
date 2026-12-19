@@ -1262,7 +1262,9 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
           </div>
         </Section>
 
-        <RepeatSection value={series} onChange={setSeries} time={dueTime} hasDue={hasDue} />
+        <Section>
+          <RepeatSection value={series} onChange={setSeries} time={dueTime} hasDue={hasDue} />
+        </Section>
 
         {(!rc || wasPending) && (
           <SendTimeSection value={showAt} onChange={setShowAt} dueAt={dueMs} who="Người điểm danh" what="điểm danh này" offText={rc ? 'Tắt hẹn giờ rồi bấm Lưu: gửi ngay cho mọi người.' : undefined} />
