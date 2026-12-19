@@ -269,26 +269,20 @@ export function LineBotScreen() {
         </Section>
       )}
 
-      <Section title="Nhóm LINE" footer="Thêm bot vào nhóm như thêm thành viên. Chạm vào nhóm để bật / tắt từng tính năng.">
+      <Section title="Nhóm LINE" footer="Thêm bot vào nhóm như thêm thành viên. Chạm để xem nhóm và bật / tắt từng tính năng.">
         <Group cards>
-          {activeGroups.length ? (
-            activeGroups.map((g) => {
-              const known = members.data.filter((m) => m.groups?.includes(g.groupId)).length;
-              return (
-                <Cell
-                  key={g.id}
-                  icon="people"
-                  iconColor="green"
-                  title={g.name}
-                  sub={[g.memberCount ? `${g.memberCount} thành viên` : null, `bot đã biết ${known}`, g.pushEnabled ? 'push đặc biệt bật' : null].filter(Boolean).join(' · ')}
-                  chevron
-                  onClick={() => ui.sheet((close) => <GroupSheet close={close} group={g} bot={b} />)}
-                />
-              );
-            })
-          ) : (
-            <Cell icon="info" iconColor="gray" title="Chưa có nhóm nào" sub="Thêm bot vào nhóm LINE của kho" />
-          )}
+          <Cell
+            icon="people"
+            iconColor="green"
+            title={activeGroups.length ? `${activeGroups.length} nhóm có bot` : 'Chưa có nhóm nào'}
+            sub={
+              activeGroups.length
+                ? [`Gần nhất: ${activeGroups.slice(0, 2).map((g) => g.name).join(', ')}`, activeGroups.some((g) => g.pushEnabled) ? `${activeGroups.filter((g) => g.pushEnabled).length} nhóm bật push` : null].filter(Boolean).join(' · ')
+                : 'Thêm bot vào nhóm LINE của kho'
+            }
+            chevron={activeGroups.length > 0}
+            onClick={activeGroups.length ? () => nav.push(<GroupsScreen />) : undefined}
+          />
         </Group>
       </Section>
 
@@ -945,6 +939,50 @@ function SettingsSheet({ close, bot }: { close: () => void; bot: LineBotDoc }) {
 }
 
 // ═════════════════════════ Thành viên & Ghi nhanh ═════════════════════════
+function GroupsScreen() {
+  const s = useSession();
+  const ui = useUI();
+  const [q, setQ] = useState('');
+  const bot = useDoc<LineBotDoc>('lineBots', s.storeCode);
+  const groups = useWatch<LineGroup>('lineGroups', s.storeCode ? [['storeCode', '==', s.storeCode]] : null);
+  const members = useWatch<LineMember>('lineMembers', s.storeCode ? [['storeCode', '==', s.storeCode]] : null);
+  const now = clock();
+  const list = useMemo(() => {
+    const k = q.trim().toLowerCase();
+    return groups.data
+      .filter((g) => g.active && (!k || g.name.toLowerCase().includes(k)))
+      .sort((a, c) => (c.lastEventAt || 0) - (a.lastEventAt || 0));
+  }, [groups.data, q]);
+  const b = bot.data;
+  return (
+    <Page title="Nhóm LINE" headerExtra={<div style={{ marginBottom: 8 }}><SearchBar value={q} onChange={setQ} placeholder="Tìm nhóm" /></div>}>
+      {groups.loading ? (
+        <SkeletonList rows={5} />
+      ) : list.length ? (
+        <Section footer="Xếp theo hoạt động gần nhất. Chạm vào nhóm để bật / tắt từng tính năng.">
+          <Group>
+            {list.map((g) => {
+              const known = members.data.filter((m) => m.groups?.includes(g.groupId)).length;
+              return (
+                <Cell
+                  key={g.id}
+                  title={g.name}
+                  sub={[g.memberCount ? `${g.memberCount} TV` : null, `bot biết ${known}`, g.lastEventAt ? whenText(g.lastEventAt, now) : null].filter(Boolean).join(' · ')}
+                  trailing={g.pushEnabled ? <Pill sm color="purple">Push</Pill> : undefined}
+                  chevron
+                  onClick={b ? () => ui.sheet((close) => <GroupSheet close={close} group={g} bot={b} />) : undefined}
+                />
+              );
+            })}
+          </Group>
+        </Section>
+      ) : (
+        <Empty icon="people" title={q ? 'Không thấy nhóm' : 'Chưa có nhóm nào'} text={q ? 'Thử tên khác.' : 'Thêm bot vào nhóm LINE của kho.'} />
+      )}
+    </Page>
+  );
+}
+
 function MembersScreen() {
   const s = useSession();
   const [q, setQ] = useState('');
