@@ -2,7 +2,7 @@
 
 Chép từ chức năng **Kiểm hàng** của app Tools (repo `insticker-offline`, `src/features/kiem-hang`). Dùng khi nhận kiện hàng kèm file Excel phiếu chuyển kho: đối chiếu số thực nhận với số trên file.
 
-**Mở:** Trang chủ › **Kiểm hàng**, hoặc Quét mã › **Kiểm hàng nhận**.
+**Mở:** Trang chủ › **Kiểm hàng**.
 
 ## Giữ giống Tools
 - `src/lib/kiemhang/kiemHangData.ts`, `kiemHangReport.ts`, `kiemHangFiles.ts`, `beep.ts`: chép nguyên từ Tools.
