@@ -195,7 +195,7 @@ export function CouponsScreen() {
                     c.cardIndex ? `PMH ${pmhLabel(c.cardIndex)}` : null,
                     c.recipient ? `👤 ${c.recipient}` : null,
                     c.orderId ? `MĐH ${c.orderId}` : null,
-                    c.status === 'USED' ? `dùng ${when(c.usedAt)}${c.usedBy ? ` · ${c.usedBy}` : ''}` : c.status === 'SENT' ? `cấp ${when(c.sentAt)}` : null,
+                    c.status === 'USED' ? `dùng ${when(c.usedAt)}${c.usedBy ? ` · ${c.usedBy}` : ''}` : c.status === 'SENT' ? (c.holdUntil && c.confirmed === false ? `chờ chạm copy đến ${when(c.holdUntil)}` : `cấp ${when(c.sentAt)}`) : null,
                     c.expiryDate ? `hạn ${displayDate(c.expiryDate)}` : null,
                   ]
                     .filter(Boolean)
@@ -213,7 +213,7 @@ export function CouponsScreen() {
 
       <Section>
         <Group>
-          <Cell icon="sliders" iconColor="gray" title="Cú pháp & duyệt cấp mã" sub={`${config.autoApprove ? 'Tự động duyệt' : `Duyệt thủ công: “${config.approveCommand}”`}${config.autoRevokeMin ? ` · tự trả về kho sau ${config.autoRevokeMin} phút` : ''}`} chevron onClick={() => ui.sheet((close) => <PmhConfigSheet close={close} config={config} />)} />
+          <Cell icon="sliders" iconColor="gray" title="Cú pháp & duyệt cấp mã" sub={`${config.groupClaim ? 'Lấy mã cả trong nhóm' : 'Lấy mã: chỉ chat riêng'} · ${config.autoApprove ? 'Tự động duyệt' : `Duyệt thủ công: “${config.approveCommand}”`}${config.autoRevokeMin ? ` · tự trả về kho sau ${config.autoRevokeMin} phút` : ''}`} chevron onClick={() => ui.sheet((close) => <PmhConfigSheet close={close} config={config} />)} />
         </Group>
       </Section>
     </Page>
@@ -261,7 +261,7 @@ function CouponSheet({ close, c }: { close: () => void; c: LineCoupon }) {
             <Cell
               icon="info"
               iconColor="gray"
-              title={c.status === 'USED' ? `Đã dùng ${when(c.usedAt)}` : c.status === 'SENT' ? `Đã cấp cho ${c.recipient || '—'}` : 'Trong kho'}
+              title={c.status === 'USED' ? `Đã dùng ${when(c.usedAt)}` : c.status === 'SENT' ? `${c.holdUntil && c.confirmed === false ? 'Đang giữ cho' : 'Đã cấp cho'} ${c.recipient || '—'}` : 'Trong kho'}
               sub={[c.cardIndex ? `PMH ${pmhLabel(c.cardIndex)}` : null, c.orderId ? `MĐH ${c.orderId}` : null, c.warehouse ? `kho ${c.warehouse}` : null, c.usedBy || null].filter(Boolean).join(' · ') || undefined}
             />
             {c.status !== 'UNUSED' && <Cell icon="undo" iconColor="orange" title="Trả về kho" onClick={() => run(() => updateCoupons(sc, [c.id], { status: 'UNUSED' }), 'Đã trả về kho')} />}
@@ -358,6 +358,14 @@ function PmhConfigSheet({ close, config }: { close: () => void; config: PmhConfi
     <>
       <SheetHead title="Cú pháp & duyệt" onCancel={close} onDone={save} busy={busy} />
       <div className="sheet-body">
+        <Section
+          title="Nơi lấy mã"
+          footer={c.groupClaim ? 'Trong nhóm và chat riêng đều gõ “tk”, chạm sản phẩm, gửi form để lấy mã.' : 'Chỉ chat riêng 1:1 với bot mới lấy được mã (gõ “tk”). Trong nhóm, bot chỉ nhắc nhắn riêng kèm đường dẫn mở chat với bot.'}
+        >
+          <Group>
+            <ToggleCell title="Cho lấy mã trong nhóm" checked={c.groupClaim} onChange={(v) => setC({ ...c, groupClaim: v })} />
+          </Group>
+        </Section>
         <Section title="Quy tắc cấp mã" footer={c.autoApprove ? 'Gửi đúng form hoặc chạm sản phẩm trên thẻ tồn kho là bot cấp mã ngay.' : `Yêu cầu vào danh sách chờ. Người duyệt (quản lý đã liên kết LINE hoặc Admin bot vai trò Toàn quyền / Duyệt đơn) gõ “${c.approveCommand}” trong nhóm để duyệt tất cả, hoặc “${c.approveCommand} <MĐH>”.`}>
           <Group>
             <ToggleCell title="Tự động duyệt (Auto-Approve)" checked={c.autoApprove} onChange={(v) => setC({ ...c, autoApprove: v })} />

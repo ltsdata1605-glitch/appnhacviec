@@ -4,6 +4,8 @@
  *            Push LINE đặc biệt: CHỈ khi bot + nhóm + yêu cầu đều bật, ngoài giờ yên lặng, đủ hạn mức + dự trữ. Tối đa 1 lần.
  *  - Hết hạn: đóng yêu cầu, gửi tóm tắt cho người tạo qua app (miễn phí).
  *  - Lịch gửi tin vào nhóm (push, mặc định không gửi: cần bật push đặc biệt cho bot và nhóm).
+ *  - Mã PMH đang giữ quá 15 phút người xin chưa chạm copy: hoàn về kho, báo người xin qua app; báo nhóm bằng push
+ *    CHỈ khi kho + nhóm bật push đặc biệt (không thì báo ở lần trả lời PMH kế tiếp trong nhóm, miễn phí).
  *  - Dọn: bản nháp quá 24 giờ, mã liên kết hết hạn, dấu chống trùng cũ.
  */
 import { cleanupChat } from './chat';
@@ -12,6 +14,7 @@ import { logger } from 'firebase-functions/v2';
 import { clip, isQuiet, lineText, nameList, nudgeText, phaseOf, progressOf, pushDecision, remainText, statusOf, vnMinutesOf, type RequestDoc } from './core';
 import { getQuota, groupMemberCount, pushGuarded } from './line';
 import { runSchedules } from './extras';
+import { releaseHolds, takeReturnNotices } from './coupons';
 import { fs, loadBot, loadGroup, loadSecrets, loadStore, notifyApp } from './store';
 
 // 1000 kho: lấy hết yêu cầu đang mở (trước đây chỉ 500, phần còn lại không được nhắc / đóng), xử lý 20 yêu cầu cùng lúc
@@ -32,6 +35,12 @@ export const lineBotTick = onSchedule({ schedule: 'every 5 minutes', timeZone: '
     }
   };
   await Promise.all(Array.from({ length: Math.min(20, docs.length) }, worker));
+  // Mã PMH xin qua bot mà người xin không chạm copy trong 15 phút: hoàn về kho (báo người xin qua app)
+  const released = await releaseHolds(now).catch((e) => {
+    logger.warn('[lineBot] hoàn mã giữ lỗi', { message: (e as Error).message });
+    return [];
+  });
+  await pushReturnNotices(released, now).catch((e) => logger.warn('[lineBot] báo hoàn mã lỗi', { message: (e as Error).message }));
   await runSchedules(now).catch((e) => logger.warn('[lineBot] lịch gửi lỗi', { message: (e as Error).message }));
   await cleanupChat(now).catch((e) => logger.warn('[lineBot] dọn trợ lý lỗi', { message: (e as Error).message }));
   await cleanup(now).catch((e) => logger.warn('[lineBot] dọn dẹp lỗi', { message: (e as Error).message }));
@@ -114,4 +123,21 @@ async function cleanup(now: number) {
   codes.docs.forEach((d) => batch.delete(d.ref));
   events.docs.forEach((d) => batch.delete(d.ref));
   if (drafts.size + codes.size + events.size + praise.size) await batch.commit();
+}
+
+/** Push báo "mã đã hoàn về kho" vào nhóm — chỉ khi bot + nhóm bật push đặc biệt, ngoài giờ yên lặng, đủ hạn mức + dự trữ */
+async function pushReturnNotices(released: { storeCode: string; chatId: string }[], now: number) {
+  const chats = [...new Set(released.filter((r) => r.chatId).map((r) => `${r.storeCode}|${r.chatId}`))];
+  for (const key of chats) {
+    const [storeCode, chatId] = key.split('|');
+    const [bot, group, store, sec] = await Promise.all([loadBot(storeCode), loadGroup(storeCode, chatId), loadStore(storeCode), loadSecrets(storeCode)]);
+    if (!sec || !bot?.pushEnabled || !group?.pushEnabled) continue; // mặc định: báo ở lần trả lời kế tiếp
+    const quota = await getQuota(sec.token);
+    const recipients = group.chatType === 'group' ? await groupMemberCount(sec.token, chatId) : null;
+    const decision = pushDecision({ botEnabled: true, groupEnabled: true, requestEnabled: true, quiet: isQuiet(vnMinutesOf(now), store?.quietStart, store?.quietEnd), quota, recipients, reserve: bot.quotaReserve ?? 50 });
+    if (!decision.ok) continue;
+    // Lấy (và xoá) báo trước khi gửi: lỗi mạng cũng không gửi lần hai
+    const text = await takeReturnNotices(storeCode, chatId);
+    if (text) await pushGuarded(sec.token, chatId, [lineText(text)]);
+  }
 }

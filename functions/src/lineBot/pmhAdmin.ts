@@ -109,6 +109,7 @@ export const linePmhAdmin = onCall({ ...REGION, timeoutSeconds: 120 }, async (re
       const c = (data.config || {}) as Data;
       const patch: Data = { storeCode: sc, updatedAt: now, updatedByName: me.name };
       if (typeof c.autoApprove === 'boolean') patch.autoApprove = c.autoApprove;
+      if (typeof c.groupClaim === 'boolean') patch.groupClaim = c.groupClaim;
       if (typeof c.approveCommand === 'string') patch.approveCommand = str(c.approveCommand, 30) || PMH_DEFAULTS.approveCommand;
       if (typeof c.syntaxTemplate === 'string') patch.syntaxTemplate = str(c.syntaxTemplate, 500);
       if (Number.isFinite(c.lowStock)) patch.lowStock = Math.max(0, Math.min(100, Math.round(Number(c.lowStock))));

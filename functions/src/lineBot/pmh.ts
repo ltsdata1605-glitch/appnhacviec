@@ -206,12 +206,18 @@ export function inventoryText(cat: InvCategory): string {
 export function claimData(catId: string, product: string): string {
   return JSON.stringify({ a: 'pc', c: catId.slice(0, 30), p: clip(product, 200) });
 }
-export type PmhPostback = { a: 'pc'; c: string; p: string } | { a: 'pu'; id: string } | { a: 'fu'; id: string };
+/**
+ *  pc: chạm sản phẩm trên thẻ tồn kho        pu: "Đã dùng" trên thẻ mã kho      fu: "Báo đã dùng" trên thẻ lọc (mở popup xác nhận)
+ *  pk: "Chạm để copy" trên thẻ giữ mã        px: "Không lấy, trả mã" trên thẻ giữ mã     fk / fx: popup đã dùng thẻ lọc (Đã dùng / Không)
+ */
+export type PmhIdAction = 'pu' | 'fu' | 'pk' | 'px' | 'fk' | 'fx';
+export type PmhPostback = { a: 'pc'; c: string; p: string } | { a: PmhIdAction; id: string };
+const ID_ACTIONS: PmhIdAction[] = ['pu', 'fu', 'pk', 'px', 'fk', 'fx'];
 export function parsePmhPostback(data: string): PmhPostback | null {
   try {
     const p = JSON.parse(String(data || ''));
     if (p?.a === 'pc' && typeof p.c === 'string' && typeof p.p === 'string' && p.p) return { a: 'pc', c: p.c, p: p.p };
-    if ((p?.a === 'pu' || p?.a === 'fu') && typeof p.id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(p.id)) return { a: p.a, id: p.id };
+    if (ID_ACTIONS.includes(p?.a) && typeof p.id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(p.id)) return { a: p.a, id: p.id };
   } catch {
     /* không phải nút PMH */
   }
@@ -394,6 +400,132 @@ export function couponBubble(p: {
       : {}),
   };
 }
+/** Mã xin từ kho được giữ bao lâu chờ người xin chạm "Chạm để copy"; quá hạn thì tự hoàn về kho */
+export const HOLD_MIN = 15;
+
+/**
+ * Popup xác nhận của LINE (template "confirm": khung có hai nút). Chữ tối đa 240 ký tự, nhãn nút tối đa 20.
+ * Dữ liệu nút ≤ 300 ký tự.
+ */
+export function confirmPopup(p: { alt: string; text: string; yes: { label: string; data: string; display?: string }; no: { label: string; data: string; display?: string } }): Record<string, unknown> {
+  const act = (b: { label: string; data: string; display?: string }) => ({ type: 'postback', label: clip(b.label, 20), data: b.data.slice(0, 300), ...(b.display ? { displayText: clip(b.display, 300) } : {}) });
+  return { type: 'template', altText: clip(p.alt, 400), template: { type: 'confirm', text: clip(p.text, 240), actions: [act(p.yes), act(p.no)] } };
+}
+
+/**
+ * Thẻ GIỮ mã (sau khi chọn sản phẩm trong "tk", gửi form, hoặc được DUYỆT): chưa hiện mã, chỉ có nút "➜ Chạm để copy".
+ * Chạm (postback pk) → bot ghi nhận người đó đã lấy & dùng mã, tồn kho giảm, và mở thẻ copy mã (copyCard).
+ * Không chạm trong HOLD_MIN phút → mã tự hoàn về kho.
+ */
+export function holdCard(p: { id: string; name: string; productName: string; category: string; orderId?: string; warehouse?: string; holdUntil: number; now: number }): Record<string, unknown> {
+  const meta = categoryMeta(p.category);
+  const color = couponKind(p.category) === 'event' ? '#06C755' : meta.color;
+  const mins = Math.max(1, Math.round((p.holdUntil - p.now) / 60000));
+  const row = (k: string, v: string) => ({
+    type: 'box',
+    layout: 'baseline',
+    spacing: 'sm',
+    margin: 'xs',
+    contents: [
+      { type: 'text', text: k, color: '#64748B', size: 'xxs', flex: 4 },
+      { type: 'text', text: v, color: '#0F172A', size: 'xs', weight: 'bold', flex: 6, wrap: true },
+    ],
+  });
+  const bubble = {
+    type: 'bubble',
+    size: 'mega',
+    header: {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: color,
+      paddingAll: '10px',
+      contents: [{ type: 'text', text: `🎁 ${meta.title}`, color: '#FFFFFF', weight: 'bold', size: 'sm', wrap: true }],
+    },
+    body: {
+      type: 'box',
+      layout: 'vertical',
+      paddingAll: '12px',
+      contents: [
+        { type: 'text', text: `@${p.name.replace(/^[@\s]+/, '') || 'Bạn'}`, weight: 'bold', size: 'xs', color: '#0284C7', wrap: true },
+        {
+          type: 'box',
+          layout: 'vertical',
+          margin: 'xs',
+          backgroundColor: '#F8FAFC',
+          cornerRadius: 'md',
+          paddingAll: '7px',
+          contents: [
+            { type: 'text', text: `🛍️ ${clip(p.productName, 200)}`, size: 'xs', color: '#1E293B', weight: 'bold', wrap: true },
+            ...(p.orderId ? [row('MĐH áp dụng:', p.orderId)] : []),
+            ...(p.warehouse ? [row('Kho:', p.warehouse)] : []),
+          ],
+        },
+        {
+          type: 'box',
+          layout: 'vertical',
+          margin: 'md',
+          backgroundColor: '#06C755',
+          cornerRadius: 'lg',
+          paddingAll: '10px',
+          action: { type: 'postback', label: 'Chạm để copy', data: JSON.stringify({ a: 'pk', id: p.id }), displayText: '📋 Chạm copy mã' },
+          contents: [{ type: 'text', text: '➜ Chạm để copy', weight: 'bold', size: 'md', color: '#FFFFFF', align: 'center' }],
+        },
+        { type: 'text', text: `⏳ Mã giữ cho bạn đến ${vnTime(p.holdUntil, p.now)} (${mins} phút). Không chạm, mã tự hoàn về kho.`, size: 'xxs', color: '#D97706', wrap: true, margin: 'sm' },
+        { type: 'text', text: 'Không lấy, trả mã', size: 'xxs', color: '#64748B', align: 'center', margin: 'sm', decoration: 'underline', action: { type: 'postback', label: 'Trả mã', data: JSON.stringify({ a: 'px', id: p.id }), displayText: '↩️ Không lấy mã' } },
+      ],
+    },
+  };
+  return { type: 'flex', altText: clip(`🎁 ${meta.title} — ${p.productName}: chạm để copy trong ${mins} phút`, 400), contents: bubble };
+}
+
+/** Thẻ copy mã (mở ra sau khi chạm): hiện mã, nút copy của LINE, dòng ghi nhận người dùng */
+export function copyCard(p: { name: string; productName: string; category: string; code: string; orderId?: string; cardIndex?: number; usedAt: number; now: number; note?: string }): Record<string, unknown> {
+  const meta = categoryMeta(p.category);
+  const label = `${couponKind(p.category) === 'event' ? 'Coupon Event' : couponKind(p.category) === 'gvgs' ? 'Coupon GVGS' : 'PMH'}${p.cardIndex ? ` ${pmhLabel(p.cardIndex)}` : ''}`;
+  const bubble = {
+    type: 'bubble',
+    size: 'kilo',
+    header: {
+      type: 'box',
+      layout: 'vertical',
+      backgroundColor: '#06C755',
+      paddingAll: '10px',
+      contents: [{ type: 'text', text: `📋 COPY MÃ ${meta.name.toUpperCase()}`, color: '#FFFFFF', weight: 'bold', size: 'sm', wrap: true }],
+    },
+    body: {
+      type: 'box',
+      layout: 'vertical',
+      paddingAll: '12px',
+      contents: [
+        { type: 'text', text: `🛍️ ${clip(p.productName, 200)}`, size: 'xs', color: '#1E293B', weight: 'bold', wrap: true },
+        ...(p.orderId ? [{ type: 'text', text: `MĐH: ${p.orderId}`, size: 'xxs', color: '#64748B', margin: 'xs' }] : []),
+        { type: 'text', text: p.code, size: 'xl', weight: 'bold', color: '#0F172A', align: 'center', margin: 'md', wrap: true },
+        {
+          type: 'button',
+          style: 'primary',
+          color: '#06C755',
+          height: 'sm',
+          margin: 'md',
+          action: { type: 'clipboard', label: '📋 Copy mã', clipboardText: p.code },
+        },
+        { type: 'text', text: `✅ ${label} · ${p.name} dùng lúc ${vnTime(p.usedAt, p.now)}`, size: 'xxs', color: '#059669', wrap: true, margin: 'md' },
+        ...(p.note ? [{ type: 'text', text: p.note, size: 'xxs', color: '#D97706', wrap: true, margin: 'xs' }] : []),
+      ],
+    },
+  };
+  return { type: 'flex', altText: clip(`📋 Mã ${meta.name} — ${p.productName}: ${p.code}`, 400), contents: bubble };
+}
+
+/** Popup trước khi ghi "đã dùng" cho thẻ PMH lọc (bấm nhầm thì chọn Không) */
+export function filteredUsedPopup(p: { id: string; label: string }): Record<string, unknown> {
+  return confirmPopup({
+    alt: `Xác nhận đã dùng ${p.label}?`,
+    text: `Xác nhận ĐÃ DÙNG ${p.label}?\nSau khi xác nhận không đổi lại được.`,
+    yes: { label: 'Đã dùng', data: JSON.stringify({ a: 'fk', id: p.id }), display: '✅ Xác nhận đã dùng' },
+    no: { label: 'Không', data: JSON.stringify({ a: 'fx', id: p.id }) },
+  });
+}
+
 export function couponFlex(p: Parameters<typeof couponBubble>[0]): Record<string, unknown> {
   return { type: 'flex', altText: clip(`🎁 Mã coupon ${categoryMeta(p.category).name} — ${p.productName}`, 400), contents: couponBubble(p) };
 }
@@ -709,6 +841,9 @@ export function filterPmh(text: string, names: string[]): { total: number; items
     }
   return { total: blocks.length, items };
 }
+/** "nhận phiếu", "nhan phieu", "lấy phiếu": mở lại thẻ các mã đang giữ cho mình */
+export const isTakeHeld = (text: string) => /^[./!#]?(?:nhận|nhan|lấy|lay)\s*(?:phiếu|phieu|pmh|mã|ma)$/i.test(String(text || '').normalize('NFC').trim());
+
 export const filteredId = (storeCode: string, code: string, recipient: string) => `${storeCode}_${`${code}_${recipient}`.replace(/[^a-zA-Z0-9_-]/g, '_')}`.slice(0, 300);
 
 export const PMH_HELP = [
@@ -719,6 +854,8 @@ export const PMH_HELP = [
   '  📝 FORM MẪU LẤY PMH',
   '  Loại PMH: <tên sản phẩm>',
   '  MĐH Áp dụng: <mã đơn>',
+  '• Xin / được duyệt mã → chạm "Chạm để copy" trong 15 phút để lấy mã, quá hạn mã tự hoàn về kho',
+  '• nhận phiếu — mở lại thẻ các mã đang giữ cho bạn',
   '• huy <mã | MĐH> — trả mã về kho',
   '• Dán 1 mã — xem mã đã dùng chưa',
   '• Chat riêng: chuyển tiếp tin gộp phát mã → bot lọc mã của bạn; csd — thẻ chưa dùng tháng này',
