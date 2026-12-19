@@ -52,7 +52,7 @@ import {
   type CouponLike,
   type PmhItem,
 } from './pmh';
-import { featuresOf, fs, isManagerUser, loadUser, memberDocId, notifyApp, type GroupDoc, type MemberDoc } from './store';
+import { featuresOf, fs, isManagerUser, loadBot, loadUser, memberDocId, notifyApp, type GroupDoc, type MemberDoc } from './store';
 
 export interface PCtx {
   storeCode: string;
@@ -99,8 +99,10 @@ export interface PmhConfig {
   syntaxTemplate: string; // mẫu form ("{sp}" = tên sản phẩm)
   lowStock: number; // còn dưới số này thì cảnh báo nạp thêm
   autoRevokeMin: number; // mã đã cấp mà chưa bấm "Đã dùng" sau N phút thì trả về kho (0 = tắt)
+  /** Cho lấy mã kho (tk, chạm sản phẩm, form, nhận phiếu) ngay trong nhóm. Tắt (mặc định): chỉ chat riêng 1:1 với bot */
+  groupClaim: boolean;
 }
-export const PMH_DEFAULTS: PmhConfig = { autoApprove: true, approveCommand: 'DUYỆT', syntaxTemplate: '', lowStock: 3, autoRevokeMin: 0 };
+export const PMH_DEFAULTS: PmhConfig = { autoApprove: true, approveCommand: 'DUYỆT', syntaxTemplate: '', lowStock: 3, autoRevokeMin: 0, groupClaim: false };
 
 export async function loadPmhConfig(storeCode: string): Promise<PmhConfig> {
   const s = await fs().doc(`lineBotConfig/${storeCode}`).get();
@@ -111,6 +113,7 @@ export async function loadPmhConfig(storeCode: string): Promise<PmhConfig> {
     syntaxTemplate: typeof d.syntaxTemplate === 'string' ? d.syntaxTemplate.slice(0, 500) : '',
     lowStock: Number.isFinite(d.lowStock) ? Math.max(0, Math.min(100, Number(d.lowStock))) : 3,
     autoRevokeMin: Number.isFinite(d.autoRevokeMin) ? Math.max(0, Math.min(1440, Number(d.autoRevokeMin))) : 0,
+    groupClaim: d.groupClaim === true,
   };
 }
 
@@ -125,6 +128,16 @@ export async function canApproveOnBot(storeCode: string, me: PSender): Promise<b
   const role = await adminRoleOf(storeCode, me.key);
   if (role === 'full' || role === 'approve') return true;
   return isManagerUser(await loadUser(me.member.uid), storeCode);
+}
+
+/**
+ * Lấy mã trong nhóm đang tắt: trả lời (miễn phí) hướng dẫn nhắn riêng cho bot, kèm đường dẫn mở chat 1:1 có sẵn chữ "tk".
+ */
+export async function privateOnlyHint(storeCode: string, name: string): Promise<Record<string, unknown>> {
+  const bot = await loadBot(storeCode).catch(() => null);
+  const id = bot?.basicId ? encodeURIComponent(bot.basicId) : '';
+  const link = id ? `\n👉 https://line.me/R/oaMessage/${id}/?tk` : '';
+  return lineText(`@${name}\n🔒 Lấy mã PMH (Event, Giờ Vàng…) chỉ qua chat riêng với bot.\nNhắn "tk" cho ${bot?.botName || 'bot'} để xem tồn kho và lấy mã.${link}`);
 }
 
 export const couponDocId = (storeCode: string, code: string) => `${storeCode}_${code.toUpperCase()}`;
@@ -276,6 +289,8 @@ interface IssueInput {
   orderId?: string;
   warehouse?: string;
   fromForm: boolean;
+  /** Đang ở nhóm mà kho tắt "Lấy mã trong nhóm": không giữ mã, chỉ hướng dẫn chat riêng */
+  groupBlocked?: boolean;
 }
 
 /** Cấp một mã (tự duyệt) hoặc ghi yêu cầu chờ duyệt. Trả null nếu sản phẩm không thuộc kho này (form của bot khác → im lặng). */
@@ -291,6 +306,7 @@ async function issue(ctx: PCtx, chat: PChat, me: PSender, inp: IssueInput, cfg: 
     inp.categoryId ? inCat(c) && (productOf(c).toLowerCase() === keyLow || productOf(c).toLowerCase().includes(keyLow) || keyLow.includes(productOf(c).toLowerCase())) : matchesProduct(c, key);
   const ours = all.filter(matches);
   if (!ours.length && inp.fromForm) return null;
+  if (inp.groupBlocked) return [await privateOnlyHint(ctx.storeCode, me.name)];
   const tag = `@${me.name}`;
 
   if (inp.orderId) {
@@ -468,7 +484,7 @@ export async function approvePending(
     if (d.requesterUid)
       await notifyApp([d.requesterUid], storeCode, {
         title: '🎁 Đã duyệt cấp mã — chạm copy để lấy',
-        body: `${productOf(c)}${d.orderId ? ` · MĐH ${d.orderId}` : ''}. Chạm "Chạm để copy" trên thẻ trong nhóm LINE (hoặc gõ "nhận phiếu") trước ${vnTime(holdUntil, now)}, quá hạn mã tự hoàn về kho.`,
+        body: `${productOf(c)}${d.orderId ? ` · MĐH ${d.orderId}` : ''}. Chạm "Chạm để copy" trên thẻ LINE (hoặc nhắn "nhận phiếu" cho bot) trước ${vnTime(holdUntil, now)}, quá hạn mã tự hoàn về kho.`,
         link: null,
         level: 'high',
       });
@@ -520,8 +536,17 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
     }
   }
 
+  // Lấy mã trong nhóm đang tắt (mặc định): tk / chạm / form / nhận phiếu chỉ chạy khi chat riêng với bot
+  const groupBlocked = async () => inGroup && !(await cfgP).groupClaim;
+
   // Mở lại thẻ các mã đang giữ cho mình (khi được duyệt trong app, hoặc thẻ bị trôi)
   if (isTakeHeld(raw) && f.pmhIssue) {
+    if (await groupBlocked()) {
+      const any = await fs().collection('lineCoupons').where('storeCode', '==', ctx.storeCode).limit(1).get();
+      if (any.empty) return false;
+      await say([await privateOnlyHint(ctx.storeCode, me.name)]);
+      return true;
+    }
     await releaseHolds(ctx.now, ctx.storeCode).catch(() => 0);
     const snap = await fs().collection('lineCoupons').where('storeCode', '==', ctx.storeCode).where('recipientKey', '==', me.key).limit(200).get();
     const held = snap.docs
@@ -548,6 +573,10 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
     if (!all.length) {
       if (!inGroup) await say([quoteFree('📭 Kho chưa có mã PMH nào.')]);
       return !inGroup; // nhóm: "tk" có thể là chat thường → để luồng khác xử lý
+    }
+    if (await groupBlocked()) {
+      await say([await privateOnlyHint(ctx.storeCode, me.name)]);
+      return true;
     }
     const cats = inventory(all, ctx.now);
     if (tk.query) {
@@ -584,7 +613,8 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
   if (isClaimByNumber(raw) && f.pmhIssue) {
     const any = await fs().collection('lineCoupons').where('storeCode', '==', ctx.storeCode).limit(1).get();
     if (any.empty) return false;
-    await say([quoteFree(`@${me.name}\n⚠️ Bot chỉ cấp mã khi chạm vào sản phẩm trên thẻ tồn kho. Gõ "tk" để mở thẻ.`)]);
+    if (await groupBlocked()) await say([await privateOnlyHint(ctx.storeCode, me.name)]);
+    else await say([quoteFree(`@${me.name}\n⚠️ Bot chỉ cấp mã khi chạm vào sản phẩm trên thẻ tồn kho. Gõ "tk" để mở thẻ.`)]);
     return true;
   }
 
@@ -665,7 +695,7 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
   if (isPmhForm(raw) && f.pmhIssue) {
     const form = parsePmhForm(raw);
     if (!form.orderId || !form.product) return false;
-    const out = await issue(ctx, chat, me, { product: form.product, orderId: form.orderId, warehouse: form.warehouse, fromForm: true }, await cfgP);
+    const out = await issue(ctx, chat, me, { product: form.product, orderId: form.orderId, warehouse: form.warehouse, fromForm: true, groupBlocked: await groupBlocked() }, await cfgP);
     if (!out) return false; // sản phẩm không thuộc kho này
     await say(out);
     return true;
@@ -808,7 +838,8 @@ export async function handlePmhPostback(ctx: PCtx, chat: PChat, group: GroupDoc 
   const say = (msgs: unknown[]) => reply(ctx.token, replyToken, msgs);
   if (p.a === 'pc') {
     if (!featuresOf(group).pmhIssue) return true;
-    const out = await issue(ctx, chat, me, { product: p.p, categoryId: p.c, fromForm: false }, await loadPmhConfig(ctx.storeCode));
+    const cfg = await loadPmhConfig(ctx.storeCode);
+    const out = await issue(ctx, chat, me, { product: p.p, categoryId: p.c, fromForm: false, groupBlocked: chat.type !== 'user' && !cfg.groupClaim }, cfg);
     if (out) await say(out);
     return true;
   }

@@ -113,6 +113,7 @@ async function send(events) {
 const dm = (userId, text) => send([{ type: 'message', source: { type: 'user', userId }, message: { type: 'text', id: String(++seq), text } }]);
 const gm = (userId, text, groupId = 'Cg1', extra = {}) => send([{ type: 'message', source: { type: 'group', groupId, userId }, message: { type: 'text', id: String(++seq), text, ...extra } }]);
 const pb = (userId, data, groupId = 'Cg1') => send([{ type: 'postback', source: { type: 'group', groupId, userId }, postback: { data } }]);
+const dpb = (userId, data) => send([{ type: 'postback', source: { type: 'user', userId }, postback: { data } }]);
 const admin = (data, uid = 'u_mgr') => fns.linePmhAdmin.run({ data: { storeCode: STORE, ...data }, auth: { uid, token: {} }, rawRequest: { headers: {} } });
 /** Tìm mọi dữ liệu postback trong các tin trả lời gần nhất */
 const postbacks = (n = 1) => JSON.stringify(rawReplies.slice(-n)).match(/"data":"((?:[^"\\]|\\.)*)"/g)?.map((m) => JSON.parse(`{${m}}`).data) || [];
@@ -228,6 +229,20 @@ const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { typ
     { code: 'EVA1B2C3D4', type: 'Event', productName: 'iPhone 16', expiryDate: exp },
   ] });
   check('nạp mã: bỏ trùng', imp.added === 3 && imp.skipped === 1, JSON.stringify(imp));
+  // Mặc định tắt "Cho lấy mã trong nhóm": trong nhóm chỉ nhắc nhắn riêng; chat 1:1 vẫn lấy mã được
+  r = await gm('Uhoa', 'tk');
+  check('mặc định: gõ tk trong nhóm → nhắc chat riêng, không hiện thẻ tồn kho', /chat riêng/.test(r) && !postbacks().some((d) => /"a":"pc"/.test(d)), r.slice(0, 120));
+  r = await gm('Ulan', 'Form mẫu lấy PMH\nKho: 910\nMĐH: 55554444\nSản phẩm: iPhone 16');
+  check('mặc định: form xin mã trong nhóm → nhắc chat riêng, không giữ mã', /chat riêng/.test(r) && !(await query('lineCoupons', 'orderId', '55554444')).length, r.slice(0, 120));
+  r = await dm('Uhoa', 'tk');
+  const dmClaim = postbacks(5).find((d) => /"a":"pc"/.test(d) && /iPhone/.test(d));
+  check('chat riêng: tk → thẻ tồn kho có nút chọn sản phẩm', !!dmClaim, r.slice(0, 120));
+  r = await dpb('Uhoa', dmClaim);
+  const dmHeld = (await query('lineCoupons', 'storeCode', STORE)).find((c) => c.confirmed === false);
+  check('chat riêng: chọn sản phẩm → thẻ "Chạm để copy"', !!dmHeld && /Chạm để copy/.test(JSON.stringify(rawReplies.at(-1))));
+  r = await dpb('Uhoa', postbacks().find((d) => /"a":"px"/.test(d)));
+  check('chat riêng: không lấy → mã về kho', (await get(`lineCoupons/${dmHeld.id}`)).status === 'UNUSED');
+  await admin({ op: 'configSave', config: { groupClaim: true } });
   r = await gm('Uhoa', 'tk');
   const claims = postbacks().filter((d) => /"a":"pc"/.test(d));
   check('tk → thẻ tồn kho có nút chạm cấp mã', claims.length >= 2 && /iPhone 16/.test(claims.join()), r.split('\n')[0]);

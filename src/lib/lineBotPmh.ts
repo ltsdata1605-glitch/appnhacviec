@@ -60,8 +60,10 @@ export interface PmhConfig {
   syntaxTemplate: string;
   lowStock: number;
   autoRevokeMin: number;
+  /** Cho lấy mã (tk, chạm sản phẩm, form) ngay trong nhóm; tắt (mặc định) thì chỉ chat riêng 1:1 với bot */
+  groupClaim: boolean;
 }
-export const PMH_DEFAULTS: PmhConfig = { autoApprove: true, approveCommand: 'DUYỆT', syntaxTemplate: '', lowStock: 3, autoRevokeMin: 0 };
+export const PMH_DEFAULTS: PmhConfig = { autoApprove: true, approveCommand: 'DUYỆT', syntaxTemplate: '', lowStock: 3, autoRevokeMin: 0, groupClaim: false };
 
 export type BotAdminRole = 'full' | 'approve' | 'view';
 export const ROLE_LABEL: Record<BotAdminRole, string> = { full: 'Toàn quyền', approve: 'Duyệt đơn', view: 'Chỉ xem' };
