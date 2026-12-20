@@ -3,7 +3,8 @@ import { useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Cell, Empty, Group, Img, Pill, SearchBar, Section, SkeletonList } from '../../ui/controls';
+import { Cell, Empty, Group, Img, Pill, SearchBar, Section, SkeletonList, SwipeRow } from '../../ui/controls';
+import { deletePost, saveErrorText } from '../../lib/actions';
 import { Icon, type IconName } from '../../ui/Icon';
 import { POST_CATEGORIES } from '../../lib/constants';
 import { CHAIN_LABEL, CRITERIA } from '../../lib/criteria';
@@ -119,6 +120,19 @@ export function LibraryScreen() {
 }
 
 export function PostGroup({ posts, uid, onOpen }: { posts: Post[]; uid: string; onOpen: (p: Post) => void }) {
+  const s = useSession();
+  const ui = useUI();
+  // Người quản lý thư viện: vuốt sang trái để xoá nhanh
+  const canEdit = s.can('library');
+  const remove = async (p: Post) => {
+    if (!(await ui.confirm('Xoá bài viết?', `${p.title}. Không thể hoàn tác.`, 'Xoá', true))) return;
+    try {
+      await deletePost(p);
+      ui.toast({ text: 'Đã xoá bài viết', icon: 'trash' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa xoá được', message: saveErrorText(e) });
+    }
+  };
   return (
     <Group>
       {posts.map((p) => {
@@ -129,8 +143,8 @@ export function PostGroup({ posts, uid, onOpen }: { posts: Post[]; uid: string; 
         const thumb = imgs[0];
         const imgCount = imgs.length;
         return (
+          <SwipeRow key={p.id} actions={canEdit ? [{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => void remove(p) }] : []}>
           <Cell
-            key={p.id}
             icon={thumb ? undefined : (cat.icon as IconName)}
             iconColor={cat.color}
             leading={
@@ -156,6 +170,7 @@ export function PostGroup({ posts, uid, onOpen }: { posts: Post[]; uid: string; 
             chevron
             onClick={() => onOpen(p)}
           />
+          </SwipeRow>
         );
       })}
     </Group>

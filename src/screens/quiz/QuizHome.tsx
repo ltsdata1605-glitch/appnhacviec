@@ -75,6 +75,17 @@ export function QuizHomeScreen() {
       ui.alert({ title: 'Chưa xoá được', message: saveErrorText(e) });
     }
   };
+  const actor = useActor();
+  /** Vuốt kết thúc ngay một bài test đang mở */
+  const finishQuiz = async (q: Quiz) => {
+    if (!(await ui.confirm('Kết thúc bài test?', 'Bài đang làm dở được nộp tự động. Mọi người xem được đáp án và giải thích.', 'Kết thúc'))) return;
+    try {
+      await closeQuiz(q, actor);
+      ui.toast({ text: 'Đã kết thúc bài test', icon: 'check', color: 'green' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa thực hiện được', message: saveErrorText(e) });
+    }
+  };
   const resultOf = (q: Quiz) => d.quizResults.find((r) => r.quizId === q.id && r.uid === uid);
   const mine = d.quizzes.filter((q) => q.status !== 'draft' && q.assignees.includes(uid));
 
@@ -154,7 +165,13 @@ export function QuizHomeScreen() {
         <Section>
           <div className="quiz-cards">
             {list.map((q) => (
-              <SwipeRow key={q.id} actions={[{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => removeQuiz(q) }]}>
+              <SwipeRow
+                key={q.id}
+                actions={[
+                  ...(q.status === 'open' ? [{ label: 'Kết thúc', icon: 'lock' as const, color: 'orange', onClick: () => void finishQuiz(q) }] : []),
+                  { label: 'Xoá', icon: 'trash', color: 'red', onClick: () => removeQuiz(q) },
+                ]}
+              >
                 <ManagerQuizCard q={q} onOpen={() => nav.push(q.status === 'draft' ? <QuizEditorScreen id={q.id} /> : <QuizDetailScreen id={q.id} />)} />
               </SwipeRow>
             ))}

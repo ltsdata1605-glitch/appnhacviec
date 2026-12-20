@@ -4,9 +4,9 @@ import { useDoc, useSession, useStoreData, useWatch } from '../../state/session'
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Avatar, Empty, Group, Pill, Section, Segmented, SkeletonList } from '../../ui/controls';
+import { Avatar, Empty, Group, Pill, Section, Segmented, SkeletonList, SwipeRow } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
-import { deleteSalesReport } from '../../lib/actions';
+import { deleteSalesReport, saveErrorText } from '../../lib/actions';
 import { fmtTr, pct, slowTotal, summaryOfReport } from '../../lib/sales';
 import { addDays, dm, longDate, stamp, vnAt, vnDate, vnTime } from '../../lib/time';
 import { shareImage, shareText } from '../../lib/cashExport';
@@ -71,8 +71,19 @@ function SalesLog() {
   const s = useSession();
   const all = useSalesAll();
   const nav = useNav();
+  const ui = useUI();
   const today = vnDate();
   const [day, setDay] = useState(today);
+  /** Vuốt xoá nhanh một báo cáo (quản lý, hoặc người gửi trong ngày) */
+  const removeReport = async (r: SalesReport) => {
+    if (!(await ui.confirm('Xoá báo cáo này?', 'Số liệu thống kê sẽ được tính lại.', 'Xoá', true))) return;
+    try {
+      await deleteSalesReport(r);
+      ui.toast({ text: 'Đã xoá báo cáo', icon: 'trash' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa xoá được', message: saveErrorText(e) });
+    }
+  };
   const since = useMemo(() => addDays(today, -30), [today]);
   // Quản lý: xem theo ngày toàn kho. Nhân viên: báo cáo của mình 31 ngày gần nhất.
   const q = useWatch<SalesReport>(
@@ -118,7 +129,11 @@ function SalesLog() {
             <Section key={date} title={date === today ? 'Hôm nay' : longDate(vnAt(date, '12:00'))} small action={`${fmtTr(t.rev)} Tr · ${rs.length} đơn`}>
               <Group cards>
                 {rs.map((r) => (
-                  <button key={r.id} className="cell sales-row" onClick={() => nav.push(<SalesDetailScreen id={r.id} />)}>
+                  <SwipeRow
+                    key={r.id}
+                    actions={s.isManager || (r.uid === s.auth?.uid && r.date === vnDate()) ? [{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => void removeReport(r) }] : []}
+                  >
+                  <button className="cell sales-row" onClick={() => nav.push(<SalesDetailScreen id={r.id} />)}>
                     {all && <Avatar name={r.userName} size={36} />}
                     <div className="cell-body">
                       <div className="cell-title">{all ? r.userName : `Đơn ${vnTime(r.createdAt)}`}</div>
@@ -133,6 +148,7 @@ function SalesLog() {
                     <span className="sales-row-rev tnum">{fmtTr(r.revenue)} Tr</span>
                     <Icon name="chevronRight" size={16} stroke={2} className="chev" />
                   </button>
+                  </SwipeRow>
                 ))}
               </Group>
             </Section>

@@ -128,6 +128,21 @@ export function LineBotScreen() {
     refreshLineBot(code).catch(() => {});
   }, [code, b?.connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Vuốt trên thẻ yêu cầu (quản lý): đóng yêu cầu đang mở, huỷ bản nháp */
+  const closeReq = async (r: LineRequest) => {
+    const draft = r.status === 'draft';
+    const ok = draft
+      ? await ui.confirm('Huỷ bản nháp?', r.title, 'Huỷ', true)
+      : await ui.confirm('Đóng yêu cầu?', 'Sau khi đóng, trả lời mới vẫn được ghi nhưng tính là trễ.', 'Đóng', true);
+    if (!ok) return;
+    try {
+      await closeLineRequest(r.storeCode, r.id, draft);
+      ui.toast({ text: draft ? 'Đã huỷ' : 'Đã đóng', icon: 'check', color: 'green' });
+    } catch (e) {
+      ui.toast({ text: errText(e), icon: 'xmark', color: 'red' });
+    }
+  };
+
   const refresh = async () => {
     if (!code) return;
     setRefreshing(true);
@@ -270,7 +285,12 @@ export function LineBotScreen() {
         ) : (
           <Group cards>
             {open.map((r) => (
-              <RequestRow key={r.id} r={r} now={now} onClick={() => nav.push(<LineRequestScreen id={r.id} />)} />
+              <SwipeRow
+                key={r.id}
+                actions={s.isManager ? [{ label: r.status === 'draft' ? 'Huỷ' : 'Đóng', icon: r.status === 'draft' ? 'trash' : 'lock', color: 'red', onClick: () => void closeReq(r) }] : []}
+              >
+                <RequestRow r={r} now={now} onClick={() => nav.push(<LineRequestScreen id={r.id} />)} />
+              </SwipeRow>
             ))}
             {!open.length && <Cell icon="megaphone" iconColor="gray" title="Chưa có yêu cầu nào" sub="Tạo yêu cầu mới" chevron onClick={compose} />}
             {recent.length > 0 && <Cell icon="check" iconColor="green" title="Đã đóng" sub="30 ngày gần đây" detail={closed} chevron onClick={() => nav.push(<ClosedRequestsScreen />)} />}

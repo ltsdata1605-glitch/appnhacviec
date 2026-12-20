@@ -4,7 +4,7 @@ import { useDoc, useSession, useStoreData, useWatch } from '../../state/session'
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI, SheetHead } from '../../ui/Overlay';
-import { Cell, Check, Empty, Group, Img, Loading, Pill, Ring, SearchBar, Section, Segmented, SkeletonList } from '../../ui/controls';
+import { Cell, Check, Empty, Group, Img, Loading, Pill, Ring, SearchBar, Section, Segmented, SkeletonList, SwipeRow } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { matches } from '../../lib/text';
 import { dm, dueLabel, stamp, vnAt, vnDate, vnTime } from '../../lib/time';
@@ -122,6 +122,7 @@ function SessionsList({ onNew }: { onNew: (template?: InventoryTemplate) => void
   const d = useStoreData();
   const nav = useNav();
   const ui = useUI();
+  const actor = useActor();
   if (d.loading) return <SkeletonList rows={3} />;
   const open = d.inventorySessions.filter((x) => x.status === 'open');
   const closed = d.inventorySessions.filter((x) => x.status === 'closed');
@@ -163,7 +164,43 @@ function SessionsList({ onNew }: { onNew: (template?: InventoryTemplate) => void
   const editSession = (ses: InventorySession) =>
     ui.sheet((c) => <NewSessionSheet editing={ses} reports={d.inventoryReports.filter((r) => r.sessionId === ses.id)} close={c} />);
 
-  const row = (ses: InventorySession) => {
+  // Quản lý: vuốt sang trái trên từng đợt để Đóng / Mở lại hoặc Xoá
+  const toggleSession = async (ses: InventorySession) => {
+    const closing = ses.status === 'open';
+    if (!(await ui.confirm(closing ? 'Đóng đợt kiểm kê?' : 'Mở lại đợt kiểm kê?', closing ? 'Nhân viên sẽ không sửa được báo cáo sau khi đóng.' : 'Nhân viên có thể tiếp tục cập nhật báo cáo.', closing ? 'Đóng đợt' : 'Mở lại'))) return;
+    try {
+      await closeInventorySession(ses, actor, closing);
+      ui.toast({ text: closing ? 'Đã đóng đợt kiểm kê' : 'Đã mở lại đợt kiểm kê', icon: 'check', color: 'green' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });
+    }
+  };
+  const removeSession = async (ses: InventorySession) => {
+    if (!(await ui.confirm('Xoá đợt kiểm kê này?', `${ses.title}. Thao tác này không thể hoàn tác.`, 'Xoá', true))) return;
+    try {
+      await deleteInventorySession(ses.id);
+      ui.toast({ text: 'Đã xoá đợt kiểm kê', icon: 'trash' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa xoá được', message: saveErrorText(e) });
+    }
+  };
+  const row = (ses: InventorySession) => (
+    <SwipeRow
+      key={ses.id}
+      actions={
+        s.isManager
+          ? [
+              { label: ses.status === 'open' ? 'Đóng' : 'Mở lại', icon: 'lock', color: ses.status === 'open' ? 'orange' : 'green', onClick: () => void toggleSession(ses) },
+              { label: 'Xoá', icon: 'trash', color: 'red', onClick: () => void removeSession(ses) },
+            ]
+          : []
+      }
+    >
+      {rowBody(ses)}
+    </SwipeRow>
+  );
+
+  const rowBody = (ses: InventorySession) => {
     const k = sessionKpi(ses, d.inventoryReports);
     const ring = (
       <Ring value={k.done} total={k.total || 1} size={42} width={5} color={ses.status === 'closed' ? 'var(--green)' : 'var(--tint)'}>
