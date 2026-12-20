@@ -234,7 +234,11 @@ export function LineBotScreen() {
           <QuickTile icon="person" color="blue" label="Thành viên" onClick={() => nav.push(<MembersScreen />)} />
           <QuickTile icon="message" color="blue" label="Chat BOT" onClick={() => nav.push(<KeywordsScreen />)} />
           <QuickTile icon="compose" color="orange" label="Ghi nhanh" onClick={() => nav.push(<NotesScreen />)} />
-          <QuickTile icon="clock" color="orange" label="Lịch gửi" onClick={() => nav.push(<SchedulesScreen bot={b} />)} />
+          {b.pushEnabled ? (
+            <QuickTile icon="clock" color="orange" label="Lịch gửi" onClick={() => nav.push(<SchedulesScreen bot={b} />)} />
+          ) : (
+            <QuickTile icon="list" color="indigo" label="Lệnh bot" onClick={() => ui.sheet((close) => <CommandsSheet close={close} />)} />
+          )}
           <QuickTile icon="sliders" color="gray" label="Cài đặt" onClick={settings} />
         </div>
       </Section>
@@ -317,6 +321,7 @@ function BotSettingsScreen({ bot: initial, linked }: { bot: LineBotDoc; linked: 
       <Section footer="Bot chỉ trả lời khi có người nhắn hoặc bấm nút trong nhóm nên không tốn tin của gói miễn phí. Push đặc biệt và Lịch gửi mới tốn hạn mức.">
         <Group cards>
           <Cell icon="sliders" iconColor="gray" title="Kết nối & hạn mức" sub={`${b.webhookOk ? 'Đang nhận tin' : 'Webhook chưa thông'} · ${b.pushEnabled ? 'push đặc biệt: bật' : 'chỉ miễn phí'}`} chevron onClick={() => ui.sheet((close) => <SettingsSheet close={close} bot={b} />)} />
+          {!b.pushEnabled && <Cell icon="clock" iconColor="orange" title="Lịch gửi tin" sub="Cần bật push đặc biệt (tốn hạn mức)" chevron onClick={() => nav.push(<SchedulesScreen bot={b} />)} />}
           <Cell icon="sparkles" iconColor="purple" title="AI tóm tắt triển khai" sub={b.ai?.keyHint ? `Khoá ${b.ai.keyHint}${b.ai.enabled === false ? ' · đang tắt' : ''}` : 'Chưa cài khoá'} chevron onClick={() => ui.sheet((close) => <AiSheet close={close} bot={b} />)} />
         </Group>
       </Section>
@@ -1063,39 +1068,52 @@ function NotesScreen() {
 }
 
 function CommandsSheet({ close }: { close: () => void }) {
-  const rows: [string, string][] = [
-    ['#yeucau <tiêu đề> 60 @người…', 'Yêu cầu có hạn. Hạn: 60 · 90p · 2h · 17:00 · hetngay. Không tag ai: mọi người bot đã biết trong nhóm.'],
-    ['/xacnhan <nội dung> [hạn]', 'Chỉ cần bấm “Đã nhận”. Mặc định hạn hết ngày.'],
-    ['/ds', 'Các yêu cầu đang mở trong nhóm.'],
-    ['/tiendo [mã]', 'Ai đã trả lời, ai đã đọc, ai chưa phản hồi.'],
-    ['/nhac [mã]', 'Liệt kê tên người chưa phản hồi.'],
-    ['/dong [mã]', 'Đóng yêu cầu sớm (người tạo hoặc quản lý).'],
-    ['/viec <việc> [hạn] [@một người]', 'Tạo việc trong app Nhắc việc. Tag một người đã liên kết: giao cá nhân.'],
-    ['/xinphep <nội dung>', 'Xin quản lý duyệt bằng nút Duyệt / Từ chối.'],
-    ['/ghi <nội dung> · /ghi ds', 'Ghi nhanh và xem 10 ghi chú gần nhất.'],
-    ['tk · tk event · tk gv', 'Thẻ tồn kho PMH. Chạm sản phẩm để nhận mã (thẻ có nút “Chạm để copy” và “Đã dùng”).'],
-    ['📝 FORM MẪU LẤY PMH', 'Dòng sau: “Loại PMH: <sản phẩm>” và “MĐH Áp dụng: <mã đơn>”. Đúng form là bot cấp mã (hoặc chờ duyệt).'],
-    ['cp', 'Cú pháp xin mã của từng sản phẩm.'],
-    ['huy <mã | MĐH>', 'Trả mã về kho (người nhận hoặc người duyệt).'],
-    ['<dán 1 mã>', 'Tra mã đã dùng chưa, ai dùng, lúc nào.'],
-    ['DUYỆT · DUYỆT <MĐH>', 'Người duyệt cấp mã cho yêu cầu đang chờ (khi tắt tự động duyệt).'],
-    ['(chuyển tiếp tin gộp) · csd · /tenloc', 'Chat riêng: bot lọc mã đứng tên bạn; csd = thẻ chưa dùng tháng này; /tenloc = thêm tên / mã NV để lọc.'],
-    ['/nhom vao <tên> · /nhom ra · /nhom ds', 'Nhóm vai trò. Gọi cả nhóm: @tên-nhóm nội dung.'],
-    ['dsbc · tukhoa', 'Danh sách lệnh ảnh báo cáo / từ khoá của Chat BOT.'],
-    ['/lienket <mã>', 'Liên kết tài khoản app (mã lấy trong Hồ sơ › Liên kết LINE).'],
-    ['/thamgia · /id · /hd', 'Báo bot biết bạn trong nhóm · mã nhóm · hướng dẫn.'],
+  const groups: [string, [string, string][]][] = [
+    [
+      'Mã PMH',
+      [
+        ['tk · tk event · tk gv', 'Xem tồn kho, chạm sản phẩm để giữ mã 15 phút, rồi “Chạm để copy” (hoặc “Không lấy”).'],
+        ['📝 FORM MẪU LẤY PMH', 'Dòng “Loại PMH: <sản phẩm>” và “MĐH Áp dụng: <mã đơn>”: bot cấp mã (hoặc chờ duyệt).'],
+        ['huy <mã | MĐH>', 'Trả mã về kho.'],
+        ['<dán 1 mã>', 'Tra mã đã dùng chưa, ai dùng, lúc nào.'],
+        ['DUYỆT · DUYỆT <MĐH>', 'Người duyệt cấp mã (khi tắt tự động duyệt).'],
+        ['cp', 'Cú pháp xin mã của từng sản phẩm.'],
+        ['(chuyển tiếp tin gộp) · csd · /tenloc', 'Chat riêng: lọc mã đứng tên bạn; csd = mã chưa dùng tháng này; /tenloc = thêm tên lọc.'],
+      ],
+    ],
+    [
+      'Yêu cầu & việc',
+      [
+        ['/yeucau <tiêu đề> 60 @người…', 'Yêu cầu có hạn (60 · 90p · 2h · 17:00 · hetngay). Không tag ai = mọi người bot biết.'],
+        ['/xacnhan <nội dung> [hạn]', 'Chỉ cần bấm “Đã nhận”.'],
+        ['/ds · /tiendo · /nhac · /dong [mã]', 'Yêu cầu đang mở · tiến độ · ai chưa phản hồi · đóng sớm.'],
+        ['/viec <việc> [hạn] [@người]', 'Tạo việc trong app Nhắc việc.'],
+        ['/xinphep <nội dung>', 'Xin quản lý duyệt bằng nút Duyệt / Từ chối.'],
+      ],
+    ],
+    [
+      'Khác',
+      [
+        ['/ghi <nội dung> · /ghi ds', 'Ghi nhanh, xem 10 ghi chú gần nhất.'],
+        ['@tên-nhóm nội dung · /nhom vao | ra | ds', 'Gọi cả nhóm vai trò · vào / ra / xem nhóm.'],
+        ['dsbc · tukhoa', 'Lệnh ảnh báo cáo / từ khoá của Chat BOT.'],
+        ['/lienket <mã> · /thamgia · /id · /hd', 'Liên kết app · báo bot biết bạn · mã nhóm · hướng dẫn.'],
+      ],
+    ],
   ];
   return (
     <>
       <SheetHead title="Lệnh của bot" onDone={close} doneLabel="Xong" />
       <div className="sheet-body">
-        <Section footer="Tiền tố / . ! # đều được, có dấu hay không dấu đều được. Thành viên trả lời yêu cầu bằng cách nhắn bình thường trong nhóm (hoặc trích dẫn thẻ). Bot chỉ tag khi gọi nhóm vai trò (@tên-nhóm).">
-          <Group>
-            {rows.map(([cmd, desc]) => (
-              <Cell key={cmd} title={<code style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{cmd}</code>} sub={<span style={{ whiteSpace: 'normal' }}>{desc}</span>} />
-            ))}
-          </Group>
-        </Section>
+        {groups.map(([title, rows], i) => (
+          <Section key={title} title={title} footer={i === groups.length - 1 ? 'Tiền tố / . ! # đều được, có dấu hay không dấu đều được. Trả lời yêu cầu bằng cách nhắn bình thường trong nhóm.' : undefined}>
+            <Group>
+              {rows.map(([cmd, desc]) => (
+                <Cell key={cmd} title={<code style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{cmd}</code>} sub={<span style={{ whiteSpace: 'normal' }}>{desc}</span>} />
+              ))}
+            </Group>
+          </Section>
+        ))}
       </div>
     </>
   );

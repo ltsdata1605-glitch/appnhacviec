@@ -758,7 +758,7 @@ export const HELP_TEXT = [
   '',
   '📥 Triển khai (quản lý)',
   'Chuyển tiếp tin triển khai (chữ, ảnh, PDF) cho bot trong chat riêng.',
-  '/xong — đọc ngay, không chờ 2 phút. Nháp hiện trong app: Bot LINE › Hộp triển khai',
+  '/xong — đọc ngay, không chờ 2 phút. Nháp hiện trong app: Bot LINE › Triển khai',
   '',
   '🤖 Trợ lý (nói tự nhiên)',
   'Trong chat riêng cứ nhắn bình thường: “nhắc tôi 15h gọi khách”, “mai em xin nghỉ”, “ca của tôi tuần này”, “việc của tôi”, “sp 123456”.',
