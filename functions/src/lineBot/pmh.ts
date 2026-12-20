@@ -207,7 +207,7 @@ export function claimData(catId: string, product: string): string {
   return JSON.stringify({ a: 'pc', c: catId.slice(0, 30), p: clip(product, 200) });
 }
 /**
- *  pc: chạm sản phẩm trên thẻ tồn kho        pu: "Đã dùng" trên thẻ mã kho      fu: "Báo đã dùng" trên thẻ lọc (mở popup xác nhận)
+ *  pc: chạm sản phẩm trên thẻ tồn kho        pu: "Đã dùng" trên thẻ mã kho      fu: "Báo đã dùng" trên thẻ lọc (ghi đã dùng ngay)
  *  pk: "Chạm để copy" trên thẻ giữ mã        px: "Không lấy, trả mã" trên thẻ giữ mã     fk / fx: popup đã dùng thẻ lọc (Đã dùng / Không)
  */
 export type PmhIdAction = 'pu' | 'fu' | 'pk' | 'px' | 'fk' | 'fx';

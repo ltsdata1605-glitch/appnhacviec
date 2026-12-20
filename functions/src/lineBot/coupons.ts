@@ -20,7 +20,6 @@ import {
   couponFlex,
   couponKind,
   displayDate,
-  filteredUsedPopup,
   filterPmh,
   filteredId,
   HOLD_MIN,
@@ -889,16 +888,10 @@ export async function handlePmhPostback(ctx: PCtx, chat: PChat, group: GroupDoc 
     if (res) await say([lineText(res.text)]);
     return true;
   }
-  // Thẻ đã lọc: "Báo đã dùng" (fu) mở popup xác nhận; bấm "Đã dùng" trên popup (fk) mới ghi người đó đã sử dụng (chỉ 1 lần)
+  // Thẻ đã lọc: bấm "Báo đã dùng" (fu) là ghi người đó đã sử dụng ngay, bot trả đúng 1 tin (chỉ 1 lần).
+  // fk: nút "Đã dùng" trên popup xác nhận cũ (thẻ đã gửi trước đây) vẫn chạy như cũ.
   const ref = fs().doc(`lineFiltered/${p.id}`);
   const fLabel = (x: FilteredDoc) => `${x.productName} · ${couponKind(x.category) === 'event' ? 'Coupon Event' : couponKind(x.category) === 'gvgs' ? 'Coupon GVGS' : 'PMH'} ${pmhLabel(x.cardIndex)}`.trim();
-  if (p.a === 'fu') {
-    const s = await ref.get();
-    const x = s.data() as FilteredDoc | undefined;
-    if (!x || x.storeCode !== ctx.storeCode || x.status === 'USED') return true; // đã dùng: bấm lại im lặng
-    await say([filteredUsedPopup({ id: p.id, label: fLabel(x) })]);
-    return true;
-  }
   const res = await fs().runTransaction(async (tx) => {
     const s = await tx.get(ref);
     const x = s.data() as FilteredDoc | undefined;
