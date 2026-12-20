@@ -181,7 +181,7 @@ export function InboxScreen() {
 
   return (
     <Page title="Hộp triển khai">
-      <Section footer={`Chuyển tiếp tin triển khai (chữ, ảnh, PDF) cho bot ${b?.botName || 'LINE'} trong chat riêng. Khoảng 2 phút sau tin cuối (hoặc gõ /xong), AI đọc và tạo nháp ở đây.`}>
+      <Section footer={`Chuyển tiếp tin triển khai cho ${b?.botName || 'bot'} trong chat riêng, AI tạo nháp ở đây sau khoảng 2 phút (gõ /xong để làm ngay).`}>
         <div className="card" style={{ padding: 16 }}>
           <div className="t-sub c2" style={{ marginBottom: 6 }}>Hôm nay</div>
           <div style={{ display: 'flex', gap: 8, textAlign: 'center' }}>
@@ -290,24 +290,15 @@ export function DraftScreen({ id }: { id: string }) {
     }
   };
 
-  /** Còn số cần kiểm tra: hỏi lại trước khi mở trình soạn */
-  const checked = async () => {
-    if (!d.flags.length) return true;
-    const list = d.flags.map((f) => `• ${f.value} — ${f.level === 'missing' ? 'không thấy trong tin gốc' : 'chỉ thấy trong ảnh'}`).join('\n');
-    return ui.confirm('Đã đối chiếu số liệu?', `${list}\n\nKiểm tra lại với tin gốc (phần tô vàng) rồi sửa trong bước tiếp theo nếu sai.`, 'Đã kiểm, tiếp tục');
-  };
-
   const afterApproved = async (type: 'post' | 'task', refId: string) => {
     await setDraftStatus(code, d.id, 'approve', { type, id: refId });
     if (await ui.confirm('Gửi thẻ vào nhóm LINE?', 'Mở LINE với lệnh /gui, chọn một hoặc nhiều nhóm của kho. Bot trả thẻ có nút “Xác nhận đã đọc” trong từng nhóm (miễn phí).', 'Gửi vào LINE')) await share();
   };
 
-  const asPost = async () => {
-    if (!(await checked())) return;
+  const asPost = () => {
     ui.sheet((close) => <PostEditor close={close} preset={postPreset(d)} onSaved={(pid) => void run('approve', () => afterApproved('post', pid))} />);
   };
-  const asTask = async () => {
-    if (!(await checked())) return;
+  const asTask = () => {
     ui.sheet((close) => <TaskEditor close={close} preset={taskPreset(d)} onSaved={(ids) => void run('approve', () => afterApproved('task', ids[0]))} />);
   };
   const reread = () =>
@@ -389,15 +380,17 @@ export function DraftScreen({ id }: { id: string }) {
       )}
 
       {d.status === 'draft' && (
-        <Section title="Duyệt" footer="Bấm duyệt sẽ mở trình soạn điền sẵn: sửa nội dung, chọn người nhận, rồi Đăng / Giao. Chỉ khi đăng xong nháp mới được tính là đã duyệt.">
+        <Section title="Duyệt" footer={d.flags.length ? 'Đối chiếu các số tô màu với tin gốc rồi sửa trong trình soạn nếu sai.' : 'Mở trình soạn điền sẵn: sửa, chọn người nhận rồi Đăng / Giao.'}>
+          <button className="btn block" style={{ margin: '0 16px 10px', width: 'calc(100% - 32px)' }} disabled={!!busy} onClick={d.kind === 'task' ? asTask : asPost}>
+            {busy === 'approve' ? <Spinner /> : <Icon name={d.kind === 'task' ? 'checklist' : 'megaphone'} size={18} />} {d.kind === 'task' ? 'Duyệt thành Việc' : 'Duyệt thành Thông báo'}
+          </button>
           <Group>
-            <Cell icon="megaphone" iconColor="red" title="Duyệt thành Thông báo" sub="Thư viện · yêu cầu xác nhận đã đọc" chevron onClick={asPost} trailing={busy === 'approve' ? <Spinner /> : undefined} />
-            <Cell icon="checklist" iconColor="indigo" title="Duyệt thành Việc" sub="Giao việc có checklist, hạn chót, ảnh mô tả" chevron onClick={asTask} />
+            <Cell icon={d.kind === 'task' ? 'megaphone' : 'checklist'} iconColor={d.kind === 'task' ? 'red' : 'indigo'} title={d.kind === 'task' ? 'Đổi: duyệt thành Thông báo' : 'Đổi: duyệt thành Việc'} chevron onClick={d.kind === 'task' ? asPost : asTask} />
             <Cell
               icon="sparkles"
               iconColor="purple"
               title="Đọc kỹ lại"
-              sub="Claude Sonnet 5.5 đọc lại từng ảnh, từng con số (khoảng 20–60 giây)"
+              sub="AI đọc lại từng ảnh, từng con số (20–60 giây)"
               onClick={() => busy || reread()}
               trailing={busy === 'reread' ? <Spinner /> : undefined}
             />

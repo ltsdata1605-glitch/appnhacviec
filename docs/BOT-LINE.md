@@ -56,7 +56,7 @@ Vẫn trong **manager.line.biz › Cài đặt**:
 ⚠️ Hai mã này giống như mật khẩu của bot. Chỉ dán vào app, **không** gửi qua chat hay nhóm. Lỡ lộ thì bấm **Reissue** để lấy mã mới, rồi kết nối lại trong app.
 
 ### Bước 5 — Kết nối trong app Nhắc việc
-1. Mở app bằng tài khoản quản lý kho, vào **Tổng quan › Bot LINE › Kết nối**.
+1. Mở app bằng tài khoản quản lý kho, vào **Tổng quan › Bot LINE › Kết nối bot**.
 2. Dán **Channel access token** và **Channel secret**, rồi bấm **Kết nối**.
 3. App sẽ tự kiểm tra mã, tự đặt **Webhook URL** (`…/lineWebhook?s=<mã kho>`) và gửi thử. Thấy nhãn **Webhook ✓** là xong.
 
@@ -104,13 +104,13 @@ Trả lời: nhắn bất kỳ tin nào (hoặc trả lời trích dẫn thẻ) 
 
 **Chỉ trả lời khi được tag (mặc định bật cho mọi nhóm)**: trong nhóm, bot chỉ trò chuyện, trả lời và khen doanh số khi có người **tag @bot**. Các lệnh (`/…`), PMH (`tk`, form xin mã, `DUYỆT`…), từ khoá Chat BOT và thẻ yêu cầu vẫn chạy như cũ. Muốn bot tự khen khi có người báo số như trước thì tắt công tắc này ở từng nhóm.
 
-**Trợ lý AI (khi kho đã cài khoá Claude ở Bot LINE › Cài đặt AI)**
+**Trợ lý AI (khi kho đã cài khoá Claude ở Bot LINE › Cài đặt › AI tóm tắt triển khai)**
 - Chat riêng và khi được tag trong nhóm, các câu trò chuyện hay câu hỏi tự do do Claude (Haiku) trả lời: vui tính, ngắn gọn, không bịa dữ liệu của kho.
 - Claude tự gọi các chức năng có sẵn khi cần: việc của tôi, ca làm, nhắc việc, xin nghỉ (chỉ chat riêng), ghi chú sản phẩm, và **số tin đã nhắn trong từng nhóm** (ví dụ: “Hôm nay tôi đã nhắn ở những nhóm nào, mỗi nhóm bao nhiêu tin?”). Quản lý hỏi được của người khác hoặc của cả kho.
 - Các câu trợ lý cũ hiểu chắc chắn (`nhắc tôi 15h…`, `việc của tôi`, `sp 123456`…) vẫn được làm ngay, không tốn tiền AI.
 - Chat riêng của quản lý: Claude tự phân biệt câu hỏi với tin triển khai được chuyển tiếp; tin triển khai được đưa vào Hộp triển khai.
 - Bot chỉ **đếm** số tin mỗi người nhắn trong từng nhóm, không lưu nội dung; số đếm bắt đầu từ ngày bật tính năng và giữ 35 ngày. Chat riêng giữ vài lượt gần nhất trong 30 phút để bot nhớ mạch chuyện, sau 1 ngày tự xoá.
-- Giới hạn chi phí: mỗi người 60 lượt AI/ngày, cả kho 600 lượt/ngày; vượt giới hạn, lỗi mạng hay chưa cài khoá thì trợ lý cũ (không AI) trả lời. Chi phí ước tính khoảng 10–30 đồng mỗi lượt (1.000 lượt ≈ 10.000–30.000 đồng), cộng vào mục chi phí ở Cài đặt AI.
+- Giới hạn chi phí: mỗi người 60 lượt AI/ngày, cả kho 600 lượt/ngày; vượt giới hạn, lỗi mạng hay chưa cài khoá thì trợ lý cũ (không AI) trả lời. Chi phí ước tính khoảng 10–30 đồng mỗi lượt (1.000 lượt ≈ 10.000–30.000 đồng), cộng vào mục chi phí ở Bot LINE › Cài đặt › AI tóm tắt triển khai.
 - Nội dung câu hỏi được gửi đến Anthropic để trả lời (chỉ khi kho đã cài khoá).
 
 Bật/tắt theo nhóm: app › Bot LINE › chọn nhóm › **Trợ lý & khen doanh số** (mặc định bật).
@@ -155,7 +155,7 @@ Chép từ Bot LINE của repo `report` (màn hình “BOT LINE PMH”), **trừ
 
 **Chat BOT tự động**: từ khoá → câu trả lời và/hoặc tối đa 4 ảnh (ảnh nén trong máy rồi lưu vào Storage của app, `lineMedia/<kho>/`). Khớp chính xác hoặc “có trong tin”. `tukhoa` liệt kê từ khoá, `dsbc` liệt kê lệnh lấy ảnh báo cáo. Bot nhớ danh sách 30 giây nên từ khoá mới có hiệu lực sau tối đa 30 giây.
 
-**Khai báo Admin bot**: chọn người đã nhắn với bot (hoặc dán LINE User ID lấy bằng `/id`), vai trò Toàn quyền / Duyệt đơn / Chỉ xem. Admin Toàn quyền / Duyệt đơn duyệt được cấp mã và `/xinphep` khi kho chưa có quản lý liên kết LINE.
+**Admin duyệt mã** (Bot LINE › Cài đặt): chọn người đã nhắn với bot (hoặc dán LINE User ID lấy bằng `/id`), vai trò Toàn quyền / Duyệt đơn / Chỉ xem. Admin Toàn quyền / Duyệt đơn duyệt được cấp mã và `/xinphep` khi kho chưa có quản lý liên kết LINE.
 
 **Nhóm vai trò**: `/nhom vao thu ngan`, `/nhom ra thu ngan`, `/nhom ds`. Gọi `@thu-ngan nội dung` → bot tag tất cả thành viên (tối đa 50). Đây là reply nên miễn phí.
 
@@ -169,12 +169,12 @@ Chép từ Bot LINE của repo `report` (màn hình “BOT LINE PMH”), **trừ
 
 **Dữ liệu** (đều theo kho, app chỉ đọc; mọi thay đổi qua hàm `linePmhAdmin` của máy chủ): `lineCoupons`, `lineCouponReqs`, `lineFiltered`, `lineKeywords`, `lineBotAdmins`, `lineSchedules`, `lineTagGroups`, `lineBotConfig`; `lineBotCounters` chỉ máy chủ dùng.
 
-## Hộp triển khai (AI tóm tắt tin triển khai)
+## Hộp triển khai (ô "Triển khai" ở Bot LINE; AI tóm tắt tin triển khai)
 Gom tin triển khai từ LINE thành nháp **Thông báo** hoặc **Việc** để quản lý duyệt nhanh.
 
 **Cài một lần**
 1. Lấy khoá Claude: vào console.anthropic.com, chọn Settings › API Keys › Create Key, rồi nạp ít tiền vào mục Billing (khoảng 5 USD dùng được rất lâu).
-2. Trong app, vào Bot LINE › **Cài đặt AI**, dán khoá (`sk-ant-…`) rồi bấm Lưu. App thử khoá trước khi lưu. Khoá chỉ lưu trên máy chủ, không ai đọc lại được.
+2. Trong app, vào Bot LINE › Cài đặt › **AI tóm tắt triển khai**, dán khoá (`sk-ant-…`) rồi bấm Lưu. App thử khoá trước khi lưu. Khoá chỉ lưu trên máy chủ, không ai đọc lại được.
 3. Quản lý phải **liên kết tài khoản LINE** (`/lienket 123456`) thì bot mới nhận tin chuyển tiếp của bạn.
 
 **Cách 1: chuyển tiếp 1-1 (nhanh nhất)**
@@ -193,7 +193,7 @@ Gom tin triển khai từ LINE thành nháp **Thông báo** hoặc **Việc** đ
   - số tô **vàng** là số chỉ đọc được từ ảnh.
 - Gặp các số này, app bắt bạn xác nhận trước khi duyệt.
 - Nút **Đọc kỹ lại** cho model mạnh hơn đọc lại từng ảnh, từng con số. Mất khoảng 20–60 giây và tốn chi phí cao hơn khoảng 20 lần.
-- Chi phí mỗi tháng (VNĐ ước tính) hiển thị ở Cài đặt AI.
+- Chi phí mỗi tháng (VNĐ ước tính) hiển thị ở Bot LINE › Cài đặt › AI tóm tắt triển khai.
 
 **Gửi vào nhiều nhóm (miễn phí)**
 - Sau khi duyệt, app tạo mã thẻ. Trong **mỗi nhóm** cần gửi, gõ `/gui MÃ` (app mở LINE với tin soạn sẵn).

@@ -45,6 +45,7 @@ import {
   type ReplyStatus,
 } from '../../lib/lineBot';
 import { AiSheet, InboxScreen } from './Inbox';
+import { QuickTile } from '../rollcall/Rollcall';
 import { openSafe } from '../../lib/safeUrl';
 import { AdminsScreen, CouponsScreen, FilteredScreen, KeywordsScreen, SchedulesScreen, TagGroupsScreen, usePendingCouponReqs } from './LineBotPmh';
 
@@ -187,9 +188,12 @@ export function LineBotScreen() {
 
   const left = quotaLeft(b);
   const waitingDrafts = drafts.data.filter((d) => d.status === 'draft').length;
-  const todayDrafts = drafts.data.filter((d) => d.day === vnDate(now) && d.status !== 'discarded').length;
   const limit = b.quota?.limit ?? null;
   const used = b.quota?.used ?? null;
+
+  const closed = requests.data.filter((r) => r.status === 'closed').length;
+  const linked = members.data.filter((m) => m.uid).length;
+  const settings = () => nav.push(<BotSettingsScreen bot={b} linked={linked} />);
 
   return (
     <Page
@@ -200,57 +204,47 @@ export function LineBotScreen() {
         </button>
       }
     >
-      <Section footer="Bot chỉ trả lời khi có người nhắn hoặc bấm nút trong nhóm, nên không tốn tin của gói miễn phí. Nhắc qua app Nhắc việc cũng miễn phí.">
-        <div className="card" style={{ padding: 16, display: 'flex', alignItems: 'center', gap: 14 }}>
-          <Avatar name={b.botName || 'Bot'} src={b.pictureUrl || undefined} size={52} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="t-headline" style={{ fontWeight: 700, fontSize: 17 }}>{b.botName || 'Bot LINE'}</div>
-            <div className="t-sub c2">{b.basicId}</div>
-            <div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <Pill sm color={b.webhookOk ? 'green' : 'orange'} icon={b.webhookOk ? 'check' : 'warning'}>
-                {b.webhookOk ? 'Đang nhận tin' : 'Webhook chưa thông'}
-              </Pill>
-              <Pill sm color={b.pushEnabled ? 'purple' : 'gray'}>{b.pushEnabled ? 'Push đặc biệt: bật' : 'Chỉ miễn phí'}</Pill>
-            </div>
-          </div>
+      <Section>
+        <div className="card bot-head">
+          <button className="bot-head-main" onClick={settings} aria-label="Cài đặt bot">
+            <Avatar name={b.botName || 'Bot'} src={b.pictureUrl || undefined} size={44} />
+            <span className="bot-head-text">
+              <b>{b.botName || 'Bot LINE'}</b>
+              <span className={`bot-head-status ${b.webhookOk ? 'ok' : 'warn'}`}>
+                <i />
+                {b.webhookOk ? 'Đang nhận tin' : 'Webhook chưa thông · chạm để kiểm tra'}
+                <span className="c2"> · {activeGroups.length} nhóm</span>
+              </span>
+            </span>
+          </button>
           <button className="ring-btn" onClick={refresh} aria-label="Đọc lại hạn mức" style={{ background: 'none', border: 0, padding: 0 }}>
-            <Ring value={used ?? 0} total={limit ?? 500} size={62} width={7} color={left !== null && left < 100 ? 'var(--orange)' : 'var(--green)'}>
-              {refreshing ? <Spinner /> : <span style={{ fontSize: 11, fontWeight: 700 }}>{left ?? '—'}<br /><span style={{ fontWeight: 500, opacity: 0.7 }}>tin còn</span></span>}
+            <Ring value={used ?? 0} total={limit ?? 500} size={52} width={6} color={left !== null && left < 100 ? 'var(--orange)' : 'var(--green)'}>
+              {refreshing ? <Spinner /> : <span style={{ fontSize: 11, fontWeight: 700, lineHeight: 1.1 }}>{left ?? '—'}<br /><span style={{ fontWeight: 500, opacity: 0.7, fontSize: 9 }}>tin còn</span></span>}
             </Ring>
           </button>
         </div>
       </Section>
 
-      <Section title="Hộp triển khai" footer="Chuyển tiếp tin triển khai cho bot trong chat riêng (chọn nhiều tin một lần). AI tóm tắt thành nháp; duyệt để thành Thông báo hoặc Việc.">
-        <Group cards>
-          <Cell
-            icon="sparkles"
-            iconColor="purple"
-            title={waitingDrafts ? `${waitingDrafts} nháp chờ duyệt` : 'Không có nháp chờ duyệt'}
-            sub={[`Hôm nay ${todayDrafts} triển khai`, b.ai?.keyHint ? (b.ai.enabled === false ? 'AI đang tắt' : 'AI: Claude Haiku 5.5') : 'Chưa cài khoá AI'].join(' · ')}
-            trailing={waitingDrafts ? <Pill sm color="orange">{waitingDrafts}</Pill> : undefined}
-            chevron
-            onClick={() => nav.push(<InboxScreen />)}
-          />
-        </Group>
-      </Section>
-
-      <Section title="Yêu cầu đang mở" action={open.length ? undefined : 'Tạo'} onAction={compose}>
-        {requests.loading ? (
-          <SkeletonList rows={2} title={false} />
-        ) : open.length ? (
-          <Group cards>
-            {open.map((r) => (
-              <RequestRow key={r.id} r={r} now={now} onClick={() => nav.push(<LineRequestScreen id={r.id} />)} />
-            ))}
-          </Group>
-        ) : (
-          <Empty icon="megaphone" title="Không có yêu cầu nào" text="Bấm + để tạo, hoặc gõ trong nhóm: #yeucau <tiêu đề> 60 rồi tag người cần trả lời." />
-        )}
+      <Section>
+        <div className="quick">
+          <QuickTile icon="sparkles" color="purple" label="Triển khai" badge={waitingDrafts} onClick={() => nav.push(<InboxScreen />)} />
+          <QuickTile icon="tag" color="green" label="Coupon PMH" badge={couponReqs.data.length} onClick={() => nav.push(<CouponsScreen />)} />
+          <QuickTile icon="search" color="teal" label="Coupon lọc" onClick={() => nav.push(<FilteredScreen />)} />
+          <QuickTile icon="people" color="green" label="Nhóm LINE" onClick={() => nav.push(<GroupsScreen />)} />
+          <QuickTile icon="person" color="blue" label="Thành viên" onClick={() => nav.push(<MembersScreen />)} />
+          <QuickTile icon="message" color="blue" label="Chat BOT" onClick={() => nav.push(<KeywordsScreen />)} />
+          <QuickTile icon="compose" color="orange" label="Ghi nhanh" onClick={() => nav.push(<NotesScreen />)} />
+          {b.pushEnabled ? (
+            <QuickTile icon="clock" color="orange" label="Lịch gửi" onClick={() => nav.push(<SchedulesScreen bot={b} />)} />
+          ) : (
+            <QuickTile icon="list" color="indigo" label="Lệnh bot" onClick={() => ui.sheet((close) => <CommandsSheet close={close} />)} />
+          )}
+          <QuickTile icon="sliders" color="gray" label="Cài đặt" onClick={settings} />
+        </div>
       </Section>
 
       {approvals.data.length > 0 && (
-        <Section title="Xin duyệt" footer="Vuốt sang trái để duyệt hoặc từ chối. Quản lý đã liên kết LINE cũng duyệt được ngay trong nhóm.">
+        <Section title="Xin duyệt" footer="Vuốt sang trái để duyệt hoặc từ chối.">
           <Group cards>
             {approvals.data
               .sort((a, c) => c.createdAt - a.createdAt)
@@ -269,59 +263,78 @@ export function LineBotScreen() {
         </Section>
       )}
 
-      <Section title="Nhóm LINE" footer="Thêm bot vào nhóm như thêm thành viên. Chạm để xem nhóm và bật / tắt từng tính năng.">
-        <Group cards>
-          <Cell
-            icon="people"
-            iconColor="green"
-            title={activeGroups.length ? `${activeGroups.length} nhóm có bot` : 'Chưa có nhóm nào'}
-            sub={
-              activeGroups.length
-                ? [`Gần nhất: ${activeGroups.slice(0, 2).map((g) => g.name).join(', ')}`, activeGroups.some((g) => g.pushEnabled) ? `${activeGroups.filter((g) => g.pushEnabled).length} nhóm bật push` : null].filter(Boolean).join(' · ')
-                : 'Thêm bot vào nhóm LINE của kho'
-            }
-            chevron={activeGroups.length > 0}
-            onClick={activeGroups.length ? () => nav.push(<GroupsScreen />) : undefined}
-          />
-        </Group>
-      </Section>
-
-      {recent.length > 0 && (
-        <Section title="Gần đây">
+      <Section title={`Yêu cầu đang mở${open.length ? ` (${open.length})` : ''}`} footer={open.length ? undefined : 'Bấm + để gửi yêu cầu có hạn vào nhóm, hoặc gõ trong nhóm: /yeucau <tiêu đề> 60 rồi tag người cần trả lời.'}>
+        {requests.loading ? (
+          <SkeletonList rows={2} title={false} />
+        ) : (
           <Group cards>
-            {recent.map((r) => (
+            {open.map((r) => (
+              <RequestRow key={r.id} r={r} now={now} onClick={() => nav.push(<LineRequestScreen id={r.id} />)} />
+            ))}
+            {!open.length && <Cell icon="megaphone" iconColor="gray" title="Chưa có yêu cầu nào" sub="Tạo yêu cầu mới" chevron onClick={compose} />}
+            {recent.length > 0 && <Cell icon="check" iconColor="green" title="Đã đóng" sub="30 ngày gần đây" detail={closed} chevron onClick={() => nav.push(<ClosedRequestsScreen />)} />}
+          </Group>
+        )}
+      </Section>
+    </Page>
+  );
+}
+
+/** Yêu cầu đã đóng trong 30 ngày */
+function ClosedRequestsScreen() {
+  const s = useSession();
+  const nav = useNav();
+  const now = useTick();
+  const code = s.storeCode;
+  const hour = Math.floor(now / 3600000);
+  const since = useMemo(() => hour * 3600000 - 30 * 86400000, [hour]);
+  const requests = useWatch<LineRequest>('lineRequests', code ? [['storeCode', '==', code], ['createdAt', '>=', since]] : null);
+  const list = useMemo(() => requests.data.filter((r) => r.status === 'closed').sort((a, c) => (c.closedAt || 0) - (a.closedAt || 0)), [requests.data]);
+  return (
+    <Page title="Yêu cầu đã đóng">
+      {requests.loading ? (
+        <SkeletonList rows={4} />
+      ) : list.length ? (
+        <Section footer="Các yêu cầu đã đóng trong 30 ngày gần đây.">
+          <Group cards>
+            {list.map((r) => (
               <RequestRow key={r.id} r={r} now={now} onClick={() => nav.push(<LineRequestScreen id={r.id} />)} />
             ))}
           </Group>
         </Section>
+      ) : (
+        <Empty icon="check" title="Chưa có yêu cầu đã đóng" />
       )}
+    </Page>
+  );
+}
 
-      <Section title="PMH / Coupon & Chat BOT" footer="Trong nhóm: “tk” xem tồn kho và chạm để nhận mã, gửi form xin PMH, “huy <mã>”, dán mã để tra. Chat riêng: chuyển tiếp tin gộp để lọc mã của mình.">
-        <Group>
-          <Cell icon="tag" iconColor="green" title="Coupon PMH" sub={couponReqs.data.length ? `${couponReqs.data.length} yêu cầu chờ duyệt` : 'Kho mã, nạp mã, duyệt cấp mã'} trailing={couponReqs.data.length ? <Pill sm color="red">{couponReqs.data.length}</Pill> : undefined} chevron onClick={() => nav.push(<CouponsScreen />)} />
-          <Cell icon="search" iconColor="teal" title="Coupon lọc" sub="Thẻ lọc từ tin chuyển tiếp" chevron onClick={() => nav.push(<FilteredScreen />)} />
-          <Cell icon="message" iconColor="blue" title="Chat BOT tự động" sub="Từ khoá → câu trả lời, ảnh báo cáo" chevron onClick={() => nav.push(<KeywordsScreen />)} />
-          <Cell icon="shield" iconColor="purple" title="Khai báo Admin" sub="Người duyệt cấp mã trên bot" chevron onClick={() => nav.push(<AdminsScreen />)} />
-          <Cell icon="people" iconColor="indigo" title="Nhóm vai trò" sub="/nhom vao · @tên-nhóm" chevron onClick={() => nav.push(<TagGroupsScreen />)} />
-          <Cell icon="clock" iconColor="orange" title="Lịch gửi tin" sub={b.pushEnabled ? 'Push theo lịch (tốn hạn mức)' : 'Cần bật push đặc biệt'} chevron onClick={() => nav.push(<SchedulesScreen bot={b} />)} />
+/** Cài đặt & quản trị bot: gom các mục ít dùng ra khỏi màn chính */
+function BotSettingsScreen({ bot: initial, linked }: { bot: LineBotDoc; linked: number }) {
+  const s = useSession();
+  const ui = useUI();
+  const nav = useNav();
+  const live = useDoc<LineBotDoc>('lineBots', s.storeCode);
+  const b = live.data || initial;
+  return (
+    <Page title="Cài đặt bot">
+      <Section footer="Bot chỉ trả lời khi có người nhắn hoặc bấm nút trong nhóm nên không tốn tin của gói miễn phí. Push đặc biệt và Lịch gửi mới tốn hạn mức.">
+        <Group cards>
+          <Cell icon="sliders" iconColor="gray" title="Kết nối & hạn mức" sub={`${b.webhookOk ? 'Đang nhận tin' : 'Webhook chưa thông'} · ${b.pushEnabled ? 'push đặc biệt: bật' : 'chỉ miễn phí'}`} chevron onClick={() => ui.sheet((close) => <SettingsSheet close={close} bot={b} />)} />
+          {!b.pushEnabled && <Cell icon="clock" iconColor="orange" title="Lịch gửi tin" sub="Cần bật push đặc biệt (tốn hạn mức)" chevron onClick={() => nav.push(<SchedulesScreen bot={b} />)} />}
+          <Cell icon="sparkles" iconColor="purple" title="AI tóm tắt triển khai" sub={b.ai?.keyHint ? `Khoá ${b.ai.keyHint}${b.ai.enabled === false ? ' · đang tắt' : ''}` : 'Chưa cài khoá'} chevron onClick={() => ui.sheet((close) => <AiSheet close={close} bot={b} />)} />
         </Group>
       </Section>
-
+      <Section title="Quyền & nhóm">
+        <Group cards>
+          <Cell icon="shield" iconColor="purple" title="Admin duyệt mã" sub="Người được duyệt cấp mã PMH trên LINE" chevron onClick={() => nav.push(<AdminsScreen />)} />
+          <Cell icon="people" iconColor="indigo" title="Nhóm vai trò" sub="Tag cả nhóm người: @tên-nhóm" chevron onClick={() => nav.push(<TagGroupsScreen />)} />
+          <Cell icon="link" iconColor="green" title="Liên kết LINE của tôi" sub={`${linked} người đã liên kết app`} chevron onClick={() => ui.sheet((close) => <LineLinkSheet close={close} />)} />
+        </Group>
+      </Section>
       <Section>
-        <Group>
-          <Cell
-            icon="person"
-            iconColor="blue"
-            title="Thành viên LINE"
-            sub={`${members.data.length} người · ${members.data.filter((m) => m.uid).length} đã liên kết app`}
-            chevron
-            onClick={() => nav.push(<MembersScreen />)}
-          />
-          <Cell icon="compose" iconColor="orange" title="Ghi nhanh" sub="Các ghi chú gõ bằng /ghi" chevron onClick={() => nav.push(<NotesScreen />)} />
-          <Cell icon="list" iconColor="indigo" title="Lệnh của bot" sub="Gõ trong nhóm: /yeucau, /nhac, /viec…" chevron onClick={() => ui.sheet((close) => <CommandsSheet close={close} />)} />
-          <Cell icon="link" iconColor="green" title="Liên kết LINE của tôi" chevron onClick={() => ui.sheet((close) => <LineLinkSheet close={close} />)} />
-          <Cell icon="sparkles" iconColor="purple" title="Cài đặt AI" sub={b.ai?.keyHint ? `Khoá ${b.ai.keyHint}${b.ai.enabled === false ? ' · đang tắt' : ''}` : 'Chưa cài khoá Claude'} chevron onClick={() => ui.sheet((close) => <AiSheet close={close} bot={b} />)} />
-          <Cell icon="sliders" iconColor="gray" title="Cài đặt bot" sub="Webhook, push đặc biệt, hạn mức" chevron onClick={() => ui.sheet((close) => <SettingsSheet close={close} bot={b} />)} />
+        <Group cards>
+          <Cell icon="list" iconColor="indigo" title="Lệnh của bot" sub="tk, /yeucau, /nhac, /viec, /ghi…" chevron onClick={() => ui.sheet((close) => <CommandsSheet close={close} />)} />
         </Group>
       </Section>
     </Page>
@@ -1055,39 +1068,52 @@ function NotesScreen() {
 }
 
 function CommandsSheet({ close }: { close: () => void }) {
-  const rows: [string, string][] = [
-    ['#yeucau <tiêu đề> 60 @người…', 'Yêu cầu có hạn. Hạn: 60 · 90p · 2h · 17:00 · hetngay. Không tag ai: mọi người bot đã biết trong nhóm.'],
-    ['/xacnhan <nội dung> [hạn]', 'Chỉ cần bấm “Đã nhận”. Mặc định hạn hết ngày.'],
-    ['/ds', 'Các yêu cầu đang mở trong nhóm.'],
-    ['/tiendo [mã]', 'Ai đã trả lời, ai đã đọc, ai chưa phản hồi.'],
-    ['/nhac [mã]', 'Liệt kê tên người chưa phản hồi.'],
-    ['/dong [mã]', 'Đóng yêu cầu sớm (người tạo hoặc quản lý).'],
-    ['/viec <việc> [hạn] [@một người]', 'Tạo việc trong app Nhắc việc. Tag một người đã liên kết: giao cá nhân.'],
-    ['/xinphep <nội dung>', 'Xin quản lý duyệt bằng nút Duyệt / Từ chối.'],
-    ['/ghi <nội dung> · /ghi ds', 'Ghi nhanh và xem 10 ghi chú gần nhất.'],
-    ['tk · tk event · tk gv', 'Thẻ tồn kho PMH. Chạm sản phẩm để nhận mã (thẻ có nút “Chạm để copy” và “Đã dùng”).'],
-    ['📝 FORM MẪU LẤY PMH', 'Dòng sau: “Loại PMH: <sản phẩm>” và “MĐH Áp dụng: <mã đơn>”. Đúng form là bot cấp mã (hoặc chờ duyệt).'],
-    ['cp', 'Cú pháp xin mã của từng sản phẩm.'],
-    ['huy <mã | MĐH>', 'Trả mã về kho (người nhận hoặc người duyệt).'],
-    ['<dán 1 mã>', 'Tra mã đã dùng chưa, ai dùng, lúc nào.'],
-    ['DUYỆT · DUYỆT <MĐH>', 'Người duyệt cấp mã cho yêu cầu đang chờ (khi tắt tự động duyệt).'],
-    ['(chuyển tiếp tin gộp) · csd · /tenloc', 'Chat riêng: bot lọc mã đứng tên bạn; csd = thẻ chưa dùng tháng này; /tenloc = thêm tên / mã NV để lọc.'],
-    ['/nhom vao <tên> · /nhom ra · /nhom ds', 'Nhóm vai trò. Gọi cả nhóm: @tên-nhóm nội dung.'],
-    ['dsbc · tukhoa', 'Danh sách lệnh ảnh báo cáo / từ khoá của Chat BOT.'],
-    ['/lienket <mã>', 'Liên kết tài khoản app (mã lấy trong Hồ sơ › Liên kết LINE).'],
-    ['/thamgia · /id · /hd', 'Báo bot biết bạn trong nhóm · mã nhóm · hướng dẫn.'],
+  const groups: [string, [string, string][]][] = [
+    [
+      'Mã PMH',
+      [
+        ['tk · tk event · tk gv', 'Xem tồn kho, chạm sản phẩm để giữ mã 15 phút, rồi “Chạm để copy” (hoặc “Không lấy”).'],
+        ['📝 FORM MẪU LẤY PMH', 'Dòng “Loại PMH: <sản phẩm>” và “MĐH Áp dụng: <mã đơn>”: bot cấp mã (hoặc chờ duyệt).'],
+        ['huy <mã | MĐH>', 'Trả mã về kho.'],
+        ['<dán 1 mã>', 'Tra mã đã dùng chưa, ai dùng, lúc nào.'],
+        ['DUYỆT · DUYỆT <MĐH>', 'Người duyệt cấp mã (khi tắt tự động duyệt).'],
+        ['cp', 'Cú pháp xin mã của từng sản phẩm.'],
+        ['(chuyển tiếp tin gộp) · csd · /tenloc', 'Chat riêng: lọc mã đứng tên bạn; csd = mã chưa dùng tháng này; /tenloc = thêm tên lọc.'],
+      ],
+    ],
+    [
+      'Yêu cầu & việc',
+      [
+        ['/yeucau <tiêu đề> 60 @người…', 'Yêu cầu có hạn (60 · 90p · 2h · 17:00 · hetngay). Không tag ai = mọi người bot biết.'],
+        ['/xacnhan <nội dung> [hạn]', 'Chỉ cần bấm “Đã nhận”.'],
+        ['/ds · /tiendo · /nhac · /dong [mã]', 'Yêu cầu đang mở · tiến độ · ai chưa phản hồi · đóng sớm.'],
+        ['/viec <việc> [hạn] [@người]', 'Tạo việc trong app Nhắc việc.'],
+        ['/xinphep <nội dung>', 'Xin quản lý duyệt bằng nút Duyệt / Từ chối.'],
+      ],
+    ],
+    [
+      'Khác',
+      [
+        ['/ghi <nội dung> · /ghi ds', 'Ghi nhanh, xem 10 ghi chú gần nhất.'],
+        ['@tên-nhóm nội dung · /nhom vao | ra | ds', 'Gọi cả nhóm vai trò · vào / ra / xem nhóm.'],
+        ['dsbc · tukhoa', 'Lệnh ảnh báo cáo / từ khoá của Chat BOT.'],
+        ['/lienket <mã> · /thamgia · /id · /hd', 'Liên kết app · báo bot biết bạn · mã nhóm · hướng dẫn.'],
+      ],
+    ],
   ];
   return (
     <>
       <SheetHead title="Lệnh của bot" onDone={close} doneLabel="Xong" />
       <div className="sheet-body">
-        <Section footer="Tiền tố / . ! # đều được, có dấu hay không dấu đều được. Thành viên trả lời yêu cầu bằng cách nhắn bình thường trong nhóm (hoặc trích dẫn thẻ). Bot chỉ tag khi gọi nhóm vai trò (@tên-nhóm).">
-          <Group>
-            {rows.map(([cmd, desc]) => (
-              <Cell key={cmd} title={<code style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{cmd}</code>} sub={<span style={{ whiteSpace: 'normal' }}>{desc}</span>} />
-            ))}
-          </Group>
-        </Section>
+        {groups.map(([title, rows], i) => (
+          <Section key={title} title={title} footer={i === groups.length - 1 ? 'Tiền tố / . ! # đều được, có dấu hay không dấu đều được. Trả lời yêu cầu bằng cách nhắn bình thường trong nhóm.' : undefined}>
+            <Group>
+              {rows.map(([cmd, desc]) => (
+                <Cell key={cmd} title={<code style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{cmd}</code>} sub={<span style={{ whiteSpace: 'normal' }}>{desc}</span>} />
+              ))}
+            </Group>
+          </Section>
+        ))}
       </div>
     </>
   );

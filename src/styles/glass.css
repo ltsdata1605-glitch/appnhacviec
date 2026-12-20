@@ -4268,3 +4268,14 @@ html.vp-stuck:not(.kb-fit) .app {
   100% { background: color-mix(in srgb, var(--tint) 12%, var(--bg-2)); }
 }
 @media (prefers-reduced-motion: reduce) { .scan-item.latest { animation: none; } }
+
+/* Bot LINE: thẻ trạng thái gọn */
+.bot-head { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+.bot-head-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; background: none; border: 0; padding: 0; text-align: left; color: inherit; font: inherit; }
+.bot-head-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.bot-head-text b { font-size: 17px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bot-head-status { font-size: 13px; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bot-head-status i { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--green); }
+.bot-head-status.ok { color: var(--green); }
+.bot-head-status.warn { color: var(--orange); }
+.bot-head-status.warn i { background: var(--orange); }
