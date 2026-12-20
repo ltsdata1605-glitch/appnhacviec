@@ -147,6 +147,45 @@ export function CodeGenScreen() {
     }
   };
 
+  // Xuất tất cả ảnh mã một lần (iPhone: bảng chia sẻ → "Lưu N hình ảnh"; máy tính: tải về từng ảnh)
+  const [busyImgs, setBusyImgs] = useState(false);
+  const exportImages = async () => {
+    if (!entries?.length || busyImgs) return;
+    const ok = entries.filter((e) => e.code.length <= LIMIT[kind]);
+    if (!ok.length) return;
+    setBusyImgs(true);
+    let files: File[];
+    try {
+      files = await Promise.all(
+        ok.map(async (e) => {
+          const key = `${kind}|${e.code}`;
+          let url = imageCache.get(key);
+          if (!url) {
+            url = await codePng(e.code, kind);
+            imageCache.set(key, url);
+          }
+          return pngFile(url, `${safeFileBase(e.code, 'ma')}-${KIND_NAME[kind]}.png`);
+        }),
+      );
+    } catch {
+      setBusyImgs(false);
+      return void ui.alert({ title: 'Chưa tạo được ảnh', message: 'Thử lại sau.' });
+    }
+    setBusyImgs(false);
+    try {
+      const r = await saveFiles(files);
+      if (r !== 'cancelled') ui.toast({ text: `Đã xuất ${files.length} ảnh`, icon: 'check', color: 'green' });
+    } catch {
+      // Tạo ảnh lâu quá nên trình duyệt chặn mở bảng chia sẻ: hỏi lại để có lần chạm mới
+      if (!(await ui.confirm(`Đã tạo xong ${files.length} ảnh`, 'Bấm Lưu để chọn Lưu hình ảnh hoặc chia sẻ (Zalo, Line…).', 'Lưu'))) return;
+      try {
+        await saveFiles(files);
+      } catch {
+        ui.alert({ title: 'Chưa xuất được ảnh', message: 'Thử xuất ít mã hơn, hoặc lưu từng ảnh.' });
+      }
+    }
+  };
+
   const updateQty = (id: string, n: number) => setEntries((xs) => xs && xs.map((e) => (e.id === id ? { ...e, qty: Math.max(1, Math.min(SCAN_LIMITS.qty, n)) } : e)));
   const removeEntry = (id: string) => {
     setEntries((xs) => xs && xs.filter((e) => e.id !== id));
@@ -213,7 +252,7 @@ export function CodeGenScreen() {
               ? `${tooLong.length} mã quá dài cho kiểu ${KIND_NAME[kind]} nên không tạo được (bị bỏ khi xuất Excel).`
               : solo
                 ? 'Đang chỉ hiện một mã. Bấm “Hiện tất cả” để xem lại các mã khác.'
-                : 'Bấm vào ảnh để chỉ hiện ảnh đó, các ảnh khác sẽ ẩn. Bấm “Lưu ảnh” để lưu từng ảnh.'
+                : 'Bấm vào ảnh để chỉ hiện ảnh đó, các ảnh khác sẽ ẩn. Bấm “Lưu ảnh” để lưu từng ảnh, hoặc “Xuất ảnh” để lưu tất cả.'
           }
         >
           <div className="row gap8" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
@@ -225,6 +264,10 @@ export function CodeGenScreen() {
             <button className="btn sm tinted grow" onClick={exportExcel} disabled={!entries.length}>
               <Icon name="download" size={15} />
               Xuất Excel
+            </button>
+            <button className="btn sm tinted grow" onClick={exportImages} disabled={!entries.length || busyImgs}>
+              {busyImgs ? <span className="spinner" /> : <Icon name="photo" size={15} />}
+              Xuất ảnh ({entries.length - tooLong.length})
             </button>
           </div>
           <div className="gen-grid">

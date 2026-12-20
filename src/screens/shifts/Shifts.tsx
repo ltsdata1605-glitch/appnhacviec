@@ -30,7 +30,8 @@ import {
   type ShiftSwap,
   type ShiftWeek,
 } from '../../lib/shifts';
-import type { Leave } from '../../lib/types';
+import type { Leave, Role } from '../../lib/types';
+import { personGroup } from '../../lib/constants';
 
 const wdShort = (d: string) => WEEKDAY_SHORT[weekdayOf(d) % 7];
 const rangeText = (ws: string) => `${dm(ws)} – ${dm(addDays(ws, 6))}`;
@@ -78,7 +79,7 @@ function Chip({ def, on, onClick }: { def: ShiftDef; on?: boolean; onClick?: () 
 }
 
 /** Lưới nhân viên × ngày. onTap chỉ có khi được sửa. */
-function Grid({ plan, days, people, defs, leaveOf, onTap, meUid }: { plan: Plan; days: string[]; people: { uid: string; name: string }[]; defs: ShiftDef[]; leaveOf: (u: string, d: string) => boolean; onTap?: (u: string, d: string) => void; meUid?: string }) {
+function Grid({ plan, days, people, defs, leaveOf, onTap, meUid }: { plan: Plan; days: string[]; people: { uid: string; name: string; sub?: string }[]; defs: ShiftDef[]; leaveOf: (u: string, d: string) => boolean; onTap?: (u: string, d: string) => void; meUid?: string }) {
   const byKey = new Map(defs.map((x) => [x.key, x]));
   const today = vnDate();
   const cov = coverage(plan, days, people.map((p) => p.uid), leaveOf);
@@ -96,11 +97,27 @@ function Grid({ plan, days, people, defs, leaveOf, onTap, meUid }: { plan: Plan;
               </th>
             ))}
           </tr>
+          {/* Số người mỗi ca theo ngày: đưa lên đầu lưới để thấy ngay */}
+          {working.map((w, i) => (
+            <tr key={w.key} className={`shift-cov${i === working.length - 1 ? ' last' : ''}`}>
+              <th className="shift-name">
+                <span className="shift-dot" style={{ background: w.color }} /> {w.name}
+              </th>
+              {days.map((d) => (
+                <td key={d} className={cov[d][w.key] ? '' : 'zero'}>
+                  {cov[d][w.key] || 0}
+                </td>
+              ))}
+            </tr>
+          ))}
         </thead>
         <tbody>
           {people.map((p) => (
             <tr key={p.uid} className={p.uid === meUid ? 'me' : ''}>
-              <th className="shift-name">{p.name}</th>
+              <th className="shift-name">
+                {p.name}
+                {p.sub && <small className="shift-sub">{p.sub}</small>}
+              </th>
               {days.map((d) => {
                 const k = plan[p.uid]?.[d];
                 const def = k ? byKey.get(k) : undefined;
@@ -123,20 +140,6 @@ function Grid({ plan, days, people, defs, leaveOf, onTap, meUid }: { plan: Plan;
             </tr>
           ))}
         </tbody>
-        <tfoot>
-          {working.map((w) => (
-            <tr key={w.key}>
-              <th className="shift-name">
-                <span className="shift-dot" style={{ background: w.color }} /> {w.name}
-              </th>
-              {days.map((d) => (
-                <td key={d} className={cov[d][w.key] ? '' : 'zero'}>
-                  {cov[d][w.key] || 0}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tfoot>
       </table>
     </div>
   );
@@ -161,7 +164,29 @@ function ManagerShifts({ initial }: { initial?: string }) {
   const swaps = useWatch<ShiftSwap>('shiftSwaps', s.storeCode ? [['storeCode', '==', s.storeCode], ['status', '==', 'pending']] : null, [s.storeCode]);
   const days = weekDays(ws);
   const plan = draft ?? week?.plan ?? {};
-  const people = useMemo(() => [...d.active].sort((a, b) => Number(b.role === 'manager') - Number(a.role === 'manager') || a.fullName.localeCompare(b.fullName, 'vi')).map((u) => ({ uid: u.uid, name: shortName(u.fullName) })), [d.active]);
+  // Lọc theo bộ phận: bộ phận ghi trong hồ sơ, chưa ghi thì theo chức vụ (PG tách theo hãng)
+  const [dept, setDept] = useState('all');
+  const deptOf = (u: { department?: string; role: Role; brand?: string }) => u.department?.trim() || personGroup(u);
+  const depts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const u of d.active) m.set(deptOf(u), (m.get(deptOf(u)) || 0) + 1);
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'vi'));
+  }, [d.active]);
+  const people = useMemo(
+    () =>
+      d.active
+        .filter((u) => dept === 'all' || deptOf(u) === dept)
+        // Quản lý trước, rồi gom theo bộ phận / hãng (PG cùng hãng đứng cạnh nhau), trong nhóm theo tên
+        .sort(
+          (a, b) =>
+            Number(b.role === 'manager') - Number(a.role === 'manager') ||
+            Number(a.role === 'pg') - Number(b.role === 'pg') ||
+            deptOf(a).localeCompare(deptOf(b), 'vi') ||
+            a.fullName.localeCompare(b.fullName, 'vi'),
+        )
+        .map((u) => ({ uid: u.uid, name: shortName(u.fullName), sub: deptOf(u) })),
+    [d.active, dept],
+  );
   const leaves = useMemo(() => new Set(d.leaves.filter((l: Leave) => l.status === 'approved').map((l) => `${l.uid}|${l.date}`)), [d.leaves]);
   const leaveOf = (u: string, day: string) => leaves.has(`${u}|${day}`);
 
@@ -177,14 +202,28 @@ function ManagerShifts({ initial }: { initial?: string }) {
     setDraft(next);
   };
   const fillRow = async (mode: 'copy' | 'clear') => {
+    // Đang lọc bộ phận: chỉ xoá / chép cho người trong bộ phận đó, giữ nguyên ca của người khác
+    const only = dept !== 'all';
     if (mode === 'clear') {
-      if (!(await ui.confirm('Xoá hết ca tuần này?', undefined, 'Xoá', true))) return;
-      setDraft({});
+      if (!(await ui.confirm(only ? `Xoá ca tuần này của ${dept}?` : 'Xoá hết ca tuần này?', undefined, 'Xoá', true))) return;
+      if (!only) return void setDraft({});
+      const next: Plan = { ...plan };
+      for (const p of people) delete next[p.uid];
+      setDraft(next);
       return;
     }
     const prev = await api().get<ShiftWeek>('shiftWeeks', weekId(s.storeCode!, addDays(ws, -7)));
     if (!prev?.plan || !Object.keys(prev.plan).length) return void ui.toast({ text: 'Tuần trước chưa có lịch', icon: 'warning' });
-    setDraft(copyPlan(prev.plan, addDays(ws, -7), ws, people.map((p) => p.uid)));
+    const copied = copyPlan(prev.plan, addDays(ws, -7), ws, people.map((p) => p.uid));
+    if (!only) setDraft(copied);
+    else {
+      const next: Plan = { ...plan };
+      for (const p of people) {
+        if (copied[p.uid]) next[p.uid] = copied[p.uid];
+        else delete next[p.uid];
+      }
+      setDraft(next);
+    }
     ui.toast({ text: 'Đã chép lịch tuần trước — nhớ Lưu', icon: 'check', color: 'green' });
   };
   const save = async (publish: boolean) => {
@@ -232,6 +271,17 @@ function ManagerShifts({ initial }: { initial?: string }) {
           </button>
         </div>
       }
+      headerExtra={
+        depts.length > 1 ? (
+          <div className="header-pills">
+            <Segmented
+              value={dept}
+              onChange={setDept}
+              options={[{ value: 'all', label: 'Tất cả', count: d.active.length }, ...depts.map(([k, n]) => ({ value: k, label: k, count: n }))]}
+            />
+          </div>
+        ) : undefined
+      }
     >
       <Section>
         <WeekNav ws={ws} setWs={setWs} />
@@ -265,7 +315,7 @@ function ManagerShifts({ initial }: { initial?: string }) {
           </Group>
         </Section>
       )}
-      <Section title="Chọn ca rồi chạm ô để xếp" footer="Chạm lại ô cùng ca để bỏ. Ô “Phép” là ngày nghỉ phép đã duyệt. Dòng cuối là số người mỗi ca.">
+      <Section title="Chọn ca rồi chạm ô để xếp" footer={`Chạm lại ô cùng ca để bỏ. Ô “Phép” là ngày nghỉ phép đã duyệt. Các dòng đầu lưới là số người mỗi ca${dept === 'all' ? '' : ` (chỉ tính ${dept})`}.`}>
         <div className="shift-palette">
           {defs.map((x) => (
             <Chip key={x.key} def={x} on={brush === x.key} onClick={() => setBrush(x.key)} />
@@ -278,7 +328,6 @@ function ManagerShifts({ initial }: { initial?: string }) {
         <Empty icon="people" title="Kho chưa có nhân viên" />
       ) : (
         <Section>
-          <Grid plan={plan} days={days} people={people} defs={defs} leaveOf={leaveOf} onTap={tap} />
           <div className="shift-tools">
             <button className="btn sm gray" onClick={() => fillRow('copy')}>
               <Icon name="copy" size={16} /> Chép tuần trước
@@ -287,6 +336,7 @@ function ManagerShifts({ initial }: { initial?: string }) {
               <Icon name="trash" size={16} /> Xoá hết
             </button>
           </div>
+          <Grid plan={plan} days={days} people={people} defs={defs} leaveOf={leaveOf} onTap={tap} />
         </Section>
       )}
     </Page>
@@ -324,27 +374,36 @@ function ConfigSheet({ close, defs }: { close: () => void; defs: ShiftDef[] }) {
       <SheetHead title="Các ca của kho" onCancel={close} onDone={save} doneLabel="Lưu" busy={busy} />
       <div className="sheet-body">
         {list.map((x, i) => (
-          <Group key={i}>
-            <div className="shift-def">
-              <input className="input shift-key" aria-label="Mã ca" value={x.key} maxLength={4} onChange={(e) => set(i, { key: e.target.value.toUpperCase() })} />
-              <input className="input" aria-label="Tên ca" value={x.name} maxLength={30} onChange={(e) => set(i, { name: e.target.value })} />
-              <button className="glass-btn icon" aria-label="Bỏ ca này" disabled={list.length <= 1} onClick={() => setList(list.filter((_, k) => k !== i))}>
-                <Icon name="minus" size={18} />
+          // Mỗi ca một thẻ gọn: mã + tên + xoá / giờ vào–ra + nghỉ / màu
+          <div className="shift-card" key={i} style={{ ['--sc' as string]: x.color }}>
+            <div className="shift-row">
+              <input className="shift-in shift-key" aria-label="Mã ca" value={x.key} maxLength={4} onChange={(e) => set(i, { key: e.target.value.toUpperCase() })} />
+              <input className="shift-in grow" aria-label="Tên ca" value={x.name} maxLength={30} onChange={(e) => set(i, { name: e.target.value })} />
+              <button className="shift-del" aria-label="Bỏ ca này" disabled={list.length <= 1} onClick={() => setList(list.filter((_, k) => k !== i))}>
+                <Icon name="trash" size={16} />
               </button>
             </div>
-            <div className="shift-def">
-              {!x.off && <input className="input" type="time" aria-label="Giờ vào" value={x.start} onChange={(e) => set(i, { start: e.target.value })} />}
-              {!x.off && <input className="input" type="time" aria-label="Giờ ra" value={x.end} onChange={(e) => set(i, { end: e.target.value })} />}
-              <span className="shift-colors">
-                {SHIFT_COLORS.map((c) => (
-                  <button key={c} className={`shift-color${x.color === c ? ' on' : ''}`} style={{ background: c }} aria-label={`Màu ${c}`} onClick={() => set(i, { color: c })} />
-                ))}
-              </span>
+            <div className="shift-row">
+              {x.off ? (
+                <span className="t-foot c2 grow">Ngày nghỉ, không có giờ làm</span>
+              ) : (
+                <span className="row gap6 grow">
+                  <input className="shift-in shift-time" type="time" aria-label="Giờ vào" value={x.start} onChange={(e) => set(i, { start: e.target.value })} />
+                  <span className="c2">–</span>
+                  <input className="shift-in shift-time" type="time" aria-label="Giờ ra" value={x.end} onChange={(e) => set(i, { end: e.target.value })} />
+                </span>
+              )}
+              <span className="t-foot c2">Nghỉ</span>
+              <Switch checked={!!x.off} onChange={(v) => set(i, { off: v, start: v ? '' : '08:00', end: v ? '' : '17:00' })} label="Là ngày nghỉ (OFF)" />
             </div>
-            <Cell title="Là ngày nghỉ (OFF)" trailing={<Switch checked={!!x.off} onChange={(v) => set(i, { off: v, start: v ? '' : '08:00', end: v ? '' : '17:00' })} label="Ngày nghỉ" />} />
-          </Group>
+            <div className="shift-colors">
+              {SHIFT_COLORS.map((c) => (
+                <button key={c} className={`shift-color${x.color === c ? ' on' : ''}`} style={{ background: c }} aria-label={`Màu ${c}`} aria-pressed={x.color === c} onClick={() => set(i, { color: c })} />
+              ))}
+            </div>
+          </div>
         ))}
-        <button className="btn sm gray" style={{ width: '100%', marginTop: 8 }} disabled={list.length >= 10} onClick={add}>
+        <button className="btn sm gray" style={{ width: 'calc(100% - 32px)', margin: '4px 16px 0' }} disabled={list.length >= 10} onClick={add}>
           <Icon name="plus" size={16} /> Thêm ca
         </button>
       </div>

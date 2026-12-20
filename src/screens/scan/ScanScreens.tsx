@@ -8,6 +8,7 @@ import { Cell, Empty, Group, Loading, Pill, Section, SearchBar, SwipeRow, Switch
 import { Icon } from '../../ui/Icon';
 import { dm, vnTime } from '../../lib/time';
 import { saveFiles } from '../../lib/download';
+import { shareText } from '../../lib/cashExport';
 import {
   addScanCode,
   createScanList,
@@ -32,7 +33,6 @@ import { scanListWorkbook, xlsxFile } from '../../lib/scanExport';
 import { useSession } from '../../state/session';
 import { ScannerSheet, prepareScanner, type ScanNote } from './Scanner';
 import { CodeGenScreen } from './CodeGenScreen';
-import { KiemHangScreen } from '../kiemhang/KiemHang';
 
 const errText = (e: unknown) => (e instanceof ScanError ? e.message : 'Có lỗi, thử lại sau');
 const dateTime = (ms: number) => `${vnTime(ms)} ${dm(ms)}`;
@@ -214,7 +214,6 @@ export function ScanHomeScreen() {
       </Section>
       <Section>
         <Group cards>
-          <Cell icon="checklist" iconColor="teal" title="Kiểm hàng nhận" sub="Đối chiếu hàng nhận với file Excel phiếu chuyển kho" chevron onClick={() => nav.push(<KiemHangScreen />)} />
           <Cell icon="grid" iconColor="purple" title="Tạo mã QR / Barcode" sub="Từ một mã, nhiều mã hoặc từ danh sách đã quét" chevron onClick={() => nav.push(<CodeGenScreen />)} />
         </Group>
       </Section>
@@ -296,6 +295,8 @@ export function ScanListScreen({ id }: { id: string }) {
   }
 
   const totals = listTotals(list);
+  // Mã vừa quét / nhập: lần quét gần nhất
+  const latestId = list.items.length ? list.items.reduce((a, b) => (b.at > a.at ? b : a)).id : null;
   const focus = focusId ? list.items.find((it) => it.id === focusId) : undefined;
   const showQtyPanel = list.qtyMode && !!focus;
 
@@ -335,6 +336,16 @@ export function ScanListScreen({ id }: { id: string }) {
         ui.alert({ title: 'Chưa xuất được', message: 'Thử lại trên máy tính, hoặc xuất lại sau.' });
       }
     }
+  };
+
+  // Chia sẻ danh sách mã dạng chữ qua bảng chia sẻ của điện thoại (Zalo, LINE…); máy không hỗ trợ thì chép vào bộ nhớ
+  const share = async () => {
+    if (!list.items.length) return void ui.toast({ text: 'Danh sách chưa có mã', icon: 'warning' });
+    const items = [...list.items].sort((a, b) => a.at - b.at);
+    const total = items.reduce((n, x) => n + x.qty, 0);
+    const text = [`${list.name} — ${items.length} mã · tổng SL ${total}`, ...items.map((x) => (x.qty > 1 ? `${x.code} x${x.qty}` : x.code))].join('\n');
+    const r = await shareText(text);
+    if (r === 'copied') ui.toast({ text: 'Đã chép danh sách, dán vào Zalo/LINE để gửi', icon: 'check', color: 'green' });
   };
 
   const rename = () => ui.sheet((close) => <NameSheet title="Đổi tên danh sách" initial={list.name} close={close} onSave={(n) => renameScanList(id, n)} />);
@@ -405,11 +416,15 @@ export function ScanListScreen({ id }: { id: string }) {
               ));
             }}>
             <Icon name="camera" size={16} />
-            Quét bằng camera
+            Quét
           </button>
           <button className="btn sm tinted grow" onClick={exportExcel}>
             <Icon name="download" size={16} />
-            Xuất Excel
+            Excel
+          </button>
+          <button className="btn sm tinted grow" onClick={share}>
+            <Icon name="share" size={16} />
+            Chia sẻ
           </button>
         </div>
 
@@ -461,11 +476,12 @@ export function ScanListScreen({ id }: { id: string }) {
           <Group cards>
             {list.items.map((it) => (
               <SwipeRow key={it.id} actions={[{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => removeItem(it) }]}>
-                <div className="scan-item">
+                {/* Mã vừa quét / nhập (luôn đứng đầu): tô màu để dễ thấy; key theo giờ để nháy lại mỗi lần quét */}
+                <div className={`scan-item${it.id === latestId ? ' latest' : ''}`} key={it.id === latestId ? it.at : undefined}>
                   <div className="grow scan-item-cell">
                     <Cell
                       title={<span className="scan-code">{it.code}</span>}
-                      sub={`Lúc ${vnTime(it.at)}`}
+                      sub={it.id === latestId ? <span className="semibold" style={{ color: "var(--tint)" }}>Vừa nhập · {vnTime(it.at)}</span> : `Lúc ${vnTime(it.at)}`}
                       sepInset={16}
                       onClick={() => ui.sheet((close) => <ItemSheet listId={id} item={it} close={close} />)}
                       trailing={

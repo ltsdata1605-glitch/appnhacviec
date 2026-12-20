@@ -56,7 +56,7 @@ Vẫn trong **manager.line.biz › Cài đặt**:
 ⚠️ Hai mã này giống như mật khẩu của bot. Chỉ dán vào app, **không** gửi qua chat hay nhóm. Lỡ lộ thì bấm **Reissue** để lấy mã mới, rồi kết nối lại trong app.
 
 ### Bước 5 — Kết nối trong app Nhắc việc
-1. Mở app bằng tài khoản quản lý kho, vào **Công việc › Bot LINE › Kết nối**.
+1. Mở app bằng tài khoản quản lý kho, vào **Tổng quan › Bot LINE › Kết nối**.
 2. Dán **Channel access token** và **Channel secret**, rồi bấm **Kết nối**.
 3. App sẽ tự kiểm tra mã, tự đặt **Webhook URL** (`…/lineWebhook?s=<mã kho>`) và gửi thử. Thấy nhãn **Webhook ✓** là xong.
 

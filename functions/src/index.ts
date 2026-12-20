@@ -1026,7 +1026,7 @@ async function storeRoutines(now: number) {
         if (mine.length) parts.push(`${mine.length} việc cần làm${overdue ? ` (${overdue} quá hạn)` : ''}`);
         if (myAreasPrice.length) parts.push(`báo cáo Thay giá ${myAreasPrice.join(', ')} trước ${deadlinePrice}`);
         if (myAreas8.length) parts.push(`báo cáo 8NTTT ${myAreas8.join(', ')} trước ${deadline8}`);
-        await createNotes([u.uid], store.code, { title: 'Hôm nay của bạn', body: parts.join(' · '), link: 'home' });
+        await createNotes([u.uid], store.code, { title: 'Hôm nay của bạn', body: parts.join(' · '), link: mine.length ? 'tasks:mine' : myAreasPrice.length && !myAreas8.length ? 'price-reports' : 'reports' });
       }
     }
   });

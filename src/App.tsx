@@ -206,7 +206,12 @@ function Main() {
       else if (kind === 'areas' && manager) go('home', <AreasScreen kind="8nttt" />);
       else if (kind === 'price-areas' && manager) go('home', <AreasScreen kind="price" />);
       else if (kind === 'people' && manager) go('people');
-      else if (kind === 'tasks') go('tasks');
+      else if (kind === 'tasks' || kind === 'home') {
+        // 'home' = thông báo "Hôm nay của bạn" cũ → mở việc của tôi
+        go('tasks');
+        const seg = id || 'mine';
+        setTimeout(() => window.dispatchEvent(new CustomEvent('tasks:seg', { detail: seg })), 60);
+      }
       else if (kind === 'reports') go('home', <ReportsScreen kind="8nttt" />);
       else if (kind === 'price-reports') go('home', <ReportsScreen kind="price" />);
       else if (kind === 'inventory-report' && id) go('home', <InventoryReportDetailScreen id={id} />);

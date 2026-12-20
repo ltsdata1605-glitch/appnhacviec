@@ -31,7 +31,8 @@
   /* Bộ lọc viên thuốc */
   --pill-bg: rgba(255, 255, 255, 0.8);
   --pill-border: rgba(0, 0, 0, 0.06);
-  --pill-on-bg: #111111;
+  /* Đang chọn: màu chủ đạo của app (không dùng đen) */
+  --pill-on-bg: var(--tint);
   --pill-on-fg: #ffffff;
   --search-bg: rgba(118, 118, 128, 0.08);
   --inset-field: rgba(118, 118, 128, 0.08);
@@ -72,8 +73,8 @@
 
     --pill-bg: rgba(44, 44, 48, 0.72);
     --pill-border: rgba(255, 255, 255, 0.08);
-    --pill-on-bg: #f5f5f7;
-    --pill-on-fg: #000000;
+    --pill-on-bg: var(--tint);
+    --pill-on-fg: #ffffff;
     --search-bg: rgba(118, 118, 128, 0.24);
     --inset-field: rgba(118, 118, 128, 0.2);
   }
@@ -217,7 +218,7 @@ body {
 .segmented button.on {
   background: var(--pill-on-bg);
   color: var(--pill-on-fg);
-  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.16), 0 1px 2px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 6px 14px color-mix(in srgb, var(--pill-on-bg) 32%, transparent), 0 1px 2px rgba(0, 0, 0, 0.1);
 }
 .segmented .seg-count {
   font-size: 13px;
@@ -277,7 +278,7 @@ body {
 .chip.on {
   background: var(--pill-on-bg);
   color: var(--pill-on-fg);
-  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.16), 0 1px 2px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 6px 14px color-mix(in srgb, var(--pill-on-bg) 32%, transparent), 0 1px 2px rgba(0, 0, 0, 0.1);
 }
 .chip-row {
   padding-bottom: 6px;
@@ -4218,22 +4219,52 @@ html.vp-stuck:not(.kb-fit) .app {
 .shift-grid thead th span { display: block; color: var(--label); font-size: 15px; }
 .shift-grid thead th.today span { color: #fff; background: #ff3b30; border-radius: 999px; width: 26px; margin: 2px auto 0; line-height: 26px; }
 .shift-grid .shift-name { position: sticky; left: 0; z-index: 1; background: var(--bg-2); text-align: left; padding-left: 12px; min-width: 96px; max-width: 120px; font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shift-grid .shift-sub { display: block; font-size: 11px; font-weight: 400; color: var(--label-2); overflow: hidden; text-overflow: ellipsis; }
 .shift-grid tbody tr.me .shift-name { color: var(--blue, #0a84ff); font-weight: 700; }
 .shift-cell { --sc: transparent; width: 100%; min-width: 44px; height: 38px; border-radius: 10px; border: 1px dashed var(--sep); background: transparent; color: var(--label); font: inherit; font-weight: 700; font-size: 13px; }
 .shift-cell.set { border: 0; background: color-mix(in srgb, var(--sc) 18%, transparent); color: var(--sc); }
 .shift-cell.leave { border: 0; background: color-mix(in srgb, #30a46c 16%, transparent); color: #30a46c; font-size: 12px; }
 .shift-cell:disabled { opacity: 1; }
-.shift-grid tfoot td, .shift-grid tfoot th { font-size: 12px; color: var(--label-2); border-top: 0.5px solid var(--sep); padding: 6px 3px; }
-.shift-grid tfoot td { font-weight: 600; color: var(--label); }
-.shift-grid tfoot td.zero { color: #ff3b30; }
+/* Số người mỗi ca: các dòng đầu lưới */
+.shift-grid tr.shift-cov td, .shift-grid tr.shift-cov th { font-size: 12px; color: var(--label-2); padding: 4px 3px; font-weight: 500; }
+.shift-grid tr.shift-cov td { font-weight: 600; color: var(--label); }
+.shift-grid tr.shift-cov th { padding-left: 12px; }
+.shift-grid thead tr.shift-cov th .shift-dot { display: inline-block; margin-right: 4px; }
+.shift-grid tr.shift-cov td.zero { color: #ff3b30; }
+.shift-grid tr.shift-cov.last td, .shift-grid tr.shift-cov.last th { padding-bottom: 8px; border-bottom: 1px solid var(--shift-line-strong); }
+/* Đường kẻ xám nhạt giữa các dòng và các cột */
+.shift-grid { --shift-line: color-mix(in srgb, var(--label) 8%, transparent); --shift-line-strong: color-mix(in srgb, var(--label) 16%, transparent); }
+.shift-grid tbody td, .shift-grid tbody th { border-bottom: 1px solid var(--shift-line); }
+.shift-grid tbody tr:last-child td, .shift-grid tbody tr:last-child th { border-bottom: 0; }
+.shift-grid td { border-left: 1px solid var(--shift-line); }
 .shift-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: middle; }
-.shift-tools { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.shift-tools { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
 .shift-footer { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
 .shift-decide { display: flex; gap: 6px; }
-.shift-def { display: flex; align-items: center; gap: 8px; padding: 10px 12px 0; }
-.shift-def .input { min-width: 0; flex: 1; }
-.shift-def .shift-key { flex: 0 0 64px; text-align: center; font-weight: 700; }
-.shift-colors { display: flex; gap: 6px; flex-wrap: wrap; }
-.shift-color { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; padding: 0; }
-.shift-color.on { border-color: var(--label); }
+/* Bảng "Các ca của kho": mỗi ca một thẻ gọn, viền trái theo màu ca */
+.shift-card { background: var(--bg-2); border-radius: 16px; padding: 10px 12px 10px 14px; margin: 0 16px 10px; display: flex; flex-direction: column; gap: 8px; box-shadow: inset 4px 0 0 var(--sc), var(--shadow-card); }
+.shift-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.shift-in { height: 36px; min-width: 0; padding: 0 10px; border: 0; outline: none; border-radius: 10px; background: var(--fill-3, rgba(118, 118, 128, 0.12)); font: inherit; font-size: 16px; color: var(--label); }
+.shift-in.shift-key { flex: 0 0 56px; width: 56px; text-align: center; font-weight: 700; color: var(--sc); }
+.shift-in.shift-time { flex: 0 0 auto; width: 92px; padding: 0 6px; text-align: center; font-variant-numeric: tabular-nums; }
+.shift-in.shift-time::-webkit-calendar-picker-indicator { display: none; }
+.shift-del { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
+.shift-del:disabled { opacity: 0.35; }
+.shift-colors { display: flex; gap: 8px; flex-wrap: wrap; }
+.shift-color { width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0; box-shadow: 0 0 0 2px var(--bg-2); }
+.shift-color.on { box-shadow: 0 0 0 2px var(--bg-2), 0 0 0 4px var(--sc); }
 .shift-badge { --sc: #0a84ff; display: inline-grid; place-items: center; min-width: 40px; height: 32px; padding: 0 6px; border-radius: 10px; font-weight: 700; font-size: 13px; color: var(--sc); background: color-mix(in srgb, var(--sc) 16%, transparent); }
+
+/* Quét mã: mã vừa quét / nhập (đứng đầu danh sách) tô nền xanh nhạt, viền trái xanh, nháy nhẹ khi vừa thêm */
+.scan-item.latest {
+  background: color-mix(in srgb, var(--tint) 12%, var(--bg-2));
+  box-shadow: inset 4px 0 0 var(--tint);
+  animation: scan-latest 0.9s var(--ease-out);
+}
+.scan-item.latest .cell { background: transparent; }
+.scan-item.latest .scan-code { color: var(--tint); font-weight: 700; }
+@keyframes scan-latest {
+  0% { background: color-mix(in srgb, var(--tint) 35%, var(--bg-2)); }
+  100% { background: color-mix(in srgb, var(--tint) 12%, var(--bg-2)); }
+}
+@media (prefers-reduced-motion: reduce) { .scan-item.latest { animation: none; } }
