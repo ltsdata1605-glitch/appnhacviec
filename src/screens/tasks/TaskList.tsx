@@ -33,6 +33,12 @@ export function TaskListScreen() {
   const manager = s.isManager;
   const canAssign = s.can('assign');
   const [seg, setSeg] = useState<StaffSeg | MgrSeg>(manager ? 'open' : 'mine');
+  // Mở từ thông báo (ví dụ "Hôm nay của bạn") → chuyển sang đúng mục
+  useEffect(() => {
+    const on = (e: Event) => setSeg((e as CustomEvent<string>).detail as StaffSeg | MgrSeg);
+    window.addEventListener('tasks:seg', on);
+    return () => window.removeEventListener('tasks:seg', on);
+  }, []);
   const [q, setQ] = useState('');
   const [lb, setLb] = useState<string | null>(null); // lọc theo nhãn
 

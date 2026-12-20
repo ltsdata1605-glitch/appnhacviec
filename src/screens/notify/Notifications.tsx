@@ -15,6 +15,7 @@ import type { AppNotification, NotifyLevel, Task } from '../../lib/types';
 
 export function kindOf(link?: string | null): { icon: IconName; color: string; label: string } {
   if (!link) return { icon: 'bell', color: 'gray', label: 'Nhắc việc' };
+  if (link === 'home') return { icon: 'checklist', color: 'blue', label: 'Công việc' };
   if (link.startsWith('task')) return { icon: 'checklist', color: 'blue', label: 'Công việc' };
   if (link.startsWith('report')) return { icon: 'camera', color: 'green', label: 'Báo cáo 8NTTT' };
   if (link.startsWith('post')) return { icon: 'books', color: 'orange', label: 'Thư viện' };
