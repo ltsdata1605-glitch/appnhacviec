@@ -419,8 +419,8 @@ function StatsScreen() {
   const inCat = (c: LineCoupon) => !cat || categoryName(c) === cat;
   const used = useMemo(() => inPeriod.filter(inCat), [inPeriod, cat]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Người nhận → Nhân viên AIO trong app. Ưu tiên User lấy từ tên LINE "Mã kho_Tên_User" (vd 910_DUY_140138,
-  // CTH_910_SƠN_21707: phần sau dấu _ cuối) khớp User nội bộ trong hồ sơ app; không đọc được User thì dùng tài khoản LINE đã liên kết.
+  // Người nhận → Nhân viên AIO trong app. Ưu tiên User lấy từ tên LINE "Mã kho_Tên_User" hoặc "Mã kho-Tên-User"
+  // (vd 910_DUY_140138, 910-DUY-140138, CTH_910_SƠN_21707: phần sau dấu _ hoặc - cuối) khớp User nội bộ trong hồ sơ app; không đọc được User thì dùng tài khoản LINE đã liên kết.
   const staffOf = useMemo(() => {
     const norm = (v: string) => {
       const x = v.normalize('NFC').trim().toLowerCase();
@@ -430,7 +430,7 @@ function StatsScreen() {
     const byUid = new Map(d.members.map((m) => [m.uid || m.id, m]));
     const linked = new Map(lineMembers.data.filter((m) => m.uid).map((m) => [m.lineUserId, m.uid as string]));
     const codeOf = (name?: string) => {
-      const parts = (name || '').split('_').map((x) => x.trim()).filter(Boolean);
+      const parts = (name || '').split(/[-_‐–—]/).map((x) => x.trim()).filter(Boolean);
       return parts.length >= 2 ? norm(parts[parts.length - 1]) : '';
     };
     return (c: LineCoupon) => {
@@ -596,7 +596,7 @@ function StatsScreen() {
             ) : (
               <Section
                 title={`Nhân viên AIO (${staffRows.length})`}
-                footer={`Chỉ tính Nhân viên AIO, nhận diện theo User trong tên LINE (Mã kho_Tên_User) khớp User nội bộ trong app; mã đã chạm copy. Bấm tên để xem chi tiết.${otherCount > 0 ? ` ${otherCount} mã của người khác (quản lý, PG, không khớp User) không tính.` : ''}`}
+                footer={`Chỉ tính Nhân viên AIO, nhận diện theo User trong tên LINE (Mã kho_Tên_User hoặc Mã kho-Tên-User) khớp User nội bộ trong app; mã đã chạm copy. Bấm tên để xem chi tiết.${otherCount > 0 ? ` ${otherCount} mã của người khác (quản lý, PG, không khớp User) không tính.` : ''}`}
               >
                 <div className="card pmh-table staff">
                   <div className="pmh-tr pmh-th">
