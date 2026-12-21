@@ -48,6 +48,7 @@ import {
   syntaxListText,
   vnMonth,
   vnTime,
+  vnToday,
   type CouponLike,
   type PmhItem,
 } from './pmh';
@@ -249,6 +250,32 @@ export async function releaseHolds(now: number, storeCode?: string): Promise<Rel
     await b.commit().catch(() => undefined);
   }
   return out;
+}
+
+/**
+ * Mã PMH hết hạn còn trong kho (chưa cấp, chưa dùng): tự xoá, không hỏi.
+ * Mã đã cấp / đã dùng giữ lại làm lịch sử. Chỉ lọc theo một trường (expiryDate) để không cần chỉ mục ghép.
+ * Xoá có điều kiện "chưa đổi từ lúc đọc": mã vừa được sửa (vd gia hạn) thì để lần sau xét lại.
+ */
+export async function purgeExpired(now: number): Promise<number> {
+  const today = vnToday(now);
+  const snap = await fs().collection('lineCoupons').where('expiryDate', '>', '').where('expiryDate', '<', today).limit(1000).get();
+  const due = snap.docs.filter((d) => {
+    const c = d.data() as CouponDoc;
+    return (!c.status || c.status === 'UNUSED') && !c.holdUntil;
+  });
+  let n = 0;
+  for (let i = 0; i < due.length; i += 400) {
+    const b = fs().batch();
+    const part = due.slice(i, i + 400);
+    part.forEach((d) => b.delete(d.ref, { lastUpdateTime: d.updateTime }));
+    await b
+      .commit()
+      .then(() => (n += part.length))
+      .catch((e) => logger.warn('[lineBot] xoá mã hết hạn lỗi', { message: (e as Error).message }));
+  }
+  if (n) logger.info('[lineBot] đã xoá mã PMH hết hạn', { n });
+  return n;
 }
 
 /** Câu báo các mã vừa hoàn về kho (dùng cho trả lời trong nhóm và push) */

@@ -1,6 +1,6 @@
 // Bot LINE — PMH / Coupon, Coupon lọc, Chat BOT từ khoá, Admin bot, Lịch gửi, Nhóm vai trò (docs/BOT-LINE.md).
 // Chuyển từ Bot LINE PMH của Dashboard YCX; không có phần gọi AI. Chỉ quản lý / phó quản lý của kho dùng.
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDoc, useSession, useWatch } from '../../state/session';
 import { Page } from '../../ui/Page';
 import { useNav } from '../../ui/Nav';
@@ -201,6 +201,15 @@ export function CouponsScreen() {
   const [q, setQ] = useState('');
   const now = clock();
   const config: PmhConfig = { ...PMH_DEFAULTS, ...(cfg.data || {}) };
+  // Mã hết hạn còn trong kho (chưa cấp / chưa dùng): tự xoá, không hỏi (máy chủ cũng dọn mỗi 5 phút)
+  const purged = useRef(new Set<string>());
+  useEffect(() => {
+    if (!sc || coupons.loading) return;
+    const due = coupons.data.filter((c) => kindOf(c, now) === 'expired' && !purged.current.has(c.id)).map((c) => c.id);
+    if (!due.length) return;
+    due.forEach((id) => purged.current.add(id));
+    deleteCoupons(sc, due).catch(() => due.forEach((id) => purged.current.delete(id)));
+  }, [sc, coupons.data, coupons.loading, now]);
 
   const cats = useMemo(() => {
     const m = new Map<string, { total: number; free: number }>();
@@ -291,7 +300,7 @@ export function CouponsScreen() {
         <ProductList products={found} lowStock={config.lowStock} onOpen={openProduct} empty="Không có sản phẩm nào khớp" />
       ) : (
         batches.length > 0 && (
-          <Section title={`Các lần nạp (${batches.length})`} footer="Bấm một lần nạp để xem các sản phẩm của lần đó.">
+          <Section title={`Các lần nạp (${batches.length})`} footer="Bấm một lần nạp để xem các sản phẩm của lần đó. Mã hết hạn chưa dùng tự xoá khỏi kho.">
             <Group cards>
               {batches.map((b) => (
                 <Cell
@@ -337,7 +346,6 @@ function BatchScreen({ batch, title }: { batch: string; title: string }) {
   const now = clock();
   const list = useMemo(() => coupons.data.filter((c) => batchKey(c) === batch), [coupons.data, batch]);
   const products = useMemo(() => toProducts(list, now), [list, now]);
-  const expired = list.filter((c) => kindOf(c, now) === 'expired').map((c) => c.id);
   const free = list.filter((c) => kindOf(c, now) === 'free').length;
   const del = async (ids: string[], what: string) => {
     if (!ids.length || !(await ui.confirm(`Xoá ${ids.length} mã ${what}?`, 'Không khôi phục được.', 'Xoá', true))) return;
@@ -360,7 +368,6 @@ function BatchScreen({ batch, title }: { batch: string; title: string }) {
           {list.length > 0 && (
             <Section title="Dọn lần nạp này">
               <Group>
-                {expired.length > 0 && <Cell icon="trash" iconColor="red" title={`Xoá ${expired.length} mã hết hạn`} onClick={() => del(expired, 'hết hạn')} />}
                 <Cell icon="trash" iconColor="red" title={`Xoá cả lần nạp (${list.length} mã)`} destructive onClick={() => del(list.map((c) => c.id), 'của lần nạp này')} />
               </Group>
             </Section>
@@ -663,7 +670,6 @@ function ProductSheet({ close, p, lowStock }: { close: () => void; p: Product; l
 
         <Section title="Dọn kho">
           <Group>
-            {p.n.expired > 0 && <Cell icon="trash" iconColor="red" title={`Xoá ${p.n.expired} mã hết hạn`} onClick={() => del(ids('expired'), 'hết hạn')} />}
             {p.n.used > 0 && <Cell icon="trash" iconColor="gray" title={`Xoá ${p.n.used} mã đã dùng`} onClick={() => del(ids('used'), 'đã dùng')} />}
             <Cell icon="trash" iconColor="red" title={`Xoá cả sản phẩm (${p.list.length} mã)`} destructive onClick={() => del(ids(), 'của sản phẩm này')} />
           </Group>
