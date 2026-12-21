@@ -4281,3 +4281,81 @@ html.vp-stuck:not(.kb-fit) .app {
 .bot-head-status.warn i { background: var(--orange); }
 /* Phân ca: nút chọn nhóm (mở bảng chọn) */
 .header-pills > .shift-group-btn { justify-self: start; gap: 6px; }
+
+/* ---------- Thống kê nhận mã PMH: bảng Nhân viên | Sản phẩm | Tổng và Sản phẩm | Đã sử dụng | Còn lại ---------- */
+.pmh-table {
+  padding: 4px 14px 6px;
+}
+.pmh-tr {
+  display: grid;
+  align-items: start;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 0;
+  font: inherit;
+  font-size: 15px;
+  color: var(--label);
+  text-align: left;
+  background: none;
+  border: 0;
+}
+.pmh-table.staff .pmh-tr {
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.6fr) 44px;
+}
+.pmh-table.product .pmh-tr {
+  grid-template-columns: minmax(0, 1fr) auto 64px;
+}
+button.pmh-tr {
+  cursor: pointer;
+}
+button.pmh-tr:active {
+  opacity: 0.6;
+}
+.pmh-tr + .pmh-tr {
+  border-top: 0.5px solid var(--separator);
+}
+.pmh-th {
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--label-2);
+  text-transform: uppercase;
+  letter-spacing: 0.2px;
+  padding-bottom: 6px;
+}
+.pmh-th > span:not(:first-child),
+.pmh-table.product .pmh-tr > span:not(:first-child),
+.pmh-table.staff .pmh-tr > span:last-child {
+  text-align: right;
+}
+.pmh-table.staff .pmh-th > span:nth-child(2) {
+  text-align: left;
+}
+.pmh-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.pmh-name small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--label-2);
+}
+.pmh-prods {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 14px;
+  color: var(--label-2);
+  overflow-wrap: anywhere;
+}
+.pmh-prods b {
+  color: var(--label);
+}
+.pmh-num {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.pmh-total {
+  font-weight: 700;
+}

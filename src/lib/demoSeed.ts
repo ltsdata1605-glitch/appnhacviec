@@ -596,7 +596,9 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
   // Coupon PMH demo: một lần nạp Giờ Vàng, một số mã đã được nhân viên lấy (để xem Thống kê nhận mã)
   {
     const prods = ['Tủ lạnh Aqua 189L', 'Máy giặt LG 9kg', 'Nồi chiên Philips', 'Quạt Toshiba', 'Tivi Samsung 55"'];
-    const who = ['Nguyễn Văn Hùng', 'Phạm Thị Lan', 'Lê Hoàng Nam', 'Võ Thanh Bảo', 'Trần Minh Quân'];
+    // Người nhận đã liên kết app (recipientUid): 4 Nhân viên AIO + 1 quản lý (không tính trong Thống kê theo nhân viên)
+    const who = ['Phạm Văn Hùng', 'Nguyễn Thị Lan', 'Lê Hoàng Nam', 'Đặng Quốc Bảo', 'Trần Minh Quân'];
+    const whoUid = ['u-hung', 'u-lan', 'u-nam', 'u-bao', 'u-quan'];
     for (let i = 0; i < 30; i++) {
       const usedIdx = i < 18 ? i : -1;
       const by = usedIdx >= 0 ? who[(usedIdx * 7) % 5 === 4 && usedIdx % 3 ? 0 : (usedIdx * 3) % 5] : undefined;
@@ -610,6 +612,7 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
         usedBy: by,
         usedAt: usedIdx >= 0 ? t - usedIdx * (usedIdx < 8 ? 25 : 300) * 60000 : undefined,
         recipient: by || '',
+        recipientUid: by ? whoUid[who.indexOf(by)] : null,
         importBatchId: 'demo1',
         createdByName: 'Trần Minh Quân',
         createdAt: t - 3 * 86400000,
