@@ -380,7 +380,7 @@ function BatchScreen({ batch, title }: { batch: string; title: string }) {
 
 /**
  * Thống kê nhận mã PMH:
- *  - Theo nhân viên: chỉ Nhân viên AIO (người nhận đã liên kết LINE với app, chức vụ AIO). Bảng Nhân viên | Sản phẩm | Tổng.
+ *  - Theo nhân viên: chỉ Nhân viên AIO (User trong tên LINE "Mã kho_Tên_User" khớp User nội bộ của hồ sơ AIO). Bảng Nhân viên | Sản phẩm | Tổng.
  *  - Theo sản phẩm: mọi sản phẩm trong kho. Bảng Sản phẩm | Đã sử dụng (trong khoảng đang xem) | Còn lại (hiện tại).
  * "Đã nhận / đã sử dụng" = mã nhân viên đã chạm copy (USED).
  */
@@ -419,13 +419,31 @@ function StatsScreen() {
   const inCat = (c: LineCoupon) => !cat || categoryName(c) === cat;
   const used = useMemo(() => inPeriod.filter(inCat), [inPeriod, cat]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Người nhận → nhân viên AIO trong app: uid ghi trên mã, hoặc LINE đã liên kết (lineMembers)
+  // Người nhận → Nhân viên AIO trong app. Ưu tiên User lấy từ tên LINE "Mã kho_Tên_User" (vd 910_DUY_140138,
+  // CTH_910_SƠN_21707: phần sau dấu _ cuối) khớp User nội bộ trong hồ sơ app; không đọc được User thì dùng tài khoản LINE đã liên kết.
   const staffOf = useMemo(() => {
-    const aio = new Map(d.members.filter((m) => m.role === 'staff').map((m) => [m.uid || m.id, m]));
+    const norm = (v: string) => {
+      const x = v.normalize('NFC').trim().toLowerCase();
+      return /^\d+$/.test(x) ? x.replace(/^0+(?=\d)/, '') : x;
+    };
+    const byCode = new Map(d.members.filter((m) => m.userCode?.trim()).map((m) => [norm(m.userCode as string), m]));
+    const byUid = new Map(d.members.map((m) => [m.uid || m.id, m]));
     const linked = new Map(lineMembers.data.filter((m) => m.uid).map((m) => [m.lineUserId, m.uid as string]));
+    const codeOf = (name?: string) => {
+      const parts = (name || '').split('_').map((x) => x.trim()).filter(Boolean);
+      return parts.length >= 2 ? norm(parts[parts.length - 1]) : '';
+    };
     return (c: LineCoupon) => {
-      const uid = c.recipientUid || (c.recipientKey ? linked.get(c.recipientKey) : undefined);
-      return uid ? aio.get(uid) : undefined;
+      let u: (typeof d.members)[number] | undefined;
+      for (const name of [c.recipient, c.usedBy]) {
+        const code = codeOf(name);
+        if (code && (u = byCode.get(code))) break;
+      }
+      if (!u) {
+        const uid = c.recipientUid || (c.recipientKey ? linked.get(c.recipientKey) : undefined);
+        u = uid ? byUid.get(uid) : undefined;
+      }
+      return u?.role === 'staff' ? u : undefined;
     };
   }, [d.members, lineMembers.data]);
 
@@ -578,7 +596,7 @@ function StatsScreen() {
             ) : (
               <Section
                 title={`Nhân viên AIO (${staffRows.length})`}
-                footer={`Chỉ tính Nhân viên AIO đã liên kết LINE với app, mã đã chạm copy. Bấm tên để xem chi tiết.${otherCount > 0 ? ` ${otherCount} mã của người khác (quản lý, PG, chưa liên kết) không tính.` : ''}`}
+                footer={`Chỉ tính Nhân viên AIO, nhận diện theo User trong tên LINE (Mã kho_Tên_User) khớp User nội bộ trong app; mã đã chạm copy. Bấm tên để xem chi tiết.${otherCount > 0 ? ` ${otherCount} mã của người khác (quản lý, PG, không khớp User) không tính.` : ''}`}
               >
                 <div className="card pmh-table staff">
                   <div className="pmh-tr pmh-th">
