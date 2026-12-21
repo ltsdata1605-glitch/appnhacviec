@@ -1,7 +1,7 @@
 // Bot LINE — PMH / Coupon, Coupon lọc, Chat BOT từ khoá, Admin bot, Lịch gửi, Nhóm vai trò (docs/BOT-LINE.md).
 // Chuyển từ Bot LINE PMH của Dashboard YCX; không có phần gọi AI. Chỉ quản lý / phó quản lý của kho dùng.
-import { useMemo, useRef, useState } from 'react';
-import { useDoc, useSession, useWatch } from '../../state/session';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDoc, useSession, useStoreData, useWatch } from '../../state/session';
 import { Page } from '../../ui/Page';
 import { useNav } from '../../ui/Nav';
 import { SheetHead, useUI } from '../../ui/Overlay';
@@ -201,6 +201,15 @@ export function CouponsScreen() {
   const [q, setQ] = useState('');
   const now = clock();
   const config: PmhConfig = { ...PMH_DEFAULTS, ...(cfg.data || {}) };
+  // Mã hết hạn còn trong kho (chưa cấp / chưa dùng): tự xoá, không hỏi (máy chủ cũng dọn mỗi 5 phút)
+  const purged = useRef(new Set<string>());
+  useEffect(() => {
+    if (!sc || coupons.loading) return;
+    const due = coupons.data.filter((c) => kindOf(c, now) === 'expired' && !purged.current.has(c.id)).map((c) => c.id);
+    if (!due.length) return;
+    due.forEach((id) => purged.current.add(id));
+    deleteCoupons(sc, due).catch(() => due.forEach((id) => purged.current.delete(id)));
+  }, [sc, coupons.data, coupons.loading, now]);
 
   const cats = useMemo(() => {
     const m = new Map<string, { total: number; free: number }>();
@@ -263,6 +272,14 @@ export function CouponsScreen() {
         </Section>
       )}
 
+      {/* Mục dùng nhanh: đặt trên cùng để khỏi cuộn qua danh sách lần nạp */}
+      <Section>
+        <Group>
+          <Cell icon="chart" iconColor="purple" title="Thống kê nhận mã" sub="Ai đã nhận mã, sản phẩm nào dùng nhiều" chevron onClick={() => nav.push(<StatsScreen />)} />
+          <Cell icon="sliders" iconColor="gray" title="Cú pháp & duyệt cấp mã" sub={`${config.groupClaim ? 'Lấy mã cả trong nhóm' : 'Lấy mã: chỉ chat riêng'} · ${config.autoApprove ? 'Tự động duyệt' : `Duyệt thủ công: “${config.approveCommand}”`}${config.autoRevokeMin ? ` · tự trả về kho sau ${config.autoRevokeMin} phút` : ''}`} chevron onClick={() => ui.sheet((close) => <PmhConfigSheet close={close} config={config} />)} />
+        </Group>
+      </Section>
+
       <Section
         title="Tồn kho"
         footer={config.groupClaim ? 'Nhân viên gõ “tk” trong nhóm hoặc chat riêng với bot để lấy mã.' : 'Nhân viên chat riêng với bot, gõ “tk” để lấy mã (lấy mã trong nhóm đang tắt).'}
@@ -291,7 +308,7 @@ export function CouponsScreen() {
         <ProductList products={found} lowStock={config.lowStock} onOpen={openProduct} empty="Không có sản phẩm nào khớp" />
       ) : (
         batches.length > 0 && (
-          <Section title={`Các lần nạp (${batches.length})`} footer="Bấm một lần nạp để xem các sản phẩm của lần đó.">
+          <Section title={`Các lần nạp (${batches.length})`} footer="Bấm một lần nạp để xem các sản phẩm của lần đó. Mã hết hạn chưa dùng tự xoá khỏi kho.">
             <Group cards>
               {batches.map((b) => (
                 <Cell
@@ -314,13 +331,6 @@ export function CouponsScreen() {
           </Section>
         )
       )}
-
-      <Section>
-        <Group>
-          <Cell icon="chart" iconColor="purple" title="Thống kê nhận mã" sub="Ai đã nhận mã, sản phẩm nào dùng nhiều" chevron onClick={() => nav.push(<StatsScreen />)} />
-          <Cell icon="sliders" iconColor="gray" title="Cú pháp & duyệt cấp mã" sub={`${config.groupClaim ? 'Lấy mã cả trong nhóm' : 'Lấy mã: chỉ chat riêng'} · ${config.autoApprove ? 'Tự động duyệt' : `Duyệt thủ công: “${config.approveCommand}”`}${config.autoRevokeMin ? ` · tự trả về kho sau ${config.autoRevokeMin} phút` : ''}`} chevron onClick={() => ui.sheet((close) => <PmhConfigSheet close={close} config={config} />)} />
-        </Group>
-      </Section>
     </Page>
   );
 }
@@ -337,7 +347,6 @@ function BatchScreen({ batch, title }: { batch: string; title: string }) {
   const now = clock();
   const list = useMemo(() => coupons.data.filter((c) => batchKey(c) === batch), [coupons.data, batch]);
   const products = useMemo(() => toProducts(list, now), [list, now]);
-  const expired = list.filter((c) => kindOf(c, now) === 'expired').map((c) => c.id);
   const free = list.filter((c) => kindOf(c, now) === 'free').length;
   const del = async (ids: string[], what: string) => {
     if (!ids.length || !(await ui.confirm(`Xoá ${ids.length} mã ${what}?`, 'Không khôi phục được.', 'Xoá', true))) return;
@@ -360,7 +369,6 @@ function BatchScreen({ batch, title }: { batch: string; title: string }) {
           {list.length > 0 && (
             <Section title="Dọn lần nạp này">
               <Group>
-                {expired.length > 0 && <Cell icon="trash" iconColor="red" title={`Xoá ${expired.length} mã hết hạn`} onClick={() => del(expired, 'hết hạn')} />}
                 <Cell icon="trash" iconColor="red" title={`Xoá cả lần nạp (${list.length} mã)`} destructive onClick={() => del(list.map((c) => c.id), 'của lần nạp này')} />
               </Group>
             </Section>
@@ -371,25 +379,20 @@ function BatchScreen({ batch, title }: { batch: string; title: string }) {
   );
 }
 
-/** Thống kê: ai đã nhận (copy) mã PMH và sản phẩm nào được dùng nhiều — tính trên mã đã dùng (USED) */
+/**
+ * Thống kê nhận mã PMH:
+ *  - Theo nhân viên: chỉ Nhân viên AIO (User trong tên LINE "Mã kho_Tên_User" khớp User nội bộ của hồ sơ AIO). Bảng Nhân viên | Sản phẩm | Tổng.
+ *  - Theo sản phẩm: mọi sản phẩm trong kho. Bảng Sản phẩm | Đã sử dụng (trong khoảng đang xem) | Còn lại (hiện tại).
+ * "Đã nhận / đã sử dụng" = mã nhân viên đã chạm copy (USED).
+ */
 type StatPeriod = 'today' | '7' | '30' | 'all';
 const PERIOD_LABEL: Record<StatPeriod, string> = { today: 'Hôm nay', '7': '7 ngày', '30': '30 ngày', all: 'Tất cả' };
-interface StatRow {
-  key: string;
+interface StaffRow {
+  uid: string;
   name: string;
   list: LineCoupon[];
+  products: { name: string; n: number }[];
 }
-function groupBy(list: LineCoupon[], keyOf: (c: LineCoupon) => string): StatRow[] {
-  const m = new Map<string, StatRow>();
-  for (const c of list) {
-    const k = keyOf(c);
-    let r = m.get(k);
-    if (!r) m.set(k, (r = { key: k, name: k, list: [] }));
-    r.list.push(c);
-  }
-  return [...m.values()].map((r) => ({ ...r, list: r.list.sort((a, b) => (b.usedAt || 0) - (a.usedAt || 0)) })).sort((a, b) => b.list.length - a.list.length || a.name.localeCompare(b.name, 'vi'));
-}
-const personOf = (c: LineCoupon) => (c.usedBy || c.recipient || 'Không rõ').trim();
 const stampOf = (c: LineCoupon) => (c.usedAt ? stamp(c.usedAt) : '');
 
 function StatsScreen() {
@@ -397,26 +400,90 @@ function StatsScreen() {
   const ui = useUI();
   const sc = s.storeCode || '';
   const coupons = useWatch<LineCoupon>('lineCoupons', sc ? [['storeCode', '==', sc]] : null);
-  const [by, setBy] = useState<'person' | 'product'>('person');
+  const lineMembers = useWatch<LineMember>('lineMembers', sc ? [['storeCode', '==', sc]] : null);
+  const d = useStoreData();
+  const [by, setBy] = useState<'staff' | 'product'>('staff');
   const [period, setPeriod] = useState<StatPeriod>('today');
   const [cat, setCat] = useState('');
   const now = clock();
-  const used = useMemo(() => coupons.data.filter((c) => c.status === 'USED'), [coupons.data]);
   const inPeriod = useMemo(() => {
     const today = vnDate(now);
     const from = now - Number(period) * 86400000;
-    return used.filter((c) => {
+    return coupons.data.filter((c) => {
+      if (c.status !== 'USED') return false;
       if (period === 'all') return true;
       if (!c.usedAt) return false;
       return period === 'today' ? vnDate(c.usedAt) === today : c.usedAt >= from;
     });
-  }, [used, period, now]);
-  const cats = useMemo(() => [...new Set(inPeriod.map(categoryName))].sort((a, b) => catRank(a) - catRank(b)), [inPeriod]);
-  const list = useMemo(() => inPeriod.filter((c) => !cat || categoryName(c) === cat), [inPeriod, cat]);
-  const rows = useMemo(() => groupBy(list, by === 'person' ? personOf : productName), [list, by]);
-  const people = useMemo(() => new Set(list.map(personOf)).size, [list]);
-  const products = useMemo(() => new Set(list.map(productName)).size, [list]);
-  const max = rows[0]?.list.length || 1;
+  }, [coupons.data, period, now]);
+  const cats = useMemo(() => [...new Set(coupons.data.map(categoryName))].sort((a, b) => catRank(a) - catRank(b)), [coupons.data]);
+  const inCat = (c: LineCoupon) => !cat || categoryName(c) === cat;
+  const used = useMemo(() => inPeriod.filter(inCat), [inPeriod, cat]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Người nhận → Nhân viên AIO trong app. Ưu tiên User lấy từ tên LINE "Mã kho_Tên_User" hoặc "Mã kho-Tên-User"
+  // (vd 910_DUY_140138, 910-DUY-140138, CTH_910_SƠN_21707: phần sau dấu _ hoặc - cuối) khớp User nội bộ trong hồ sơ app; không đọc được User thì dùng tài khoản LINE đã liên kết.
+  const staffOf = useMemo(() => {
+    const norm = (v: string) => {
+      const x = v.normalize('NFC').trim().toLowerCase();
+      return /^\d+$/.test(x) ? x.replace(/^0+(?=\d)/, '') : x;
+    };
+    const byCode = new Map(d.members.filter((m) => m.userCode?.trim()).map((m) => [norm(m.userCode as string), m]));
+    const byUid = new Map(d.members.map((m) => [m.uid || m.id, m]));
+    const linked = new Map(lineMembers.data.filter((m) => m.uid).map((m) => [m.lineUserId, m.uid as string]));
+    const codeOf = (name?: string) => {
+      const parts = (name || '').split(/[-_‐–—]/).map((x) => x.trim()).filter(Boolean);
+      return parts.length >= 2 ? norm(parts[parts.length - 1]) : '';
+    };
+    return (c: LineCoupon) => {
+      let u: (typeof d.members)[number] | undefined;
+      for (const name of [c.recipient, c.usedBy]) {
+        const code = codeOf(name);
+        if (code && (u = byCode.get(code))) break;
+      }
+      if (!u) {
+        const uid = c.recipientUid || (c.recipientKey ? linked.get(c.recipientKey) : undefined);
+        u = uid ? byUid.get(uid) : undefined;
+      }
+      return u?.role === 'staff' ? u : undefined;
+    };
+  }, [d.members, lineMembers.data]);
+
+  const staffRows = useMemo(() => {
+    const m = new Map<string, StaffRow>();
+    for (const c of used) {
+      const u = staffOf(c);
+      if (!u) continue;
+      const k = u.uid || u.id;
+      let r = m.get(k);
+      if (!r) m.set(k, (r = { uid: k, name: u.fullName || 'Nhân viên', list: [], products: [] }));
+      r.list.push(c);
+    }
+    return [...m.values()]
+      .map((r) => {
+        const cnt = new Map<string, number>();
+        r.list.forEach((c) => cnt.set(productName(c), (cnt.get(productName(c)) || 0) + 1));
+        return {
+          ...r,
+          list: r.list.sort((a, b) => (b.usedAt || 0) - (a.usedAt || 0)),
+          products: [...cnt.entries()].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'vi')),
+        };
+      })
+      .sort((a, b) => b.list.length - a.list.length || a.name.localeCompare(b.name, 'vi'));
+  }, [used, staffOf]);
+  const staffTotal = staffRows.reduce((n, r) => n + r.list.length, 0);
+  const otherCount = used.length - staffTotal;
+
+  const productRows = useMemo(() => {
+    const cnt = new Map<string, number>();
+    for (const c of used) cnt.set(`${categoryName(c)}|${productName(c)}`, (cnt.get(`${categoryName(c)}|${productName(c)}`) || 0) + 1);
+    return toProducts(coupons.data.filter(inCat), now)
+      .map((p) => ({ key: p.key, name: p.name, category: p.category, used: cnt.get(p.key) || 0, left: p.n.free, product: p }))
+      .filter((x) => x.used > 0 || x.left > 0)
+      .sort((a, b) => b.used - a.used || b.left - a.left || a.name.localeCompare(b.name, 'vi'));
+  }, [coupons.data, used, cat, now]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sumUsed = productRows.reduce((n, r) => n + r.used, 0);
+  const sumLeft = productRows.reduce((n, r) => n + r.left, 0);
+
   const cfg = useDoc<Partial<PmhConfig>>('lineBotConfig', sc);
   const lowStock = { ...PMH_DEFAULTS, ...(cfg.data || {}) }.lowStock;
   const [busy, setBusy] = useState(false);
@@ -426,11 +493,7 @@ function StatsScreen() {
     if (busy) return;
     setBusy(true);
     try {
-      const usedBy = new Map<string, number>();
-      for (const c of inPeriod) if (!cat || categoryName(c) === cat) usedBy.set(`${categoryName(c)}|${productName(c)}`, (usedBy.get(`${categoryName(c)}|${productName(c)}`) || 0) + 1);
-      const stockRows: PmhStockRow[] = toProducts(coupons.data.filter((c) => !cat || categoryName(c) === cat), now)
-        .map((p) => ({ name: p.name, category: p.category, stock: p.n.free, used: usedBy.get(p.key) || 0 }))
-        .filter((x) => x.stock > 0 || x.used > 0);
+      const stockRows: PmhStockRow[] = productRows.map((x) => ({ name: x.name, category: x.category, stock: x.left, used: x.used }));
       const blob = await pmhStockImage({
         storeName: s.store?.name || `Kho ${sc}`,
         period: PERIOD_LABEL[period],
@@ -449,29 +512,33 @@ function StatsScreen() {
     }
   };
 
-  const open = (r: StatRow) =>
-    ui.sheet((close) => {
-      const sub = groupBy(r.list, by === 'person' ? productName : personOf);
-      return (
-        <>
-          <SheetHead title={r.name} onCancel={close} />
-          <Section footer={`${r.list.length} mã · ${PERIOD_LABEL[period]}${cat ? ` · ${cat}` : ''}`}>
-            <Group>
-              {sub.map((x) => (
-                <Cell key={x.key} icon={by === 'person' ? 'tag' : undefined} iconColor="purple" leading={by === 'person' ? undefined : <Avatar name={x.name} size={34} />} title={x.name} sub={x.list[0]?.usedAt ? `gần nhất ${stampOf(x.list[0])}` : undefined} detail={<b>{x.list.length}</b>} />
-              ))}
-            </Group>
-          </Section>
-          <Section title="Chi tiết">
-            <Group>
-              {r.list.map((c) => (
-                <Cell key={c.id} title={by === 'person' ? productName(c) : personOf(c)} sub={[c.code, c.orderId ? `MĐH ${c.orderId}` : null].filter(Boolean).join(' · ')} detail={<span style={{ fontSize: 13 }}>{stampOf(c)}</span>} />
-              ))}
-            </Group>
-          </Section>
-        </>
-      );
-    });
+  const openStaff = (r: StaffRow) =>
+    ui.sheet((close) => (
+      <>
+        <SheetHead title={r.name} onCancel={close} />
+        <Section title="Chi tiết" footer={`${r.list.length} mã · ${PERIOD_LABEL[period]}${cat ? ` · ${cat}` : ''}`}>
+          <Group>
+            {r.list.map((c) => (
+              <Cell key={c.id} title={productName(c)} sub={[c.code, c.orderId ? `MĐH ${c.orderId}` : null].filter(Boolean).join(' · ')} detail={<span style={{ fontSize: 13 }}>{stampOf(c)}</span>} />
+            ))}
+          </Group>
+        </Section>
+      </>
+    ));
+
+  const kpis: [string, number, string][] =
+    by === 'staff'
+      ? [
+          ['Mã đã nhận', staffTotal, 'blue'],
+          ['Nhân viên', staffRows.length, 'green'],
+          ['Sản phẩm', new Set(staffRows.flatMap((r) => r.products.map((p) => p.name))).size, 'purple'],
+        ]
+      : [
+          ['Đã sử dụng', sumUsed, 'blue'],
+          ['Còn lại', sumLeft, 'green'],
+          ['Sản phẩm', productRows.length, 'purple'],
+        ];
+  const loading = coupons.loading || (by === 'staff' && lineMembers.loading);
 
   return (
     <Page
@@ -483,7 +550,7 @@ function StatsScreen() {
       }
       headerExtra={
         <div style={{ margin: '0 16px 8px' }}>
-          <Segmented fill value={by} onChange={setBy} options={[{ value: 'person', label: 'Theo người nhận' }, { value: 'product', label: 'Theo sản phẩm' }]} />
+          <Segmented fill value={by} onChange={setBy} options={[{ value: 'staff', label: 'Theo nhân viên' }, { value: 'product', label: 'Theo sản phẩm' }]} />
         </div>
       }
     >
@@ -508,21 +575,15 @@ function StatsScreen() {
           </div>
         )}
       </Section>
-      {coupons.loading ? (
+      {loading ? (
         <SkeletonList rows={4} />
-      ) : !list.length ? (
-        <Empty icon="tag" title="Chưa có mã nào được nhận" text={`Trong ${PERIOD_LABEL[period].toLowerCase()} chưa ai lấy mã PMH.`} />
       ) : (
         <>
           <Section>
             <Group cards>
               <div style={{ display: 'flex', padding: '6px 0' }}>
-                {[
-                  ['Mã đã nhận', list.length, 'blue'],
-                  ['Người nhận', people, 'green'],
-                  ['Sản phẩm', products, 'purple'],
-                ].map(([l, n, c]) => (
-                  <div key={l as string} style={{ flex: 1, textAlign: 'center', padding: '8px 4px' }}>
+                {kpis.map(([l, n, c]) => (
+                  <div key={l} style={{ flex: 1, textAlign: 'center', padding: '8px 4px' }}>
                     <div style={{ fontSize: 22, fontWeight: 800, color: `var(--${c})` }}>{n}</div>
                     <div style={{ fontSize: 12, color: 'var(--label-2)' }}>{l}</div>
                   </div>
@@ -530,36 +591,72 @@ function StatsScreen() {
               </div>
             </Group>
           </Section>
-          <Section title={by === 'person' ? `Người nhận (${rows.length})` : `Sản phẩm (${rows.length})`} footer="Tính các mã nhân viên đã chạm copy (đã dùng). Bấm một dòng để xem chi tiết.">
-            <Group cards>
-              {rows.map((r) => {
-                const top = groupBy(r.list, by === 'person' ? productName : personOf);
-                return (
-                  <Cell
-                    key={r.key}
-                    icon={by === 'product' ? 'tag' : undefined}
-                    iconColor="purple"
-                    leading={by === 'person' ? <Avatar name={r.name} size={36} /> : undefined}
-                    title={r.name}
-                    sub={
-                      <>
-                        <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {top.slice(0, 2).map((x) => `${x.name}${x.list.length > 1 ? ` ×${x.list.length}` : ''}`).join(', ')}
-                          {top.length > 2 ? ` +${top.length - 2}` : ''}
-                        </span>
-                        <span className="stat-bar" style={{ display: 'block', height: 4, borderRadius: 2, marginTop: 5, background: 'var(--fill-3)' }}>
-                          <span style={{ display: 'block', height: '100%', borderRadius: 2, width: `${(r.list.length / max) * 100}%`, background: 'var(--tint)' }} />
-                        </span>
-                      </>
-                    }
-                    detail={<span style={{ fontWeight: 800, fontSize: 17, color: 'var(--label)' }}>{r.list.length}</span>}
-                    chevron
-                    onClick={() => open(r)}
-                  />
-                );
-              })}
-            </Group>
-          </Section>
+          {by === 'staff' ? (
+            !staffRows.length ? (
+              <Empty icon="person" title="Chưa có nhân viên AIO nhận mã" text={`Trong ${PERIOD_LABEL[period].toLowerCase()} chưa có Nhân viên AIO nào lấy mã PMH.`} />
+            ) : (
+              <Section
+                title={`Nhân viên AIO (${staffRows.length})`}
+                footer={`Chỉ tính Nhân viên AIO, nhận diện theo User trong tên LINE (Mã kho_Tên_User hoặc Mã kho-Tên-User) khớp User nội bộ trong app; mã đã chạm copy. Bấm tên để xem chi tiết.${otherCount > 0 ? ` ${otherCount} mã của người khác (quản lý, PG, không khớp User) không tính.` : ''}`}
+              >
+                <div className="card pmh-table staff">
+                  <div className="pmh-tr pmh-th">
+                    <span>Nhân viên</span>
+                    <span>Sản phẩm</span>
+                    <span>Tổng</span>
+                  </div>
+                  {staffRows.map((r) => (
+                    <button key={r.uid} className="pmh-tr" onClick={() => openStaff(r)}>
+                      <span className="pmh-name">{r.name}</span>
+                      <span className="pmh-prods">
+                        {r.products.map((p) => (
+                          <span key={p.name}>
+                            {p.name}
+                            {p.n > 1 && <b> ×{p.n}</b>}
+                          </span>
+                        ))}
+                      </span>
+                      <span className="pmh-num">{r.list.length}</span>
+                    </button>
+                  ))}
+                  <div className="pmh-tr pmh-total">
+                    <span>Tổng</span>
+                    <span />
+                    <span className="pmh-num">{staffTotal}</span>
+                  </div>
+                </div>
+              </Section>
+            )
+          ) : !productRows.length ? (
+            <Empty icon="tag" title="Chưa có sản phẩm" text="Kho chưa có mã nào còn lại hoặc đã sử dụng." />
+          ) : (
+            <Section title={`Sản phẩm (${productRows.length})`} footer={`Đã sử dụng: mã nhân viên đã chạm copy trong ${PERIOD_LABEL[period].toLowerCase()}. Còn lại: mã còn trong kho hiện tại. Bấm một dòng để xem sản phẩm.`}>
+              <div className="card pmh-table product">
+                <div className="pmh-tr pmh-th">
+                  <span>Sản phẩm</span>
+                  <span>Đã sử dụng</span>
+                  <span>Còn lại</span>
+                </div>
+                {productRows.map((r) => (
+                  <button key={r.key} className="pmh-tr" onClick={() => ui.sheet((close) => <ProductSheet close={close} p={r.product} lowStock={lowStock} />)}>
+                    <span className="pmh-name">
+                      {r.name}
+                      {!cat && cats.length > 1 && <small>{r.category}</small>}
+                    </span>
+                    <span className="pmh-num">{r.used}</span>
+                    <span className="pmh-num" style={{ color: r.left === 0 ? 'var(--red)' : r.left <= lowStock ? 'var(--orange)' : 'var(--green)' }}>
+                      {r.left}
+                    </span>
+                  </button>
+                ))}
+                <div className="pmh-tr pmh-total">
+                  <span>Tổng</span>
+                  <span className="pmh-num">{sumUsed}</span>
+                  <span className="pmh-num">{sumLeft}</span>
+                </div>
+              </div>
+            </Section>
+          )}
         </>
       )}
     </Page>
@@ -663,7 +760,6 @@ function ProductSheet({ close, p, lowStock }: { close: () => void; p: Product; l
 
         <Section title="Dọn kho">
           <Group>
-            {p.n.expired > 0 && <Cell icon="trash" iconColor="red" title={`Xoá ${p.n.expired} mã hết hạn`} onClick={() => del(ids('expired'), 'hết hạn')} />}
             {p.n.used > 0 && <Cell icon="trash" iconColor="gray" title={`Xoá ${p.n.used} mã đã dùng`} onClick={() => del(ids('used'), 'đã dùng')} />}
             <Cell icon="trash" iconColor="red" title={`Xoá cả sản phẩm (${p.list.length} mã)`} destructive onClick={() => del(ids(), 'của sản phẩm này')} />
           </Group>

@@ -596,7 +596,8 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
   // Coupon PMH demo: một lần nạp Giờ Vàng, một số mã đã được nhân viên lấy (để xem Thống kê nhận mã)
   {
     const prods = ['Tủ lạnh Aqua 189L', 'Máy giặt LG 9kg', 'Nồi chiên Philips', 'Quạt Toshiba', 'Tivi Samsung 55"'];
-    const who = ['Nguyễn Văn Hùng', 'Phạm Thị Lan', 'Lê Hoàng Nam', 'Võ Thanh Bảo', 'Trần Minh Quân'];
+    // Tên LINE dạng "Mã kho_Tên_User" hoặc "Mã kho-Tên-User": 4 Nhân viên AIO + 1 quản lý (không tính trong Thống kê theo nhân viên)
+    const who = ['1234_HÙNG_Hungpv', '1234_LAN_Lannt', 'CTH_1234_NAM_Namlh', '1234-BẢO-Baodq', '1234_QUÂN_Quantm'];
     for (let i = 0; i < 30; i++) {
       const usedIdx = i < 18 ? i : -1;
       const by = usedIdx >= 0 ? who[(usedIdx * 7) % 5 === 4 && usedIdx % 3 ? 0 : (usedIdx * 3) % 5] : undefined;

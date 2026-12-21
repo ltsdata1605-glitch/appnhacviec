@@ -15,6 +15,9 @@ export interface LineCoupon {
   orderId?: string;
   warehouse?: string;
   recipient?: string;
+  /** LINE userId người nhận / uid app (khi LINE đã liên kết app) */
+  recipientKey?: string;
+  recipientUid?: string | null;
   cardIndex?: number;
   sentAt?: number;
   /** Đang giữ chờ người xin chạm "Chạm để copy" trên LINE (quá 15 phút thì tự hoàn về kho) */

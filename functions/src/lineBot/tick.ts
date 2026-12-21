@@ -6,6 +6,7 @@
  *  - Lịch gửi tin vào nhóm (push, mặc định không gửi: cần bật push đặc biệt cho bot và nhóm).
  *  - Mã PMH đang giữ quá 15 phút người xin chưa chạm copy: hoàn về kho, báo người xin qua app; báo nhóm bằng push
  *    CHỈ khi kho + nhóm bật push đặc biệt (không thì báo ở lần trả lời PMH kế tiếp trong nhóm, miễn phí).
+ *  - Mã PMH hết hạn còn trong kho (chưa cấp / chưa dùng): tự xoá, không hỏi.
  *  - Dọn: bản nháp quá 24 giờ, mã liên kết hết hạn, dấu chống trùng cũ.
  */
 import { cleanupChat } from './chat';
@@ -14,7 +15,7 @@ import { logger } from 'firebase-functions/v2';
 import { clip, isQuiet, lineText, nameList, nudgeText, phaseOf, progressOf, pushDecision, remainText, statusOf, vnMinutesOf, type RequestDoc } from './core';
 import { getQuota, groupMemberCount, pushGuarded } from './line';
 import { runSchedules } from './extras';
-import { releaseHolds, takeReturnNotices } from './coupons';
+import { purgeExpired, releaseHolds, takeReturnNotices } from './coupons';
 import { fs, loadBot, loadGroup, loadSecrets, loadStore, notifyApp } from './store';
 
 // 1000 kho: lấy hết yêu cầu đang mở (trước đây chỉ 500, phần còn lại không được nhắc / đóng), xử lý 20 yêu cầu cùng lúc
@@ -42,6 +43,8 @@ export const lineBotTick = onSchedule({ schedule: 'every 5 minutes', timeZone: '
   });
   await pushReturnNotices(released, now).catch((e) => logger.warn('[lineBot] báo hoàn mã lỗi', { message: (e as Error).message }));
   await runSchedules(now).catch((e) => logger.warn('[lineBot] lịch gửi lỗi', { message: (e as Error).message }));
+  // Mã PMH hết hạn còn trong kho: tự xoá, không hỏi
+  await purgeExpired(now).catch((e) => logger.warn('[lineBot] dọn mã hết hạn lỗi', { message: (e as Error).message }));
   await cleanupChat(now).catch((e) => logger.warn('[lineBot] dọn trợ lý lỗi', { message: (e as Error).message }));
   await cleanup(now).catch((e) => logger.warn('[lineBot] dọn dẹp lỗi', { message: (e as Error).message }));
 });
