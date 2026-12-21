@@ -272,6 +272,14 @@ export function CouponsScreen() {
         </Section>
       )}
 
+      {/* Mục dùng nhanh: đặt trên cùng để khỏi cuộn qua danh sách lần nạp */}
+      <Section>
+        <Group>
+          <Cell icon="chart" iconColor="purple" title="Thống kê nhận mã" sub="Ai đã nhận mã, sản phẩm nào dùng nhiều" chevron onClick={() => nav.push(<StatsScreen />)} />
+          <Cell icon="sliders" iconColor="gray" title="Cú pháp & duyệt cấp mã" sub={`${config.groupClaim ? 'Lấy mã cả trong nhóm' : 'Lấy mã: chỉ chat riêng'} · ${config.autoApprove ? 'Tự động duyệt' : `Duyệt thủ công: “${config.approveCommand}”`}${config.autoRevokeMin ? ` · tự trả về kho sau ${config.autoRevokeMin} phút` : ''}`} chevron onClick={() => ui.sheet((close) => <PmhConfigSheet close={close} config={config} />)} />
+        </Group>
+      </Section>
+
       <Section
         title="Tồn kho"
         footer={config.groupClaim ? 'Nhân viên gõ “tk” trong nhóm hoặc chat riêng với bot để lấy mã.' : 'Nhân viên chat riêng với bot, gõ “tk” để lấy mã (lấy mã trong nhóm đang tắt).'}
@@ -323,13 +331,6 @@ export function CouponsScreen() {
           </Section>
         )
       )}
-
-      <Section>
-        <Group>
-          <Cell icon="chart" iconColor="purple" title="Thống kê nhận mã" sub="Ai đã nhận mã, sản phẩm nào dùng nhiều" chevron onClick={() => nav.push(<StatsScreen />)} />
-          <Cell icon="sliders" iconColor="gray" title="Cú pháp & duyệt cấp mã" sub={`${config.groupClaim ? 'Lấy mã cả trong nhóm' : 'Lấy mã: chỉ chat riêng'} · ${config.autoApprove ? 'Tự động duyệt' : `Duyệt thủ công: “${config.approveCommand}”`}${config.autoRevokeMin ? ` · tự trả về kho sau ${config.autoRevokeMin} phút` : ''}`} chevron onClick={() => ui.sheet((close) => <PmhConfigSheet close={close} config={config} />)} />
-        </Group>
-      </Section>
     </Page>
   );
 }
