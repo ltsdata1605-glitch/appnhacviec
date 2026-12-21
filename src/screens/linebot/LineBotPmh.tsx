@@ -10,6 +10,8 @@ import { Icon } from '../../ui/Icon';
 import { ToggleCell } from '../shared';
 import { now as clock, vnDate, vnTime } from '../../lib/time';
 import { compressImageFile } from '../../lib/image';
+import { shareImage } from '../../lib/cashExport';
+import { pmhStockImage, type PmhStockRow } from '../../lib/pmhExport';
 import { errText, memberName, type LineBotDoc, type LineGroup, type LineMember } from '../../lib/lineBot';
 import {
   PMH_DEFAULTS,
@@ -415,6 +417,37 @@ function StatsScreen() {
   const people = useMemo(() => new Set(list.map(personOf)).size, [list]);
   const products = useMemo(() => new Set(list.map(productName)).size, [list]);
   const max = rows[0]?.list.length || 1;
+  const cfg = useDoc<Partial<PmhConfig>>('lineBotConfig', sc);
+  const lowStock = { ...PMH_DEFAULTS, ...(cfg.data || {}) }.lowStock;
+  const [busy, setBusy] = useState(false);
+
+  /** Ảnh báo cáo nhanh: Sản phẩm | Đã sử dụng (trong khoảng đang xem) | Tồn kho (hiện tại), tồn nhiều lên đầu */
+  const exportImage = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const usedBy = new Map<string, number>();
+      for (const c of inPeriod) if (!cat || categoryName(c) === cat) usedBy.set(`${categoryName(c)}|${productName(c)}`, (usedBy.get(`${categoryName(c)}|${productName(c)}`) || 0) + 1);
+      const stockRows: PmhStockRow[] = toProducts(coupons.data.filter((c) => !cat || categoryName(c) === cat), now)
+        .map((p) => ({ name: p.name, category: p.category, stock: p.n.free, used: usedBy.get(p.key) || 0 }))
+        .filter((x) => x.stock > 0 || x.used > 0);
+      const blob = await pmhStockImage({
+        storeName: s.store?.name || `Kho ${sc}`,
+        period: PERIOD_LABEL[period],
+        scope: cat || 'Tất cả loại',
+        rows: stockRows,
+        lowStock,
+        by: s.profile?.fullName || '',
+        at: now,
+      });
+      await shareImage(blob, `ton-kho-pmh-${vnDate(now)}.png`);
+    } catch (e) {
+      console.error('Xuất ảnh tồn kho PMH', e);
+      ui.toast({ text: 'Không tạo được ảnh, thử lại', icon: 'warning', color: 'red' });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const open = (r: StatRow) =>
     ui.sheet((close) => {
@@ -443,6 +476,11 @@ function StatsScreen() {
   return (
     <Page
       title="Thống kê nhận mã"
+      right={
+        <button className="glass-btn icon" aria-label="Xuất ảnh báo cáo tồn kho" disabled={busy || coupons.loading} onClick={exportImage}>
+          <Icon name="photo" size={20} />
+        </button>
+      }
       headerExtra={
         <div style={{ margin: '0 16px 8px' }}>
           <Segmented fill value={by} onChange={setBy} options={[{ value: 'person', label: 'Theo người nhận' }, { value: 'product', label: 'Theo sản phẩm' }]} />
