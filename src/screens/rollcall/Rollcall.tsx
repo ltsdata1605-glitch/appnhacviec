@@ -6,12 +6,12 @@ import { useDoc, useSession, useStoreData, useWatch } from '../../state/session'
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI, SheetHead } from '../../ui/Overlay';
-import { Avatar, Cell, Check, ClearInput, Empty, Group, Img, Loading, Pill, Ring, SearchBar, Section, Segmented, SkeletonList, Switch } from '../../ui/controls';
+import { Avatar, Cell, Check, ClearInput, Empty, Group, Img, Loading, Pill, Ring, SearchBar, Section, Segmented, SkeletonList, Switch, SwipeRow, type SwipeAction } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { MentionInput, MentionText } from '../../ui/Mention';
 import { api } from '../../lib/backend';
 import { compressImageFile } from '../../lib/image';
-import { addRollcallPhotos, closeRollcall, confirmAllRollcall, deleteRollcall, nudgeRollcall, releaseRollcall, removeRollcallPhoto, saveErrorText, saveRollcall, toggleRollcallItem } from '../../lib/actions';
+import { type Actor, addRollcallPhotos, closeRollcall, confirmAllRollcall, deleteRollcall, nudgeRollcall, releaseRollcall, removeRollcallPhoto, saveErrorText, saveRollcall, toggleRollcallItem } from '../../lib/actions';
 import { uploadShots } from '../../lib/photos';
 import { shotFromImageFile, type Shot } from '../../lib/image';
 import { useProofCamera } from '../reports/Capture';
@@ -91,6 +91,42 @@ function Linkified({ text }: { text: string }) {
   );
 }
 
+type UIApi = ReturnType<typeof useUI>;
+type DataApi = ReturnType<typeof useStoreData>;
+
+/** Đóng / mở lại điểm danh (hỏi trước khi đóng). Dùng chung cho màn chi tiết và thao tác trượt ở danh sách. */
+async function toggleRollcallClosed(r: Rollcall, closed: boolean, ui: UIApi, d: DataApi, actor: Actor): Promise<void> {
+  if (closed) {
+    const { done, total } = rollcallCount(r, d.active, d.leaves);
+    const ok = await ui.confirm(
+      'Đóng điểm danh?',
+      done < total ? `Còn ${total - done}/${total} người chưa xong. Sau khi đóng sẽ không ai xác nhận thêm được và app ngừng nhắc.` : `Mọi người đã xong (${done}/${total}). Đóng để lưu kết quả.`,
+      'Đóng',
+      done < total,
+    );
+    if (!ok) return;
+  }
+  try {
+    await closeRollcall(r, closed, actor);
+    ui.toast({ text: closed ? 'Đã đóng điểm danh' : 'Đã mở lại', icon: closed ? 'lock' : 'check', color: closed ? undefined : 'green' });
+  } catch (e) {
+    ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });
+  }
+}
+
+/** Xoá điểm danh (hỏi trước). Trả true nếu đã xoá. */
+async function confirmDeleteRollcall(r: Rollcall, ui: UIApi): Promise<boolean> {
+  if (!(await ui.confirm('Xoá điểm danh?', 'Xoá cả kết quả điểm danh của mọi người. Không thể hoàn tác.', 'Xoá', true))) return false;
+  try {
+    await deleteRollcall(r);
+    ui.toast({ text: 'Đã xoá điểm danh', icon: 'trash' });
+    return true;
+  } catch (e) {
+    ui.alert({ title: 'Chưa xoá được', message: saveErrorText(e) });
+    return false;
+  }
+}
+
 export function RollcallListScreen() {
   const s = useSession();
   const d = useStoreData();
@@ -120,6 +156,18 @@ export function RollcallListScreen() {
   const sorted = [...list].sort((a, b) =>
     seg === 'overdue' ? (b.dueAt || 0) - (a.dueAt || 0) : (a.dueAt || Infinity) - (b.dueAt || Infinity) || b.createdAt - a.createdAt,
   );
+  const actor = useActor();
+  // Trượt sang trái trên từng thẻ: Đóng / Mở lại (người phụ trách, quản lý, người tạo), Xoá (quản lý, người tạo)
+  const swipeActions = (r: Rollcall): SwipeAction[] => {
+    const manage = s.isManager || r.createdBy === actor.uid;
+    const canClose = manage || isOwner(r, actor.uid);
+    return [
+      ...(canClose
+        ? [{ label: r.closed ? 'Mở lại' : 'Đóng', icon: 'lock' as const, color: r.closed ? 'green' : 'orange', onClick: () => void toggleRollcallClosed(r, !r.closed, ui, d, actor) }]
+        : []),
+      ...(manage ? [{ label: 'Xoá', icon: 'trash' as const, color: 'red', onClick: () => void confirmDeleteRollcall(r, ui) }] : []),
+    ];
+  };
   const pendingMine = myPendingRollcalls(d.rollcalls, me, d.rcMine);
   const overdueMine = pendingMine.filter((r) => isOverdue(r, t)).length;
 
@@ -165,7 +213,9 @@ export function RollcallListScreen() {
         <Section>
           <Group>
             {sorted.map((r) => (
-              <RollcallRow key={r.id} r={r} onClick={() => nav.push(<RollcallDetailScreen id={r.id} />)} />
+              <SwipeRow key={r.id} actions={swipeActions(r)}>
+                <RollcallRow r={r} onClick={() => nav.push(<RollcallDetailScreen id={r.id} />)} />
+              </SwipeRow>
             ))}
           </Group>
         </Section>
@@ -380,24 +430,7 @@ export function RollcallDetailScreen({ id }: { id: string }) {
     setSaving(false);
   };
 
-  const setClosed = async (closed: boolean) => {
-    if (closed) {
-      const { done, total } = rollcallCount(r, d.active, d.leaves);
-      const ok = await ui.confirm(
-        'Đóng điểm danh?',
-        done < total ? `Còn ${total - done}/${total} người chưa xong. Sau khi đóng sẽ không ai xác nhận thêm được và app ngừng nhắc.` : `Mọi người đã xong (${done}/${total}). Đóng để lưu kết quả.`,
-        'Đóng',
-        done < total,
-      );
-      if (!ok) return;
-    }
-    try {
-      await closeRollcall(r, closed, actor);
-      ui.toast({ text: closed ? 'Đã đóng điểm danh' : 'Đã mở lại', icon: closed ? 'lock' : 'check', color: closed ? undefined : 'green' });
-    } catch (e) {
-      ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });
-    }
-  };
+  const setClosed = (closed: boolean) => toggleRollcallClosed(r, closed, ui, d, actor);
 
   // Link bấm vào là mở thẳng điểm danh này (gửi vào nhóm Zalo thay vì nhắc mọi người tự vào app)
   const shareLink = async () => {
@@ -422,10 +455,7 @@ export function RollcallDetailScreen({ id }: { id: string }) {
     // Nhân bản: tạo xong quay về danh sách để thấy bản mới
     if (v === 'copy') ui.sheet((c) => <RollcallEditor close={c} copy={r} onCreated={() => nav.pop()} />);
     if (v === 'close') await setClosed(!r.closed);
-    if (v === 'delete' && (await ui.confirm('Xoá điểm danh?', 'Xoá cả kết quả điểm danh của mọi người. Không thể hoàn tác.', 'Xoá', true))) {
-      await deleteRollcall(r);
-      nav.pop();
-    }
+    if (v === 'delete' && (await confirmDeleteRollcall(r, ui))) nav.pop();
   };
 
   // Còn hẹn giờ gửi: người điểm danh chưa xem được (mở từ link gửi sớm)

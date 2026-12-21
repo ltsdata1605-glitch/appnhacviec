@@ -3,12 +3,12 @@ import { useDoc, useSession, useStoreData, useWatch } from '../../state/session'
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI, SheetHead } from '../../ui/Overlay';
-import { Avatar, Cell, Empty, Group, Loading, Pill, SearchBar, Section, Segmented } from '../../ui/controls';
+import { Avatar, Cell, Empty, Group, Loading, Pill, SearchBar, Section, Segmented, SwipeRow } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { MentionText } from '../../ui/Mention';
 import { DENOMS, DENOM_STYLE, cashBalance, diffColor, diffText, fmt, toWords } from '../../lib/money';
 import { cashImage, cashText, shareImage, shareText } from '../../lib/cashExport';
-import { deleteCashCount } from '../../lib/actions';
+import { deleteCashCount, saveErrorText } from '../../lib/actions';
 import { addDays, longDate, stamp, vnAt, vnDate, vnTime } from '../../lib/time';
 import type { CashCount } from '../../lib/types';
 import { cashDocHtml } from '../../lib/printDocs';
@@ -130,6 +130,16 @@ export function CashHistoryScreen({ initialRange = '7' }: { initialRange?: Range
   };
 
   const open = (c: CashCount) => nav.push(<CashDetailScreen id={c.id} />);
+  /** Vuốt xoá nhanh một lần kiểm (quản lý) */
+  const removeCount = async (c: CashCount) => {
+    if (!(await ui.confirm('Xoá lần kiểm này?', `${c.name} · ${vnTime(c.createdAt)} · ${fmt(c.total)} đ. Không thể hoàn tác.`, 'Xoá', true))) return;
+    try {
+      await deleteCashCount(c.id);
+      ui.toast({ text: 'Đã xoá lần kiểm', icon: 'trash' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa xoá được', message: saveErrorText(e) });
+    }
+  };
 
   return (
     <Page
@@ -229,8 +239,8 @@ export function CashHistoryScreen({ initialRange = '7' }: { initialRange?: Range
                 <Section key={date} title={longDate(vnAt(date, '12:00'))} small action={`${fmt(items.reduce((a, c) => a + c.total, 0))} đ`}>
                   <Group>
                     {items.map((c) => (
+                      <SwipeRow key={c.id} actions={s.isManager ? [{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => void removeCount(c) }] : []}>
                       <Cell
-                        key={c.id}
                         leading={<span className="cash-time tnum">{vnTime(c.createdAt)}</span>}
                         sepInset={74}
                         title={
@@ -253,6 +263,7 @@ export function CashHistoryScreen({ initialRange = '7' }: { initialRange?: Range
                         chevron
                         onClick={() => open(c)}
                       />
+                      </SwipeRow>
                     ))}
                   </Group>
                 </Section>

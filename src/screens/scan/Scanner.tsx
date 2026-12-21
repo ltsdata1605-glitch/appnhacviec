@@ -5,16 +5,18 @@
 //   có mã sửa lỗi nên nhận ngay.
 // - Mỗi lần nhận mã: chớp màu cả khung (xanh = được, cam = cần chú ý, đỏ = lỗi), hiện mã to, kêu "bíp" khác nhau, rung (Android),
 //   rồi nghỉ một nhịp để không đọc lặp lại tem cũ.
+// - Quét lại cùng một mã: đưa ra khỏi khung rồi đưa vào lại, hoặc chạm vào khung camera để tính thêm lần nữa.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SheetHead } from '../../ui/Overlay';
 import { Icon } from '../../ui/Icon';
 import { normalizeCode } from '../../lib/scanStore';
 import { beep, unlockBeep } from '../../lib/kiemhang/beep';
 
-/** Cùng một mã: phải rời khỏi khung ít nhất chừng này mới được tính lại (giữ tem yên trước camera thì không cộng dồn) */
-const SAME_CODE_MS = 2000;
+/** Cùng một mã: không đọc thấy trong chừng này là coi như đã rời khung, đưa vào lại thì tính lần nữa
+ *  (giữ tem yên trước camera thì không cộng dồn). Ngắn để quét lại cùng sản phẩm chỉ cần đưa ra rồi đưa vào. */
+const SAME_CODE_MS = 800;
 /** Sau mỗi lần nhận mã thì nghỉ chừng này rồi mới đọc tiếp */
-const PAUSE_MS = 1200;
+const PAUSE_MS = 800;
 /** Hai lần đọc trùng nhau của mã vạch 1 chiều phải cách nhau không quá khoảng này */
 const CONFIRM_MS = 1500;
 
@@ -225,6 +227,15 @@ export function ScannerSheet({ close, onCode }: { close: () => void; onCode: (co
     };
   }, [handle]);
 
+  /** Chạm khung camera: mở khoá mã vừa quét để tính thêm lần nữa mà không cần đưa ra khỏi khung */
+  const rescan = () => {
+    last.current = { text: '', at: 0 };
+    pending.current = { text: '', at: 0 };
+    pausedUntil.current = 0;
+    window.clearTimeout(flashTimer.current);
+    setFlash(null);
+  };
+
   const toggleTorch = async () => {
     if (!torchFn.current) return;
     try {
@@ -244,14 +255,19 @@ export function ScannerSheet({ close, onCode }: { close: () => void; onCode: (co
         {err ? (
           <div className="scan-error">{err}</div>
         ) : (
-          <div className={`scan-stage${flash ? ` is-${flash.tone}` : ''}`}>
+          <div className={`scan-stage${flash ? ` is-${flash.tone}` : ''}`} onClick={rescan}>
             <video ref={video} className="scan-video" playsInline muted autoPlay />
             <div className="scan-frame" aria-hidden="true">
               <span className="scan-laser" />
             </div>
             {!ready && <div className="scan-hint">Đang mở camera…</div>}
             {torch.has && (
-              <button className={`glass-btn icon scan-torch${torch.on ? ' prominent' : ''}`} onClick={toggleTorch} aria-label={torch.on ? 'Tắt đèn pin' : 'Bật đèn pin'}>
+              <button
+                className={`glass-btn icon scan-torch${torch.on ? ' prominent' : ''}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleTorch();
+                }} aria-label={torch.on ? 'Tắt đèn pin' : 'Bật đèn pin'}>
                 <Icon name="bolt" size={19} stroke={2.2} />
               </button>
             )}
@@ -282,7 +298,7 @@ export function ScannerSheet({ close, onCode }: { close: () => void; onCode: (co
             <div className="t-headline">Đưa mã vạch hoặc QR vào khung, giữ yên 1 giây</div>
           )}
           <div className="t-foot c2">
-            Đã quét {tally.ok + tally.warn + tally.bad} mã · {tally.ok} được · {tally.warn} chú ý · {tally.bad} lỗi. Mã vạch đọc trùng 2 lần mới nhận để tránh đọc sai.
+            Đã quét {tally.ok + tally.warn + tally.bad} mã · {tally.ok} được · {tally.warn} chú ý · {tally.bad} lỗi. Quét lại cùng mã: đưa ra rồi đưa vào, hoặc chạm khung camera.
           </div>
         </div>
         {shots.length > 1 && (

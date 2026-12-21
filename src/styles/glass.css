@@ -4279,3 +4279,5 @@ html.vp-stuck:not(.kb-fit) .app {
 .bot-head-status.ok { color: var(--green); }
 .bot-head-status.warn { color: var(--orange); }
 .bot-head-status.warn i { background: var(--orange); }
+/* Phân ca: nút chọn nhóm (mở bảng chọn) */
+.header-pills > .shift-group-btn { justify-self: start; gap: 6px; }

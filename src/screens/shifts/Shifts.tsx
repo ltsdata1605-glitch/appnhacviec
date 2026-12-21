@@ -164,9 +164,12 @@ function ManagerShifts({ initial }: { initial?: string }) {
   const swaps = useWatch<ShiftSwap>('shiftSwaps', s.storeCode ? [['storeCode', '==', s.storeCode], ['status', '==', 'pending']] : null, [s.storeCode]);
   const days = weekDays(ws);
   const plan = draft ?? week?.plan ?? {};
-  // Lọc theo bộ phận: bộ phận ghi trong hồ sơ, chưa ghi thì theo chức vụ (PG tách theo hãng)
+  // Lọc theo bộ phận: bộ phận ghi trong hồ sơ, chưa ghi thì theo chức vụ (PG tách theo hãng).
+  // Giá trị lọc: 'all' | 'role:<chức vụ>' (cả nhóm AIO / PG / Quản lý) | tên bộ phận.
   const [dept, setDept] = useState('all');
   const deptOf = (u: { department?: string; role: Role; brand?: string }) => u.department?.trim() || personGroup(u);
+  const inFilter = (u: { department?: string; role: Role; brand?: string }, f: string) =>
+    f === 'all' || (f.startsWith('role:') ? u.role === f.slice(5) : deptOf(u) === f);
   const depts = useMemo(() => {
     const m = new Map<string, number>();
     for (const u of d.active) m.set(deptOf(u), (m.get(deptOf(u)) || 0) + 1);
@@ -175,7 +178,7 @@ function ManagerShifts({ initial }: { initial?: string }) {
   const people = useMemo(
     () =>
       d.active
-        .filter((u) => dept === 'all' || deptOf(u) === dept)
+        .filter((u) => inFilter(u, dept))
         // Quản lý trước, rồi gom theo bộ phận / hãng (PG cùng hãng đứng cạnh nhau), trong nhóm theo tên
         .sort(
           (a, b) =>
@@ -274,11 +277,14 @@ function ManagerShifts({ initial }: { initial?: string }) {
       headerExtra={
         depts.length > 1 ? (
           <div className="header-pills">
-            <Segmented
-              value={dept}
-              onChange={setDept}
-              options={[{ value: 'all', label: 'Tất cả', count: d.active.length }, ...depts.map(([k, n]) => ({ value: k, label: k, count: n }))]}
-            />
+            <button
+              className="chip on shift-group-btn"
+              onClick={() => ui.sheet((c) => <GroupFilterSheet people={d.active} deptOf={deptOf} value={dept} onPick={setDept} close={c} />)}
+            >
+              <Icon name="people" size={16} stroke={2.2} />
+              {filterLabel(dept)} · {d.active.filter((u) => inFilter(u, dept)).length}
+              <Icon name="chevronDown" size={14} stroke={2.4} />
+            </button>
           </div>
         ) : undefined
       }
@@ -631,5 +637,74 @@ export function MyShiftCard({ onOpen }: { onOpen: () => void }) {
         />
       </Group>
     </Section>
+  );
+}
+
+/** Tên hiển thị của bộ lọc nhóm ở màn Phân ca */
+function filterLabel(f: string): string {
+  if (f === 'all') return 'Tất cả';
+  if (f === 'role:staff') return 'Tất cả Nhân viên AIO';
+  if (f === 'role:pg') return 'Tất cả PG';
+  if (f === 'role:manager') return 'Quản lý';
+  return f;
+}
+
+/** Bảng chọn nhóm: Tất cả, rồi chia phần Nhân viên AIO / PG (chọn cả phần hoặc từng bộ phận, từng hãng) */
+function GroupFilterSheet({
+  people,
+  deptOf,
+  value,
+  onPick,
+  close,
+}: {
+  people: { role: Role; department?: string; brand?: string }[];
+  deptOf: (u: { role: Role; department?: string; brand?: string }) => string;
+  value: string;
+  onPick: (v: string) => void;
+  close: () => void;
+}) {
+  const pick = (v: string) => {
+    onPick(v);
+    close();
+  };
+  const tick = (v: string) => (v === value ? <Icon name="check" size={20} className="tint" stroke={2.4} /> : undefined);
+  /** Bộ phận trong một chức vụ, kèm số người, xếp theo tên */
+  const deptsOf = (role: Role) => {
+    const m = new Map<string, number>();
+    for (const u of people) if (u.role === role) m.set(deptOf(u), (m.get(deptOf(u)) || 0) + 1);
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'vi'));
+  };
+  const count = (role: Role) => people.filter((u) => u.role === role).length;
+  const parts: { role: Role; title: string; all: string }[] = [
+    { role: 'staff', title: 'Nhân viên AIO', all: 'Tất cả Nhân viên AIO' },
+    { role: 'pg', title: 'PG', all: 'Tất cả PG' },
+    { role: 'manager', title: 'Quản lý', all: 'Quản lý' },
+  ];
+  return (
+    <>
+      <SheetHead title="Chọn nhóm" onCancel={close} />
+      <div className="sheet-body">
+        <Section>
+          <Group>
+            <Cell icon="people" iconColor="blue" title="Tất cả" detail={String(people.length)} trailing={tick('all')} onClick={() => pick('all')} />
+          </Group>
+        </Section>
+        {parts.map((p) => {
+          const n = count(p.role);
+          if (!n) return null;
+          const ds = deptsOf(p.role);
+          const role = `role:${p.role}`;
+          return (
+            <Section key={p.role} title={p.title}>
+              <Group>
+                <Cell title={<span className="semibold">{p.all}</span>} detail={String(n)} trailing={tick(role)} onClick={() => pick(role)} />
+                {/* Từng bộ phận / hãng: chỉ hiện khi phần này có hơn 1 nhóm */}
+                {ds.length > 1 && ds.map(([k, c]) => <Cell key={k} title={k} detail={String(c)} trailing={tick(k)} onClick={() => pick(k)} />)}
+              </Group>
+            </Section>
+          );
+        })}
+      </div>
+    </>
   );
 }

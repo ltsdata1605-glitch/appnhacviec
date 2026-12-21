@@ -10,6 +10,7 @@ import { Avatar, Cell, Check, Empty, Group, Pill, Ring, SearchBar, Section, Segm
 import { Icon } from '../../ui/Icon';
 import { ToggleCell } from '../shared';
 import { now as clock, vnDate, vnTime } from '../../lib/time';
+import { matches } from '../../lib/text';
 import {
   DEFAULT_FEATURES,
   DURATION_CHOICES,
@@ -126,6 +127,21 @@ export function LineBotScreen() {
     if (b.quota && clock() - b.quota.at < 10 * MIN) return;
     refreshLineBot(code).catch(() => {});
   }, [code, b?.connected]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Vuốt trên thẻ yêu cầu (quản lý): đóng yêu cầu đang mở, huỷ bản nháp */
+  const closeReq = async (r: LineRequest) => {
+    const draft = r.status === 'draft';
+    const ok = draft
+      ? await ui.confirm('Huỷ bản nháp?', r.title, 'Huỷ', true)
+      : await ui.confirm('Đóng yêu cầu?', 'Sau khi đóng, trả lời mới vẫn được ghi nhưng tính là trễ.', 'Đóng', true);
+    if (!ok) return;
+    try {
+      await closeLineRequest(r.storeCode, r.id, draft);
+      ui.toast({ text: draft ? 'Đã huỷ' : 'Đã đóng', icon: 'check', color: 'green' });
+    } catch (e) {
+      ui.toast({ text: errText(e), icon: 'xmark', color: 'red' });
+    }
+  };
 
   const refresh = async () => {
     if (!code) return;
@@ -269,7 +285,12 @@ export function LineBotScreen() {
         ) : (
           <Group cards>
             {open.map((r) => (
-              <RequestRow key={r.id} r={r} now={now} onClick={() => nav.push(<LineRequestScreen id={r.id} />)} />
+              <SwipeRow
+                key={r.id}
+                actions={s.isManager ? [{ label: r.status === 'draft' ? 'Huỷ' : 'Đóng', icon: r.status === 'draft' ? 'trash' : 'lock', color: 'red', onClick: () => void closeReq(r) }] : []}
+              >
+                <RequestRow r={r} now={now} onClick={() => nav.push(<LineRequestScreen id={r.id} />)} />
+              </SwipeRow>
             ))}
             {!open.length && <Cell icon="megaphone" iconColor="gray" title="Chưa có yêu cầu nào" sub="Tạo yêu cầu mới" chevron onClick={compose} />}
             {recent.length > 0 && <Cell icon="check" iconColor="green" title="Đã đóng" sub="30 ngày gần đây" detail={closed} chevron onClick={() => nav.push(<ClosedRequestsScreen />)} />}
@@ -660,13 +681,16 @@ function RequestEditor({ close, groups, members, bot, onOpen }: { close: () => v
 
         {groups.length > 1 && (
           <Section title="Nhóm LINE">
-            <div className="chip-row">
-              {groups.map((g) => (
-                <button key={g.groupId} className={`chip${g.groupId === groupId ? ' on' : ''}`} onClick={() => setGroupId(g.groupId)}>
-                  {g.name}
-                </button>
-              ))}
-            </div>
+            <Group>
+              <Cell
+                icon="people"
+                iconColor="green"
+                title={group?.name || 'Chọn nhóm'}
+                sub={group?.memberCount ? `${group.memberCount} thành viên` : undefined}
+                chevron
+                onClick={() => ui.sheet((c) => <GroupPicker groups={groups} members={members} selected={groupId} onPick={setGroupId} close={c} />)}
+              />
+            </Group>
           </Section>
         )}
 
@@ -737,6 +761,48 @@ function RequestEditor({ close, groups, members, bot, onOpen }: { close: () => v
               <Cell icon="bolt" iconColor="purple" title="Gửi thẻ ngay bằng push" sub="Không cần gõ /gui trong LINE" chevron onClick={() => valid && save(true)} />
             </Group>
           </Section>
+        )}
+      </div>
+    </>
+  );
+}
+
+// Chọn nhóm LINE: tìm theo tên, nhóm hoạt động gần nhất lên đầu.
+function GroupPicker({ groups, members, selected, onPick, close }: { groups: LineGroup[]; members: LineMember[]; selected: string; onPick: (id: string) => void; close: () => void }) {
+  const [q, setQ] = useState('');
+  const list = useMemo(
+    () => groups.filter((g) => matches(g.name, q)).sort((a, c) => (c.lastEventAt || 0) - (a.lastEventAt || 0)),
+    [groups, q],
+  );
+  return (
+    <>
+      <SheetHead title="Chọn nhóm LINE" onCancel={close} />
+      <div className="sheet-body">
+        <div style={{ padding: '4px 16px 0' }}>
+          <SearchBar value={q} onChange={setQ} placeholder="Tìm nhóm" />
+        </div>
+        {list.length ? (
+          <Section>
+            <Group>
+              {list.map((g) => {
+                const known = members.filter((m) => m.groups?.includes(g.groupId)).length;
+                return (
+                  <Cell
+                    key={g.groupId}
+                    title={g.name}
+                    sub={[g.memberCount ? `${g.memberCount} TV` : null, `bot biết ${known}`].filter(Boolean).join(' · ')}
+                    trailing={g.groupId === selected ? <Icon name="check" size={20} className="tint" stroke={2.4} /> : undefined}
+                    onClick={() => {
+                      onPick(g.groupId);
+                      close();
+                    }}
+                  />
+                );
+              })}
+            </Group>
+          </Section>
+        ) : (
+          <Empty icon="people" title="Không thấy nhóm" text="Thử tên khác." />
         )}
       </div>
     </>
