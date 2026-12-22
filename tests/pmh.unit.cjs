@@ -241,6 +241,17 @@ for (const [full, short] of [
   ['', ''],
 ]) t(`${full || '(trống)'} → ${short || '(trống)'}`, () => eq(N.shortProductName(full), short));
 t('hai sản phẩm khác nhau rút ra cùng tên → giữ tên đầy đủ', () => eq([...N.autoNames(['Nồi cơm điện tử Sharp KS-1', 'Nồi cơm điện tử Cuckoo CR-2', 'Bếp gas đôi Sakura SA-695SG']).values()], ['Nồi cơm điện tử Sharp KS-1', 'Nồi cơm điện tử Cuckoo CR-2', 'Bếp gas đôi']));
+t('nhận ra cùng sản phẩm để gộp: theo model, hoặc tên khi không có model', () =>
+  eq(
+    [
+      N.sameProduct({ productName: 'Bếp gas đôi', syntax: '695SG' }, { productName: 'Bếp gas đôi Sakura SA-695SG', syntax: '695sg' }),
+      N.sameProduct({ productName: 'Nồi cơm điện tử', syntax: 'CR-2' }, { productName: 'Nồi cơm điện tử', syntax: 'KS-1' }),
+      N.sameProduct({ productName: 'Đèn năng lượng', syntax: 'Đèn năng lượng' }, { productName: 'đèn năng lượng' }),
+      N.sameProduct({ productName: '' }, { productName: '' }),
+      N.sameProduct({ productName: 'Quạt đứng', syntax: 'Quạt Toshiba' }, { productName: 'Quạt Toshiba', syntax: 'Quạt Toshiba' }), // đã đổi tên
+    ],
+    [true, false, true, false, true],
+  ));
 t('tin phát mã thật: đủ mã, hạn, tên gốc, giữ model ở cú pháp', () => {
   const { items } = L.parseCouponList(`Ngày 18/12/2026 : Mã Phiếu mua hàng 1 - dùng cho ${NOI}: VL6XFKAEN9\n\nNgày 20/12/2026 : Mã Phiếu mua hàng 1 - dùng cho Bếp gas đôi Sakura SA-695SG: XUX1FLOTF`);
   return eq(items.map((x) => [x.code, x.productName, x.expiryDate]), [['VL6XFKAEN9', NOI, '2026-12-18'], ['XUX1FLOTF', 'Bếp gas đôi Sakura SA-695SG', '2026-12-20']]) && items[1].syntax.includes('695SG');

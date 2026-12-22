@@ -36,6 +36,15 @@ export function shortProductName(raw: string): string {
   return name || full;
 }
 
+/** Cùng một sản phẩm: trùng tên đầy đủ, hoặc trùng model ở Cú pháp ("SA-695SG" viết cách khác vẫn ra "695SG") */
+export function sameProduct(a: { productName: string; syntax?: string }, b: { productName: string; syntax?: string }): boolean {
+  const lc = (s?: string) => cleanProduct(s || '').toLowerCase();
+  if (lc(a.syntax) && lc(b.syntax) && /\d/.test(lc(a.syntax)) && /\d/.test(lc(b.syntax))) return lc(a.syntax) === lc(b.syntax);
+  // Không có model: Cú pháp giữ tên gốc lúc nạp, nên đã đổi tên vẫn nhận ra
+  const keys = [lc(a.productName), lc(a.syntax)].filter(Boolean);
+  return [lc(b.productName), lc(b.syntax)].some((k) => keys.includes(k));
+}
+
 /**
  * Tên gọn cho cả lần nạp. Hai sản phẩm khác nhau mà rút ra cùng một tên ("Nồi cơm điện tử" Sharp và Cuckoo)
  * thì giữ tên đầy đủ, để bot không phát nhầm mã của sản phẩm này cho sản phẩm kia.
