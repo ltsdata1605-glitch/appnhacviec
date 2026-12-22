@@ -247,6 +247,11 @@ const all = async (col, field, value) => (await db.collection(col).where(field, 
   const hist = (await db.doc(`lineChats/${STORE}_${STAFF_LINE}`).get()).data();
   check('chat riêng nhớ mạch chuyện (vài lượt gần nhất)', hist && hist.turns.length >= 4 && hist.turns.length <= 8 && chatCalls.at(-1).messages.length >= 5, `${hist && hist.turns.length}`);
   check('trả lời chuyện vui', replies.at(-1).startsWith('😄'), replies.at(-1));
+  const nFree = chatCalls.length;
+  await webhook([dm(STAFF_LINE, text('giúp em viết tin nhắn chào khách mua tivi'))]);
+  check('chat riêng: câu có chữ giống lệnh nhưng là câu hỏi tự do → Claude trả lời', chatCalls.length === nFree + 1 && !/\/hd/.test(replies.at(-1)), replies.at(-1));
+  await webhook([dm(STAFF_LINE, text('giúp'))]);
+  check('chat riêng: lệnh rõ ràng → trợ lý có sẵn trả lời, không gọi Claude', chatCalls.length === nFree + 1 && /\/hd/.test(replies.at(-1)), replies.at(-1));
   const nR = replies.length;
   await webhook([inGroup(G2, STAFF_LINE, text('DT 25tr5 hôm nay'))]);
   await webhook([inGroup(G2, STAFF_LINE, text('bot ơi kể chuyện vui'))]);

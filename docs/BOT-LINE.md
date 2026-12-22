@@ -107,6 +107,7 @@ Trả lời: nhắn bất kỳ tin nào (hoặc trả lời trích dẫn thẻ) 
 **Trợ lý AI (khi kho đã cài khoá Claude ở Bot LINE › Cài đặt › AI tóm tắt triển khai)**
 - Chat riêng và khi được tag trong nhóm, các câu trò chuyện hay câu hỏi tự do do Claude (Haiku) trả lời: vui tính, ngắn gọn, không bịa dữ liệu của kho.
 - Claude tự gọi các chức năng có sẵn khi cần: việc của tôi, ca làm, nhắc việc, xin nghỉ (chỉ chat riêng), ghi chú sản phẩm, và **số tin đã nhắn trong từng nhóm** (ví dụ: “Hôm nay tôi đã nhắn ở những nhóm nào, mỗi nhóm bao nhiêu tin?”). Quản lý hỏi được của người khác hoặc của cả kho.
+- Chat riêng: **mọi câu không phải lệnh rõ ràng đều do Claude trả lời**, kể cả câu có chữ giống lệnh (`giúp em viết tin chào khách`, `khách chốt 15tr mà chê đắt thì sao?`) và câu nhắc việc / xin nghỉ còn thiếu giờ, ngày.
 - Các câu trợ lý cũ hiểu chắc chắn (`nhắc tôi 15h…`, `việc của tôi`, `sp 123456`…) vẫn được làm ngay, không tốn tiền AI.
 - Chat riêng của quản lý: Claude tự phân biệt câu hỏi với tin triển khai được chuyển tiếp; tin triển khai được đưa vào Hộp triển khai.
 - Bot chỉ **đếm** số tin mỗi người nhắn trong từng nhóm, không lưu nội dung; số đếm bắt đầu từ ngày bật tính năng và giữ 35 ngày. Chat riêng giữ vài lượt gần nhất trong 30 phút để bot nhớ mạch chuyện, sau 1 ngày tự xoá.

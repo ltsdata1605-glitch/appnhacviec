@@ -398,6 +398,32 @@ export function understand(text: string, now: number): Intent {
   return { kind: 'unknown' };
 }
 
+/**
+ * Chat riêng: câu này có nên để Claude trả lời không (khi kho đã cài khoá AI)?
+ * false = lệnh rõ ràng, trợ lý có sẵn làm ngay và miễn phí. Các mẫu nhận diện ở understand() khá rộng (chỉ cần có chữ "giúp",
+ * "việc … gì", "chốt … 15tr"), nên câu hỏi dài hoặc câu hỏi có số tiền không coi là lệnh.
+ */
+export function wantsAI(text: string, now: number): boolean {
+  const { f } = foldKeep(String(text || '').trim());
+  const t = f.replace(/^(bot oi|bot|tro ly oi|tro ly)[\s,:!]*/, '').replace(/[\s.!?]+$/, '');
+  const it = understand(text, now);
+  switch (it.kind) {
+    case 'remind':
+    case 'leave':
+    case 'product':
+      return false;
+    case 'help':
+      return !/^(giup|help|menu|huong dan|cach dung|tro giup)(?: (?:toi|em|minh|voi|nhe|nha|su dung|dung bot))*$|^(?:ban |may |bot )?(?:biet )?lam (?:duoc )?(?:nhung )?gi(?: duoc)?$/.test(t);
+    case 'myTasks':
+    case 'myShift':
+      return t.length > 40 || t.includes('\n');
+    case 'sales':
+      return /\?\s*$|\b(lam sao|tai sao|vi sao|the nao|bao nhieu|lam gi|nen|giup|viet)\b|\b(khong|ko|k|sao)$/.test(f.replace(/[\s.!]+$/, ''));
+    default:
+      return true; // trò chuyện, câu chưa hiểu, câu nhắc / xin nghỉ còn thiếu giờ, ngày (Claude hỏi lại và nhớ mạch chuyện)
+  }
+}
+
 // ───────────────────────── Lời khen ─────────────────────────
 export interface PraiseInput {
   name: string;
@@ -483,4 +509,18 @@ export function thanksText(seed: number): string {
 }
 export function unknownText(seed: number): string {
   return `${pick(['Mình chưa hiểu lắm 😅', 'Ui, câu này mình chưa rõ ý 🤔', 'Mình chưa bắt được ý bạn rồi 😅'], seed)}\nBạn thử nhắn kiểu: “nhắc tôi 15h gọi khách”, “mai em xin nghỉ”, “ca của tôi tuần này”, “việc của tôi”, “sp 123456”.\nGõ “giúp” để xem hết nhé.`;
+}
+
+/** Lấy mã PMH trong nhóm đang tắt: rủ người đó qua chat riêng với bot. Luôn có chữ "chat riêng" và cách nhắn "tk". */
+export function privateHintText(name: string, botName: string, link: string, seed: number): string {
+  const body = pick(
+    [
+      `Mã PMH (Event, Giờ Vàng…) mình cất riêng cho bạn nè 🎁\nQua chat riêng với ${botName}, nhắn "tk" là mình đưa mã liền nha 💕`,
+      `Ở đây đông vui quá, mình ngại đưa mã lắm 🙈\nBạn qua chat riêng với ${botName} rồi nhắn "tk", mình mở kho mã PMH cho xem ngay nè 🎁`,
+      `Suỵt 🤫 mã PMH là bí mật của hai đứa mình thôi!\nGhé chat riêng với ${botName}, nhắn "tk" để chọn mã nha 🥰`,
+      `Mình đợi bạn bên chat riêng nè 🤗\nNhắn "tk" cho ${botName} là thấy còn mã PMH nào và lấy được luôn nha ✨`,
+    ],
+    seed,
+  );
+  return `@${name} ơi 💙\n${body}${link ? `\n👉 Bấm vào đây cho nhanh nè: ${link}` : ''}`;
 }

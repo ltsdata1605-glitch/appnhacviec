@@ -11,7 +11,7 @@ import { ToggleCell } from '../shared';
 import { now as clock, vnDate, vnTime } from '../../lib/time';
 import { compressImageFile } from '../../lib/image';
 import { shareImage } from '../../lib/cashExport';
-import { pmhStockImage, type PmhStockRow } from '../../lib/pmhExport';
+import { pmhStaffImage, pmhStockImage, type PmhStockRow } from '../../lib/pmhExport';
 import { errText, memberName, type LineBotDoc, type LineGroup, type LineMember } from '../../lib/lineBot';
 import {
   PMH_DEFAULTS,
@@ -488,24 +488,31 @@ function StatsScreen() {
   const lowStock = { ...PMH_DEFAULTS, ...(cfg.data || {}) }.lowStock;
   const [busy, setBusy] = useState(false);
 
-  /** Ảnh báo cáo nhanh: Sản phẩm | Đã sử dụng (trong khoảng đang xem) | Tồn kho (hiện tại), tồn nhiều lên đầu */
+  /**
+   * Ảnh báo cáo nhanh theo mục đang chọn:
+   *  - Theo nhân viên: Nhân viên | Sản phẩm | Tổng, như bảng trên màn hình
+   *  - Theo sản phẩm: Sản phẩm | Đã sử dụng (trong khoảng đang xem) | Tồn kho (hiện tại), tồn nhiều lên đầu
+   */
   const exportImage = async () => {
     if (busy) return;
     setBusy(true);
     try {
-      const stockRows: PmhStockRow[] = productRows.map((x) => ({ name: x.name, category: x.category, stock: x.left, used: x.used }));
-      const blob = await pmhStockImage({
+      const head = {
         storeName: s.store?.name || `Kho ${sc}`,
         period: PERIOD_LABEL[period],
         scope: cat || 'Tất cả loại',
-        rows: stockRows,
-        lowStock,
         by: s.profile?.fullName || '',
         at: now,
-      });
-      await shareImage(blob, `ton-kho-pmh-${vnDate(now)}.png`);
+      };
+      if (by === 'staff') {
+        const rows = staffRows.map((x) => ({ name: x.name, total: x.list.length, products: x.products }));
+        await shareImage(await pmhStaffImage({ ...head, rows }), `nhan-vien-nhan-ma-pmh-${vnDate(now)}.png`);
+      } else {
+        const rows: PmhStockRow[] = productRows.map((x) => ({ name: x.name, category: x.category, stock: x.left, used: x.used }));
+        await shareImage(await pmhStockImage({ ...head, rows, lowStock }), `ton-kho-pmh-${vnDate(now)}.png`);
+      }
     } catch (e) {
-      console.error('Xuất ảnh tồn kho PMH', e);
+      console.error('Xuất ảnh thống kê PMH', e);
       ui.toast({ text: 'Không tạo được ảnh, thử lại', icon: 'warning', color: 'red' });
     } finally {
       setBusy(false);
@@ -544,7 +551,7 @@ function StatsScreen() {
     <Page
       title="Thống kê nhận mã"
       right={
-        <button className="glass-btn icon" aria-label="Xuất ảnh báo cáo tồn kho" disabled={busy || coupons.loading} onClick={exportImage}>
+        <button className="glass-btn icon" aria-label={by === 'staff' ? 'Xuất ảnh theo nhân viên' : 'Xuất ảnh theo sản phẩm'} disabled={busy || loading} onClick={exportImage}>
           <Icon name="photo" size={20} />
         </button>
       }
