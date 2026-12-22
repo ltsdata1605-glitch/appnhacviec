@@ -11,6 +11,7 @@ import { ToggleCell } from '../shared';
 import { now as clock, vnDate, vnTime } from '../../lib/time';
 import { compressImageFile } from '../../lib/image';
 import { shareImage } from '../../lib/cashExport';
+import { autoNames } from '../../lib/couponName';
 import { pmhStaffImage, pmhStockImage, type PmhStockRow } from '../../lib/pmhExport';
 import { errText, memberName, type LineBotDoc, type LineGroup, type LineMember } from '../../lib/lineBot';
 import {
@@ -108,7 +109,7 @@ interface Batch {
   by?: string;
   list: LineCoupon[];
   cats: string[];
-  products: number;
+  names: string[]; // tên sản phẩm, nhiều mã trước
   free: number;
   used: number;
 }
@@ -119,7 +120,7 @@ function toBatches(coupons: LineCoupon[], now: number): Batch[] {
   for (const c of coupons) {
     const key = batchKey(c);
     let b = m.get(key);
-    if (!b) m.set(key, (b = { key, at: c.createdAt || 0, by: (c as LineCoupon & { createdByName?: string }).createdByName, list: [], cats: [], products: 0, free: 0, used: 0 }));
+    if (!b) m.set(key, (b = { key, at: c.createdAt || 0, by: (c as LineCoupon & { createdByName?: string }).createdByName, list: [], cats: [], names: [], free: 0, used: 0 }));
     b.list.push(c);
     if (c.createdAt && c.createdAt < b.at) b.at = c.createdAt;
     const k = kindOf(c, now);
@@ -128,11 +129,15 @@ function toBatches(coupons: LineCoupon[], now: number): Batch[] {
   }
   for (const b of m.values()) {
     b.cats = [...new Set(b.list.map(categoryName))].sort((x, y) => catRank(x) - catRank(y));
-    b.products = new Set(b.list.map((c) => `${categoryName(c)}|${productName(c)}`)).size;
+    const cnt = new Map<string, number>();
+    for (const c of b.list) cnt.set(productName(c), (cnt.get(productName(c)) || 0) + 1);
+    b.names = [...cnt.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0], 'vi')).map(([name]) => name);
   }
   return [...m.values()].sort((a, b) => b.at - a.at);
 }
-const batchTitle = (b: Batch) => `Nạp ${b.at ? stamp(b.at) : 'trước đây'} · ${b.cats.slice(0, 2).join(', ')}${b.cats.length > 2 ? '…' : ''}`;
+/** Lần nạp gọi theo tên sản phẩm; giờ nạp và loại nằm ở dòng phụ */
+const batchTitle = (b: Batch) => `${b.names.slice(0, 2).join(', ')}${b.names.length > 2 ? ` +${b.names.length - 2} sản phẩm` : ''}`;
+const batchWhen = (b: Batch) => `${b.cats.slice(0, 2).join(', ')}${b.cats.length > 2 ? '…' : ''} · nạp ${b.at ? stamp(b.at) : 'trước đây'}`;
 
 /** Danh sách sản phẩm theo loại (dùng ở màn lần nạp và khi tìm kiếm) */
 function ProductList({ products, lowStock, onOpen, empty }: { products: Product[]; lowStock: number; onOpen: (p: Product) => void; empty?: string }) {
@@ -316,7 +321,7 @@ export function CouponsScreen() {
                   icon="box"
                   iconColor={b.free === 0 ? 'gray' : 'blue'}
                   title={batchTitle(b)}
-                  sub={[`${b.products} sản phẩm`, b.used ? `đã dùng ${b.used}` : null, b.by ? `bởi ${b.by}` : null].filter(Boolean).join(' · ')}
+                  sub={[batchWhen(b), b.used ? `đã dùng ${b.used}` : null, b.by ? `bởi ${b.by}` : null].filter(Boolean).join(' · ')}
                   detail={
                     <span style={{ fontWeight: 700, color: b.free ? 'var(--green)' : 'var(--red)' }}>
                       {b.free}
@@ -865,11 +870,44 @@ function ImportSheet({ close }: { close: () => void }) {
   const [expiry, setExpiry] = useState('');
   const [busy, setBusy] = useState(false);
   const parsed = useMemo(() => parseCouponList(text, type || 'Event', expiry || undefined), [text, type, expiry]);
+  // Tên từng sản phẩm: tự rút gọn, người nạp bấm vào để đổi (nhớ theo tên gốc trong danh sách dán)
+  const [renamed, setRenamed] = useState<Record<string, string>>({});
+  const coupons = useWatch<LineCoupon>('lineCoupons', s.storeCode ? [['storeCode', '==', s.storeCode]] : null);
+  const auto = useMemo(() => autoNames(parsed.items.map((it) => it.productName)), [parsed.items]);
+  const nameOf = (raw: string) => renamed[raw] ?? auto.get(raw) ?? raw;
+  const now = clock();
+  const groups = useMemo(() => {
+    const m = new Map<string, { raw: string; n: number; expired: number }>();
+    for (const it of parsed.items) {
+      const g = m.get(it.productName) || { raw: it.productName, n: 0, expired: 0 };
+      g.n++;
+      if (isExpired(it, now)) g.expired++;
+      m.set(it.productName, g);
+    }
+    return [...m.values()];
+  }, [parsed.items, now]);
+  // Trùng tên với sản phẩm khác model (trong kho, hoặc trong chính danh sách này): bot sẽ gộp chung khi phát mã
+  const clash = (raw: string) => {
+    const name = nameOf(raw).toLowerCase();
+    if (!name) return false;
+    const syn = new Set(parsed.items.filter((it) => it.productName === raw).map((it) => it.syntax));
+    return groups.some((g) => g.raw !== raw && nameOf(g.raw).toLowerCase() === name) || coupons.data.some((c) => c.status !== 'USED' && productName(c).toLowerCase() === name && !!c.syntax && !syn.has(c.syntax));
+  };
+  const rename = async (raw: string) => {
+    const v = (await ui.prompt('Tên sản phẩm', raw ? `Trong danh sách: ${raw}` : undefined, 'Tên sản phẩm', 'Lưu', nameOf(raw)))?.trim();
+    if (v === undefined) return;
+    setRenamed((cur) => {
+      const next = { ...cur };
+      if (v) next[raw] = v.slice(0, 200);
+      else delete next[raw]; // để trống: quay về tên tự lấy
+      return next;
+    });
+  };
   const save = async () => {
     if (!s.storeCode || !parsed.items.length) return;
     setBusy(true);
     try {
-      const r = await importCoupons(s.storeCode, parsed.items);
+      const r = await importCoupons(s.storeCode, parsed.items.map((it) => ({ ...it, productName: nameOf(it.productName), syntax: it.syntax || nameOf(it.productName) })));
       ok(ui, `Đã nạp ${r.added} mã${r.skipped ? ` · bỏ ${r.skipped} mã đã có` : ''}`);
       close();
     } catch (e) {
@@ -889,6 +927,28 @@ function ImportSheet({ close }: { close: () => void }) {
             </div>
           </Group>
         </Section>
+        {groups.length > 0 && (
+          <Section title={`Tên sản phẩm (${groups.length})`} footer="Tên tự lấy từ danh sách, bỏ hãng và model. Bấm vào để đổi tên.">
+            <Group>
+              {groups.map((g) => (
+                <Cell
+                  key={g.raw}
+                  icon="tag"
+                  iconColor={nameOf(g.raw) ? 'blue' : 'orange'}
+                  title={nameOf(g.raw) || 'Chưa có tên, bấm để đặt'}
+                  sub={
+                    <>
+                      {`${g.n} mã${g.expired ? ` · ${g.expired} mã đã quá hạn, sẽ tự xoá` : ''}`}
+                      {clash(g.raw) && <div style={{ color: 'var(--orange)' }}>Trùng tên với sản phẩm khác model, bot sẽ phát mã chung. Nên đổi tên nếu mã không dùng chung được.</div>}
+                    </>
+                  }
+                  trailing={<Icon name="pencil" size={18} />}
+                  onClick={() => rename(g.raw)}
+                />
+              ))}
+            </Group>
+          </Section>
+        )}
         <Section title="Mặc định khi dòng không ghi" footer="Loại Event / PMH: tên sản phẩm có Vivo, Honor, Samsung… thì tự xếp vào loại đó.">
           <div className="chip-row">
             {['Event', 'Giờ Vàng', 'Honor', 'Vivo', 'Samsung', 'Apple', 'Oppo', 'Xiaomi'].map((t) => (
@@ -908,7 +968,7 @@ function ImportSheet({ close }: { close: () => void }) {
           <Section title={`Xem trước (${parsed.items.length})`} footer={parsed.duplicates.length ? `Bỏ ${parsed.duplicates.length} mã trùng trong danh sách.` : undefined}>
             <Group>
               {parsed.items.slice(0, 30).map((it) => (
-                <Cell key={it.code} title={<span style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{it.code}</span>} sub={[it.type, it.productName || '(chưa có tên sản phẩm)', it.expiryDate ? `hạn ${displayDate(it.expiryDate)}` : null].filter(Boolean).join(' · ')} />
+                <Cell key={it.code} title={<span style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{it.code}</span>} sub={[it.type, nameOf(it.productName) || '(chưa có tên sản phẩm)', it.expiryDate ? `hạn ${displayDate(it.expiryDate)}` : null].filter(Boolean).join(' · ')} />
               ))}
               {parsed.items.length > 30 && <Cell icon="info" iconColor="gray" title={`… và ${parsed.items.length - 30} mã nữa`} />}
             </Group>

@@ -142,7 +142,7 @@ Các việc cần tài khoản app (nhắc việc, xin nghỉ, xem ca, việc c�
 Chép từ Bot LINE của repo `report` (màn hình “BOT LINE PMH”), **trừ phần gọi Gemini**. Quản lý trong app: Bot LINE › mục **PMH / Coupon & Chat BOT**. Bật/tắt từng tính năng theo nhóm: chọn nhóm › Tính năng.
 
 **Coupon PMH (kho mã của kho)**
-- Nạp mã: dán từ Excel (cột Mã · Loại · Sản phẩm · Cú pháp · Hạn) hoặc dòng `Tên: MÃ`. Mã trùng tự bỏ qua. Sửa, trả về kho, đánh dấu đã dùng, xoá trong app.
+- Nạp mã: tên sản phẩm tự rút gọn (bỏ hãng và model, giữ model ở Cú pháp), bấm vào tên để đổi trước khi nạp; hai sản phẩm rút ra cùng tên thì giữ tên đầy đủ. dán từ Excel (cột Mã · Loại · Sản phẩm · Cú pháp · Hạn) hoặc dòng `Tên: MÃ`. Mã trùng tự bỏ qua. Sửa, trả về kho, đánh dấu đã dùng, xoá trong app.
 - **Nơi lấy mã** (app: Bot LINE › PMH › Cú pháp & duyệt › **Cho lấy mã trong nhóm**, mặc định **tắt**): khi tắt, chỉ **chat riêng 1:1 với bot** mới lấy được mã: `tk`, chạm sản phẩm, form xin mã, `nhận phiếu`. Trong nhóm, các lệnh này chỉ nhận một câu nhắc nhắn riêng kèm đường dẫn mở chat với bot có sẵn chữ "tk". `DUYỆT`, `huy`, tra mã, lọc PMH, `csd` và nút trên thẻ đã phát vẫn chạy trong nhóm. Bật lên thì lấy mã được cả trong nhóm như trước.
 - `tk` (thẻ tồn kho theo loại, `tk e`, `tk gv`…) → **chạm vào sản phẩm** để xin mã. Thẻ mã có nút chạm để copy và nút **✅ Đã dùng mã này** (chỉ người nhận bấm được).
 - Form xin mã (`Form mẫu lấy PMH` / `[PMH] <sản phẩm>` kèm MĐH) → xin mã kèm MĐH; trùng MĐH thì cảnh báo.
