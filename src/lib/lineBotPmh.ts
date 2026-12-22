@@ -1,6 +1,7 @@
 // PMH / Coupon, Chat BOT từ khoá, Admin bot, lịch gửi, nhóm vai trò của Bot LINE (functions/src/lineBot/coupons.ts, extras.ts).
 // Mọi thao tác ghi đi qua hàm máy chủ linePmhAdmin (quản lý / phó quản lý của kho).
 import { api } from './backend';
+import { cleanProduct } from './couponName';
 
 export type CouponStatus = 'UNUSED' | 'SENT' | 'USED';
 export interface LineCoupon {
@@ -199,7 +200,8 @@ export function parseCouponList(text: string, defaultType = 'Event', defaultExpi
   const items: ImportItem[] = [];
   const seen = new Set<string>();
   const duplicates: string[] = [];
-  const push = (code: string, product: string, type: string, expiry?: string, syntax?: string) => {
+  const push = (code: string, rawProduct: string, type: string, expiry?: string, syntax?: string) => {
+    const product = cleanProduct(rawProduct);
     const up = code.toUpperCase();
     if (seen.has(up)) {
       duplicates.push(up);

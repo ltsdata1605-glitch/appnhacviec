@@ -12,6 +12,7 @@ function load(file) {
     platform: 'node',
     format: 'cjs',
     logLevel: 'silent',
+    define: { 'import.meta.env': '{}' },
     external: ['firebase-admin', 'firebase-admin/*', 'firebase-functions', 'firebase-functions/*', 'tesseract.js', '@tesseract.js-data/*'],
   });
   const m = { exports: {} };
@@ -221,6 +222,41 @@ t('đến giờ trong 10 phút, đúng ngày, chưa chạy lượt này', () =>
     ['2026-12-11_09:30', null, null, null, '2026-12-11_09:30', null, null],
   ));
 t('biến nội dung', () => eq(X.fillTemplate('{kho} {ngay} {gio}\n{ton_kho}', { ngay: '11/12/2026', gio: '09:38', kho: 'Kho 910', tonKho: '• Event: còn 3/5' }), 'Kho 910 11/12/2026 09:38\n• Event: còn 3/5'));
+
+console.log('Nạp mã: tên sản phẩm tự rút gọn');
+const N = load('../../../src/lib/couponName.ts');
+const L = load('../../../src/lib/lineBotPmh.ts');
+const NOI = 'Nồi cơm nắp gài Cuckoo CR-1001V/RDWHCRVNCV-1.8L hoặc Nồi cơm nắp gài Sunhouse SHD8611N-1.8L';
+for (const [full, short] of [
+  [NOI, 'Nồi cơm nắp gài'],
+  ['Bếp gas đôi Sakura SA-695SG', 'Bếp gas đôi'],
+  ['Nồi chiên không dầu 6.5L Sunhouse SHD4030', 'Nồi chiên không dầu'],
+  ['Nồi cơm điện tử Sharp KS-COM183MV-WH 1.8L Imei', 'Nồi cơm điện tử'],
+  ['Đèn năng lượng mặt trời', 'Đèn năng lượng mặt trời'],
+  ['NỒI CƠM NẮP GÀI CUCKOO CR-1001V', 'NỒI CƠM NẮP GÀI'],
+  ['Quạt đứng Hòa Phát HPQ1', 'Quạt đứng'],
+  ['Ấm siêu tốc Zolaris 1.7L', 'Ấm siêu tốc'],
+  ['Điện thoại Samsung Galaxy A07 4GB', 'Điện thoại Samsung Galaxy A07 4GB'],
+  ['Vivo Y19s', 'Vivo Y19s'],
+  ['', ''],
+]) t(`${full || '(trống)'} → ${short || '(trống)'}`, () => eq(N.shortProductName(full), short));
+t('hai sản phẩm khác nhau rút ra cùng tên → giữ tên đầy đủ', () => eq([...N.autoNames(['Nồi cơm điện tử Sharp KS-1', 'Nồi cơm điện tử Cuckoo CR-2', 'Bếp gas đôi Sakura SA-695SG']).values()], ['Nồi cơm điện tử Sharp KS-1', 'Nồi cơm điện tử Cuckoo CR-2', 'Bếp gas đôi']));
+t('nhận ra cùng sản phẩm để gộp: theo model, hoặc tên khi không có model', () =>
+  eq(
+    [
+      N.sameProduct({ productName: 'Bếp gas đôi', syntax: '695SG' }, { productName: 'Bếp gas đôi Sakura SA-695SG', syntax: '695sg' }),
+      N.sameProduct({ productName: 'Nồi cơm điện tử', syntax: 'CR-2' }, { productName: 'Nồi cơm điện tử', syntax: 'KS-1' }),
+      N.sameProduct({ productName: 'Đèn năng lượng', syntax: 'Đèn năng lượng' }, { productName: 'đèn năng lượng' }),
+      N.sameProduct({ productName: '' }, { productName: '' }),
+      N.sameProduct({ productName: 'Quạt đứng', syntax: 'Quạt Toshiba' }, { productName: 'Quạt Toshiba', syntax: 'Quạt Toshiba' }), // đã đổi tên
+    ],
+    [true, false, true, false, true],
+  ));
+t('tin phát mã thật: đủ mã, hạn, tên gốc, giữ model ở cú pháp', () => {
+  const { items } = L.parseCouponList(`Ngày 18/12/2026 : Mã Phiếu mua hàng 1 - dùng cho ${NOI}: VL6XFKAEN9\n\nNgày 20/12/2026 : Mã Phiếu mua hàng 1 - dùng cho Bếp gas đôi Sakura SA-695SG: XUX1FLOTF`);
+  return eq(items.map((x) => [x.code, x.productName, x.expiryDate]), [['VL6XFKAEN9', NOI, '2026-12-18'], ['XUX1FLOTF', 'Bếp gas đôi Sakura SA-695SG', '2026-12-20']]) && items[1].syntax.includes('695SG');
+});
+t('"dùng cho sản phẩm X" bỏ chữ "sản phẩm"', () => eq(L.parseCouponList('PMH dùng cho sản phẩm Bếp ABC: MA12345').items[0].productName, 'Bếp ABC'));
 
 console.log(`\n${pass} đạt, ${fail} lỗi`);
 process.exit(fail ? 1 : 0);

@@ -11,6 +11,7 @@ import { ToggleCell } from '../shared';
 import { now as clock, vnDate, vnTime } from '../../lib/time';
 import { compressImageFile } from '../../lib/image';
 import { shareImage } from '../../lib/cashExport';
+import { autoNames, sameProduct } from '../../lib/couponName';
 import { pmhStaffImage, pmhStockImage, type PmhStockRow } from '../../lib/pmhExport';
 import { errText, memberName, type LineBotDoc, type LineGroup, type LineMember } from '../../lib/lineBot';
 import {
@@ -56,7 +57,7 @@ const when = (t?: number) => (t ? vnTime(t) : '');
 const input = (extra: React.CSSProperties = {}) => ({ className: 'textarea', style: { minHeight: 0, height: 46, ...extra } });
 
 // ═════════════════════════ Coupon (kho mã) ═════════════════════════
-// Màn chính: mỗi SẢN PHẨM một dòng (tên + còn/tổng, đã dùng, đang giữ, hết hạn), không liệt kê mã.
+// Màn chính: mỗi SẢN PHẨM một dòng (tên + còn/tổng, đã dùng, đang giữ, hết hạn), gộp mọi lần nạp, không liệt kê mã.
 // Chạm sản phẩm → sửa chung cho mọi mã của sản phẩm, dọn mã hết hạn / đã dùng, xem mã khi cần.
 type Kind = 'free' | 'held' | 'sent' | 'used' | 'expired';
 const kindOf = (c: LineCoupon, now: number): Kind =>
@@ -108,7 +109,7 @@ interface Batch {
   by?: string;
   list: LineCoupon[];
   cats: string[];
-  products: number;
+  names: string[]; // tên sản phẩm, nhiều mã trước
   free: number;
   used: number;
 }
@@ -119,7 +120,7 @@ function toBatches(coupons: LineCoupon[], now: number): Batch[] {
   for (const c of coupons) {
     const key = batchKey(c);
     let b = m.get(key);
-    if (!b) m.set(key, (b = { key, at: c.createdAt || 0, by: (c as LineCoupon & { createdByName?: string }).createdByName, list: [], cats: [], products: 0, free: 0, used: 0 }));
+    if (!b) m.set(key, (b = { key, at: c.createdAt || 0, by: (c as LineCoupon & { createdByName?: string }).createdByName, list: [], cats: [], names: [], free: 0, used: 0 }));
     b.list.push(c);
     if (c.createdAt && c.createdAt < b.at) b.at = c.createdAt;
     const k = kindOf(c, now);
@@ -128,11 +129,15 @@ function toBatches(coupons: LineCoupon[], now: number): Batch[] {
   }
   for (const b of m.values()) {
     b.cats = [...new Set(b.list.map(categoryName))].sort((x, y) => catRank(x) - catRank(y));
-    b.products = new Set(b.list.map((c) => `${categoryName(c)}|${productName(c)}`)).size;
+    const cnt = new Map<string, number>();
+    for (const c of b.list) cnt.set(productName(c), (cnt.get(productName(c)) || 0) + 1);
+    b.names = [...cnt.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0], 'vi')).map(([name]) => name);
   }
   return [...m.values()].sort((a, b) => b.at - a.at);
 }
-const batchTitle = (b: Batch) => `Nạp ${b.at ? stamp(b.at) : 'trước đây'} · ${b.cats.slice(0, 2).join(', ')}${b.cats.length > 2 ? '…' : ''}`;
+/** Lần nạp gọi theo tên sản phẩm; giờ nạp và loại nằm ở dòng phụ */
+const batchTitle = (b: Batch) => `${b.names.slice(0, 2).join(', ')}${b.names.length > 2 ? ` +${b.names.length - 2} sản phẩm` : ''}`;
+const batchWhen = (b: Batch) => `${b.cats.slice(0, 2).join(', ')}${b.cats.length > 2 ? '…' : ''} · nạp ${b.at ? stamp(b.at) : 'trước đây'}`;
 
 /** Danh sách sản phẩm theo loại (dùng ở màn lần nạp và khi tìm kiếm) */
 function ProductList({ products, lowStock, onOpen, empty }: { products: Product[]; lowStock: number; onOpen: (p: Product) => void; empty?: string }) {
@@ -307,35 +312,63 @@ export function CouponsScreen() {
       {found ? (
         <ProductList products={found} lowStock={config.lowStock} onOpen={openProduct} empty="Không có sản phẩm nào khớp" />
       ) : (
-        batches.length > 0 && (
-          <Section title={`Các lần nạp (${batches.length})`} footer="Bấm một lần nạp để xem các sản phẩm của lần đó. Mã hết hạn chưa dùng tự xoá khỏi kho.">
-            <Group cards>
-              {batches.map((b) => (
-                <Cell
-                  key={b.key}
-                  icon="box"
-                  iconColor={b.free === 0 ? 'gray' : 'blue'}
-                  title={batchTitle(b)}
-                  sub={[`${b.products} sản phẩm`, b.used ? `đã dùng ${b.used}` : null, b.by ? `bởi ${b.by}` : null].filter(Boolean).join(' · ')}
-                  detail={
-                    <span style={{ fontWeight: 700, color: b.free ? 'var(--green)' : 'var(--red)' }}>
-                      {b.free}
-                      <span style={{ color: 'var(--text3, #94a3b8)', fontWeight: 500 }}>/{b.list.length}</span>
-                    </span>
-                  }
-                  chevron
-                  onClick={() => nav.push(<BatchScreen batch={b.key} title={batchTitle(b)} />)}
-                />
-              ))}
-            </Group>
-          </Section>
+        inCat.length > 0 && (
+          <>
+            <ProductList products={toProducts(inCat, now)} lowStock={config.lowStock} onOpen={openProduct} />
+            <Section footer="Mã cùng sản phẩm tự gộp chung dù nạp nhiều lần. Mã hết hạn chưa dùng tự xoá khỏi kho.">
+              <Group>
+                <Cell icon="clock" iconColor="gray" title="Lịch sử nạp" sub={`${batches.length} lần nạp · xem hoặc xoá một lần nạp nhầm`} chevron onClick={() => nav.push(<BatchesScreen />)} />
+              </Group>
+            </Section>
+          </>
         )
       )}
     </Page>
   );
 }
 
-/** Một lần nạp: các sản phẩm của lần nạp đó; bấm sản phẩm → chi tiết sản phẩm (chỉ các mã của lần nạp này) */
+/** Lịch sử các lần nạp (mã đã gộp theo sản phẩm ở màn chính) */
+function BatchesScreen() {
+  const s = useSession();
+  const nav = useNav();
+  const sc = s.storeCode || '';
+  const coupons = useWatch<LineCoupon>('lineCoupons', sc ? [['storeCode', '==', sc]] : null);
+  const now = clock();
+  const batches = useMemo(() => toBatches(coupons.data, now), [coupons.data, now]);
+  return (
+    <Page title="Lịch sử nạp">
+      {coupons.loading ? (
+        <SkeletonList rows={4} />
+      ) : !batches.length ? (
+        <Empty icon="box" title="Chưa có lần nạp nào" />
+      ) : (
+      <Section title={`Các lần nạp (${batches.length})`} footer="Bấm một lần nạp để xem các sản phẩm của lần đó, hoặc xoá cả lần nạp.">
+        <Group cards>
+          {batches.map((b) => (
+            <Cell
+              key={b.key}
+              icon="box"
+              iconColor={b.free === 0 ? 'gray' : 'blue'}
+              title={batchTitle(b)}
+              sub={[batchWhen(b), b.used ? `đã dùng ${b.used}` : null, b.by ? `bởi ${b.by}` : null].filter(Boolean).join(' · ')}
+              detail={
+                <span style={{ fontWeight: 700, color: b.free ? 'var(--green)' : 'var(--red)' }}>
+                  {b.free}
+                  <span style={{ color: 'var(--text3, #94a3b8)', fontWeight: 500 }}>/{b.list.length}</span>
+                </span>
+              }
+              chevron
+              onClick={() => nav.push(<BatchScreen batch={b.key} title={batchTitle(b)} />)}
+            />
+          ))}
+        </Group>
+      </Section>
+      )}
+    </Page>
+  );
+}
+
+/** Một lần nạp: các sản phẩm của lần nạp đó; bấm sản phẩm → chi tiết cả sản phẩm (mọi lần nạp) */
 function BatchScreen({ batch, title }: { batch: string; title: string }) {
   const s = useSession();
   const ui = useUI();
@@ -365,7 +398,7 @@ function BatchScreen({ batch, title }: { batch: string; title: string }) {
       ) : (
         <>
           <Section footer={`${products.length} sản phẩm · còn ${free}/${list.length} mã`}>{null}</Section>
-          <ProductList products={products} lowStock={lowStock} onOpen={(p) => ui.sheet((close) => <ProductSheet close={close} p={p} lowStock={lowStock} />)} empty="Lần nạp này không còn mã nào" />
+          <ProductList products={products} lowStock={lowStock} onOpen={(p) => ui.sheet((close) => <ProductSheet close={close} p={toProducts(coupons.data, now).find((x) => x.key === p.key) || p} lowStock={lowStock} />)} empty="Lần nạp này không còn mã nào" />
           {list.length > 0 && (
             <Section title="Dọn lần nạp này">
               <Group>
@@ -728,9 +761,14 @@ function ProductSheet({ close, p, lowStock }: { close: () => void; p: Product; l
     <>
       <SheetHead title={p.name} onCancel={close} onDone={save} doneLabel={changed ? 'Lưu' : 'Xong'} busy={busy} />
       <div className="sheet-body">
-        <Section footer={p.n.free < lowStock ? (p.n.free ? `Sắp hết: còn ${p.n.free} mã — nạp thêm bằng nút + ở màn trước.` : 'Hết mã — nạp thêm bằng nút + ở màn trước.') : undefined}>
+        <Section footer={p.n.free < lowStock ? (p.n.free ? `Sắp hết: còn ${p.n.free} mã.` : 'Hết mã.') : undefined}>
           <Group>
             <div style={{ display: 'flex' }}>{(['free', 'held', 'used', 'expired'] as Kind[]).map(stat)}</div>
+          </Group>
+        </Section>
+        <Section>
+          <Group>
+            <Cell icon="plus" iconColor="blue" title="Nạp thêm mã" sub="Dán mã mới, tự vào sản phẩm này" chevron onClick={() => ui.sheet((close2) => <ImportSheet close={close2} into={{ name: p.name, category: p.category, type: common('type') || first?.type || 'Event', syntax: common('syntax') || first?.syntax || '' }} onDone={close} />)} />
           </Group>
         </Section>
 
@@ -857,21 +895,82 @@ function CouponSheet({ close, c }: { close: () => void; c: LineCoupon }) {
   );
 }
 
-function ImportSheet({ close }: { close: () => void }) {
+/**
+ * Nạp mã. Sản phẩm đã có trong kho (cùng loại, cùng model hoặc cùng tên) thì mã mới tự gộp vào.
+ * into: mở từ một sản phẩm → mọi mã dán vào đều thuộc sản phẩm đó (dán mỗi mã, không cần tên cũng được).
+ */
+function ImportSheet({ close, into, onDone }: { close: () => void; into?: { name: string; category: string; type: string; syntax: string }; onDone?: () => void }) {
   const s = useSession();
   const ui = useUI();
   const [text, setText] = useState('');
   const [type, setType] = useState('Event');
   const [expiry, setExpiry] = useState('');
   const [busy, setBusy] = useState(false);
-  const parsed = useMemo(() => parseCouponList(text, type || 'Event', expiry || undefined), [text, type, expiry]);
+  const parsed = useMemo(() => parseCouponList(text, into?.type || type || 'Event', expiry || undefined), [text, into?.type, type, expiry]);
+  // Tên từng sản phẩm: tự rút gọn, người nạp bấm vào để đổi (nhớ theo tên gốc trong danh sách dán)
+  const [renamed, setRenamed] = useState<Record<string, string>>({});
+  const coupons = useWatch<LineCoupon>('lineCoupons', s.storeCode ? [['storeCode', '==', s.storeCode]] : null);
+  const auto = useMemo(() => autoNames(parsed.items.map((it) => it.productName)), [parsed.items]);
+  // Mã đang có trong kho của cùng sản phẩm, cùng loại (kể cả đã dùng, để thống kê không tách đôi)
+  const stockOf = useMemo(() => {
+    const m = new Map<string, LineCoupon[]>();
+    for (const it of parsed.items) {
+      if (m.has(it.productName)) continue;
+      const k = categoryName(it);
+      m.set(it.productName, into ? coupons.data.filter((c) => categoryName(c) === into.category && productName(c) === into.name) : coupons.data.filter((c) => categoryName(c) === k && sameProduct(c, it)));
+    }
+    return m;
+  }, [parsed.items, coupons.data, into]);
+  const stockName = (raw: string) => {
+    const c = (stockOf.get(raw) || []).reduce<LineCoupon | null>((x, y) => (!x || (y.createdAt || 0) > (x.createdAt || 0) ? y : x), null);
+    return c?.productName?.trim() || undefined;
+  };
+  const nameOf = (raw: string) => into?.name ?? renamed[raw] ?? stockName(raw) ?? auto.get(raw) ?? raw;
+  const now = clock();
+  const groups = useMemo(() => {
+    const m = new Map<string, { raw: string; n: number; expired: number }>();
+    for (const it of parsed.items) {
+      const g = m.get(it.productName) || { raw: it.productName, n: 0, expired: 0 };
+      g.n++;
+      if (isExpired(it, now)) g.expired++;
+      m.set(it.productName, g);
+    }
+    return [...m.values()];
+  }, [parsed.items, now]);
+  // Trùng tên với sản phẩm khác model (trong kho, hoặc trong chính danh sách này): bot sẽ gộp chung khi phát mã
+  const clash = (raw: string) => {
+    const name = nameOf(raw).toLowerCase();
+    if (!name) return false;
+    const mine = parsed.items.find((it) => it.productName === raw)!;
+    return groups.some((g) => g.raw !== raw && nameOf(g.raw).toLowerCase() === name) || coupons.data.some((c) => c.status !== 'USED' && productName(c).toLowerCase() === name && !!c.syntax && !sameProduct(c, mine));
+  };
+  // Nạp thêm vào một sản phẩm nhưng danh sách dán ghi sản phẩm khác
+  const foreign = into ? groups.filter((g) => g.raw && !sameProduct({ productName: into.name, syntax: into.syntax }, parsed.items.find((it) => it.productName === g.raw)!)) : [];
+  const rename = async (raw: string) => {
+    const v = (await ui.prompt('Tên sản phẩm', raw ? `Trong danh sách: ${raw}` : undefined, 'Tên sản phẩm', 'Lưu', nameOf(raw)))?.trim();
+    if (v === undefined) return;
+    setRenamed((cur) => {
+      const next = { ...cur };
+      if (v) next[raw] = v.slice(0, 200);
+      else delete next[raw]; // để trống: quay về tên tự lấy
+      return next;
+    });
+  };
   const save = async () => {
     if (!s.storeCode || !parsed.items.length) return;
     setBusy(true);
     try {
-      const r = await importCoupons(s.storeCode, parsed.items);
+      const items = parsed.items.map((it) => (into ? { ...it, type: into.type, productName: into.name, syntax: into.syntax || it.syntax } : { ...it, productName: nameOf(it.productName), syntax: it.syntax || nameOf(it.productName) }));
+      // Đổi tên lúc nạp: đổi luôn mã cũ của cùng sản phẩm để vẫn gộp chung (bot gom theo tên)
+      for (const g of into ? [] : groups) {
+        const name = nameOf(g.raw);
+        const old = (stockOf.get(g.raw) || []).filter((c) => (c.productName || '').trim() !== name).map((c) => c.id);
+        for (let i = 0; name && i < old.length; i += 2000) await updateCoupons(s.storeCode, old.slice(i, i + 2000), { productName: name });
+      }
+      const r = await importCoupons(s.storeCode, items);
       ok(ui, `Đã nạp ${r.added} mã${r.skipped ? ` · bỏ ${r.skipped} mã đã có` : ''}`);
       close();
+      onDone?.();
     } catch (e) {
       fail(ui, e);
     } finally {
@@ -880,8 +979,20 @@ function ImportSheet({ close }: { close: () => void }) {
   };
   return (
     <>
-      <SheetHead title="Nạp mã" onCancel={close} onDone={save} doneLabel={parsed.items.length ? `Nạp ${parsed.items.length}` : 'Nạp'} doneDisabled={!parsed.items.length} busy={busy} />
+      <SheetHead title={into ? 'Nạp thêm mã' : 'Nạp mã'} onCancel={close} onDone={save} doneLabel={parsed.items.length ? `Nạp ${parsed.items.length}` : 'Nạp'} doneDisabled={!parsed.items.length || coupons.loading} busy={busy} />
       <div className="sheet-body">
+        {into && (
+          <Section footer={foreign.length ? undefined : 'Mọi mã dán vào đều thuộc sản phẩm này. Dán mỗi dòng một mã cũng được.'}>
+            <Group>
+              <Cell icon="tag" iconColor="blue" title={into.name} sub={into.category} />
+            </Group>
+            {foreign.length > 0 && (
+              <div style={{ color: 'var(--orange)', fontSize: 13, padding: '8px 4px 0' }}>
+                Danh sách đang ghi sản phẩm khác: {foreign.map((g) => g.raw).join('; ')}. Bấm Nạp là các mã đó vẫn vào “{into.name}”.
+              </div>
+            )}
+          </Section>
+        )}
         <Section footer="Dán bảng từ Excel (Mã · Sản phẩm · Loại · Hạn dd/mm/yyyy · Cú pháp) hoặc tin phát mã dạng “… dùng cho sản phẩm Bếp ABC: MÃ123”. Mã trùng tự bỏ.">
           <Group>
             <div style={{ padding: 12 }}>
@@ -889,14 +1000,42 @@ function ImportSheet({ close }: { close: () => void }) {
             </div>
           </Group>
         </Section>
-        <Section title="Mặc định khi dòng không ghi" footer="Loại Event / PMH: tên sản phẩm có Vivo, Honor, Samsung… thì tự xếp vào loại đó.">
-          <div className="chip-row">
+        {!into && groups.length > 0 && (
+          <Section title={`Tên sản phẩm (${groups.length})`} footer="Sản phẩm đã có trong kho thì tự gộp chung và dùng tên đang có; sản phẩm mới tự lấy tên, bỏ hãng và model. Bấm vào để đổi tên.">
+            <Group>
+              {groups.map((g) => (
+                <Cell
+                  key={g.raw}
+                  icon="tag"
+                  iconColor={nameOf(g.raw) ? 'blue' : 'orange'}
+                  title={nameOf(g.raw) || 'Chưa có tên, bấm để đặt'}
+                  sub={
+                    <>
+                      {`${g.n} mã${g.expired ? ` · ${g.expired} mã đã quá hạn, sẽ tự xoá` : ''}`}
+                      {!!stockOf.get(g.raw)?.length && (
+                        <div style={{ color: 'var(--green)' }}>
+                          {`Gộp với ${stockOf.get(g.raw)!.length} mã đã nạp`}
+                          {stockOf.get(g.raw)!.some((c) => (c.productName || '').trim() !== nameOf(g.raw)) && ', đổi tên cả mã cũ'}
+                        </div>
+                      )}
+                      {clash(g.raw) && <div style={{ color: 'var(--orange)' }}>Trùng tên với sản phẩm khác model, bot sẽ phát mã chung. Nên đổi tên nếu mã không dùng chung được.</div>}
+                    </>
+                  }
+                  trailing={<Icon name="pencil" size={18} />}
+                  onClick={() => rename(g.raw)}
+                />
+              ))}
+            </Group>
+          </Section>
+        )}
+        <Section title={into ? 'Hạn dùng' : 'Mặc định khi dòng không ghi'} footer={into ? undefined : 'Loại Event / PMH: tên sản phẩm có Vivo, Honor, Samsung… thì tự xếp vào loại đó.'}>
+          {!into && <div className="chip-row">
             {['Event', 'Giờ Vàng', 'Honor', 'Vivo', 'Samsung', 'Apple', 'Oppo', 'Xiaomi'].map((t) => (
               <button key={t} className={`chip${type === t ? ' on' : ''}`} onClick={() => setType(t)}>
                 {t}
               </button>
             ))}
-          </div>
+          </div>}
           <Group style={{ marginTop: 10 }}>
             <div style={{ padding: 12, display: 'flex', gap: 10, alignItems: 'center' }}>
               <span className="t-sub c2" style={{ flex: 1 }}>Hạn dùng chung</span>
@@ -908,7 +1047,7 @@ function ImportSheet({ close }: { close: () => void }) {
           <Section title={`Xem trước (${parsed.items.length})`} footer={parsed.duplicates.length ? `Bỏ ${parsed.duplicates.length} mã trùng trong danh sách.` : undefined}>
             <Group>
               {parsed.items.slice(0, 30).map((it) => (
-                <Cell key={it.code} title={<span style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{it.code}</span>} sub={[it.type, it.productName || '(chưa có tên sản phẩm)', it.expiryDate ? `hạn ${displayDate(it.expiryDate)}` : null].filter(Boolean).join(' · ')} />
+                <Cell key={it.code} title={<span style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{it.code}</span>} sub={[into?.type || it.type, nameOf(it.productName) || '(chưa có tên sản phẩm)', it.expiryDate ? `hạn ${displayDate(it.expiryDate)}` : null].filter(Boolean).join(' · ')} />
               ))}
               {parsed.items.length > 30 && <Cell icon="info" iconColor="gray" title={`… và ${parsed.items.length - 30} mã nữa`} />}
             </Group>
