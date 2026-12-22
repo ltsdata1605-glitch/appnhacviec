@@ -398,6 +398,32 @@ export function understand(text: string, now: number): Intent {
   return { kind: 'unknown' };
 }
 
+/**
+ * Chat riêng: câu này có nên để Claude trả lời không (khi kho đã cài khoá AI)?
+ * false = lệnh rõ ràng, trợ lý có sẵn làm ngay và miễn phí. Các mẫu nhận diện ở understand() khá rộng (chỉ cần có chữ "giúp",
+ * "việc … gì", "chốt … 15tr"), nên câu hỏi dài hoặc câu hỏi có số tiền không coi là lệnh.
+ */
+export function wantsAI(text: string, now: number): boolean {
+  const { f } = foldKeep(String(text || '').trim());
+  const t = f.replace(/^(bot oi|bot|tro ly oi|tro ly)[\s,:!]*/, '').replace(/[\s.!?]+$/, '');
+  const it = understand(text, now);
+  switch (it.kind) {
+    case 'remind':
+    case 'leave':
+    case 'product':
+      return false;
+    case 'help':
+      return !/^(giup|help|menu|huong dan|cach dung|tro giup)(?: (?:toi|em|minh|voi|nhe|nha|su dung|dung bot))*$|^(?:ban |may |bot )?(?:biet )?lam (?:duoc )?(?:nhung )?gi(?: duoc)?$/.test(t);
+    case 'myTasks':
+    case 'myShift':
+      return t.length > 40 || t.includes('\n');
+    case 'sales':
+      return /\?\s*$|\b(lam sao|tai sao|vi sao|the nao|bao nhieu|lam gi|nen|giup|viet)\b|\b(khong|ko|k|sao)$/.test(f.replace(/[\s.!]+$/, ''));
+    default:
+      return true; // trò chuyện, câu chưa hiểu, câu nhắc / xin nghỉ còn thiếu giờ, ngày (Claude hỏi lại và nhớ mạch chuyện)
+  }
+}
+
 // ───────────────────────── Lời khen ─────────────────────────
 export interface PraiseInput {
   name: string;

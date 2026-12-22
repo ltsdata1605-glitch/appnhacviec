@@ -91,5 +91,12 @@ const hints = [0, 1, 2, 3].map((seed) => N.privateHintText('910_HOA_123', 'Bot 9
 t('4 câu khác nhau, câu nào cũng đủ tên, chat riêng, "tk", tên bot, đường dẫn', () => new Set(hints).size === 4 && hints.every((s) => ['@910_HOA_123', 'chat riêng', '"tk"', 'Bot 910', 'https://line.me/x'].every((x) => s.includes(x))));
 t('chưa có đường dẫn thì bỏ dòng 👉', () => !N.privateHintText('Hoa', 'bot', '', 1).includes('👉'));
 
+console.log('Chat riêng: câu nào để Claude trả lời');
+const NOW_AI = Date.UTC(2026, 11, 22, 3, 0);
+for (const s of ['giúp em viết tin nhắn chào khách mua tivi', 'khách chốt 15tr mà chê đắt thì sao?', 'làm gì khi khách bảo để suy nghĩ thêm', 'nhắc tôi gọi khách', 'em xin nghỉ', 'hôm nay có việc gì vui kể nghe cho đỡ buồn ngủ đi bot', 'máy lạnh inverter là gì', 'chào bot', 'cảm ơn nha'])
+  t(`Claude: ${s}`, () => N.wantsAI(s, NOW_AI) === true);
+for (const s of ['giúp', 'Hướng dẫn', 'bot làm được gì?', 'việc của tôi', 'ca của tôi tuần này', 'nhắc tôi 15h gọi khách Lan', 'mai em xin nghỉ vì đi khám', 'sp 123456', 'DT 25tr5', 'bán được 18 triệu'])
+  t(`làm ngay, không gọi AI: ${s}`, () => N.wantsAI(s, NOW_AI) === false);
+
 console.log(`\n${pass} đạt, ${fail} lỗi`);
 process.exit(fail ? 1 : 0);

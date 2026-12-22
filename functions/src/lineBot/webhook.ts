@@ -59,11 +59,8 @@ import {
   type MemberDoc,
 } from './store';
 import { aiReady, batchOpen, captureMessage, requestFlush } from './inbox';
-import { understand } from './nlu';
+import { understand, wantsAI } from './nlu';
 import { aiChat, countActivity } from './chat';
-
-/** Câu trò chuyện / câu hỏi tự do (trợ lý cũ không có việc cụ thể để làm): để Claude trả lời */
-const CHAT_KINDS = new Set(['greet', 'thanks', 'unknown']);
 
 const MIN = 60000;
 /** Sau hạn bao lâu vẫn còn nhắc ghép "đã hết hạn" khi có người nhắn */
@@ -246,9 +243,9 @@ async function handleEvent(ctx: Ctx, ev: LineEvent) {
       await reply(ctx.token, replyToken, kw);
       return;
     }
-    // Việc cụ thể trợ lý cũ hiểu chắc chắn (nhắc giờ, xin nghỉ, ca, việc, sản phẩm, báo số): làm ngay, miễn phí.
-    // Còn lại (trò chuyện, câu hỏi tự do): Claude trả lời nếu kho đã cài khoá AI.
-    if (CHAT_KINDS.has(understand(split.text, ctx.now).kind)) {
+    // Lệnh rõ ràng (nhắc giờ, xin nghỉ, ca, việc, sản phẩm, báo số): trợ lý có sẵn làm ngay, miễn phí.
+    // Mọi câu còn lại: Claude trả lời nếu kho đã cài khoá AI.
+    if (wantsAI(split.text, ctx.now)) {
       const ai = await aiChat(ctx, me, split.text, { inGroup: false, canSave: true });
       if (ai?.save) {
         await captureDm(ctx, chat, me, msg, replyToken);
