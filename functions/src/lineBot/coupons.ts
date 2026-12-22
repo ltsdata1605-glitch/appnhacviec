@@ -11,6 +11,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions/v2';
 import { lineText } from './core';
 import { reply } from './line';
+import { privateHintText, seedOf } from './nlu';
 import {
   bareCode,
   cardMessages,
@@ -138,8 +139,8 @@ export async function canApproveOnBot(storeCode: string, me: PSender): Promise<b
 export async function privateOnlyHint(storeCode: string, name: string): Promise<Record<string, unknown>> {
   const bot = await loadBot(storeCode).catch(() => null);
   const id = bot?.basicId ? encodeURIComponent(bot.basicId) : '';
-  const link = id ? `\n👉 https://line.me/R/oaMessage/${id}/?tk` : '';
-  return lineText(`@${name}\n🔒 Lấy mã PMH (Event, Giờ Vàng…) chỉ qua chat riêng với bot.\nNhắn "tk" cho ${bot?.botName || 'bot'} để xem tồn kho và lấy mã.${link}`);
+  const link = id ? `https://line.me/R/oaMessage/${id}/?tk` : '';
+  return lineText(privateHintText(name, bot?.botName || 'bot', link, seedOf(`${name}${Date.now()}`)));
 }
 
 export const couponDocId = (storeCode: string, code: string) => `${storeCode}_${code.toUpperCase()}`;

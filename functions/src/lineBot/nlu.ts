@@ -484,3 +484,17 @@ export function thanksText(seed: number): string {
 export function unknownText(seed: number): string {
   return `${pick(['Mình chưa hiểu lắm 😅', 'Ui, câu này mình chưa rõ ý 🤔', 'Mình chưa bắt được ý bạn rồi 😅'], seed)}\nBạn thử nhắn kiểu: “nhắc tôi 15h gọi khách”, “mai em xin nghỉ”, “ca của tôi tuần này”, “việc của tôi”, “sp 123456”.\nGõ “giúp” để xem hết nhé.`;
 }
+
+/** Lấy mã PMH trong nhóm đang tắt: rủ người đó qua chat riêng với bot. Luôn có chữ "chat riêng" và cách nhắn "tk". */
+export function privateHintText(name: string, botName: string, link: string, seed: number): string {
+  const body = pick(
+    [
+      `Mã PMH (Event, Giờ Vàng…) mình cất riêng cho bạn nè 🎁\nQua chat riêng với ${botName}, nhắn "tk" là mình đưa mã liền nha 💕`,
+      `Ở đây đông vui quá, mình ngại đưa mã lắm 🙈\nBạn qua chat riêng với ${botName} rồi nhắn "tk", mình mở kho mã PMH cho xem ngay nè 🎁`,
+      `Suỵt 🤫 mã PMH là bí mật của hai đứa mình thôi!\nGhé chat riêng với ${botName}, nhắn "tk" để chọn mã nha 🥰`,
+      `Mình đợi bạn bên chat riêng nè 🤗\nNhắn "tk" cho ${botName} là thấy còn mã PMH nào và lấy được luôn nha ✨`,
+    ],
+    seed,
+  );
+  return `@${name} ơi 💙\n${body}${link ? `\n👉 Bấm vào đây cho nhanh nè: ${link}` : ''}`;
+}

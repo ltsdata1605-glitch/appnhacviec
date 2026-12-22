@@ -86,5 +86,10 @@ t('vượt chỉ tiêu, người đầu tiên, dẫn đầu', () => { const s = 
 t('chỉ nói hạng của chính người đó khi trong top 3', () => eq([/top 3/.test(N.praiseText({ ...base, rank: 3 })), /top|hạng/.test(N.praiseText({ ...base, rank: 7 }))], [true, false]));
 t('tối thì chúc nghỉ ngơi', () => /nghỉ ngơi|mai chiến/.test(N.praiseText({ ...base, hour: 21 })));
 
+console.log('Rủ qua chat riêng lấy mã PMH');
+const hints = [0, 1, 2, 3].map((seed) => N.privateHintText('910_HOA_123', 'Bot 910', 'https://line.me/x', seed));
+t('4 câu khác nhau, câu nào cũng đủ tên, chat riêng, "tk", tên bot, đường dẫn', () => new Set(hints).size === 4 && hints.every((s) => ['@910_HOA_123', 'chat riêng', '"tk"', 'Bot 910', 'https://line.me/x'].every((x) => s.includes(x))));
+t('chưa có đường dẫn thì bỏ dòng 👉', () => !N.privateHintText('Hoa', 'bot', '', 1).includes('👉'));
+
 console.log(`\n${pass} đạt, ${fail} lỗi`);
 process.exit(fail ? 1 : 0);
