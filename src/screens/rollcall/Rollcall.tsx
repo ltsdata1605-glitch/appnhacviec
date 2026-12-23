@@ -686,14 +686,17 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
   const doneAtOfUser = (uid: string) => byUid.get(uid)?.doneAt || r.doneBy?.[uid] || r.progress?.[uid]?.doneAt || null;
   const st = rollcallStats(r, d.active, d.leaves, doneAtOfUser);
   const { targets, done, notDone, onLeave: off } = st;
-  const list = (filter === 'todo' ? notDone : filter === 'done' ? [...done].sort((a, b) => (doneAtOfUser(a.uid) || 0) - (doneAtOfUser(b.uid) || 0)) : off).filter(
+  // Đã xong: người vừa điểm danh lên đầu
+  const list = (filter === 'todo' ? notDone : filter === 'done' ? [...done].sort((a, b) => (doneAtOfUser(b.uid) || 0) - (doneAtOfUser(a.uid) || 0)) : off).filter(
     (m) => !q.trim() || matches(`${m.fullName} ${m.userCode || ''} ${groupOf(m)}`, q),
   );
   const groups = useMemo(() => {
     const g = new Map<string, UserProfile[]>();
     list.forEach((m) => g.set(groupOf(m), [...(g.get(groupOf(m)) || []), m]));
+    // Đã xong: giữ thứ tự của list, nhóm có người vừa điểm danh lên đầu; còn lại xếp theo tên nhóm
+    if (filter === 'done') return [...g.entries()];
     return [...g.entries()].sort((a, b) => a[0].localeCompare(b[0], 'vi'));
-  }, [list]);
+  }, [list, filter]);
   // Bảng theo nhóm: mỗi nhóm / hãng PG xong bao nhiêu
   const tableMap = new Map<string, { total: number; done: number }>();
   for (const m of targets) {
