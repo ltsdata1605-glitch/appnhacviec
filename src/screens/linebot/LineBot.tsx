@@ -1034,7 +1034,7 @@ function GroupsScreen() {
   }, [groups.data, q]);
   const b = bot.data;
   return (
-    <Page title="Nhóm LINE" headerExtra={<div style={{ marginBottom: 8 }}><SearchBar value={q} onChange={setQ} placeholder="Tìm nhóm" /></div>}>
+    <Page title="Nhóm LINE" headerExtra={<div style={{ padding: '0 16px', marginBottom: 8 }}><SearchBar value={q} onChange={setQ} placeholder="Tìm nhóm" /></div>}>
       {groups.loading ? (
         <SkeletonList rows={5} />
       ) : list.length ? (
@@ -1074,7 +1074,7 @@ function MembersScreen() {
     [members.data, q],
   );
   return (
-    <Page title="Thành viên LINE" headerExtra={<div style={{ marginBottom: 8 }}><SearchBar value={q} onChange={setQ} placeholder="Tìm tên" /></div>}>
+    <Page title="Thành viên LINE" headerExtra={<div style={{ padding: '0 16px', marginBottom: 8 }}><SearchBar value={q} onChange={setQ} placeholder="Tìm tên" /></div>}>
       {members.loading ? (
         <SkeletonList rows={4} />
       ) : list.length ? (
@@ -1113,7 +1113,7 @@ function NotesScreen() {
     }
   };
   return (
-    <Page title="Ghi nhanh" headerExtra={<div style={{ marginBottom: 8 }}><SearchBar value={q} onChange={setQ} placeholder="Tìm ghi chú" /></div>}>
+    <Page title="Ghi nhanh" headerExtra={<div style={{ padding: '0 16px', marginBottom: 8 }}><SearchBar value={q} onChange={setQ} placeholder="Tìm ghi chú" /></div>}>
       {notes.loading ? (
         <SkeletonList rows={3} />
       ) : list.length ? (

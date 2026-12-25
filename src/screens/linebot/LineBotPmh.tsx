@@ -258,7 +258,7 @@ export function CouponsScreen() {
           <Icon name="plus" size={22} stroke={2.4} />
         </button>
       }
-      headerExtra={<div style={{ marginBottom: 8 }}><SearchBar value={q} onChange={setQ} placeholder="Tìm sản phẩm, mã, người nhận, MĐH" /></div>}
+      headerExtra={<div style={{ padding: '0 16px', marginBottom: 8 }}><SearchBar value={q} onChange={setQ} placeholder="Tìm sản phẩm, mã, người nhận, MĐH" /></div>}
     >
       {reqs.data.length > 0 && (
         <Section title={`Chờ duyệt cấp mã (${reqs.data.length})`} action={reqs.data.length > 1 ? 'Duyệt tất cả' : undefined} onAction={() => decide(reqs.data.map((r) => r.id), 'ok')} footer={`Tự động duyệt đang tắt. Duyệt ở đây hoặc gõ “${config.approveCommand}” trên LINE; người xin chạm “Chạm để copy” trong 15 phút để lấy mã.`}>
@@ -908,6 +908,8 @@ function ImportSheet({ close, into, onDone }: { close: () => void; into?: { name
   const [text, setText] = useState('');
   const [type, setType] = useState('Event');
   const [expiry, setExpiry] = useState('');
+  const [showAll, setShowAll] = useState(false); // Xem trước: mặc định đóng
+  const box = useRef<HTMLTextAreaElement>(null);
   const [busy, setBusy] = useState(false);
   const now = clock();
   const today = vnToday(now);
@@ -1000,10 +1002,46 @@ function ImportSheet({ close, into, onDone }: { close: () => void; into?: { name
             )}
           </Section>
         )}
+        <Section title={into ? 'Hạn dùng' : 'Mặc định khi dòng không ghi'} footer={
+            <>
+              {autoExpiry && !expiry && <div>Event và Giờ Vàng mặc định hết Chủ nhật; dòng có ghi hạn riêng thì theo hạn đó. Chọn ngày khác là áp dụng cho mọi mã.</div>}
+              {!into && <div>Loại Event / PMH: tên sản phẩm có Vivo, Honor, Samsung… thì tự xếp vào loại đó.</div>}
+            </>
+          }>
+          {!into && <div className="chip-row">
+            {['Event', 'Giờ Vàng', 'Honor', 'Vivo', 'Samsung', 'Apple', 'Oppo', 'Xiaomi'].map((t) => (
+              <button key={t} className={`chip${type === t ? ' on' : ''}`} onClick={() => setType(t)}>
+                {t}
+              </button>
+            ))}
+          </div>}
+          <Group style={{ marginTop: 10 }}>
+            <div style={{ padding: 12, display: 'flex', gap: 10, alignItems: 'center' }}>
+              <span className="t-sub c2" style={{ flex: 1 }}>Hạn dùng chung</span>
+              <input type="date" value={expiry || autoExpiry} onChange={(e) => setExpiry(e.target.value)} />
+            </div>
+          </Group>
+        </Section>
         <Section footer="Dán bảng từ Excel (Mã · Sản phẩm · Loại · Hạn dd/mm/yyyy · Cú pháp) hoặc tin phát mã dạng “… dùng cho sản phẩm Bếp ABC: MÃ123”. Mã trùng tự bỏ.">
           <Group>
-            <div style={{ padding: 12 }}>
-              <textarea className="textarea" style={{ minHeight: 160, fontFamily: 'ui-monospace, monospace', fontSize: 13 }} placeholder={'ABC12345\tBếp gas Sunhouse SHB3105MD\tEvent\t31/12/2026'} value={text} onChange={(e) => setText(e.target.value)} autoFocus />
+            <div style={{ padding: 12, position: 'relative' }}>
+              {text && (
+                <button
+                  type="button"
+                  className="input-clear"
+                  aria-label="Xoá hết nội dung đã dán"
+                  style={{ position: 'absolute', top: 10, right: 10, zIndex: 1 }}
+                  onClick={() => {
+                    setText('');
+                    setRenamed({});
+                    setShowAll(false);
+                    box.current?.focus();
+                  }}
+                >
+                  <Icon name="xmark" size={12} stroke={3} />
+                </button>
+              )}
+              <textarea ref={box} className="textarea" style={{ minHeight: 160, paddingRight: 32, fontFamily: 'ui-monospace, monospace', fontSize: 13 }} placeholder={'ABC12345\tBếp gas Sunhouse SHB3105MD\tEvent\t31/12/2026'} value={text} onChange={(e) => setText(e.target.value)} autoFocus />
             </div>
           </Group>
         </Section>
@@ -1035,34 +1073,13 @@ function ImportSheet({ close, into, onDone }: { close: () => void; into?: { name
             </Group>
           </Section>
         )}
-        <Section title={into ? 'Hạn dùng' : 'Mặc định khi dòng không ghi'} footer={
-            <>
-              {autoExpiry && !expiry && <div>Event và Giờ Vàng mặc định hết Chủ nhật; dòng có ghi hạn riêng thì theo hạn đó. Chọn ngày khác là áp dụng cho mọi mã.</div>}
-              {!into && <div>Loại Event / PMH: tên sản phẩm có Vivo, Honor, Samsung… thì tự xếp vào loại đó.</div>}
-            </>
-          }>
-          {!into && <div className="chip-row">
-            {['Event', 'Giờ Vàng', 'Honor', 'Vivo', 'Samsung', 'Apple', 'Oppo', 'Xiaomi'].map((t) => (
-              <button key={t} className={`chip${type === t ? ' on' : ''}`} onClick={() => setType(t)}>
-                {t}
-              </button>
-            ))}
-          </div>}
-          <Group style={{ marginTop: 10 }}>
-            <div style={{ padding: 12, display: 'flex', gap: 10, alignItems: 'center' }}>
-              <span className="t-sub c2" style={{ flex: 1 }}>Hạn dùng chung</span>
-              <input type="date" value={expiry || autoExpiry} onChange={(e) => setExpiry(e.target.value)} />
-            </div>
-          </Group>
-        </Section>
         {parsed.items.length > 0 && (
-          <Section title={`Xem trước (${parsed.items.length})`} footer={parsed.duplicates.length ? `Bỏ ${parsed.duplicates.length} mã trùng trong danh sách.` : undefined}>
-            <Group>
-              {parsed.items.slice(0, 30).map((it) => (
+          <Section title={`Xem trước (${parsed.items.length})`} action={showAll ? 'Thu gọn' : 'Xem tất cả'} onAction={() => setShowAll(!showAll)} footer={parsed.duplicates.length ? `Bỏ ${parsed.duplicates.length} mã trùng trong danh sách.` : undefined}>
+            {showAll && <Group>
+              {parsed.items.map((it) => (
                 <Cell key={it.code} title={<span style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{it.code}</span>} sub={[into?.type || it.type, nameOf(it.productName) || '(chưa có tên sản phẩm)', it.expiryDate ? `hạn ${displayDate(it.expiryDate)}` : null].filter(Boolean).join(' · ')} />
               ))}
-              {parsed.items.length > 30 && <Cell icon="info" iconColor="gray" title={`… và ${parsed.items.length - 30} mã nữa`} />}
-            </Group>
+            </Group>}
           </Section>
         )}
       </div>
@@ -1156,7 +1173,7 @@ export function FilteredScreen() {
     }
   };
   return (
-    <Page title="Coupon lọc" headerExtra={<div style={{ marginBottom: 8 }}><SearchBar value={q} onChange={setQ} placeholder="Tìm mã, sản phẩm, người" /></div>}>
+    <Page title="Coupon lọc" headerExtra={<div style={{ padding: '0 16px', marginBottom: 8 }}><SearchBar value={q} onChange={setQ} placeholder="Tìm mã, sản phẩm, người" /></div>}>
       <Section>
         <Segmented fill value={tab} onChange={setTab} options={[{ value: 'UNUSED', label: 'Chưa dùng' }, { value: 'USED', label: 'Đã dùng' }]} />
       </Section>
@@ -1201,7 +1218,7 @@ export function KeywordsScreen() {
           <Icon name="plus" size={22} stroke={2.4} />
         </button>
       }
-      headerExtra={<div style={{ marginBottom: 8 }}><SearchBar value={q} onChange={setQ} placeholder="Tìm từ khoá" /></div>}
+      headerExtra={<div style={{ padding: '0 16px', marginBottom: 8 }}><SearchBar value={q} onChange={setQ} placeholder="Tìm từ khoá" /></div>}
     >
       {list.loading ? (
         <SkeletonList rows={3} />
