@@ -204,7 +204,8 @@ const dmy = (s: string) => {
  *  - Bảng (dán từ Excel, cách nhau bằng Tab): Mã | Sản phẩm | Loại | Hạn dd/mm/yyyy | Cú pháp
  *  - Dòng chữ: "Phiếu … dùng cho sản phẩm Bếp ABC (hạn 31/12/2026): MÃ123" hoặc "MÃ123, …"
  * Hạn của từng mã: hạn người nạp chọn (defaultExpiry) → hạn ghi rõ trong dòng (cột Hạn, "hạn/đến 31/12/2026")
- * → Event / Giờ Vàng: hết Chủ nhật của tuần phát mã ("Ngày 25/12/2026 : …", không ghi thì tuần này) → loại khác: ngày trong dòng.
+ * → Event / Giờ Vàng: hết Chủ nhật tuần này, kể cả tin phát từ tuần trước (tin ghi ngày của tuần sau thì Chủ nhật tuần đó)
+ * → loại khác: ngày trong dòng.
  */
 export function parseCouponList(text: string, defaultType = 'Event', defaultExpiry?: string, today = vnToday(Date.now())): { items: ImportItem[]; duplicates: string[] } {
   const lines = String(text || '').split(/\r?\n/).map((l) => l.trim());
@@ -220,7 +221,7 @@ export function parseCouponList(text: string, defaultType = 'Event', defaultExpi
     }
     seen.add(up);
     const it = { code: up, productName: product, type: guessType(type || defaultType, product), syntax: syntax || productSyntax(product) || product };
-    items.push({ ...it, expiryDate: defaultExpiry || expiry || (isWeeklyPmh(it) ? sundayOf(lineDate || today) : lineDate) });
+    items.push({ ...it, expiryDate: defaultExpiry || expiry || (isWeeklyPmh(it) ? sundayOf(lineDate && lineDate > today ? lineDate : today) : lineDate) });
   };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -254,6 +255,15 @@ export function parseCouponList(text: string, defaultType = 'Event', defaultExpi
     if (code.length >= 3) push(code, product, defaultType, expiry, undefined, lineDate);
   }
   return { items, duplicates };
+}
+
+/** Tìm theo mã PMH: gõ một phần mã, hoặc dán nhiều mã / cả tin phát mã. Mã khớp hoàn toàn lên đầu. */
+export function findByCode<T extends Pick<LineCoupon, 'code'>>(list: T[], query: string): T[] {
+  const q = query.trim().toUpperCase();
+  if (q.length < 2) return [];
+  const words = new Set(q.split(/[^A-Z0-9_-]+/).filter((w) => w.length >= 3));
+  const exact = list.filter((c) => words.has(c.code.toUpperCase()));
+  return [...exact, ...list.filter((c) => !words.has(c.code.toUpperCase()) && c.code.toUpperCase().includes(q))];
 }
 
 // ───────── Gọi máy chủ ─────────

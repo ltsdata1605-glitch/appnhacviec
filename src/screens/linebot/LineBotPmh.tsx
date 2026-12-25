@@ -28,6 +28,7 @@ import {
   deleteSchedule,
   deleteTagGroup,
   displayDate,
+  findByCode,
   importCoupons,
   isExpired,
   parseCouponList,
@@ -232,12 +233,15 @@ export function CouponsScreen() {
   }, [coupons.data, now]);
   const inCat = useMemo(() => coupons.data.filter((c) => !cat || categoryName(c) === cat), [coupons.data, cat]);
   const batches = useMemo(() => toBatches(inCat, now), [inCat, now]);
+  // Tìm theo mã PMH: trong mọi loại, không phụ thuộc loại đang lọc
+  const foundCodes = useMemo(() => findByCode(coupons.data, q), [coupons.data, q]);
   // Đang tìm: hiện thẳng các sản phẩm khớp (mọi lần nạp)
   const found = useMemo(() => {
     const ql = q.trim().toLowerCase();
     if (!ql) return null;
-    return toProducts(inCat, now).filter((p) => p.name.toLowerCase().includes(ql) || p.list.some((c) => [c.code, c.syntax, c.recipient, c.orderId, c.usedBy].some((v) => (v || '').toLowerCase().includes(ql))));
-  }, [inCat, q, now]);
+    const hit = new Set(foundCodes.map((c) => c.id));
+    return toProducts(inCat, now).filter((p) => p.list.some((c) => hit.has(c.id)) || p.name.toLowerCase().includes(ql) || p.list.some((c) => [c.syntax, c.recipient, c.orderId, c.usedBy].some((v) => (v || '').toLowerCase().includes(ql))));
+  }, [inCat, q, now, foundCodes]);
 
   const decide = async (ids: string[], d: 'ok' | 'no') => {
     if (!sc) return;
@@ -258,7 +262,7 @@ export function CouponsScreen() {
           <Icon name="plus" size={22} stroke={2.4} />
         </button>
       }
-      headerExtra={<div style={{ padding: '0 16px', marginBottom: 8 }}><SearchBar value={q} onChange={setQ} placeholder="Tìm sản phẩm, mã, người nhận, MĐH" /></div>}
+      headerExtra={<div style={{ padding: '0 16px', marginBottom: 8 }}><SearchBar value={q} onChange={setQ} placeholder="Tìm mã PMH, sản phẩm, người nhận, MĐH" /></div>}
     >
       {reqs.data.length > 0 && (
         <Section title={`Chờ duyệt cấp mã (${reqs.data.length})`} action={reqs.data.length > 1 ? 'Duyệt tất cả' : undefined} onAction={() => decide(reqs.data.map((r) => r.id), 'ok')} footer={`Tự động duyệt đang tắt. Duyệt ở đây hoặc gõ “${config.approveCommand}” trên LINE; người xin chạm “Chạm để copy” trong 15 phút để lấy mã.`}>
@@ -312,8 +316,18 @@ export function CouponsScreen() {
         )}
       </Section>
 
+      {foundCodes.length > 0 && (
+        <Section title={`Mã PMH khớp (${foundCodes.length})`}>
+          <Group cards>
+            {foundCodes.slice(0, 50).map((c) => (
+              <CodeCell key={c.id} c={c} now={now} showProduct />
+            ))}
+            {foundCodes.length > 50 && <Cell icon="info" iconColor="gray" title={`… và ${foundCodes.length - 50} mã nữa`} sub="Gõ thêm ký tự của mã để thu hẹp" />}
+          </Group>
+        </Section>
+      )}
       {found ? (
-        <ProductList products={found} lowStock={config.lowStock} onOpen={openProduct} empty="Không có sản phẩm nào khớp" />
+        <ProductList products={found} lowStock={config.lowStock} onOpen={openProduct} empty="Không có mã hay sản phẩm nào khớp" />
       ) : (
         inCat.length > 0 && (
           <>
@@ -821,26 +835,31 @@ function ProductSheet({ close, p, lowStock }: { close: () => void; p: Product; l
         {showCodes && (
           <Section>
             <Group cards>
-              {codes.slice(0, 200).map((c) => {
-                const k = kindOf(c, now);
-                return (
-                  <Cell
-                    key={c.id}
-                    icon="tag"
-                    iconColor={KIND_TEXT[k].color}
-                    title={<span style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{c.code}</span>}
-                    sub={[KIND_TEXT[k].label, c.recipient && k !== 'free' ? c.recipient : null, c.expiryDate ? `hạn ${displayDate(c.expiryDate)}` : null].filter(Boolean).join(' · ')}
-                    chevron
-                    onClick={() => ui.sheet((close2) => <CouponSheet close={close2} c={c} />)}
-                  />
-                );
-              })}
+              {codes.slice(0, 200).map((c) => (
+                <CodeCell key={c.id} c={c} now={now} />
+              ))}
               {codes.length > 200 && <Cell icon="info" iconColor="gray" title={`… và ${codes.length - 200} mã nữa`} sub="Tìm theo mã ở màn trước" />}
             </Group>
           </Section>
         )}
       </div>
     </>
+  );
+}
+
+/** Một mã PMH: trạng thái, người nhận, hạn; chạm để mở chi tiết */
+function CodeCell({ c, now, showProduct }: { c: LineCoupon; now: number; showProduct?: boolean }) {
+  const ui = useUI();
+  const k = kindOf(c, now);
+  return (
+    <Cell
+      icon="tag"
+      iconColor={KIND_TEXT[k].color}
+      title={<span style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700 }}>{c.code}</span>}
+      sub={[KIND_TEXT[k].label, showProduct ? productName(c) : null, c.recipient && k !== 'free' ? c.recipient : null, c.expiryDate ? `hạn ${displayDate(c.expiryDate)}` : null].filter(Boolean).join(' · ')}
+      chevron
+      onClick={() => ui.sheet((close) => <CouponSheet close={close} c={c} />)}
+    />
   );
 }
 
@@ -946,6 +965,7 @@ function ImportSheet({ close, into, onDone }: { close: () => void; into?: { name
     }
     return [...m.values()];
   }, [parsed.items, now]);
+  const expiredN = parsed.items.filter((it) => isExpired(it, now)).length;
   // Trùng tên với sản phẩm khác model (trong kho, hoặc trong chính danh sách này): bot sẽ gộp chung khi phát mã
   const clash = (raw: string) => {
     const name = nameOf(raw).toLowerCase();
@@ -1004,7 +1024,8 @@ function ImportSheet({ close, into, onDone }: { close: () => void; into?: { name
         )}
         <Section title={into ? 'Hạn dùng' : 'Mặc định khi dòng không ghi'} footer={
             <>
-              {autoExpiry && !expiry && <div>Event và Giờ Vàng mặc định hết Chủ nhật; dòng có ghi hạn riêng thì theo hạn đó. Chọn ngày khác là áp dụng cho mọi mã.</div>}
+              {autoExpiry && !expiry && <div>Event và Giờ Vàng mặc định hết Chủ nhật tuần này; dòng có ghi hạn riêng thì theo hạn đó. Chọn ngày khác là áp dụng cho mọi mã.</div>}
+              {expiredN > 0 && <div style={{ color: 'var(--red)', fontWeight: 600 }}>{expiredN} mã đã quá hạn: nạp vào sẽ bị tự xoá ngay. Chọn lại Hạn dùng chung nếu mã còn dùng được.</div>}
               {!into && <div>Loại Event / PMH: tên sản phẩm có Vivo, Honor, Samsung… thì tự xếp vào loại đó.</div>}
             </>
           }>
