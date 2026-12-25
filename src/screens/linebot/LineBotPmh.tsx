@@ -723,19 +723,27 @@ function StatsScreen() {
 const TYPES = ['Event', 'Giờ Vàng', 'Honor', 'Vivo', 'Samsung', 'Apple', 'Oppo', 'Xiaomi'];
 
 /** Một sản phẩm: số liệu, sửa chung cho mọi mã, dọn mã, lịch sử dùng, danh sách mã (ẩn, mở khi cần) */
-function ProductSheet({ close, p, lowStock }: { close: () => void; p: Product; lowStock: number }) {
+function ProductSheet({ close, p: opened, lowStock }: { close: () => void; p: Product; lowStock: number }) {
   const s = useSession();
   const ui = useUI();
   const sc = s.storeCode || '';
   const now = clock();
+  // Theo dõi kho trực tiếp: sửa, nạp, xoá mã hay nhân viên lấy mã thì số liệu và danh sách ở đây đổi theo ngay
+  const live = useWatch<LineCoupon>('lineCoupons', sc ? [['storeCode', '==', sc]] : null);
+  const p = useMemo<Product>(
+    () => (live.loading ? opened : toProducts(live.data, now).find((x) => x.key === opened.key) || { ...opened, list: [], n: { free: 0, held: 0, sent: 0, used: 0, expired: 0 }, minExp: undefined, maxExp: undefined }),
+    [live.loading, live.data, now, opened],
+  );
   const first = p.list[0];
   const common = <K extends 'type' | 'syntax'>(k: K) => {
     const v = first?.[k] || '';
     return p.list.every((c) => (c[k] || '') === v) ? v : '';
   };
   const [name, setName] = useState(p.name);
-  const [type, setType] = useState(common('type'));
-  const [syntax, setSyntax] = useState(common('syntax'));
+  // Mốc so sánh giữ từ lúc mở: kho đổi trong lúc đang mở không làm ô chưa sửa bị ghi đè
+  const [base] = useState(() => ({ type: common('type'), syntax: common('syntax') }));
+  const [type, setType] = useState(base.type);
+  const [syntax, setSyntax] = useState(base.syntax);
   const [expiry, setExpiry] = useState('');
   const [showCodes, setShowCodes] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -743,8 +751,8 @@ function ProductSheet({ close, p, lowStock }: { close: () => void; p: Product; l
 
   const patch: Partial<Pick<LineCoupon, 'type' | 'productName' | 'syntax' | 'expiryDate'>> = {};
   if (name.trim() && name.trim() !== p.name) patch.productName = name.trim();
-  if (type.trim() && type.trim() !== common('type')) patch.type = type.trim();
-  if (syntax.trim() !== common('syntax') && (syntax.trim() || common('syntax'))) patch.syntax = syntax.trim();
+  if (type.trim() && type.trim() !== base.type) patch.type = type.trim();
+  if (syntax.trim() !== base.syntax && (syntax.trim() || base.syntax)) patch.syntax = syntax.trim();
   if (expiry) patch.expiryDate = expiry;
   const changed = Object.keys(patch).length > 0;
 
@@ -885,9 +893,14 @@ function CouponSheet({ close, c }: { close: () => void; c: LineCoupon }) {
     }
   };
   const sc = s.storeCode || '';
+  // Mã có thể vừa bị tự xoá vì hết hạn trong lúc đang mở: báo rõ, không ghi "Đã lưu"
+  const updateOne = async (patch: Parameters<typeof updateCoupons>[2]) => {
+    const res = await updateCoupons(sc, [c.id], patch);
+    if (res?.count === 0) throw new Error('Mã này không còn trong kho (hết hạn nên đã tự xoá). Bạn nạp lại mã với hạn mới nhé.');
+  };
   return (
     <>
-      <SheetHead title={c.code} onCancel={close} onDone={() => run(() => updateCoupons(sc, [c.id], { type, productName, syntax, expiryDate }), 'Đã lưu')} busy={busy} />
+      <SheetHead title={c.code} onCancel={close} onDone={() => run(() => updateOne({ type, productName, syntax, expiryDate }), 'Đã lưu')} busy={busy} />
       <div className="sheet-body">
         <Section title="Loại · sản phẩm · cú pháp · hạn" footer="Cú pháp là chữ người xin gõ sau “Loại PMH:” trong form. Hạn: hết ngày này thì mã không cấp nữa.">
           <Group>
@@ -907,8 +920,8 @@ function CouponSheet({ close, c }: { close: () => void; c: LineCoupon }) {
               title={c.status === 'USED' ? `Đã dùng ${when(c.usedAt)}` : c.status === 'SENT' ? `${c.holdUntil && c.confirmed === false ? 'Đang giữ cho' : 'Đã cấp cho'} ${c.recipient || '—'}` : 'Trong kho'}
               sub={[c.cardIndex ? `PMH ${pmhLabel(c.cardIndex)}` : null, c.orderId ? `MĐH ${c.orderId}` : null, c.warehouse ? `kho ${c.warehouse}` : null, c.usedBy || null].filter(Boolean).join(' · ') || undefined}
             />
-            {c.status !== 'UNUSED' && <Cell icon="undo" iconColor="orange" title="Trả về kho" onClick={() => run(() => updateCoupons(sc, [c.id], { status: 'UNUSED' }), 'Đã trả về kho')} />}
-            {c.status === 'SENT' && <Cell icon="check" iconColor="green" title="Đánh dấu đã dùng" onClick={() => run(() => updateCoupons(sc, [c.id], { status: 'USED' }), 'Đã đánh dấu')} />}
+            {c.status !== 'UNUSED' && <Cell icon="undo" iconColor="orange" title="Trả về kho" onClick={() => run(() => updateOne({ status: 'UNUSED' }), 'Đã trả về kho')} />}
+            {c.status === 'SENT' && <Cell icon="check" iconColor="green" title="Đánh dấu đã dùng" onClick={() => run(() => updateOne({ status: 'USED' }), 'Đã đánh dấu')} />}
             <Cell icon="trash" title="Xoá mã" destructive onClick={async () => (await ui.confirm('Xoá mã này?', c.code, 'Xoá', true)) && run(() => deleteCoupons(sc, [c.id]), 'Đã xoá')} />
           </Group>
         </Section>

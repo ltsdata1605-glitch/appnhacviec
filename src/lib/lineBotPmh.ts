@@ -269,7 +269,7 @@ export function findByCode<T extends Pick<LineCoupon, 'code'>>(list: T[], query:
 // ───────── Gọi máy chủ ─────────
 const call = <T = { ok: boolean }>(storeCode: string, op: string, data: Record<string, unknown> = {}) => api().call<T>('linePmhAdmin', { storeCode, op, ...data });
 export const importCoupons = (sc: string, items: ImportItem[]) => call<{ ok: boolean; added: number; skipped: number }>(sc, 'couponsImport', { items });
-export const updateCoupons = (sc: string, ids: string[], patch: Partial<Pick<LineCoupon, 'type' | 'productName' | 'syntax' | 'expiryDate' | 'status'>>) => call(sc, 'couponsUpdate', { ids, patch });
+export const updateCoupons = (sc: string, ids: string[], patch: Partial<Pick<LineCoupon, 'type' | 'productName' | 'syntax' | 'expiryDate' | 'status'>>) => call<{ ok: boolean; count?: number }>(sc, 'couponsUpdate', { ids, patch });
 export const deleteCoupons = (sc: string, ids: string[]) => call(sc, 'couponsDelete', { ids });
 export const decideCouponReqs = (sc: string, ids: string[], decision: 'ok' | 'no') => call<{ ok: boolean; approved?: string[] }>(sc, 'couponReqDecide', { ids, decision });
 export const deleteFiltered = (sc: string, ids: string[]) => call(sc, 'filteredDelete', { ids });
