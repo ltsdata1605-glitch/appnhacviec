@@ -47,7 +47,7 @@ import { PersonPicker, useActor } from '../shared';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { personGroup } from '../../lib/constants';
 import type { Media, Photo, Rollcall, RollcallAudience, RollcallProgress, UserProfile } from '../../lib/types';
-import { safeUrl } from '../../lib/safeUrl';
+import { safeUrl, splitLink } from '../../lib/safeUrl';
 
 export function audienceLabel(a: RollcallAudience, nameOf: (u: string) => string): string {
   switch (a.type) {
@@ -561,7 +561,7 @@ export function RollcallDetailScreen({ id }: { id: string }) {
       )}
       {links.length > 0 && (
         <Section title="Liên kết, tệp" small>
-          <div style={{ display: 'grid', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
             {links.map((m, i) => (
               <a key={i} className="link-card" href={safeUrl(m.url) || undefined} target="_blank" rel="noopener noreferrer">
                 <span className="cell-icon bg-blue" style={{ width: 34, height: 34, borderRadius: 10 }}>
@@ -976,16 +976,17 @@ function PersonProgressSheet({ r, name, at, items, photos, purged, close }: { r:
 function LinkEditSheet({ media, close, onSave }: { media: Media; close: () => void; onSave: (v: { url: string; name?: string }) => void }) {
   const [name, setName] = useState(media.name || '');
   const [url, setUrl] = useState(media.url);
-  const u = url.trim();
+  const u = splitLink(url);
   const done = () => {
-    onSave({ url: /^https?:\/\//i.test(u) ? u : `https://${u}`, name: name.trim() || undefined });
+    if (!u) return;
+    onSave({ url: u.url, name: name.trim() || u.rest.slice(0, 120) || undefined });
     close();
   };
   return (
     <>
       <SheetHead title="Sửa liên kết" onCancel={close} onDone={done} doneLabel="Lưu" doneDisabled={!u} />
       <div className="sheet-body">
-        <Section footer="Tên hiển thị là chữ mọi người thấy khi mở điểm danh; để trống sẽ hiện đường link.">
+        <Section footer={u || !url.trim() ? 'Tên hiển thị là chữ mọi người thấy khi mở điểm danh; để trống sẽ hiện đường link.' : 'Chưa thấy đường link trong ô Liên kết. Hãy dán link bắt đầu bằng https://'}>
           <div className="group">
             <div className="field">
               <label>Tên hiển thị</label>
@@ -1094,9 +1095,14 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
   const addLink = async () => {
     const url = await ui.prompt('Thêm liên kết', 'Dán link video YouTube, Google Drive, tài liệu…', 'https://', 'Thêm');
     if (!url?.trim()) return;
-    const u = /^https?:\/\//.test(url.trim()) ? url.trim() : `https://${url.trim()}`;
-    const name = await ui.prompt('Tên hiển thị', undefined, 'Ví dụ: Video hướng dẫn trưng bày', 'Xong');
-    setMedia((m) => [...m, { type: 'link', url: u, name: name?.trim() || undefined }]);
+    // Dán cả bài đăng: chỉ lấy đường link, phần chữ gợi ý làm tên hiển thị
+    const link = splitLink(url);
+    if (!link) {
+      ui.alert({ title: 'Chưa thấy đường link', message: 'Đoạn vừa dán chỉ có chữ. Hãy chép đường link bắt đầu bằng https://, còn nội dung bài thì dán vào ô mô tả.' });
+      return;
+    }
+    const name = await ui.prompt('Tên hiển thị', undefined, 'Ví dụ: Video hướng dẫn trưng bày', 'Xong', link.rest.slice(0, 120));
+    setMedia((m) => [...m, { type: 'link', url: link.url, name: name?.trim() || undefined }]);
   };
 
   const editLink = (i: number) => {
@@ -1172,7 +1178,7 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
 
         <Section title="Hình ảnh, video, liên kết" small footer="Video tối đa 100 MB; video dài nên dán link YouTube hoặc Google Drive.">
           {media.length > 0 && (
-            <div style={{ display: 'grid', gap: 8, marginBottom: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, marginBottom: 10 }}>
               {media.map((m, i) => (
                 <div key={i} className="link-card rc-media">
                   {m.type === 'image' ? (
