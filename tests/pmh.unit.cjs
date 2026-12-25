@@ -254,9 +254,20 @@ t('nhận ra cùng sản phẩm để gộp: theo model, hoặc tên khi không 
   ));
 t('tin phát mã thật: đủ mã, hạn, tên gốc, giữ model ở cú pháp', () => {
   const { items } = L.parseCouponList(`Ngày 18/12/2026 : Mã Phiếu mua hàng 1 - dùng cho ${NOI}: VL6XFKAEN9\n\nNgày 20/12/2026 : Mã Phiếu mua hàng 1 - dùng cho Bếp gas đôi Sakura SA-695SG: XUX1FLOTF`);
-  return eq(items.map((x) => [x.code, x.productName, x.expiryDate]), [['VL6XFKAEN9', NOI, '2026-12-18'], ['XUX1FLOTF', 'Bếp gas đôi Sakura SA-695SG', '2026-12-20']]) && items[1].syntax.includes('695SG');
+  return eq(items.map((x) => [x.code, x.productName, x.expiryDate]), [['VL6XFKAEN9', NOI, '2026-12-20'], ['XUX1FLOTF', 'Bếp gas đôi Sakura SA-695SG', '2026-12-20']]) && items[1].syntax.includes('695SG');
 });
 t('"dùng cho sản phẩm X" bỏ chữ "sản phẩm"', () => eq(L.parseCouponList('PMH dùng cho sản phẩm Bếp ABC: MA12345').items[0].productName, 'Bếp ABC'));
+
+// 25/12/2026 là thứ 6, Chủ nhật tuần đó là 27/12
+const exp = (text, type, chosen, today = '2026-12-25') => L.parseCouponList(text, type, chosen, today).items[0].expiryDate;
+t('hạn mặc định Event / Giờ Vàng: hết Chủ nhật tuần này', () => eq([exp('DMX515HD2', 'Event'), exp('DMX515HD2', 'Giờ Vàng'), exp('DMX515HD2', 'Event', undefined, '2026-12-27'), exp('DMX515HD2', 'Event', undefined, '2026-12-28')], ['2026-12-27', '2026-12-27', '2026-12-27', '2027-01-03']));
+t('tin phát mã ghi ngày: Event tính Chủ nhật của tuần đó, loại khác giữ ngày trong tin', () => eq([exp('Ngày 25/12/2026 : Phiếu - dùng cho Bếp ABC: DMX515HD2', 'Event'), exp('Ngày 25/12/2026 : Phiếu - dùng cho Vivo Y19s: DMX515HD2', 'Event')], ['2026-12-27', '2026-12-25']));
+t('hạn ghi rõ trong dòng, hoặc người nạp chọn, được ưu tiên', () =>
+  eq(
+    [exp('DMX515HD2\tBếp ABC\tEvent\t31/12/2026', 'Event'), exp('Ngày 25/12/2026 : Phiếu dùng cho Bếp ABC (hạn 31/12/2026): DMX515HD2', 'Event'), exp('DMX515HD2\tBếp ABC\tEvent\t31/12/2026', 'Event', '2026-12-30')],
+    ['2026-12-31', '2026-12-31', '2026-12-30'],
+  ));
+t('loại khác không ghi hạn: để trống như cũ', () => eq([exp('DMX515HD2', 'Vivo'), exp('DMX515HD2\tVivo Y19s', 'Event')].map((x) => x ?? null), [null, null]));
 
 console.log(`\n${pass} đạt, ${fail} lỗi`);
 process.exit(fail ? 1 : 0);

@@ -31,6 +31,9 @@ import {
   importCoupons,
   isExpired,
   parseCouponList,
+  sundayOf,
+  isWeeklyPmh,
+  vnToday,
   pmhLabel,
   saveBotAdmin,
   saveKeyword,
@@ -906,7 +909,12 @@ function ImportSheet({ close, into, onDone }: { close: () => void; into?: { name
   const [type, setType] = useState('Event');
   const [expiry, setExpiry] = useState('');
   const [busy, setBusy] = useState(false);
-  const parsed = useMemo(() => parseCouponList(text, into?.type || type || 'Event', expiry || undefined), [text, into?.type, type, expiry]);
+  const now = clock();
+  const today = vnToday(now);
+  const defType = into?.category || type || 'Event';
+  // Event / Giờ Vàng: chưa chọn hạn thì mặc định hết Chủ nhật tuần này
+  const autoExpiry = isWeeklyPmh({ type: defType, productName: '' }) ? sundayOf(today) : '';
+  const parsed = useMemo(() => parseCouponList(text, defType, expiry || undefined, today), [text, defType, expiry, today]);
   // Tên từng sản phẩm: tự rút gọn, người nạp bấm vào để đổi (nhớ theo tên gốc trong danh sách dán)
   const [renamed, setRenamed] = useState<Record<string, string>>({});
   const coupons = useWatch<LineCoupon>('lineCoupons', s.storeCode ? [['storeCode', '==', s.storeCode]] : null);
@@ -926,7 +934,6 @@ function ImportSheet({ close, into, onDone }: { close: () => void; into?: { name
     return c?.productName?.trim() || undefined;
   };
   const nameOf = (raw: string) => into?.name ?? renamed[raw] ?? stockName(raw) ?? auto.get(raw) ?? raw;
-  const now = clock();
   const groups = useMemo(() => {
     const m = new Map<string, { raw: string; n: number; expired: number }>();
     for (const it of parsed.items) {
@@ -1028,7 +1035,12 @@ function ImportSheet({ close, into, onDone }: { close: () => void; into?: { name
             </Group>
           </Section>
         )}
-        <Section title={into ? 'Hạn dùng' : 'Mặc định khi dòng không ghi'} footer={into ? undefined : 'Loại Event / PMH: tên sản phẩm có Vivo, Honor, Samsung… thì tự xếp vào loại đó.'}>
+        <Section title={into ? 'Hạn dùng' : 'Mặc định khi dòng không ghi'} footer={
+            <>
+              {autoExpiry && !expiry && <div>Event và Giờ Vàng mặc định hết Chủ nhật; dòng có ghi hạn riêng thì theo hạn đó. Chọn ngày khác là áp dụng cho mọi mã.</div>}
+              {!into && <div>Loại Event / PMH: tên sản phẩm có Vivo, Honor, Samsung… thì tự xếp vào loại đó.</div>}
+            </>
+          }>
           {!into && <div className="chip-row">
             {['Event', 'Giờ Vàng', 'Honor', 'Vivo', 'Samsung', 'Apple', 'Oppo', 'Xiaomi'].map((t) => (
               <button key={t} className={`chip${type === t ? ' on' : ''}`} onClick={() => setType(t)}>
@@ -1039,7 +1051,7 @@ function ImportSheet({ close, into, onDone }: { close: () => void; into?: { name
           <Group style={{ marginTop: 10 }}>
             <div style={{ padding: 12, display: 'flex', gap: 10, alignItems: 'center' }}>
               <span className="t-sub c2" style={{ flex: 1 }}>Hạn dùng chung</span>
-              <input type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} />
+              <input type="date" value={expiry || autoExpiry} onChange={(e) => setExpiry(e.target.value)} />
             </div>
           </Group>
         </Section>
