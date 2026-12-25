@@ -81,13 +81,13 @@ export interface CouponDoc extends CouponLike {
   chatId?: string;
   cardIndex?: number;
   sentAt?: number;
-  /** Mã xin qua bot đang được GIỮ chờ người xin chạm "Chạm để copy" (chỉ có khi chưa chạm) */
+  /** Mã xin qua bot đang được GIỮ chờ người xin bấm "Nhận mã" (chỉ có khi chưa chạm) */
   holdUntil?: number;
   confirmed?: boolean;
   confirmedAt?: number;
-  /** Lần chạm "Chạm để copy" (= lấy & dùng mã) */
+  /** Lần bấm "Nhận mã" (= lấy & dùng mã) */
   copiedAt?: number;
-  /** holdUntil của lần giữ đã được chạm copy (chặn thẻ cũ) */
+  /** holdUntil của lần giữ đã được bấm "Nhận mã" (chặn thẻ cũ) */
   takenHold?: number;
   /** Mã vừa tự hoàn về kho: báo vào nhóm ở lần trả lời PMH kế tiếp (hoặc push nếu bật), rồi xoá */
   returnNotice?: { chatId: string; name: string; product: string; at: number } | null;
@@ -193,7 +193,7 @@ const backToStock = (now: number, reason: string) => ({
   revokeReason: reason,
   updatedAt: now,
 });
-const HOLD_REASON = `Tự hoàn về kho: người xin không chạm "Chạm để copy" trong ${HOLD_MIN} phút`;
+const HOLD_REASON = `Tự hoàn về kho: người xin không bấm "Nhận mã" trong ${HOLD_MIN} phút`;
 const isHeld = (c: Pick<CouponDoc, 'status' | 'holdUntil' | 'confirmed'>) => c.status === 'SENT' && !!c.holdUntil && c.confirmed !== true;
 
 export interface Released {
@@ -206,7 +206,7 @@ export interface Released {
 }
 
 /**
- * Hoàn về kho các mã đang giữ quá HOLD_MIN phút mà người xin chưa chạm copy. Có `storeCode`: chỉ kho đó (gọi khi có người
+ * Hoàn về kho các mã đang giữ quá HOLD_MIN phút mà người xin chưa bấm "Nhận mã". Có `storeCode`: chỉ kho đó (gọi khi có người
  * xin / xem tồn kho); không có: mọi kho (lịch chạy 5 phút). Báo người xin qua app (miễn phí); nhóm được báo ở lần trả lời
  * PMH kế tiếp (takeReturnNotices) hoặc push nếu kho bật push đặc biệt (lịch 5 phút). Trả danh sách mã đã hoàn.
  */
@@ -240,7 +240,7 @@ export async function releaseHolds(now: number, storeCode?: string): Promise<Rel
     if (r.uid)
       await notifyApp([r.uid], r.storeCode, {
         title: '↩️ Mã PMH đã hoàn về kho',
-        body: `${r.product}: quá ${HOLD_MIN} phút bạn chưa chạm "Chạm để copy" nên mã đã hoàn về kho. Gõ "tk" để xin lại.`,
+        body: `${r.product}: quá ${HOLD_MIN} phút bạn chưa bấm "Nhận mã" nên mã đã hoàn về kho. Gõ "tk" để xin lại.`,
         link: null,
       }).catch(() => 0);
   // Mã đã chạm / đã dùng mà còn sót holdUntil (không nên có): dọn để lần sau không đọc lại
@@ -374,7 +374,7 @@ async function issue(ctx: PCtx, chat: PChat, me: PSender, inp: IssueInput, cfg: 
     return [lineText(`${tag}\n📋 Đã ghi nhận yêu cầu lấy PMH [${productOf(free[0])}]${inp.orderId ? `\nMĐH: ${inp.orderId}` : ''}\n⏳ Chờ người duyệt (gõ "${cfg.approveCommand}").`)];
   }
 
-  // GIỮ mã cho người xin, chưa đưa mã: thẻ có nút "Chạm để copy"; chạm trong HOLD_MIN phút thì nhận mã (ghi đã dùng),
+  // GIỮ mã cho người xin, chưa đưa mã: thẻ có nút "Nhận mã"; chạm trong HOLD_MIN phút thì nhận mã (ghi đã dùng),
   // không chạm thì mã tự hoàn về kho (releaseHolds). Số thẻ PMH chỉ cấp khi chạm (không bị nhảy số).
   const chosen = free[0];
   const holdUntil = ctx.now + HOLD_MIN * 60000;
@@ -400,7 +400,7 @@ async function issue(ctx: PCtx, chat: PChat, me: PSender, inp: IssueInput, cfg: 
 }
 
 /**
- * Người xin chạm "Chạm để copy" trên thẻ giữ mã: ghi nhận đã lấy & DÙNG mã (tồn kho giảm), cấp số thẻ PMH,
+ * Người xin bấm "Nhận mã" trên thẻ giữ mã: ghi nhận đã lấy & DÙNG mã (tồn kho giảm), cấp số thẻ PMH,
  * mở thẻ copy mã. Chạm lại: chỉ báo "đã lấy" (không mở lại, không ghi thêm). Thẻ của lần giữ cũ (đã trả / hết hạn) không dùng được.
  */
 async function takeHold(ctx: PCtx, me: PSender, id: string, cfg: PmhConfig, h?: number): Promise<unknown[] | null> {
@@ -410,7 +410,7 @@ async function takeHold(ctx: PCtx, me: PSender, id: string, cfg: PmhConfig, h?: 
     const c = s.data() as CouponDoc | undefined;
     if (!c || c.storeCode !== ctx.storeCode) return null;
     const mine = c.recipientKey === me.key;
-    // Đã chạm copy rồi: không mở lại thẻ (thẻ copy vẫn nằm trong chat)
+    // Đã bấm "Nhận mã" rồi: không mở lại thẻ (thẻ copy vẫn nằm trong chat)
     if (c.copiedAt && mine && c.status !== 'UNUSED' && (!h || c.takenHold === h)) return { kind: 'text' as const, text: '✅ Bạn đã lấy mã này rồi.' };
     if (c.status === 'USED') return { kind: 'text' as const, text: '⛔ Mã đã có người dùng.' };
     // Thẻ của lần giữ cũ (đã trả / đã hết hạn, mã có thể đang giữ lần mới): không dùng được
@@ -437,7 +437,7 @@ async function takeHold(ctx: PCtx, me: PSender, id: string, cfg: PmhConfig, h?: 
   return [copyCard({ name: me.name, productName: productOf(c), category: couponCategory(c).name, code: c.code, orderId: c.orderId, cardIndex: idx, usedAt: ctx.now, now: ctx.now, note })];
 }
 
-/** Các mã kho đang giữ cho một người (chưa chạm copy, chưa quá hạn), hạn gần nhất trước */
+/** Các mã kho đang giữ cho một người (chưa bấm "Nhận mã", chưa quá hạn), hạn gần nhất trước */
 async function heldFor(ctx: PCtx, me: PSender): Promise<(CouponDoc & { id: string })[]> {
   await releaseHolds(ctx.now, ctx.storeCode).catch(() => []);
   const snap = await fs().collection('lineCoupons').where('storeCode', '==', ctx.storeCode).where('recipientKey', '==', me.key).limit(200).get();
@@ -455,7 +455,7 @@ async function cancelHold(ctx: PCtx, me: PSender, id: string, h?: number): Promi
   const text = await fs().runTransaction(async (tx) => {
     const s = await tx.get(ref);
     const c = s.data() as CouponDoc | undefined;
-    if (!c || c.storeCode !== ctx.storeCode || !isHeld(c) || (h && Number(c.holdUntil) !== h)) return null; // đã chạm copy / đã hoàn: bỏ qua
+    if (!c || c.storeCode !== ctx.storeCode || !isHeld(c) || (h && Number(c.holdUntil) !== h)) return null; // đã bấm "Nhận mã" / đã hoàn: bỏ qua
     if (c.recipientKey !== me.key) return `⛔ Mã đang giữ cho ${c.recipient || 'người khác'}.`;
     tx.update(ref, backToStock(ctx.now, `Người xin không lấy (${me.name})`) as FirebaseFirestore.UpdateData<FirebaseFirestore.DocumentData>);
     return '↩️ Đã trả mã về kho.';
@@ -472,7 +472,7 @@ async function approverUids(storeCode: string): Promise<string[]> {
 
 /**
  * Duyệt các yêu cầu đang chờ (lệnh DUYỆT trên bot hoặc nút Duyệt trong app). Như khi tự xin: mã chỉ được GIỮ cho người xin,
- * người xin chạm "Chạm để copy" trong HOLD_MIN phút mới nhận được mã, quá hạn tự hoàn về kho.
+ * người xin bấm "Nhận mã" trong HOLD_MIN phút mới nhận được mã, quá hạn tự hoàn về kho.
  * `max`: số yêu cầu duyệt tối đa một lần (trên bot mỗi lần trả lời chỉ chứa được 5 tin: 1 dòng tóm tắt + 4 thẻ).
  */
 export async function approvePending(
@@ -519,14 +519,14 @@ export async function approvePending(
     });
     if (!ok) continue;
     done++;
-    // Mã chưa ghi vào yêu cầu (người xin chưa chạm copy); số thẻ PMH cấp khi chạm
+    // Mã chưa ghi vào yêu cầu (người xin chưa bấm "Nhận mã"); số thẻ PMH cấp khi chạm
     await r.ref.update({ status: 'approved', couponId: c.id, decidedByName: approverName, decidedAt: now });
     popups.push(holdCard({ id: c.id, name: d.requesterName, productName: productOf(c), category: couponCategory(c).name, orderId: d.orderId, holdUntil, now }));
-    lines.push(`${d.requesterName} ➜ ${productOf(c)} (chạm copy trước ${vnTime(holdUntil, now)})`);
+    lines.push(`${d.requesterName} ➜ ${productOf(c)} (bấm "Nhận mã" trước ${vnTime(holdUntil, now)})`);
     if (d.requesterUid)
       await notifyApp([d.requesterUid], storeCode, {
-        title: '🎁 Đã duyệt cấp mã — chạm copy để lấy',
-        body: `${productOf(c)}${d.orderId ? ` · MĐH ${d.orderId}` : ''}. Chạm "Chạm để copy" trên thẻ LINE (hoặc nhắn "nhận phiếu" cho bot) trước ${vnTime(holdUntil, now)}, quá hạn mã tự hoàn về kho.`,
+        title: '🎁 Đã duyệt cấp mã — bấm "Nhận mã" để lấy',
+        body: `${productOf(c)}${d.orderId ? ` · MĐH ${d.orderId}` : ''}. Bấm "Nhận mã" trên thẻ LINE (hoặc nhắn "nhận phiếu" cho bot) trước ${vnTime(holdUntil, now)}, quá hạn mã tự hoàn về kho.`,
         link: null,
         level: 'high',
       });
@@ -570,7 +570,7 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
       else
         await say([
           quoteFree(
-            `✅ Đã duyệt ${r.popups.length} mã:\n${r.lines.map((l) => `• ${l}`).join('\n')}\n⏳ Người xin chạm "Chạm để copy" trong ${HOLD_MIN} phút để lấy mã, quá hạn mã tự hoàn về kho.${r.more ? `\n📋 Còn ${r.more} yêu cầu chờ — gõ "${cfg.approveCommand}" lần nữa.` : ''}`,
+            `✅ Đã duyệt ${r.popups.length} mã:\n${r.lines.map((l) => `• ${l}`).join('\n')}\n⏳ Người xin bấm "Nhận mã" trong ${HOLD_MIN} phút để lấy mã, quá hạn mã tự hoàn về kho.${r.more ? `\n📋 Còn ${r.more} yêu cầu chờ — gõ "${cfg.approveCommand}" lần nữa.` : ''}`,
           ),
           ...r.popups,
         ]);
@@ -593,7 +593,7 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
     if (!held.length) {
       const any = await fs().collection('lineCoupons').where('storeCode', '==', ctx.storeCode).limit(1).get();
       if (any.empty && inGroup) return false;
-      await say([quoteFree(`@${me.name}\nℹ️ Không có mã nào đang giữ chờ bạn chạm copy.`)]);
+      await say([quoteFree(`@${me.name}\nℹ️ Không có mã nào đang giữ chờ bạn bấm "Nhận mã".`)]);
       return true;
     }
     await say(held.slice(0, 5).map((c) => heldCardOf(ctx, me, c)));
@@ -716,7 +716,7 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
     await say(out);
     return true;
   }
-  // csd: thẻ PMH lọc chưa dùng tháng này + mã kho đang giữ cho mình (chưa chạm copy), mã đang giữ đứng trước
+  // csd: thẻ PMH lọc chưa dùng tháng này + mã kho đang giữ cho mình (chưa bấm "Nhận mã"), mã đang giữ đứng trước
   if (isUnusedList(raw) && (f.pmhFilter || f.pmhIssue)) {
     const [snap, held] = await Promise.all([
       f.pmhFilter ? fs().collection('lineFiltered').where('storeCode', '==', ctx.storeCode).where('byKey', '==', me.key).where('month', '==', vnMonth(ctx.now)).limit(200).get() : null,
@@ -725,7 +725,7 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
     const rows = (snap?.docs || []).map((d) => ({ ...(d.data() as FilteredDoc), id: d.id })).filter((x) => x.status !== 'USED');
     // Lấy mã trong nhóm đang tắt: mã kho đang giữ không mở trong nhóm, chỉ nhắc nhắn riêng
     const heldHere = held.length && inGroup && !(await cfgP).groupClaim ? [] : held;
-    const heldNote = held.length && !heldHere.length ? `⏳ Bạn có ${held.length} mã kho đang giữ — nhắn "csd" hoặc "nhận phiếu" khi chat riêng với bot để chạm copy.` : '';
+    const heldNote = held.length && !heldHere.length ? `⏳ Bạn có ${held.length} mã kho đang giữ — nhắn "csd" hoặc "nhận phiếu" khi chat riêng với bot để bấm "Nhận mã".` : '';
     if (!rows.length && !heldHere.length) {
       await say([quoteFree(heldNote ? `@${me.name}\n${heldNote}` : '🎉 Tháng này bạn không còn thẻ PMH nào chưa dùng.')]);
       return true;
@@ -786,7 +786,7 @@ function statusText(docs: CouponDoc[], now: number): string {
   const label = d.cardIndex ? `PMH ${pmhLabel(d.cardIndex)}` : 'Mã này';
   if (used) return `👉 ${label} đã được sử dụng${used.usedAt ? ` lúc ${vnTime(used.usedAt, now)}` : ''}!\n↳ ${used.usedBy || 'Người dùng LINE'}`;
   const extra = [productOf(d) ? `🛍️ ${productOf(d)}` : '', d.recipient ? `👤 ${isHeld(d) ? 'Đang giữ cho' : 'Cấp cho'}: ${d.recipient}` : ''].filter(Boolean).join('\n');
-  const held = isHeld(d) && Number(d.holdUntil) > now ? `\n⏳ Chờ người xin chạm copy đến ${vnTime(Number(d.holdUntil), now)}, quá hạn tự hoàn về kho.` : '';
+  const held = isHeld(d) && Number(d.holdUntil) > now ? `\n⏳ Chờ người xin bấm "Nhận mã" đến ${vnTime(Number(d.holdUntil), now)}, quá hạn tự hoàn về kho.` : '';
   return `✅ ${label} CHƯA được sử dụng.${d.status === 'UNUSED' && !d.recipient ? '\n📦 Đang trong kho.' : ''}${extra ? `\n${extra}` : ''}${held}`;
 }
 
@@ -908,7 +908,7 @@ export async function handlePmhPostback(ctx: PCtx, chat: PChat, group: GroupDoc 
       if (!c || c.storeCode !== ctx.storeCode) return null;
       if (c.status === 'USED') return { text: `ℹ️ Mã này đã được ghi nhận dùng${c.usedAt ? ` lúc ${vnTime(c.usedAt, ctx.now)}` : ''} (${c.usedBy || '—'}).` };
       if (c.status !== 'SENT') return { text: 'ℹ️ Mã này đã được trả về kho.' };
-      if (isHeld(c)) return { text: '⏳ Mã chưa được lấy — người xin chạm "Chạm để copy" trên thẻ trước.' };
+      if (isHeld(c)) return { text: '⏳ Mã chưa được lấy — người xin bấm "Nhận mã" trên thẻ trước.' };
       if (c.recipientKey && c.recipientKey !== me.key) return { text: `⛔ Mã này cấp cho ${c.recipient || 'người khác'}; chỉ người nhận bấm được.` };
       tx.update(ref, { status: 'USED', usedAt: ctx.now, usedBy: me.name, updatedAt: ctx.now });
       return { text: `👉 ${c.cardIndex ? `PMH ${pmhLabel(c.cardIndex)}` : 'Mã'} sử dụng lúc ${vnTime(ctx.now, ctx.now)}!\n↳ ${me.name}\n🛍️ ${productOf(c)}` };

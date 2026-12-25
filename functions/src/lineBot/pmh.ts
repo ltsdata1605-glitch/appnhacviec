@@ -208,7 +208,7 @@ export function claimData(catId: string, product: string): string {
 }
 /**
  *  pc: chạm sản phẩm trên thẻ tồn kho        pu: "Đã dùng" trên thẻ mã kho      fu: "Báo đã dùng" trên thẻ lọc (ghi đã dùng ngay)
- *  pk: "Chạm để copy" trên thẻ giữ mã        px: "Không lấy, trả mã" trên thẻ giữ mã     fk / fx: popup đã dùng thẻ lọc (Đã dùng / Không)
+ *  pk: "Nhận mã" trên thẻ giữ mã        px: "Không lấy, trả mã" trên thẻ giữ mã     fk / fx: popup đã dùng thẻ lọc (Đã dùng / Không)
  */
 export type PmhIdAction = 'pu' | 'fu' | 'pk' | 'px' | 'fk' | 'fx';
 /** h: mã lần giữ (holdUntil) trên thẻ giữ mã — thẻ cũ của lần giữ đã trả / đã hết hạn không bấm lại được */
@@ -402,7 +402,7 @@ export function couponBubble(p: {
       : {}),
   };
 }
-/** Mã xin từ kho được giữ bao lâu chờ người xin chạm "Chạm để copy"; quá hạn thì tự hoàn về kho */
+/** Mã xin từ kho được giữ bao lâu chờ người xin bấm "Nhận mã"; quá hạn thì tự hoàn về kho */
 export const HOLD_MIN = 15;
 
 /**
@@ -415,7 +415,7 @@ export function confirmPopup(p: { alt: string; text: string; yes: { label: strin
 }
 
 /**
- * Thẻ GIỮ mã (sau khi chọn sản phẩm trong "tk", gửi form, hoặc được DUYỆT): chưa hiện mã, chỉ có nút "➜ Chạm để copy".
+ * Thẻ GIỮ mã (sau khi chọn sản phẩm trong "tk", gửi form, hoặc được DUYỆT): chưa hiện mã, chỉ có nút "Nhận mã".
  * Chạm (postback pk) → bot ghi nhận người đó đã lấy & dùng mã, tồn kho giảm, và mở thẻ copy mã (copyCard).
  * Không chạm trong HOLD_MIN phút → mã tự hoàn về kho.
  */
@@ -449,8 +449,8 @@ export function holdCard(p: { id: string; name: string; productName: string; cat
           backgroundColor: '#06C755',
           cornerRadius: 'lg',
           paddingAll: '10px',
-          action: { type: 'postback', label: 'Chạm để copy', data: data('pk') },
-          contents: [{ type: 'text', text: 'Chạm để copy', weight: 'bold', size: 'md', color: '#FFFFFF', align: 'center' }],
+          action: { type: 'postback', label: 'Nhận mã', data: data('pk') },
+          contents: [{ type: 'text', text: 'Nhận mã', weight: 'bold', size: 'md', color: '#FFFFFF', align: 'center' }],
         },
         {
           type: 'box',
@@ -464,7 +464,7 @@ export function holdCard(p: { id: string; name: string; productName: string; cat
       ],
     },
   };
-  return { type: 'flex', altText: clip(`🎁 ${meta.title} — ${p.productName}: chạm để copy trong ${mins} phút`, 400), contents: bubble };
+  return { type: 'flex', altText: clip(`🎁 ${meta.title} — ${p.productName}: bấm "Nhận mã" trong ${mins} phút`, 400), contents: bubble };
 }
 
 /** Thẻ copy mã (mở ra sau khi chạm): hiện mã, nút copy của LINE, một dòng ghi nhận ngắn */
@@ -836,7 +836,7 @@ export const PMH_HELP = [
   '  📝 FORM MẪU LẤY PMH',
   '  Loại PMH: <tên sản phẩm>',
   '  MĐH Áp dụng: <mã đơn>',
-  '• Xin / được duyệt mã → chạm "Chạm để copy" trong 15 phút để lấy mã, quá hạn mã tự hoàn về kho',
+  '• Xin / được duyệt mã → bấm "Nhận mã" trong 15 phút để lấy mã, quá hạn mã tự hoàn về kho',
   '• nhận phiếu — mở lại thẻ các mã đang giữ cho bạn',
   '• huy <mã | MĐH> — trả mã về kho',
   '• Dán 1 mã — xem mã đã dùng chưa',

@@ -265,7 +265,7 @@ export function CouponsScreen() {
       headerExtra={<div style={{ padding: '0 16px', marginBottom: 8 }}><SearchBar value={q} onChange={setQ} placeholder="Tìm mã PMH, sản phẩm, người nhận, MĐH" /></div>}
     >
       {reqs.data.length > 0 && (
-        <Section title={`Chờ duyệt cấp mã (${reqs.data.length})`} action={reqs.data.length > 1 ? 'Duyệt tất cả' : undefined} onAction={() => decide(reqs.data.map((r) => r.id), 'ok')} footer={`Tự động duyệt đang tắt. Duyệt ở đây hoặc gõ “${config.approveCommand}” trên LINE; người xin chạm “Chạm để copy” trong 15 phút để lấy mã.`}>
+        <Section title={`Chờ duyệt cấp mã (${reqs.data.length})`} action={reqs.data.length > 1 ? 'Duyệt tất cả' : undefined} onAction={() => decide(reqs.data.map((r) => r.id), 'ok')} footer={`Tự động duyệt đang tắt. Duyệt ở đây hoặc gõ “${config.approveCommand}” trên LINE; người xin bấm "Nhận mã" trong 15 phút để lấy mã.`}>
           <Group cards>
             {reqs.data
               .sort((a, b) => a.createdAt - b.createdAt)
@@ -433,7 +433,7 @@ function BatchScreen({ batch, title }: { batch: string; title: string }) {
  * Thống kê nhận mã PMH:
  *  - Theo nhân viên: chỉ Nhân viên AIO (User trong tên LINE "Mã kho_Tên_User" khớp User nội bộ của hồ sơ AIO). Bảng Nhân viên | Sản phẩm | Tổng.
  *  - Theo sản phẩm: mọi sản phẩm trong kho. Bảng Sản phẩm | Đã sử dụng (trong khoảng đang xem) | Còn lại (hiện tại).
- * "Đã nhận / đã sử dụng" = mã nhân viên đã chạm copy (USED).
+ * "Đã nhận / đã sử dụng" = mã nhân viên đã bấm "Nhận mã" (USED).
  */
 type StatPeriod = 'today' | '7' | '30' | 'all';
 const PERIOD_LABEL: Record<StatPeriod, string> = { today: 'Hôm nay', '7': '7 ngày', '30': '30 ngày', all: 'Tất cả' };
@@ -654,7 +654,7 @@ function StatsScreen() {
             ) : (
               <Section
                 title={`Nhân viên AIO (${staffRows.length})`}
-                footer={`Chỉ tính Nhân viên AIO, nhận diện theo User trong tên LINE (Mã kho_Tên_User hoặc Mã kho-Tên-User) khớp User nội bộ trong app; mã đã chạm copy. Bấm tên để xem chi tiết.${otherCount > 0 ? ` ${otherCount} mã của người khác (quản lý, PG, không khớp User) không tính.` : ''}`}
+                footer={`Chỉ tính Nhân viên AIO, nhận diện theo User trong tên LINE (Mã kho_Tên_User hoặc Mã kho-Tên-User) khớp User nội bộ trong app; mã đã bấm "Nhận mã". Bấm tên để xem chi tiết.${otherCount > 0 ? ` ${otherCount} mã của người khác (quản lý, PG, không khớp User) không tính.` : ''}`}
               >
                 <div className="card pmh-table staff">
                   <div className="pmh-tr pmh-th">
@@ -687,7 +687,7 @@ function StatsScreen() {
           ) : !productRows.length ? (
             <Empty icon="tag" title="Chưa có sản phẩm" text="Kho chưa có mã nào còn lại hoặc đã sử dụng." />
           ) : (
-            <Section title={`Sản phẩm (${productRows.length})`} footer={`Đã sử dụng: mã nhân viên đã chạm copy trong ${PERIOD_LABEL[period].toLowerCase()}. Còn lại: mã còn trong kho hiện tại. Bấm một dòng để xem sản phẩm.`}>
+            <Section title={`Sản phẩm (${productRows.length})`} footer={`Đã sử dụng: mã nhân viên đã bấm "Nhận mã" trong ${PERIOD_LABEL[period].toLowerCase()}. Còn lại: mã còn trong kho hiện tại. Bấm một dòng để xem sản phẩm.`}>
               <div className="card pmh-table product">
                 <div className="pmh-tr pmh-th">
                   <span>Sản phẩm</span>
