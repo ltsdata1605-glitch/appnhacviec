@@ -4,7 +4,7 @@
  *            Push LINE đặc biệt: CHỈ khi bot + nhóm + yêu cầu đều bật, ngoài giờ yên lặng, đủ hạn mức + dự trữ. Tối đa 1 lần.
  *  - Hết hạn: đóng yêu cầu, gửi tóm tắt cho người tạo qua app (miễn phí).
  *  - Lịch gửi tin vào nhóm (push, mặc định không gửi: cần bật push đặc biệt cho bot và nhóm).
- *  - Mã PMH đang giữ quá 15 phút người xin chưa chạm copy: hoàn về kho, báo người xin qua app; báo nhóm bằng push
+ *  - Mã PMH đang giữ quá 15 phút người xin chưa bấm "Nhận mã": hoàn về kho, báo người xin qua app; báo nhóm bằng push
  *    CHỈ khi kho + nhóm bật push đặc biệt (không thì báo ở lần trả lời PMH kế tiếp trong nhóm, miễn phí).
  *  - Mã PMH hết hạn còn trong kho (chưa cấp / chưa dùng): tự xoá, không hỏi.
  *  - Dọn: bản nháp quá 24 giờ, mã liên kết hết hạn, dấu chống trùng cũ.
@@ -36,7 +36,7 @@ export const lineBotTick = onSchedule({ schedule: 'every 5 minutes', timeZone: '
     }
   };
   await Promise.all(Array.from({ length: Math.min(20, docs.length) }, worker));
-  // Mã PMH xin qua bot mà người xin không chạm copy trong 15 phút: hoàn về kho (báo người xin qua app)
+  // Mã PMH xin qua bot mà người xin không bấm "Nhận mã" trong 15 phút: hoàn về kho (báo người xin qua app)
   const released = await releaseHolds(now).catch((e) => {
     logger.warn('[lineBot] hoàn mã giữ lỗi', { message: (e as Error).message });
     return [];

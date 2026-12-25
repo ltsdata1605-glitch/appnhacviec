@@ -1138,7 +1138,7 @@ function CommandsSheet({ close }: { close: () => void }) {
     [
       'Mã PMH',
       [
-        ['tk · tk event · tk gv', 'Xem tồn kho, chạm sản phẩm để giữ mã 15 phút, rồi “Chạm để copy” (hoặc “Không lấy”).'],
+        ['tk · tk event · tk gv', 'Xem tồn kho, chạm sản phẩm để giữ mã 15 phút, rồi “Nhận mã” (hoặc “Không lấy”).'],
         ['📝 FORM MẪU LẤY PMH', 'Dòng “Loại PMH: <sản phẩm>” và “MĐH Áp dụng: <mã đơn>”: bot cấp mã (hoặc chờ duyệt).'],
         ['huy <mã | MĐH>', 'Trả mã về kho.'],
         ['<dán 1 mã>', 'Tra mã đã dùng chưa, ai dùng, lúc nào.'],

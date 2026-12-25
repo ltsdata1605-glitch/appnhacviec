@@ -347,7 +347,7 @@ export async function pmhStaffImage(r: PmhStaffReport): Promise<Blob> {
 
   g.fillStyle = '#6c6c70';
   g.font = font(500, 22);
-  g.fillText('Chỉ tính Nhân viên AIO, mã đã chạm copy. Xếp theo tổng mã giảm dần.', pad, y, W - pad * 2);
+  g.fillText('Chỉ tính Nhân viên AIO, mã đã bấm "Nhận mã". Xếp theo tổng mã giảm dần.', pad, y, W - pad * 2);
   y += 36;
   g.fillText(`Lập lúc ${stamp(r.at).slice(0, 16)} · ${r.by}`, pad, y, W - pad * 2);
 
