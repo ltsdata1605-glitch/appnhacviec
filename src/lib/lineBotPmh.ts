@@ -144,6 +144,15 @@ export function vnToday(now: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 }
 export const isExpired = (c: Pick<LineCoupon, 'expiryDate'>, now: number) => !!c.expiryDate && c.expiryDate < vnToday(now);
+/** Chủ nhật của tuần chứa ngày `date` (tuần tính từ thứ 2; ngày đó là Chủ nhật thì chính nó) */
+export function sundayOf(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return date;
+  d.setUTCDate(d.getUTCDate() + ((7 - d.getUTCDay()) % 7));
+  return d.toISOString().slice(0, 10);
+}
+/** PMH Event và Giờ Vàng chạy theo tuần: không ghi hạn thì dùng đến hết Chủ nhật */
+export const isWeeklyPmh = (c: Pick<LineCoupon, 'type' | 'productName' | 'syntax'>) => ['Event', 'Giờ Vàng'].includes(categoryName(c));
 export const pmhLabel = (n?: number | null) => (n && n > 0 ? String(Math.floor(n)).padStart(4, '0') : '');
 export const displayDate = (s?: string) => {
   const p = (s || '').split('-');
@@ -194,13 +203,15 @@ const dmy = (s: string) => {
  * Đọc danh sách mã dán vào:
  *  - Bảng (dán từ Excel, cách nhau bằng Tab): Mã | Sản phẩm | Loại | Hạn dd/mm/yyyy | Cú pháp
  *  - Dòng chữ: "Phiếu … dùng cho sản phẩm Bếp ABC (hạn 31/12/2026): MÃ123" hoặc "MÃ123, …"
+ * Hạn của từng mã: hạn người nạp chọn (defaultExpiry) → hạn ghi rõ trong dòng (cột Hạn, "hạn/đến 31/12/2026")
+ * → Event / Giờ Vàng: hết Chủ nhật của tuần phát mã ("Ngày 25/12/2026 : …", không ghi thì tuần này) → loại khác: ngày trong dòng.
  */
-export function parseCouponList(text: string, defaultType = 'Event', defaultExpiry?: string): { items: ImportItem[]; duplicates: string[] } {
+export function parseCouponList(text: string, defaultType = 'Event', defaultExpiry?: string, today = vnToday(Date.now())): { items: ImportItem[]; duplicates: string[] } {
   const lines = String(text || '').split(/\r?\n/).map((l) => l.trim());
   const items: ImportItem[] = [];
   const seen = new Set<string>();
   const duplicates: string[] = [];
-  const push = (code: string, rawProduct: string, type: string, expiry?: string, syntax?: string) => {
+  const push = (code: string, rawProduct: string, type: string, expiry?: string, syntax?: string, lineDate?: string) => {
     const product = cleanProduct(rawProduct);
     const up = code.toUpperCase();
     if (seen.has(up)) {
@@ -208,7 +219,8 @@ export function parseCouponList(text: string, defaultType = 'Event', defaultExpi
       return;
     }
     seen.add(up);
-    items.push({ code: up, productName: product, type: guessType(type || defaultType, product), syntax: syntax || productSyntax(product) || product, expiryDate: defaultExpiry || expiry });
+    const it = { code: up, productName: product, type: guessType(type || defaultType, product), syntax: syntax || productSyntax(product) || product };
+    items.push({ ...it, expiryDate: defaultExpiry || expiry || (isWeeklyPmh(it) ? sundayOf(lineDate || today) : lineDate) });
   };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -222,7 +234,8 @@ export function parseCouponList(text: string, defaultType = 'Event', defaultExpi
         continue;
       }
     }
-    const expiry = dmy(line.match(/(?:ngày\s+)?\d{1,2}[/-]\d{1,2}[/-]\d{4}/i)?.[0] || '');
+    const expiry = dmy(line.match(/(?:hạn|hsd|đến|tới|hết)[^\d:]{0,20}(\d{1,2}[/-]\d{1,2}[/-]\d{4})/i)?.[1] || '');
+    const lineDate = dmy(line.match(/(?:ngày\s+)?\d{1,2}[/-]\d{1,2}[/-]\d{4}/i)?.[0] || '');
     const product = line.match(/(?:dùng cho|cho sp|cho sản phẩm|sản phẩm)\s+([^:\r\n]+?)(?::|$)/i)?.[1]?.trim() || '';
     let code = '';
     const colon = line.lastIndexOf(':');
@@ -238,7 +251,7 @@ export function parseCouponList(text: string, defaultType = 'Event', defaultExpi
       const first = line.split(/[,\t|]/)[0].trim();
       if (/^[A-Za-z0-9_-]{3,40}$/.test(first)) code = first;
     }
-    if (code.length >= 3) push(code, product, defaultType, expiry);
+    if (code.length >= 3) push(code, product, defaultType, expiry, undefined, lineDate);
   }
   return { items, duplicates };
 }
