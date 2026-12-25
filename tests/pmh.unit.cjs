@@ -276,5 +276,17 @@ t('hạn ghi rõ trong dòng, hoặc người nạp chọn, được ưu tiên',
   ));
 t('loại khác không ghi hạn: để trống như cũ', () => eq([exp('DMX515HD2', 'Vivo'), exp('DMX515HD2\tVivo Y19s', 'Event')].map((x) => x ?? null), [null, null]));
 
+console.log('Tách đường link khỏi đoạn chữ dán vào');
+const { splitLink } = load('../../../src/lib/safeUrl.ts');
+for (const [text, want] of [
+  ['https://youtu.be/abc?t=1', { url: 'https://youtu.be/abc?t=1', rest: '' }],
+  ['🧧 Máy giặt giảm 24%, chỉ còn 12.890.000đ\nXem: https://s.vn/a1.', { url: 'https://s.vn/a1', rest: '🧧 Máy giặt giảm 24%, chỉ còn 12.890.000đ Xem:' }],
+  ['https://🧧 Máy giặt https://s.vn/a1', { url: 'https://s.vn/a1', rest: '🧧 Máy giặt' }],
+  ['youtu.be/abc', { url: 'https://youtu.be/abc', rest: '' }],
+  ['https://🧧 Máy giặt Toshiba 13kg giảm 24%, chỉ còn 12.890.000đ', null],
+  ['12.890.000đ', null],
+  ['', null],
+]) t(text || '(trống)', () => eq(splitLink(text), want));
+
 console.log(`\n${pass} đạt, ${fail} lỗi`);
 process.exit(fail ? 1 : 0);
