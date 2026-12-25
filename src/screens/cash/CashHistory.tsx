@@ -30,12 +30,13 @@ function DiffPill({ c }: { c: Pick<CashCount, 'diff'> }) {
 
 const ddmm = (d: string) => `${d.slice(8)}/${d.slice(5, 7)}`;
 
-/** Chọn khoảng ngày tuỳ ý (tối đa 92 ngày) */
-function RangeSheet({ from, to, close, onDone }: { from: string; to: string; close: () => void; onDone: (r: { from: string; to: string }) => void }) {
+/** Chọn khoảng ngày tuỳ ý (mặc định tối đa 92 ngày; noLimit: không giới hạn). Dùng cả ở Thống kê nhận mã PMH */
+export function RangeSheet({ from, to, noLimit, close, onDone }: { from: string; to: string; noLimit?: boolean; close: () => void; onDone: (r: { from: string; to: string }) => void }) {
   const [a, setA] = useState(from);
   const [b, setB] = useState(to);
   const today = vnDate();
-  const valid = !!a && !!b && a <= b && b <= today && a >= addDays(b, -92);
+  const tooLong = !noLimit && !!a && !!b && a < addDays(b, -92);
+  const valid = !!a && !!b && a <= b && b <= today && !tooLong;
   return (
     <>
       <SheetHead
@@ -49,7 +50,7 @@ function RangeSheet({ from, to, close, onDone }: { from: string; to: string; clo
         doneDisabled={!valid}
       />
       <div className="sheet-body">
-        <Section footer={a > b ? 'Ngày bắt đầu phải trước ngày kết thúc.' : a < addDays(b, -92) ? 'Xem tối đa 3 tháng mỗi lần.' : 'Chọn cùng một ngày để xem một ngày.'}>
+        <Section footer={a > b ? 'Ngày bắt đầu phải trước ngày kết thúc.' : tooLong ? 'Xem tối đa 3 tháng mỗi lần.' : 'Chọn cùng một ngày để xem một ngày.'}>
           <div className="group">
             <div className="field">
               <label>Từ ngày</label>
