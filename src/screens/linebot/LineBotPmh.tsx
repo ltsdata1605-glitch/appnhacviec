@@ -8,7 +8,8 @@ import { SheetHead, useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Empty, Group, Pill, SearchBar, Section, Segmented, SkeletonList, SwipeRow } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { ToggleCell } from '../shared';
-import { now as clock, vnDate, vnTime } from '../../lib/time';
+import { addDays, dm, dmy, now as clock, vnDate, vnTime } from '../../lib/time';
+import { RangeSheet } from '../cash/CashHistory';
 import { compressImageFile } from '../../lib/image';
 import { shareImage } from '../../lib/cashExport';
 import { autoNames, sameProduct } from '../../lib/couponName';
@@ -435,8 +436,8 @@ function BatchScreen({ batch, title }: { batch: string; title: string }) {
  *  - Theo sản phẩm: mọi sản phẩm trong kho. Bảng Sản phẩm | Đã sử dụng (trong khoảng đang xem) | Còn lại (hiện tại).
  * "Đã nhận / đã sử dụng" = mã nhân viên đã bấm "Nhận mã" (USED).
  */
-type StatPeriod = 'today' | '7' | '30' | 'all';
-const PERIOD_LABEL: Record<StatPeriod, string> = { today: 'Hôm nay', '7': '7 ngày', '30': '30 ngày', all: 'Tất cả' };
+type StatPeriod = 'today' | 'yesterday' | '7' | '30' | 'all' | 'custom';
+const PERIOD_LABEL: Record<Exclude<StatPeriod, 'custom'>, string> = { today: 'Hôm nay', yesterday: 'Hôm qua', '7': '7 ngày', '30': '30 ngày', all: 'Tất cả' };
 interface StaffRow {
   uid: string;
   name: string;
@@ -456,16 +457,40 @@ function StatsScreen() {
   const [period, setPeriod] = useState<StatPeriod>('today');
   const [cat, setCat] = useState('');
   const now = clock();
+  const [custom, setCustom] = useState(() => ({ from: vnDate(), to: vnDate() }));
+  const customLabel = custom.from === custom.to ? dmy(custom.from) : `${dm(custom.from)} – ${dmy(custom.to)}`;
+  const periodLabel = period === 'custom' ? customLabel : PERIOD_LABEL[period];
+  // Dùng giữa câu: "trong hôm qua", "trong ngày 25/12/2026"
+  const periodText = period === 'custom' ? `${custom.from === custom.to ? 'ngày' : 'khoảng'} ${customLabel}` : periodLabel.toLowerCase();
+  const fileDay = period === 'custom' ? (custom.from === custom.to ? custom.from : `${custom.from}_${custom.to}`) : period === 'yesterday' ? addDays(vnDate(now), -1) : vnDate(now);
+  const pickDays = () =>
+    ui.sheet((close) => (
+      <RangeSheet
+        from={custom.from}
+        to={custom.to}
+        noLimit
+        close={close}
+        onDone={(v) => {
+          setCustom(v);
+          setPeriod('custom');
+        }}
+      />
+    ));
   const inPeriod = useMemo(() => {
     const today = vnDate(now);
+    const yesterday = addDays(today, -1);
     const from = now - Number(period) * 86400000;
     return coupons.data.filter((c) => {
       if (c.status !== 'USED') return false;
       if (period === 'all') return true;
       if (!c.usedAt) return false;
-      return period === 'today' ? vnDate(c.usedAt) === today : c.usedAt >= from;
+      const day = vnDate(c.usedAt);
+      if (period === 'today') return day === today;
+      if (period === 'yesterday') return day === yesterday;
+      if (period === 'custom') return day >= custom.from && day <= custom.to;
+      return c.usedAt >= from;
     });
-  }, [coupons.data, period, now]);
+  }, [coupons.data, period, custom, now]);
   const cats = useMemo(() => [...new Set(coupons.data.map(categoryName))].sort((a, b) => catRank(a) - catRank(b)), [coupons.data]);
   const inCat = (c: LineCoupon) => !cat || categoryName(c) === cat;
   const used = useMemo(() => inPeriod.filter(inCat), [inPeriod, cat]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -549,17 +574,17 @@ function StatsScreen() {
     try {
       const head = {
         storeName: s.store?.name || `Kho ${sc}`,
-        period: PERIOD_LABEL[period],
+        period: periodLabel,
         scope: cat || 'Tất cả loại',
         by: s.profile?.fullName || '',
         at: now,
       };
       if (by === 'staff') {
         const rows = staffRows.map((x) => ({ name: x.name, total: x.list.length, products: x.products }));
-        await shareImage(await pmhStaffImage({ ...head, rows }), `nhan-vien-nhan-ma-pmh-${vnDate(now)}.png`);
+        await shareImage(await pmhStaffImage({ ...head, rows }), `nhan-vien-nhan-ma-pmh-${fileDay}.png`);
       } else {
         const rows: PmhStockRow[] = productRows.map((x) => ({ name: x.name, category: x.category, stock: x.left, used: x.used }));
-        await shareImage(await pmhStockImage({ ...head, rows, lowStock }), `ton-kho-pmh-${vnDate(now)}.png`);
+        await shareImage(await pmhStockImage({ ...head, rows, lowStock }), `ton-kho-pmh-${fileDay}.png`);
       }
     } catch (e) {
       console.error('Xuất ảnh thống kê PMH', e);
@@ -573,7 +598,7 @@ function StatsScreen() {
     ui.sheet((close) => (
       <>
         <SheetHead title={r.name} onCancel={close} />
-        <Section title="Chi tiết" footer={`${r.list.length} mã · ${PERIOD_LABEL[period]}${cat ? ` · ${cat}` : ''}`}>
+        <Section title="Chi tiết" footer={`${r.list.length} mã · ${periodLabel}${cat ? ` · ${cat}` : ''}`}>
           <Group>
             {r.list.map((c) => (
               <Cell key={c.id} title={productName(c)} sub={[c.code, c.orderId ? `MĐH ${c.orderId}` : null].filter(Boolean).join(' · ')} detail={<span style={{ fontSize: 13 }}>{stampOf(c)}</span>} />
@@ -613,7 +638,16 @@ function StatsScreen() {
     >
       <Section>
         <div className="chip-row">
-          {(['today', '7', '30', 'all'] as StatPeriod[]).map((k) => (
+          {(['today', 'yesterday'] as const).map((k) => (
+            <button key={k} className={`chip${period === k ? ' on' : ''}`} onClick={() => setPeriod(k)}>
+              {PERIOD_LABEL[k]}
+            </button>
+          ))}
+          <button className={`chip${period === 'custom' ? ' on' : ''}`} onClick={pickDays}>
+            <Icon name="calendar" size={16} />
+            {period !== 'custom' ? 'Chọn ngày' : custom.from === custom.to ? dm(custom.from) : `${dm(custom.from)} – ${dm(custom.to)}`}
+          </button>
+          {(['7', '30', 'all'] as const).map((k) => (
             <button key={k} className={`chip${period === k ? ' on' : ''}`} onClick={() => setPeriod(k)}>
               {PERIOD_LABEL[k]}
             </button>
@@ -650,7 +684,7 @@ function StatsScreen() {
           </Section>
           {by === 'staff' ? (
             !staffRows.length ? (
-              <Empty icon="person" title="Chưa có nhân viên AIO nhận mã" text={`Trong ${PERIOD_LABEL[period].toLowerCase()} chưa có Nhân viên AIO nào lấy mã PMH.`} />
+              <Empty icon="person" title="Chưa có nhân viên AIO nhận mã" text={`Trong ${periodText} chưa có Nhân viên AIO nào lấy mã PMH.`} />
             ) : (
               <Section
                 title={`Nhân viên AIO (${staffRows.length})`}
@@ -687,7 +721,7 @@ function StatsScreen() {
           ) : !productRows.length ? (
             <Empty icon="tag" title="Chưa có sản phẩm" text="Kho chưa có mã nào còn lại hoặc đã sử dụng." />
           ) : (
-            <Section title={`Sản phẩm (${productRows.length})`} footer={`Đã sử dụng: mã nhân viên đã bấm "Nhận mã" trong ${PERIOD_LABEL[period].toLowerCase()}. Còn lại: mã còn trong kho hiện tại. Bấm một dòng để xem sản phẩm.`}>
+            <Section title={`Sản phẩm (${productRows.length})`} footer={`Đã sử dụng: mã nhân viên đã bấm "Nhận mã" trong ${periodText}. Còn lại: mã còn trong kho hiện tại. Bấm một dòng để xem sản phẩm.`}>
               <div className="card pmh-table product">
                 <div className="pmh-tr pmh-th">
                   <span>Sản phẩm</span>
