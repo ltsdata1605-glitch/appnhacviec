@@ -156,3 +156,59 @@ export function notDoneText(rc: Rollcall, notDone: UserProfile[], total: number,
   const due = rc.dueAt ? `Hạn: ${vnTime(rc.dueAt)} ${d.slice(8)}/${d.slice(5, 7)}` : null;
   return [`📋 Điểm danh: ${rc.title}`, ...(due ? [due] : []), `Chưa hoàn tất ${notDone.length}/${total} người:`, ...lines, link ? `👉 Bấm vào link để điểm danh ngay: ${link}` : '👉 Mở app Nhắc việc → Điểm danh để xác nhận.'].join('\n');
 }
+
+// ---------- Thống kê theo tháng ----------
+
+/** Ngày (VN) tính điểm danh vào tháng nào: ngày hạn chót; không có hạn thì ngày gửi */
+export const statDateOf = (rc: Pick<Rollcall, 'dueAt' | 'createdAt'>) => vnDate(rc.dueAt || rc.createdAt);
+
+/** done: xong đúng hạn · late: xong trễ · missed: hết hạn hoặc đã đóng mà chưa xong · open: chưa xong, còn hạn */
+export type RollcallMonthStatus = 'done' | 'late' | 'missed' | 'open';
+
+export interface RollcallPersonMonth {
+  user: UserProfile;
+  /** Số điểm danh phải làm trong tháng (đã bỏ ngày nghỉ phép) */
+  total: number;
+  /** Đã hoàn tất, gồm cả xong trễ */
+  done: number;
+  late: number;
+  missed: number;
+  open: number;
+  pct: number;
+  /** Mới nhất lên đầu */
+  list: { rc: Rollcall; status: RollcallMonthStatus; doneAt: number | null }[];
+}
+
+/**
+ * Từng người hoàn tất bao nhiêu trên tổng số điểm danh trong tháng (ym = 'YYYY-MM').
+ * Không tính: điểm danh đang hẹn giờ gửi, ngày nghỉ phép được duyệt, điểm danh đã kết thúc trước khi người đó vào kho.
+ * Người đã hoàn tất thì luôn được tính, kể cả đang nghỉ phép.
+ */
+export function rollcallMonthStats(list: Rollcall[], members: UserProfile[], leaves: Leave[], ym: string, at: number, mine?: { uid: string; progress: Record<string, RollcallProgress> }): RollcallPersonMonth[] {
+  const inMonth = list
+    .filter((r) => !isPending(r.showAt, at) && statDateOf(r).startsWith(ym))
+    .sort((a, b) => (b.dueAt || b.createdAt) - (a.dueAt || a.createdAt));
+  const out: RollcallPersonMonth[] = [];
+  for (const user of members) {
+    const joined = user.approvedAt || user.createdAt || 0;
+    const p: RollcallPersonMonth = { user, total: 0, done: 0, late: 0, missed: 0, open: 0, pct: 0, list: [] };
+    for (const rc of inMonth) {
+      if (!isTarget(rc, user)) continue;
+      const doneAt = doneAtOf(rc, user.uid, mine?.uid === user.uid ? mine.progress[rc.id] : null);
+      if (!doneAt) {
+        const end = rc.dueAt || (rc.closed ? rc.closedAt : null);
+        if (end && end < joined) continue;
+        if (onLeave(leaves, user.uid, statDateOf(rc))) continue;
+      }
+      const status: RollcallMonthStatus = doneAt ? (rc.dueAt && doneAt > rc.dueAt ? 'late' : 'done') : rc.closed || isOverdue(rc, at) ? 'missed' : 'open';
+      p.total++;
+      if (doneAt) p.done++;
+      if (status !== 'done') p[status]++;
+      p.list.push({ rc, status, doneAt });
+    }
+    if (!p.total) continue;
+    p.pct = Math.floor((p.done / p.total) * 100);
+    out.push(p);
+  }
+  return out.sort((a, b) => b.done / b.total - a.done / a.total || b.done - a.done || a.late - b.late || a.user.fullName.localeCompare(b.user.fullName, 'vi'));
+}

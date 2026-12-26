@@ -43,6 +43,7 @@ import { REMIND_OPTIONS } from '../../lib/constants';
 import { repeatText, type Repeat } from '../../lib/repeat';
 import { RepeatSection } from '../../ui/RepeatSection';
 import { addDays, dueLabel, fromInputs, friendly, now, stamp, vnDate, vnTime } from '../../lib/time';
+import { RollcallMonthScreen } from './RollcallMonth';
 import { PersonPicker, useActor } from '../shared';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { personGroup } from '../../lib/constants';
@@ -176,11 +177,16 @@ export function RollcallListScreen() {
       title="Điểm danh"
       large={false}
       right={
-        canCreate ? (
-          <button className="glass-btn icon prominent" aria-label="Tạo điểm danh" onClick={() => ui.sheet((c) => <RollcallEditor close={c} />)}>
-            <Icon name="plus" size={22} stroke={2.4} />
+        <>
+          <button className="glass-btn icon" aria-label="Thống kê điểm danh" onClick={() => nav.push(<RollcallMonthScreen />)}>
+            <Icon name="chart" size={20} stroke={2.2} />
           </button>
-        ) : undefined
+          {canCreate && (
+            <button className="glass-btn icon prominent" aria-label="Tạo điểm danh" onClick={() => ui.sheet((c) => <RollcallEditor close={c} />)}>
+              <Icon name="plus" size={22} stroke={2.4} />
+            </button>
+          )}
+        </>
       }
       headerExtra={
         <div className="header-pills">
