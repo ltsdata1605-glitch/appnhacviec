@@ -15,6 +15,7 @@ import { type Actor, addRollcallPhotos, closeRollcall, confirmAllRollcall, delet
 import { uploadShots } from '../../lib/photos';
 import { shotFromImageFile, type Shot } from '../../lib/image';
 import { useProofCamera } from '../reports/Capture';
+import { DutyStatsScreen } from '../stats/DutyStats';
 import { isPending, rollForward, sendAtProblem, sendAtText } from '../../lib/schedule';
 import { ScheduledNotice, SendBadge, SendTimeSection } from '../../ui/Schedule';
 import {
@@ -177,9 +178,14 @@ export function RollcallListScreen() {
       large={false}
       right={
         canCreate ? (
-          <button className="glass-btn icon prominent" aria-label="Tạo điểm danh" onClick={() => ui.sheet((c) => <RollcallEditor close={c} />)}>
-            <Icon name="plus" size={22} stroke={2.4} />
-          </button>
+          <>
+            <button className="glass-btn icon" aria-label="Thống kê điểm danh" onClick={() => nav.push(<DutyStatsScreen kind="rollcall" />)}>
+              <Icon name="chart" size={20} />
+            </button>
+            <button className="glass-btn icon prominent" aria-label="Tạo điểm danh" onClick={() => ui.sheet((c) => <RollcallEditor close={c} />)}>
+              <Icon name="plus" size={22} stroke={2.4} />
+            </button>
+          </>
         ) : undefined
       }
       headerExtra={

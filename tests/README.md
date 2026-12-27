@@ -61,6 +61,12 @@ npm --prefix functions run build
 npx firebase emulators:exec --only firestore,storage --project demo-nhacviec "node tests/linebot.inbox.emu.cjs"
 ```
 
+## Thống kê theo nhân viên, nhóm (Điểm danh, Test CTKM, Giao việc, Kiểm kê)
+
+```bash
+node tests/duty.unit.cjs
+```
+
 ## Kiểm hàng (phần lõi, chạy bằng bộ kiểm thử của app Tools)
 
 ```bash

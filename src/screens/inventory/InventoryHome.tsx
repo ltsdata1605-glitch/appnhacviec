@@ -38,6 +38,7 @@ import {
 } from '../../lib/actions';
 import { shareText } from '../../lib/cashExport';
 import { PersonPicker, useActor } from '../shared';
+import { DutyStatsScreen } from '../stats/DutyStats';
 import { InventoryAreasScreen, InventoryNamePicker } from './InventoryAreas';
 import { InventoryReportFormScreen } from './InventoryReportForm';
 import { InventoryReportDetailScreen } from './InventoryReportDetail';
@@ -939,6 +940,12 @@ function InventoryStatsTab() {
 
       <Section>
         <InventoryKpiCard kpi={kpi} />
+      </Section>
+
+      <Section>
+        <Group>
+          <Cell icon="chart" iconColor="green" title="Thống kê theo nhân viên, nhóm" sub="Đúng hạn, trễ, không hoàn tất; xuất ảnh báo cáo" chevron onClick={() => nav.push(<DutyStatsScreen kind="inventory" />)} />
+        </Group>
       </Section>
 
       <Section title={`Chi tiết theo đợt (${sessions.length})`} small>

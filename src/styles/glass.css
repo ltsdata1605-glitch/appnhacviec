@@ -4359,3 +4359,49 @@ button.pmh-tr:active {
 .pmh-total {
   font-weight: 700;
 }
+
+/* Thống kê thực hiện theo nhân viên, theo nhóm (Điểm danh, Test CTKM, Giao việc, Kiểm kê) */
+.pmh-table.duty .pmh-tr {
+  grid-template-columns: minmax(0, 1fr) 36px 34px 32px 40px 46px;
+  gap: 6px;
+}
+.pmh-table.duty .pmh-th {
+  align-items: end;
+  white-space: normal;
+  font-size: 11px;
+  line-height: 13px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.pmh-table.duty .pmh-tr > span:not(:first-child) {
+  text-align: right;
+}
+.duty-group + .duty-group,
+.duty-group + .pmh-total {
+  border-top: 0.5px solid var(--separator);
+}
+.duty-sub .pmh-name {
+  padding-left: 14px;
+  font-weight: 500;
+}
+.duty-sub .pmh-num {
+  font-weight: 600;
+}
+.duty-kpis {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 14px 8px;
+  text-align: center;
+}
+.duty-kpis b {
+  display: block;
+  font-size: 21px;
+  font-weight: 800;
+}
+.duty-kpis span {
+  display: block;
+  font-size: 11.5px;
+  line-height: 14px;
+  color: var(--label-2);
+}

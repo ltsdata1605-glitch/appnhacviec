@@ -404,6 +404,40 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
     createdBy: 'u-quan', createdByName: 'Trần Minh Quân', createdAt: t - 30 * 3600000, updatedAt: t - 30 * 3600000, reminded: {},
   });
 
+  // Điểm danh, bài test của những ngày trước (để xem Thống kê theo nhân viên, nhóm): có người đúng hẹn, trễ, không hoàn tất
+  const crew = ['u-quan', 'u-lan', 'u-hung', 'u-nam', 'u-mai', 'u-bao', 'u-khoa', 'u-tram', 'u-tu', 'u-vy'];
+  for (let back = 1; back <= 6; back++) {
+    const day = addDays(today, -back);
+    const due = vnAt(day, '10:00');
+    const doneBy: Record<string, number> = {};
+    crew.forEach((uid, i) => {
+      const k = (i * 3 + back * 5) % 11;
+      if (k < 7) doneBy[uid] = due - (k + 1) * 600000;
+      else if (k < 9) doneBy[uid] = due + k * 600000;
+    });
+    put('rollcalls', {
+      id: `rc-h${back}`, storeCode: STORE, title: `Họp đầu ca ${day.slice(8)}/${day.slice(5, 7)}`, body: '', media: [], items: [{ id: 'i1', text: 'Đã đọc nội dung họp ca' }],
+      audience: { type: 'all' }, dueAt: due, remindBefore: null, doneBy, closed: true, closedAt: due + 6 * 3600000, closedByName: 'Trần Minh Quân',
+      createdBy: 'u-quan', createdByName: 'Trần Minh Quân', createdAt: due - 3 * 3600000, updatedAt: due + 6 * 3600000, reminded: {},
+    });
+  }
+  ['CTKM Tivi Tết', 'CTKM Máy lạnh', 'Trả chậm 0%'].forEach((title, n) => {
+    const day = addDays(today, -1 - n * 2);
+    const due = vnAt(day, '21:00');
+    const assignees = crew.filter((u) => u !== 'u-quan');
+    put('quizzes', {
+      id: `qz${n}`, storeCode: STORE, title, promo: '', images: [], status: 'closed', audience: { all: true, groups: [], uids: [] }, assignees, passPct: 80, attemptsAllowed: 0, timeLimitMin: 0,
+      shuffleQuestions: false, shuffleOptions: false, openAt: null, dueAt: due, questionCount: 5, totalPoints: 5, createdBy: 'u-quan', createdByName: 'Trần Minh Quân',
+      createdAt: due - 12 * 3600000, updatedAt: due, publishedAt: due - 12 * 3600000, closedAt: due, closedBy: 'u-quan', reminded: {},
+    });
+    assignees.forEach((uid, i) => {
+      const k = (i * 2 + n * 3) % 7;
+      if (k === 6) return;
+      const pct = [100, 80, 60, 100, 80, 40][k];
+      put('quizResults', { id: `qz${n}_${uid}`, quizId: `qz${n}`, storeCode: STORE, uid, attempts: 1, bestPct: pct, lastPct: pct, firstAt: due - 5 * 3600000, lastAt: due - 5 * 3600000, bestDurationMs: 95000 });
+    });
+  });
+
   // Kiểm quỹ
   put('cashCounts', {
     id: 'cc1', storeCode: STORE, name: `Ca sáng ${today.slice(8)}/${today.slice(5, 7)} · Lan`,

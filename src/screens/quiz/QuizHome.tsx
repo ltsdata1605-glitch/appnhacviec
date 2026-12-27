@@ -31,6 +31,7 @@ import {
 import { decodeItems, splitItems } from '../../../functions/src/quizGrade';
 import type { Quiz, QuizAttempt, QuizKeyDoc, QuizResult } from '../../lib/types';
 import { useActor } from '../shared';
+import { DutyStatsScreen } from '../stats/DutyStats';
 import { isPending } from '../../lib/schedule';
 import { ScheduledNotice, SendBadge } from '../../ui/Schedule';
 import { downloadQuizFile, QuizEditorScreen } from './QuizEditor';
@@ -122,9 +123,14 @@ export function QuizHomeScreen() {
     <Page
       title="Test CTKM"
       right={
-        <button className="glass-btn icon prominent" onClick={() => nav.push(<QuizEditorScreen />)} aria-label="Tạo bài test">
-          <Icon name="plus" size={22} stroke={2.3} />
-        </button>
+        <>
+          <button className="glass-btn icon" onClick={() => nav.push(<DutyStatsScreen kind="quiz" />)} aria-label="Thống kê Test CTKM">
+            <Icon name="chart" size={20} />
+          </button>
+          <button className="glass-btn icon prominent" onClick={() => nav.push(<QuizEditorScreen />)} aria-label="Tạo bài test">
+            <Icon name="plus" size={22} stroke={2.3} />
+          </button>
+        </>
       }
       headerExtra={
         <div style={{ padding: '0 16px 8px' }}>
