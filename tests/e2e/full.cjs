@@ -245,6 +245,12 @@ async function main() {
     await sheetDone(page, 'Giao');
   }
 
+  // Tự kiểm tra: phải tích từng tiêu chí mới gửi được (app không còn nút "Đạt tất cả")
+  async function tickAll(page) {
+    const left = page.locator('.camera .section', { hasText: 'Tự kiểm tra' }).locator('button.cell', { has: page.locator('.check:not(.on)') });
+    await page.locator('.camera .section', { hasText: 'Tự kiểm tra' }).waitFor({ timeout: 10000 });
+    for (let i = 0; i < 60 && (await left.count()); i++) await left.first().click();
+  }
   async function captureAndSend(page, { expectBlocked = false } = {}) {
     await page.locator('.camera .shutter').waitFor({ timeout: 10000 });
     await page.waitForTimeout(1500);
@@ -254,7 +260,7 @@ async function main() {
     await page.waitForTimeout(700);
     await page.locator('.camera-top .glass-btn', { hasText: 'Tiếp' }).click();
     await page.waitForTimeout(1500);
-    await page.locator('.section-head .action', { hasText: 'Đạt tất cả' }).click();
+    await tickAll(page);
     await page.waitForTimeout(300);
     const btn = page.locator('.camera .bottom-bar .btn');
     if (expectBlocked) return btn;
@@ -1419,7 +1425,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await C.waitForTimeout(1200);
   const tags = await C.locator('.photo-grid .media-tag').allInnerTexts();
   check('Màn gửi: đánh dấu ảnh từ camera điện thoại, không có video', tags.length === 1 && tags[0].includes('Camera ĐT') && !/\d:\d\d/.test(tags[0]), tags.join(' | '));
-  await C.locator('.section-head .action', { hasText: 'Đạt tất cả' }).click();
+  await tickAll(C);
   await C.locator('.camera .bottom-bar .btn').click();
   check('Hoa gửi lại báo cáo (chỉ ảnh)', await has(C, 'Chờ quản lý chấm', 15000));
   {
