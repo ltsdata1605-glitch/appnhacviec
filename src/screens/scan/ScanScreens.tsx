@@ -1,5 +1,5 @@
 // Quét & tạo mã: trang danh sách các danh sách đã quét, và chi tiết một danh sách (quét camera, nhập tay, số lượng, xuất Excel).
-// Danh sách lưu trên tài khoản của từng người (không chia sẻ).
+// Danh sách lưu thành file trên tài khoản của từng người, máy Tools của kho xem được ở mục Danh sách (kèm tên người lưu).
 import { useState } from 'react';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
@@ -148,7 +148,7 @@ function ItemSheet({ listId, item, close }: { listId: string; item: ScanItem; cl
 // ---------- Trang danh sách các danh sách ----------
 export function ScanHomeScreen() {
   const s = useSession();
-  const { lists, ready } = useScanLists(s.auth?.uid);
+  const { lists, ready } = useScanLists(s.auth?.uid, s.storeCode);
   const nav = useNav();
   const ui = useUI();
   const [q, setQ] = useState('');
@@ -195,7 +195,7 @@ export function ScanHomeScreen() {
 
   return (
     <Page
-      title="Quét & tạo mã"
+      title="Tạo - Quét QR"
       right={
         <button className="glass-btn icon prominent" onClick={create} aria-label="Tạo danh sách">
           <Icon name="plus" size={22} stroke={2.3} />
@@ -241,9 +241,12 @@ export function ScanHomeScreen() {
       {!ready ? (
         <Loading />
       ) : query && !matchedLists.length ? null : (
-        <Section title={`${query ? 'Danh sách khớp' : 'Danh sách đã quét'}${lists.length ? ` (${query ? matchedLists.length : lists.length})` : ''}`}>
+        <Section
+          title={`${query ? 'File khớp' : 'File đã lưu'}${lists.length ? ` (${query ? matchedLists.length : lists.length})` : ''}`}
+          footer="File tự lưu mỗi khi quét hoặc tạo mã, và tự đồng bộ sang mục Danh sách trên app Tools của kho, kèm tên bạn."
+        >
           {!lists.length ? (
-            <Empty icon="box" title="Chưa có danh sách nào" text="Bấm + để tạo danh sách, rồi quét mã bằng camera hoặc nhập tay. Số lượng sẽ được cộng dồn." />
+            <Empty icon="box" title="Chưa có file nào" text="Bấm + để tạo danh sách rồi quét mã bằng camera hoặc nhập tay (số lượng được cộng dồn), hoặc bấm Tạo mã QR / Barcode ở trên." />
           ) : (
             <Group cards>
               {matchedLists.map((l) => {
@@ -251,10 +254,10 @@ export function ScanHomeScreen() {
                 return (
                   <SwipeRow key={l.id} actions={[{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => remove(l) }]}>
                     <Cell
-                      icon="box"
-                      iconColor="blue"
+                      icon={l.source === 'gen' ? 'grid' : 'camera'}
+                      iconColor={l.source === 'gen' ? 'purple' : 'blue'}
                       title={l.name}
-                      sub={`${t.codes} mã · tổng SL ${t.qty} · ${dateTime(l.updatedAt)}`}
+                      sub={`${l.source === 'gen' ? 'Tạo mã' : 'Quét'} · ${t.codes} mã · tổng SL ${t.qty} · ${dateTime(l.updatedAt)}`}
                       chevron
                       onClick={() => nav.push(<ScanListScreen id={l.id} />)}
                     />
@@ -272,7 +275,7 @@ export function ScanHomeScreen() {
 // ---------- Chi tiết một danh sách ----------
 export function ScanListScreen({ id }: { id: string }) {
   const s = useSession();
-  const { lists, ready } = useScanLists(s.auth?.uid);
+  const { lists, ready } = useScanLists(s.auth?.uid, s.storeCode);
   const nav = useNav();
   const ui = useUI();
   const [manual, setManual] = useState('');
@@ -469,7 +472,7 @@ export function ScanListScreen({ id }: { id: string }) {
         </Section>
       )}
 
-      <Section title={`Mã đã quét (${totals.codes} mã · tổng SL ${totals.qty})`} footer="Vuốt trái để xoá. Bấm vào một mã để sửa. Mã mới nhất ở trên.">
+      <Section title={`${list.source === 'gen' ? 'Mã đã tạo' : 'Mã đã quét'} (${totals.codes} mã · tổng SL ${totals.qty})`} footer="Vuốt trái để xoá. Bấm vào một mã để sửa. Mã mới nhất ở trên.">
         {!list.items.length ? (
           <Empty icon="camera" title="Chưa có mã nào" text="Bấm “Quét bằng camera” hoặc nhập mã bằng tay." />
         ) : (

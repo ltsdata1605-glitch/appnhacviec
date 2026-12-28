@@ -28,6 +28,15 @@ Kiểm thử các hàm chạy theo giờ (nhắc hạn, báo quá hạn, nhắc 
 bash tests/e2e/run-scheduled.sh
 ```
 
+## File mã (Tạo - Quét QR) và mục Danh sách của app Tools
+
+Luật của `scanLists` (chỉ chủ tài khoản đọc / ghi, chỉ gắn được mã kho của mình) và hàm `toolsApi` `/files`, `/file` (máy Tools chỉ thấy file của kho đã ghép nối, kèm tên người lưu):
+
+```bash
+npm --prefix functions run build
+npx firebase emulators:exec --only firestore --project demo-nhacviec "node tests/scanLists.rules.test.cjs && node tests/toolsFiles.emu.cjs"
+```
+
 ## Bot LINE (logic thuần, không cần emulator)
 
 Kiểm tra cú pháp lệnh, hạn chót, nhận diện trả lời, câu nhắc ghép, điều kiện push đặc biệt, chữ ký webhook và giới hạn thẻ Flex:

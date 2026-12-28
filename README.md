@@ -19,6 +19,7 @@
 | Thư viện | Nội quy, Triển khai – CTKM, Chính sách, Quy trình, Biểu mẫu, Thông báo, Tiêu chí 8NTTT. Đính kèm ảnh/PDF, chọn đối tượng đọc, ghim, ngày hiệu lực, **xác nhận đã đọc** và nhắc người chưa đọc, đánh số phiên bản khi cập nhật. |
 | Nhân sự | Danh sách theo bộ phận, sửa bộ phận/hãng/chức vụ/chức danh, **quyền bổ sung** (giao việc, chấm ảnh, đăng thư viện, duyệt nhân viên), vô hiệu hoá/xoá, lịch nghỉ, cài đặt siêu thị, nhật ký hoạt động. |
 | In phiếu tài khoản | Nhập Gmail, mật khẩu (Facebook, Zalo không bắt buộc) trên iPhone, bấm In: laptop ở quầy in phiếu 80mm ra máy in nhiệt Epson TM-T82 qua app **Cầu nối in** (Windows, macOS). Mã hoá đầu-cuối, không lưu thông tin khách. Xem [`docs/CAU-NOI-IN.md`](docs/CAU-NOI-IN.md). |
+| Tạo - Quét QR | Quét mã bằng camera hoặc nhập tay vào danh sách (cộng dồn số lượng), tạo mã QR / Barcode từ một hoặc nhiều mã. Quét hoặc tạo xong là **tự lưu thành file** trên tài khoản, và tự đồng bộ sang mục **Danh sách** trên app Tools của kho (máy đã ghép nối), kèm tên người lưu. File lưu trước khi có tính năng này sang Tools sau lần sửa kế tiếp. |
 | Thông báo | Việc mới, sắp đến hạn, đến hạn, quá hạn (báo quản lý), nhắc báo cáo 8NTTT theo giờ, tổng hợp quá giờ lúc 21:00, tóm tắt đầu ngày. Giờ yên lặng 22:00–06:00 (trừ việc khẩn). |
 
 ## Công nghệ
