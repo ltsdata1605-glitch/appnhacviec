@@ -1,6 +1,6 @@
 // File mã quét / mã tạo (QR / Barcode) của TỪNG TÀI KHOẢN: lưu trên Firestore, collection scanLists, mỗi file một tài liệu.
 // Trong app chỉ chủ tài khoản đọc / ghi được (luật Firestore kiểm tra trường uid). Mỗi lần lưu, file được gắn mã kho đang
-// làm việc (storeCode) để máy Tools của kho xem được ở mục File Code, kèm tên người lưu (hàm toolsApi /files, /file).
+// làm việc (storeCode) để máy Tools của kho xem được ở mục Danh sách, kèm tên người lưu (hàm toolsApi /files, /file).
 // File lưu trước khi có tính năng này chưa có storeCode nên chưa sang Tools, sửa file một lần là được gắn.
 // Khi mở danh sách, app đọc theo thời gian thực; thay đổi hiện ngay trên máy và được ghi lên máy chủ.
 // Quét trùng một mã thì tự cộng thêm (mặc định +1). Mỗi thao tác trả về Promise; ghi lỗi thì hoàn lại trạng thái cũ.

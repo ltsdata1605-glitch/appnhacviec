@@ -1,5 +1,5 @@
 // Tạo mã QR / Barcode (Code 128) từ một mã, nhiều mã (mỗi dòng một mã) hoặc từ danh sách đã quét.
-// Mã nhập tay tạo xong thì tự lưu thành một file (đồng bộ sang mục File Code của app Tools); tạo từ danh sách thì file đã có sẵn.
+// Mã nhập tay tạo xong thì tự lưu thành một file (đồng bộ sang mục Danh sách của app Tools); tạo từ danh sách thì file đã có sẵn.
 // Bấm vào một ảnh để chỉ hiện ảnh đó (các ảnh khác ẩn) — tiện cho máy khác quét không lẫn mã.
 import { useEffect, useMemo, useState } from 'react';
 import { Page } from '../../ui/Page';
@@ -317,7 +317,7 @@ export function CodeGenScreen() {
                   icon={saving ? 'clock' : 'check'}
                   iconColor={saving ? 'gray' : 'green'}
                   title={savedFile.name}
-                  sub={saving ? 'Đang lưu file…' : 'Đã lưu file · đồng bộ sang File Code trên Tools'}
+                  sub={saving ? 'Đang lưu file…' : 'Đã lưu file · đồng bộ sang mục Danh sách trên Tools'}
                   detail="Đổi tên"
                   onClick={renameFile}
                 />

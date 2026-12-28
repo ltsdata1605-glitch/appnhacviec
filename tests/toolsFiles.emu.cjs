@@ -1,4 +1,4 @@
-/* Kiểm thử mục File Code của app Tools trên Firestore Emulator: gọi thẳng hàm toolsApi đã build trong functions/lib.
+/* Kiểm thử mục Danh sách của app Tools trên Firestore Emulator: gọi thẳng hàm toolsApi đã build trong functions/lib.
  * Chạy: npm --prefix functions run build && npx -y firebase-tools@13 emulators:exec --only firestore --project demo-nhacviec "node tests/toolsFiles.emu.cjs"
  */
 const path = require('path');

@@ -28,7 +28,7 @@ Kiểm thử các hàm chạy theo giờ (nhắc hạn, báo quá hạn, nhắc 
 bash tests/e2e/run-scheduled.sh
 ```
 
-## File mã (Tạo - Quét QR) và mục File Code của app Tools
+## File mã (Tạo - Quét QR) và mục Danh sách của app Tools
 
 Luật của `scanLists` (chỉ chủ tài khoản đọc / ghi, chỉ gắn được mã kho của mình) và hàm `toolsApi` `/files`, `/file` (máy Tools chỉ thấy file của kho đã ghép nối, kèm tên người lưu):
 

@@ -1,5 +1,5 @@
 // Quét & tạo mã: trang danh sách các danh sách đã quét, và chi tiết một danh sách (quét camera, nhập tay, số lượng, xuất Excel).
-// Danh sách lưu thành file trên tài khoản của từng người, máy Tools của kho xem được ở mục File Code (kèm tên người lưu).
+// Danh sách lưu thành file trên tài khoản của từng người, máy Tools của kho xem được ở mục Danh sách (kèm tên người lưu).
 import { useState } from 'react';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
@@ -243,7 +243,7 @@ export function ScanHomeScreen() {
       ) : query && !matchedLists.length ? null : (
         <Section
           title={`${query ? 'File khớp' : 'File đã lưu'}${lists.length ? ` (${query ? matchedLists.length : lists.length})` : ''}`}
-          footer="File tự lưu mỗi khi quét hoặc tạo mã, và tự đồng bộ sang mục File Code trên app Tools của kho, kèm tên bạn."
+          footer="File tự lưu mỗi khi quét hoặc tạo mã, và tự đồng bộ sang mục Danh sách trên app Tools của kho, kèm tên bạn."
         >
           {!lists.length ? (
             <Empty icon="box" title="Chưa có file nào" text="Bấm + để tạo danh sách rồi quét mã bằng camera hoặc nhập tay (số lượng được cộng dồn), hoặc bấm Tạo mã QR / Barcode ở trên." />
