@@ -2,10 +2,11 @@
  * Giao việc cho app Tools (máy kho, thu ngân):
  * - Quản lý (hoặc phó quản lý) trong app Nhắc việc tạo việc, huỷ việc và tạo mã ghép nối máy.
  * - App Tools nhập mã ghép nối một lần, nhận mã thiết bị riêng (chỉ lưu dạng băm), rồi lấy việc và báo đã xong qua toolsApi.
- * Mã thiết bị gắn với một kho: máy kho này không đọc được việc của kho khác.
+ * - App Tools cũng xem được các file mã (Tạo - Quét QR) mà nhân viên của kho đã lưu, kèm tên người lưu (chỉ đọc).
+ * Mã thiết bị gắn với một kho: máy kho này không đọc được việc, file mã của kho khác.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { getFirestore, type QueryDocumentSnapshot } from 'firebase-admin/firestore';
+import { getFirestore, type DocumentSnapshot, type Query, type QueryDocumentSnapshot } from 'firebase-admin/firestore';
 import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions/v2';
 
@@ -22,6 +23,8 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{30,80}$/;
 const PRIORITIES = ['normal', 'important', 'urgent'];
 const RECENT_MS = 3 * 86_400_000;
 const MAX_FUTURE_MS = 366 * 86_400_000;
+/** Số file mã mới nhất gửi về máy Tools trong một lần đọc */
+const FILES_LIMIT = 200;
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 
@@ -130,6 +133,7 @@ class ApiError extends Error {
 interface ApiRequest {
   method: string;
   path: string;
+  query?: Record<string, unknown>;
   body?: unknown;
   get(name: string): string | undefined;
 }
@@ -231,6 +235,78 @@ async function done(req: ApiRequest, res: ApiResponse): Promise<void> {
   res.json({ ok: true, status });
 }
 
+// ---------------- File mã (Tạo - Quét QR): danh sách ở collection scanLists, máy Tools chỉ đọc ----------------
+
+interface FileOwner {
+  name: string;
+  /** Quản lý, bộ phận, hoặc PG kèm hãng */
+  note: string;
+}
+
+/** Người lưu lấy từ hồ sơ nhân sự (không tin tên do máy người dùng gửi lên). Chỉ trả họ tên và bộ phận, không trả SĐT hay email. */
+async function ownersOf(uids: string[]): Promise<Map<string, FileOwner>> {
+  const ids = [...new Set(uids)].filter(Boolean);
+  const out = new Map<string, FileOwner>();
+  if (!ids.length) return out;
+  const db = getFirestore();
+  const snaps = await db.getAll(...ids.map((uid) => db.doc(`users/${uid}`)), { fieldMask: ['fullName', 'role', 'department', 'brand'] });
+  for (const snap of snaps) {
+    if (!snap.exists) continue;
+    const u = snap.data() as { fullName?: string; role?: string; department?: string; brand?: string };
+    const note = u.role === 'manager' ? 'Quản lý' : u.role === 'pg' ? `PG ${u.brand ?? ''}`.trim() : u.department || 'Nhân viên';
+    out.set(snap.id, { name: String(u.fullName ?? ''), note });
+  }
+  return out;
+}
+
+const itemsOf = (snap: DocumentSnapshot): { code: string; qty: number; at: number }[] => {
+  const items = snap.get('items');
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((it) => it && typeof it.code === 'string')
+    .map((it) => ({ code: it.code as string, qty: Math.max(1, Math.floor(Number(it.qty)) || 1), at: Number(it.at) || 0 }));
+};
+
+/** Thông tin chung của một file, không kèm các mã */
+const fileInfo = (snap: DocumentSnapshot, owners: Map<string, FileOwner>) => {
+  const items = itemsOf(snap);
+  const owner = owners.get(String(snap.get('uid')));
+  return {
+    id: snap.id,
+    name: String(snap.get('name') ?? ''),
+    source: snap.get('source') === 'gen' ? 'gen' : 'scan',
+    codes: items.length,
+    qty: items.reduce((sum, it) => sum + it.qty, 0),
+    ownerName: owner?.name || 'Không rõ',
+    ownerNote: owner?.note ?? '',
+    createdAt: Number(snap.get('createdAt')) || 0,
+    updatedAt: Number(snap.get('updatedAt')) || 0,
+  };
+};
+
+/** Các file mã mới nhất của kho. Có `since` thì chỉ trả file đổi từ lúc đó, để máy đang mở hỏi lại mà không đọc lại tất cả. */
+async function files(req: ApiRequest, res: ApiResponse): Promise<void> {
+  const device = await deviceOf(req);
+  const now = Date.now();
+  const since = Number(req.query?.since);
+  let query: Query = getFirestore().collection('scanLists').where('storeCode', '==', device.storeCode);
+  if (Number.isFinite(since) && since > 0) query = query.where('updatedAt', '>=', since);
+  const snap = await query.orderBy('updatedAt', 'desc').limit(FILES_LIMIT).get();
+  const owners = await ownersOf(snap.docs.map((d) => String(d.get('uid'))));
+  res.json({ files: snap.docs.map((d) => fileInfo(d, owners)), limit: FILES_LIMIT, now });
+}
+
+/** Một file mã kèm đầy đủ các mã */
+async function file(req: ApiRequest, res: ApiResponse): Promise<void> {
+  const device = await deviceOf(req);
+  const id = String(req.query?.id ?? '');
+  if (!TASK_ID_RE.test(id)) throw new ApiError(400, 'Mã file không hợp lệ');
+  const snap = await getFirestore().doc(`scanLists/${id}`).get();
+  if (!snap.exists || snap.get('storeCode') !== device.storeCode) throw new ApiError(404, 'File này đã bị xoá');
+  const owners = await ownersOf([String(snap.get('uid'))]);
+  res.json({ file: { ...fileInfo(snap, owners), items: itemsOf(snap) } });
+}
+
 export const toolsApi = onRequest(REGION, async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const request = req as unknown as ApiRequest;
@@ -240,6 +316,8 @@ export const toolsApi = onRequest(REGION, async (req, res) => {
     if (request.method === 'POST' && path === '/pair') return await pair(request, response);
     if (request.method === 'GET' && path === '/tasks') return await tasks(request, response);
     if (request.method === 'POST' && path === '/done') return await done(request, response);
+    if (request.method === 'GET' && path === '/files') return await files(request, response);
+    if (request.method === 'GET' && path === '/file') return await file(request, response);
     response.status(404).json({ error: 'not-found' });
   } catch (error) {
     if (error instanceof ApiError) return void response.status(error.status).json({ error: error.message });

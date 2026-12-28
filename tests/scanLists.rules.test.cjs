@@ -29,6 +29,17 @@ const base = (uid, over = {}) => ({ id: 'doc', uid, name: 'Kiểm kho', qtyMode:
   await t('từ chối tên rỗng', assertFails(setDoc(doc(alice, 'scanLists/a2'), base('alice', { name: '' }))));
   await t('từ chối quá 2000 mã', assertFails(setDoc(doc(alice, 'scanLists/a3'), base('alice', { items: Array.from({ length: 2001 }, (_, i) => ({ id: 'x' + i, code: 'c', qty: 1, at: 1 })) }))));
   await t('từ chối trường lạ', assertFails(setDoc(doc(alice, 'scanLists/a4'), base('alice', { hack: true }))));
+  // Đồng bộ sang máy Tools: chỉ gắn được mã kho của chính mình
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users/alice'), { uid: 'alice', status: 'active', role: 'staff', storeCode: '910', fullName: 'Alice' });
+    await setDoc(doc(db, 'users/bob'), { uid: 'bob', status: 'pending', role: 'staff', storeCode: '910', fullName: 'Bob' });
+  });
+  await t('gắn được mã kho của mình và nguồn file', assertSucceeds(setDoc(doc(alice, 'scanLists/a5'), base('alice', { storeCode: '910', source: 'gen' }))));
+  await t('KHÔNG gắn được mã kho khác', assertFails(setDoc(doc(alice, 'scanLists/a6'), base('alice', { storeCode: '911', source: 'scan' }))));
+  await t('chưa được duyệt thì KHÔNG gắn được mã kho', assertFails(setDoc(doc(bob, 'scanLists/b2'), base('bob', { storeCode: '910', source: 'scan' }))));
+  await t('từ chối nguồn file lạ', assertFails(setDoc(doc(alice, 'scanLists/a7'), base('alice', { storeCode: '910', source: 'khac' }))));
+  await t('người cùng kho vẫn KHÔNG đọc được file trong app', assertFails(getDoc(doc(bob, 'scanLists/a5'))));
   await t('chủ xoá được danh sách của mình', assertSucceeds(deleteDoc(doc(alice, 'scanLists/a1'))));
 
   await env.cleanup();

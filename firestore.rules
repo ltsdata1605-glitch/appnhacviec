@@ -690,8 +690,9 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // ---------- Quét & tạo mã (danh sách riêng của từng tài khoản) ----------
-    // Chỉ chủ tài khoản (trường uid) đọc / ghi được; không chia sẻ cho người khác trong kho.
+    // ---------- Tạo - Quét QR (file mã của từng tài khoản) ----------
+    // Trong app chỉ chủ tài khoản (trường uid) đọc / ghi được. File có storeCode thì máy Tools đã ghép nối của kho đó
+    // xem được (chỉ đọc, qua hàm toolsApi); chỉ gắn được mã kho của chính mình.
     match /scanLists/{listId} {
       function validScanList() {
         let d = request.resource.data;
@@ -701,7 +702,9 @@ service cloud.firestore {
           && d.items is list && d.items.size() <= 2000
           && d.createdAt is int && d.updatedAt is int
           && d.id is string
-          && d.keys().hasOnly(['id', 'uid', 'name', 'qtyMode', 'items', 'createdAt', 'updatedAt']);
+          && (!('storeCode' in d) || (d.storeCode is string && inStore(d.storeCode)))
+          && (!('source' in d) || d.source in ['scan', 'gen'])
+          && d.keys().hasOnly(['id', 'uid', 'name', 'qtyMode', 'items', 'createdAt', 'updatedAt', 'storeCode', 'source']);
       }
       allow read, delete: if signedIn() && resource.data.uid == request.auth.uid;
       allow create: if signedIn() && validScanList();

@@ -1,14 +1,27 @@
 // Tạo mã QR / Barcode (Code 128) từ một mã, nhiều mã (mỗi dòng một mã) hoặc từ danh sách đã quét.
+// Mã nhập tay tạo xong thì tự lưu thành một file (đồng bộ sang mục File Code của app Tools); tạo từ danh sách thì file đã có sẵn.
 // Bấm vào một ảnh để chỉ hiện ảnh đó (các ảnh khác ẩn) — tiện cho máy khác quét không lẫn mã.
 import { useEffect, useMemo, useState } from 'react';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Empty, Group, Section, Segmented } from '../../ui/controls';
+import { Cell, Empty, Group, Section, Segmented } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { saveFiles } from '../../lib/download';
 import { BAR_MAX, codePng, pngFile, QR_MAX } from '../../lib/codeImage';
 import { generatedWorkbook, KIND_NAME, safeFileBase, xlsxFile, type CodeKind } from '../../lib/scanExport';
-import { normalizeCode, SCAN_LIMITS, useScanLists } from '../../lib/scanStore';
+import {
+  newScanItems,
+  newScanListId,
+  normalizeCode,
+  removeScanItem,
+  renameScanList,
+  saveGeneratedList,
+  SCAN_LIMITS,
+  ScanError,
+  setScanItemQty,
+  useScanLists,
+} from '../../lib/scanStore';
+import { dm, vnTime } from '../../lib/time';
 import { useSession } from '../../state/session';
 import { QtyStepper } from './ScanScreens';
 
@@ -89,7 +102,7 @@ function GenCard({ entry, kind, solo, onSolo, onQty, onRemove }: { entry: Entry;
 export function CodeGenScreen() {
   const ui = useUI();
   const s = useSession();
-  const { lists } = useScanLists(s.auth?.uid);
+  const { lists } = useScanLists(s.auth?.uid, s.storeCode);
   const [kind, setKind] = useState<CodeKind>('qr');
   const [source, setSource] = useState<'text' | 'list'>('text');
   const [text, setText] = useState('');
@@ -97,13 +110,19 @@ export function CodeGenScreen() {
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [title, setTitle] = useState('Ma tao');
   const [solo, setSolo] = useState<string | null>(null);
+  // File đã lưu từ lần bấm Tạo gần nhất (chỉ khi nhập mã tay)
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const savedFile = savedId ? lists.find((l) => l.id === savedId) : undefined;
+  const fail = (e: unknown) => ui.toast({ text: e instanceof ScanError ? e.message : 'Có lỗi, thử lại sau', icon: 'xmark', color: 'red' });
 
   const chosen = lists.find((l) => l.id === listId) || lists[0];
   // Số mã duy nhất (mã lặp lại được gộp thành một, cộng số lượng)
   const lineCount = useMemo(() => new Set(text.split(/\r?\n/).map(normalizeCode).filter(Boolean)).size, [text]);
 
-  /** Tạo danh sách mã từ ô nhập: một dòng một mã, mã lặp thì cộng số lượng */
-  const fromText = () => {
+  /** Tạo mã từ ô nhập (một dòng một mã, mã lặp thì cộng số lượng) rồi lưu thành file */
+  const fromText = async () => {
+    if (saving) return;
     const map = new Map<string, number>();
     for (const line of text.split(/\r?\n/)) {
       const c = normalizeCode(line);
@@ -112,9 +131,38 @@ export function CodeGenScreen() {
     }
     if (!map.size) return void ui.toast({ text: 'Nhập ít nhất một mã', icon: 'warning' });
     if (map.size > SCAN_LIMITS.items) return void ui.toast({ text: `Tối đa ${SCAN_LIMITS.items} mã`, icon: 'warning' });
-    setEntries([...map.entries()].map(([code, qty], i) => ({ id: `t${i}`, code, qty })));
-    setTitle('Ma tao');
     setSolo(null);
+    // Bấm Tạo lại khi các mã vẫn đúng như file vừa lưu: không lưu thêm một file giống hệt
+    if (savedFile && JSON.stringify(savedFile.items.map((it) => [it.code, it.qty])) === JSON.stringify([...map.entries()])) return;
+    const now = Date.now();
+    const name = `Mã tạo ${dm(now)} ${vnTime(now)}`;
+    const items = newScanItems([...map.entries()].map(([code, qty]) => ({ code, qty })));
+    const id = newScanListId();
+    setEntries(items.map((it) => ({ id: it.id, code: it.code, qty: it.qty })));
+    setTitle(name);
+    setSavedId(id);
+    setSaving(true);
+    try {
+      await saveGeneratedList(id, name, items);
+      ui.toast({ text: 'Đã lưu file, tự đồng bộ sang Tools', icon: 'check', color: 'green' });
+    } catch (e) {
+      setSavedId(null);
+      ui.toast({ text: `Chưa lưu được file: ${e instanceof ScanError ? e.message : 'thử lại sau'}`, icon: 'xmark', color: 'red' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const renameFile = async () => {
+    if (!savedFile) return;
+    const name = await ui.prompt('Đổi tên file', undefined, 'Tên file', 'Lưu', savedFile.name);
+    if (name === null) return;
+    try {
+      await renameScanList(savedFile.id, name);
+      setTitle(name.trim());
+    } catch (e) {
+      fail(e);
+    }
   };
 
   const fromList = () => {
@@ -123,6 +171,7 @@ export function CodeGenScreen() {
     setEntries(chosen.items.map((it) => ({ id: it.id, code: it.code, qty: it.qty })));
     setTitle(chosen.name);
     setSolo(null);
+    setSavedId(null);
   };
 
   const tooLong = (entries || []).filter((e) => e.code.length > LIMIT[kind]);
@@ -186,10 +235,16 @@ export function CodeGenScreen() {
     }
   };
 
-  const updateQty = (id: string, n: number) => setEntries((xs) => xs && xs.map((e) => (e.id === id ? { ...e, qty: Math.max(1, Math.min(SCAN_LIMITS.qty, n)) } : e)));
+  // Sửa số lượng, bỏ mã ở đây thì file vừa lưu cũng đổi theo (mã tạo từ danh sách có sẵn thì không đụng tới danh sách)
+  const updateQty = (id: string, n: number) => {
+    const qty = Math.max(1, Math.min(SCAN_LIMITS.qty, n));
+    setEntries((xs) => xs && xs.map((e) => (e.id === id ? { ...e, qty } : e)));
+    if (savedFile) setScanItemQty(savedFile.id, id, qty).catch(fail);
+  };
   const removeEntry = (id: string) => {
     setEntries((xs) => xs && xs.filter((e) => e.id !== id));
     if (solo === id) setSolo(null);
+    if (savedFile) removeScanItem(savedFile.id, id).catch(fail);
   };
 
   return (
@@ -221,7 +276,7 @@ export function CodeGenScreen() {
           <Group>
             <textarea className="textarea scan-code" rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder={'8934588012345\nSP-0001\nSP-0002'} aria-label="Danh sách mã cần tạo" spellCheck={false} />
           </Group>
-          <button className="btn sm tinted" style={{ marginTop: 10, width: '100%' }} onClick={fromText} disabled={!lineCount}>
+          <button className="btn sm tinted" style={{ marginTop: 10, width: '100%' }} onClick={fromText} disabled={!lineCount || saving}>
             Tạo {lineCount > 1 ? `${lineCount} mã` : 'mã'}
           </button>
         </Section>
@@ -255,6 +310,20 @@ export function CodeGenScreen() {
                 : 'Bấm vào ảnh để chỉ hiện ảnh đó, các ảnh khác sẽ ẩn. Bấm “Lưu ảnh” để lưu từng ảnh, hoặc “Xuất ảnh” để lưu tất cả.'
           }
         >
+          {savedFile && (
+            <div style={{ marginBottom: 12 }}>
+              <Group>
+                <Cell
+                  icon={saving ? 'clock' : 'check'}
+                  iconColor={saving ? 'gray' : 'green'}
+                  title={savedFile.name}
+                  sub={saving ? 'Đang lưu file…' : 'Đã lưu file · đồng bộ sang File Code trên Tools'}
+                  detail="Đổi tên"
+                  onClick={renameFile}
+                />
+              </Group>
+            </div>
+          )}
           <div className="row gap8" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
             {solo && (
               <button className="btn sm gray grow" onClick={() => setSolo(null)}>
