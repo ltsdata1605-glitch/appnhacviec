@@ -245,6 +245,14 @@ async function main() {
     await sheetDone(page, 'Giao');
   }
 
+  // Tự kiểm tra: phải chạm từng tiêu chí, còn thiếu thì chưa gửi được báo cáo
+  async function tickCriteria(page) {
+    const rows = page.locator('.camera .section', { hasText: 'Tự kiểm tra' }).last().locator('button.cell');
+    await rows.first().waitFor({ timeout: 10000 });
+    for (let i = 0, n = await rows.count(); i < n; i++) await rows.nth(i).click();
+    await page.waitForTimeout(300);
+  }
+
   async function captureAndSend(page, { expectBlocked = false } = {}) {
     await page.locator('.camera .shutter').waitFor({ timeout: 10000 });
     await page.waitForTimeout(1500);
@@ -254,8 +262,7 @@ async function main() {
     await page.waitForTimeout(700);
     await page.locator('.camera-top .glass-btn', { hasText: 'Tiếp' }).click();
     await page.waitForTimeout(1500);
-    await page.locator('.section-head .action', { hasText: 'Đạt tất cả' }).click();
-    await page.waitForTimeout(300);
+    await tickCriteria(page);
     const btn = page.locator('.camera .bottom-bar .btn');
     if (expectBlocked) return btn;
     await btn.click();
@@ -1419,8 +1426,13 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await C.waitForTimeout(1200);
   const tags = await C.locator('.photo-grid .media-tag').allInnerTexts();
   check('Màn gửi: đánh dấu ảnh từ camera điện thoại, không có video', tags.length === 1 && tags[0].includes('Camera ĐT') && !/\d:\d\d/.test(tags[0]), tags.join(' | '));
-  await C.locator('.section-head .action', { hasText: 'Đạt tất cả' }).click();
-  await C.locator('.camera .bottom-bar .btn').click();
+  {
+    const send = C.locator('.camera .bottom-bar .btn');
+    check('Chưa tích đủ tiêu chí Tự kiểm tra: khoá nút gửi, ghi còn mấy tiêu chí', /Còn \d+ tiêu chí chưa tích/.test(await send.innerText()) && (await send.isDisabled()));
+    await tickCriteria(C);
+    check('Tích đủ tiêu chí: mở nút Gửi báo cáo', (await send.innerText()).includes('Gửi báo cáo') && !(await send.isDisabled()));
+    await send.click();
+  }
   check('Hoa gửi lại báo cáo (chỉ ảnh)', await has(C, 'Chờ quản lý chấm', 15000));
   {
     // Đợi bản gửi lại (có ảnh từ camera điện thoại) tới máy chủ
@@ -2004,6 +2016,11 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await sheet(A).locator('input[placeholder^="Tiêu đề"]').fill('Thay POSM tháng 12');
   await sheet(A).locator('input[placeholder="Việc 1"]').fill('Gỡ POSM cũ');
   await sheet(A).locator('input[placeholder="Việc 2"]').fill('Dán POSM mới và chụp ảnh');
+  // Link của từng việc
+  await sheet(A).locator('[aria-label="Thêm link việc 1"]').click();
+  await A.waitForTimeout(400);
+  await prompt(A, 'youtube.com/watch?v=posm12', 'Xong');
+  check('Gắn link cho việc 1; việc nào cũng có công tắc "Cần ảnh" (mặc định tắt)', (await sheet(A).locator('.rc-edit-link.on').innerText()).includes('youtube.com/watch?v=posm12') && (await sheet(A).locator('.rc-edit-photo input').count()) === 2 && !(await sheet(A).locator('.rc-edit-photo input').first().isChecked()));
   // Thêm liên kết: ô "Tên hiển thị" để trống (không mang link sang), có nút ⓧ xoá nhanh
   await sheet(A).locator('.btn', { hasText: 'Liên kết' }).click();
   await A.waitForTimeout(400);
@@ -2057,6 +2074,8 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   const rcId = rcDoc.name.split('/').pop();
   const rcMedia = rcDoc.fields.media?.arrayValue?.values || [];
   check('Lưu liên kết đã sửa (đã xoá link tạm)', rcMedia.length === 1 && rcMedia[0].mapValue.fields.name?.stringValue === 'Bài FB tháng 12' && rcMedia[0].mapValue.fields.url?.stringValue === 'https://facebook.com/share/p/xyz', JSON.stringify(rcMedia));
+  const rcItems = (rcDoc.fields.items?.arrayValue?.values || []).map((x) => x.mapValue.fields);
+  check('Lưu link của việc 1, việc 2 không có link', rcItems[0].link?.stringValue === 'https://youtube.com/watch?v=posm12' && !rcItems[1].link && !rcItems[1].requirePhoto, JSON.stringify(rcItems));
   check('Lưu người phụ trách và lịch nhắc lại', rcDoc.fields.owners?.arrayValue?.values?.[0]?.stringValue === hoaUid && Number(rcDoc.fields.repeatNextAt?.integerValue) > Date.now() + 25 * 60000);
   check('Người phụ trách nhận thông báo riêng', await has(C, 'Bạn phụ trách điểm danh', 10000));
   await C.waitForTimeout(800);
@@ -2066,6 +2085,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await C.waitForTimeout(900);
   check('Trang điểm danh ghi người phụ trách', (await has(C, 'Phụ trách:')) && (await top(C).locator('.rc-owner').innerText()).includes('bạn'));
   check('Nhân viên thấy liên kết với tên đã sửa', await has(C, 'Bài FB tháng 12'));
+  check('Nhân viên thấy nút mở link của việc 1', (await top(C).locator('.rc-row').nth(0).locator('.rc-link').getAttribute('href')) === 'https://youtube.com/watch?v=posm12' && (await top(C).locator('.rc-link').count()) === 1);
   check('Nhân viên cũng thấy tiến độ chung của cả kho', (await has(C, 'Tiến độ chung')) && (await has(C, 'Hoàn tất 0/2')));
   await top(C).locator('.rc-item').nth(0).click();
   await C.waitForTimeout(700);
@@ -2879,6 +2899,42 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await H.waitForTimeout(3000);
     const hiddenBefore = await hasNot(H, 'Điểm danh tự hiện', 300);
     check('Tới đúng giờ gửi: app người nhận tự hiện (không cần tải lại)', hiddenBefore && (await has(H, 'Điểm danh tự hiện', 20000)), `trước giờ: ${hiddenBefore ? 'ẩn' : 'đã hiện sớm'}`);
+
+    // --- Điểm danh có việc bắt buộc ảnh riêng ---
+    await fsPut('rollcalls/e2e-rc-photo', {
+      id: 'e2e-rc-photo', storeCode: '910', title: 'Điểm danh cần ảnh', body: '', media: [], items: [{ id: 'i1', text: 'Đọc hướng dẫn' }, { id: 'i2', text: 'Dán decal', requirePhoto: true }],
+      audience: { type: 'people', uids: [hoaUid] }, dueAt: Date.now() + 3 * 3600000, remindBefore: null, createdBy: adminUid, createdByName: 'Admin', createdAt: Date.now(), updatedAt: Date.now(), reminded: {},
+    });
+    const origin = new URL(H.url()).origin;
+    await H.goto(`${origin}/?open=rollcall:e2e-rc-photo`);
+    await H.waitForTimeout(2500);
+    const rcTop = H.locator('.screen:not([aria-hidden="true"])').filter({ visible: true }).last();
+    const phProg = async () => (await fsGet(`rollcallProgress/e2e-rc-photo_${hoaUid}`))?.fields || {};
+    const phDone = async () => !!(await fsGet('rollcalls/e2e-rc-photo')).fields.doneBy?.mapValue?.fields?.[hoaUid];
+    await vis(H, '.btn', 'Xác nhận 1 việc · còn 1 việc cần ảnh').first().click();
+    await H.waitForTimeout(400);
+    await alertBtn(H, 'Xác nhận');
+    await H.waitForTimeout(1500);
+    const ph1 = await phProg();
+    check('Việc cần ảnh: xác nhận chung bỏ qua việc 2, chưa hoàn tất', !!ph1.items?.mapValue?.fields?.i1 && !ph1.items?.mapValue?.fields?.i2 && !(await phDone()), JSON.stringify(ph1.items));
+    const phFc = H.waitForEvent('filechooser');
+    await rcTop.locator('.rc-item').nth(1).click();
+    await H.waitForTimeout(400);
+    await action(H, 'Chọn ảnh trong máy');
+    await (await phFc).setFiles([{ name: 'decal.png', mimeType: 'image/png', buffer: fs.readFileSync(path.join(ROOT0, 'public/icons/icon-512.png')) }]);
+    check('Gửi ảnh việc 2: việc được xác nhận, hoàn tất điểm danh', await has(H, 'Bạn đã điểm danh hoàn tất', 15000));
+    for (let i = 0; i < 20 && !(await phDone()); i++) await H.waitForTimeout(500);
+    const ph2 = (await phProg()).photos?.arrayValue?.values?.[0]?.mapValue?.fields;
+    check('Máy chủ: ảnh ghi đúng việc, tính hoàn tất', ph2?.item?.stringValue === 'i2' && (await phDone()), JSON.stringify(ph2));
+    await shot(H, 'rollcall-item-photo');
+    await rcTop.locator('.rc-pics .ph').first().click();
+    await H.waitForTimeout(400);
+    await action(H, 'Xoá ảnh');
+    await alertBtn(H, 'Xoá');
+    for (let i = 0; i < 20 && (await phDone()); i++) await H.waitForTimeout(500);
+    check('Xoá ảnh của việc: hết xác nhận việc đó, hết hoàn tất', !(await phProg()).items?.mapValue?.fields?.i2 && !(await phDone()));
+    await H.goto(origin);
+    await H.waitForTimeout(2000);
 
     // --- Đợt kiểm kê hẹn giờ ---
     const t1 = Date.now();

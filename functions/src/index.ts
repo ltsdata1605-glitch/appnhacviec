@@ -689,7 +689,8 @@ export const onTaskWritten = onDocumentWritten('tasks/{id}', async (event) => {
 interface RollcallDoc {
   storeCode: string;
   title: string;
-  items: { id: string; text: string }[];
+  /** requirePhoto: việc phải có ảnh của chính việc đó mới tính đã xong */
+  items: { id: string; text: string; link?: string; requirePhoto?: boolean }[];
   audience: { type: string; value?: string | null; uids?: string[] };
   dueAt: number | null;
   /** Hẹn giờ gửi: đến lúc này mới báo người điểm danh */
@@ -719,7 +720,8 @@ interface RollcallProgressDoc {
   storeCode: string;
   uid: string;
   items?: Record<string, number>;
-  photos?: unknown[];
+  /** item: ảnh của việc nào (không có là ảnh chung) */
+  photos?: { item?: string }[];
   /** Ảnh đã bị dọn theo thời hạn lưu: vẫn tính là đã gửi ảnh */
   photosPurged?: boolean;
   doneAt?: number | null;
@@ -776,13 +778,14 @@ async function checkAllDone(rref: FirebaseFirestore.DocumentReference) {
   });
 }
 
-/** Hoàn tất khi đã xác nhận đủ mọi việc hiện có của điểm danh */
-/** Đủ việc (và có ảnh nếu điểm danh bắt buộc ảnh) mới tính hoàn tất */
+/** Hoàn tất khi đã xác nhận đủ mọi việc hiện có, việc bắt buộc ảnh có ảnh của việc đó, và có ảnh nếu cả điểm danh bắt buộc ảnh */
 function completeAt(r: Pick<RollcallDoc, 'items' | 'requirePhoto'>, p: Pick<RollcallProgressDoc, 'items' | 'photos' | 'photosPurged'>, claimed?: number | null): number | null {
   const items = r.items || [];
   const got = p.items;
   if (!items.length || !got || !items.every((i) => got[i.id])) return null;
-  if (r.requirePhoto && !(p.photos || []).length && !p.photosPurged) return null;
+  const photos = p.photos || [];
+  if (r.requirePhoto && !photos.length && !p.photosPurged) return null;
+  if (!p.photosPurged && items.some((i) => i.requirePhoto && !photos.some((x) => x.item === i.id))) return null;
   return claimed || Math.max(...items.map((i) => got[i.id]));
 }
 
@@ -811,7 +814,7 @@ export const onRollcallProgressWritten = onDocumentWritten('rollcallProgress/{pi
   if (doneAt && !cur) await checkAllDone(rref);
 });
 
-/** Sửa danh sách việc thì tính lại ai đã xong; xoá điểm danh thì xoá tiến độ đi kèm */
+/** Sửa danh sách việc, bật / tắt bắt buộc ảnh thì tính lại ai đã xong; xoá điểm danh thì xoá tiến độ đi kèm */
 export const onRollcallWritten = onDocumentWritten('rollcalls/{id}', async (event) => {
   const id = event.params.id;
   const after = event.data?.after;
@@ -828,7 +831,7 @@ export const onRollcallWritten = onDocumentWritten('rollcalls/{id}', async (even
   }
   const a = after.data() as RollcallDoc;
   const b = before?.exists ? (before.data() as RollcallDoc) : null;
-  const ids = (r: RollcallDoc | null) => (r?.items || []).map((i) => i.id).join('|') + (r?.requirePhoto ? '|photo' : '');
+  const ids = (r: RollcallDoc | null) => (r?.items || []).map((i) => i.id + (i.requirePhoto ? '#photo' : '')).join('|') + (r?.requirePhoto ? '|photo' : '');
   if (!b || ids(a) === ids(b)) return;
   const snap = await progress();
   const doneBy: Record<string, number> = {};

@@ -437,8 +437,8 @@ service cloud.firestore {
         return d.keys().hasOnly(['id', 'rollcallId', 'storeCode', 'uid', 'name', 'items', 'photos', 'photosPurged', 'doneAt', 'rcCreatedAt', 'updatedAt'])
           && d.uid == request.auth.uid && pid == d.rollcallId + '_' + d.uid
           && d.items is map && d.items.size() <= 100
-          // Ảnh xác nhận hoàn tất: tối đa 6 ảnh
-          && (d.get('photos', []) is list && d.get('photos', []).size() <= 6)
+          // Ảnh xác nhận: 6 ảnh chung và 3 ảnh cho mỗi việc bắt buộc ảnh (app chặn), tổng tối đa 100
+          && (d.get('photos', []) is list && d.get('photos', []).size() <= 100)
           && d.get('photosPurged', false) is bool
           && d.name is string && d.name.size() <= 80
           && (d.doneAt == null || d.doneAt is int)

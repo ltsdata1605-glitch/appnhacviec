@@ -1,7 +1,8 @@
 // Điểm danh: ai cần làm, ai đã xong, ai nghỉ phép. Dùng chung cho màn hình, thông báo và máy chủ (bản sao trong functions).
 import { onLeave } from './reports';
 import { vnDate, vnTime } from './time';
-import type { Leave, Rollcall, RollcallAudience, RollcallProgress, UserProfile } from './types';
+import type { Leave, Photo, Rollcall, RollcallAudience, RollcallItem, RollcallProgress, UserProfile } from './types';
+import { safeUrl, splitLink } from './safeUrl';
 import { isPending } from './schedule';
 
 /**
@@ -110,9 +111,16 @@ export function rollcallPeople(rc: Rollcall, members: UserProfile[], leaves: Lea
   return { targets: all.filter((m) => !off.includes(m)), onLeave: off };
 }
 
-/** Việc đã xác nhận của một người: bản ghi mới, không có thì đọc kiểu cũ */
+/** Việc bắt buộc ảnh mà người này chưa gửi ảnh của việc đó (ảnh đã bị dọn theo thời hạn lưu thì coi như đã gửi) */
+export const needsItemPhoto = (it: RollcallItem, mine?: RollcallProgress | null) => !!it.requirePhoto && !mine?.photosPurged && !photosOf(mine).some((p) => p.item === it.id);
+
+/**
+ * Việc đã xác nhận của một người: bản ghi mới, không có thì đọc kiểu cũ.
+ * Việc bắt buộc ảnh mà chưa có ảnh thì chưa tính, kể cả đã tích từ trước khi quản lý bật yêu cầu ảnh.
+ */
 export function itemsOf(rc: Rollcall, uid: string, mine?: RollcallProgress | null): Record<string, number> {
-  return mine?.items ?? rc.progress?.[uid]?.items ?? {};
+  const ticks = mine?.items ?? rc.progress?.[uid]?.items ?? {};
+  return Object.fromEntries(rc.items.filter((it) => ticks[it.id] && !needsItemPhoto(it, mine)).map((it) => [it.id, ticks[it.id]]));
 }
 
 export function doneAtOf(rc: Rollcall, uid: string, mine?: RollcallProgress | null): number | null {
@@ -120,12 +128,37 @@ export function doneAtOf(rc: Rollcall, uid: string, mine?: RollcallProgress | nu
   return rc.doneBy?.[uid] || rc.progress?.[uid]?.doneAt || null;
 }
 
-/** Ảnh xác nhận tối đa mỗi người gửi cho một điểm danh */
+/** Ảnh chung tối đa mỗi người gửi cho một điểm danh */
 export const RC_MAX_PHOTOS = 6;
+/** Ảnh tối đa mỗi người gửi cho một việc bắt buộc ảnh */
+export const RC_ITEM_PHOTOS = 3;
+/** Tổng số ảnh của một người trong một điểm danh (giới hạn trong firestore.rules) */
+export const RC_TOTAL_PHOTOS = 100;
 
 export const photosOf = (mine?: RollcallProgress | null) => mine?.photos || [];
 
-/** Đủ điều kiện hoàn tất: tích đủ mọi việc, và có ảnh nếu điểm danh bắt buộc ảnh */
+/** Ảnh kèm vị trí trong danh sách ảnh của người đó (để xem, xoá đúng ảnh) */
+export interface PhotoAt {
+  p: Photo;
+  i: number;
+}
+export const itemPhotos = (photos: Photo[], itemId: string): PhotoAt[] => photos.map((p, i) => ({ p, i })).filter((x) => x.p.item === itemId);
+/** Ảnh chung: không gắn việc nào, hoặc việc đó đã bị bỏ khỏi điểm danh */
+export const generalPhotos = (rc: Pick<Rollcall, 'items'>, photos: Photo[]): PhotoAt[] => photos.map((p, i) => ({ p, i })).filter((x) => !x.p.item || !rc.items.some((it) => it.id === x.p.item));
+
+/** Còn gửi thêm được bao nhiêu ảnh cho một việc (itemId) hoặc ảnh chung */
+export function photoRoom(rc: Pick<Rollcall, 'items'>, photos: Photo[], itemId?: string): number {
+  const room = itemId ? RC_ITEM_PHOTOS - itemPhotos(photos, itemId).length : RC_MAX_PHOTOS - generalPhotos(rc, photos).length;
+  return Math.max(0, Math.min(room, RC_TOTAL_PHOTOS - photos.length));
+}
+
+/** Các link mở được của một việc: link đã gắn và link nằm sẵn trong nội dung việc */
+export function itemLinks(it: RollcallItem): string[] {
+  const inText = [...it.text.matchAll(/https?:\/\/\S+/gi)].map((m) => splitLink(m[0])?.url);
+  return [...new Set([it.link, ...inText].map(safeUrl).filter(Boolean))];
+}
+
+/** Đủ điều kiện hoàn tất: tích đủ mọi việc (items lấy từ itemsOf: việc thiếu ảnh không tính), và có ảnh nếu điểm danh bắt buộc ảnh */
 export function completeNow(rc: Pick<Rollcall, 'items' | 'requirePhoto'>, items: Record<string, number>, photoCount: number): boolean {
   return rc.items.length > 0 && rc.items.every((i) => items[i.id]) && (!rc.requirePhoto || photoCount > 0);
 }

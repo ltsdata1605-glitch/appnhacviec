@@ -105,6 +105,7 @@ export interface Photo {
   mime?: string;
   dur?: number; // số giây
   device?: boolean; // chụp/quay bằng máy ảnh của điện thoại
+  item?: string; // điểm danh: ảnh xác nhận của việc nào (id việc); không có là ảnh chung
 }
 
 // Chỉ lưu khoảng cách tới siêu thị và sai số, không lưu toạ độ (gửi ngoài siêu thị không lộ nơi ở của nhân viên).
@@ -451,13 +452,22 @@ export interface RollcallAudience {
   uids?: string[];
 }
 
+export interface RollcallItem {
+  id: string;
+  text: string;
+  /** Link hướng dẫn của việc: người điểm danh bấm để mở */
+  link?: string;
+  /** Phải gửi ảnh của chính việc này mới xác nhận được */
+  requirePhoto?: boolean;
+}
+
 export interface Rollcall {
   id: string;
   storeCode: string;
   title: string;
   body: string;
   media: Media[];
-  items: { id: string; text: string }[];
+  items: RollcallItem[];
   audience: RollcallAudience;
   dueAt: number | null;
   /** Hẹn giờ gửi: đến lúc này mới hiện và báo người nhận (máy chủ báo xong thì xoá mốc này) */
@@ -500,7 +510,7 @@ export interface RollcallProgress {
   uid: string;
   name: string;
   items: Record<string, number>; // id việc → lúc xác nhận
-  /** Ảnh xác nhận hoàn tất (tối đa RC_MAX_PHOTOS) */
+  /** Ảnh xác nhận: ảnh chung (tối đa RC_MAX_PHOTOS) và ảnh của từng việc (Photo.item, tối đa RC_ITEM_PHOTOS mỗi việc) */
   photos?: Photo[];
   /** Máy chủ đã dọn ảnh theo thời hạn lưu (danh sách ảnh giữ lại để vẫn tính đã gửi ảnh) */
   photosPurged?: boolean;

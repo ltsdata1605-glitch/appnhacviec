@@ -10,7 +10,7 @@ import { extractMentions } from './mentions';
 import { areaKind, areaOwners, REPORT_META, reportId, reportKindOf } from './reports';
 import { inventoryReportId } from './inventory';
 import { contribOf, sumAggs } from './sales';
-import { RC_MAX_PHOTOS, completeNow, firstRepeatAt, isTarget, itemsOf, markNudged, photosOf } from './rollcall';
+import { completeNow, firstRepeatAt, isTarget, itemsOf, markNudged, needsItemPhoto, photoRoom, photosOf } from './rollcall';
 import { fmt } from './money';
 import type {
   Activity,
@@ -963,35 +963,48 @@ export async function toggleRollcallItem(rc: Rollcall, itemId: string, by: Actor
   return allDone;
 }
 
-/** Xác nhận một lần tất cả việc còn lại (một lần lưu). Bắt buộc ảnh mà chưa có ảnh thì chưa tính hoàn tất. */
-export async function confirmAllRollcall(rc: Rollcall, by: Actor, mine?: RollcallProgress | null, photos: Photo[] = photosOf(mine)) {
+/**
+ * Xác nhận một lần các việc còn lại (một lần lưu), kèm ảnh chung vừa gửi (nếu có).
+ * Việc bắt buộc ảnh mà chưa có ảnh thì bỏ qua, chưa tính hoàn tất.
+ */
+export async function confirmAllRollcall(rc: Rollcall, by: Actor, mine?: RollcallProgress | null, added: Photo[] = []) {
   const t = now();
   const items = { ...itemsOf(rc, by.uid, mine) };
-  for (const i of rc.items) if (!items[i.id]) items[i.id] = t;
-  const all = photos.slice(0, RC_MAX_PHOTOS);
+  for (const i of rc.items) if (!items[i.id] && !needsItemPhoto(i, mine)) items[i.id] = t;
+  const all = [...photosOf(mine), ...added.slice(0, photoRoom(rc, photosOf(mine)))];
   const done = completeNow(rc, items, all.length);
   await writeProgress(rc, by, items, done ? t : null, all);
   return done;
 }
 
-/** Thêm ảnh xác nhận; đủ việc và đủ ảnh thì tính hoàn tất. Trả về đã hoàn tất chưa. */
-export async function addRollcallPhotos(rc: Rollcall, by: Actor, mine: RollcallProgress | null | undefined, added: Photo[]) {
-  const items = itemsOf(rc, by.uid, mine);
-  const photos = [...photosOf(mine), ...added].slice(0, RC_MAX_PHOTOS);
+/**
+ * Thêm ảnh xác nhận: ảnh chung, hoặc ảnh của một việc (itemId) thì xác nhận luôn việc đó.
+ * Đủ việc và đủ ảnh thì tính hoàn tất. Trả về đã hoàn tất chưa.
+ */
+export async function addRollcallPhotos(rc: Rollcall, by: Actor, mine: RollcallProgress | null | undefined, added: Photo[], itemId?: string) {
+  const old = photosOf(mine);
+  const fit = added.slice(0, photoRoom(rc, old, itemId));
+  const photos = [...old, ...(itemId ? fit.map((p) => ({ ...p, item: itemId })) : fit)];
+  const items = { ...itemsOf(rc, by.uid, mine) };
+  if (itemId && !items[itemId]) items[itemId] = now();
   const done = completeNow(rc, items, photos.length);
   const doneAt = done ? mine?.doneAt || now() : null;
-  if (mine) await api().update('rollcallProgress', progressId(rc.id, by.uid), { photos, doneAt, updatedAt: now() });
+  if (mine) await api().update('rollcallProgress', progressId(rc.id, by.uid), { photos, ...(itemId ? { [`items.${itemId}`]: items[itemId] } : {}), doneAt, updatedAt: now() });
   else await writeProgress(rc, by, items, doneAt, photos);
   return done;
 }
 
-/** Bỏ một ảnh xác nhận (bỏ hết ảnh mà điểm danh bắt buộc ảnh thì thôi tính hoàn tất) */
+/** Bỏ một ảnh xác nhận (bỏ hết ảnh bắt buộc của điểm danh hoặc của một việc thì thôi tính hoàn tất) */
 export async function removeRollcallPhoto(rc: Rollcall, by: Actor, mine: RollcallProgress, index: number) {
   const old = photosOf(mine)[index];
   if (!old) return;
   const photos = photosOf(mine).filter((_, i) => i !== index);
-  const done = completeNow(rc, itemsOf(rc, by.uid, mine), photos.length);
-  await api().update('rollcallProgress', progressId(rc.id, by.uid), { photos, doneAt: done ? mine.doneAt || now() : null, updatedAt: now() });
+  const left = { ...mine, photos };
+  // Việc bắt buộc ảnh vừa hết ảnh: bỏ tích luôn
+  const it = rc.items.find((x) => x.id === old.item);
+  const untick = it && needsItemPhoto(it, left) ? { [`items.${it.id}`]: F.del() } : {};
+  const done = completeNow(rc, itemsOf(rc, by.uid, left), photos.length);
+  await api().update('rollcallProgress', progressId(rc.id, by.uid), { photos, ...untick, doneAt: done ? mine.doneAt || now() : null, updatedAt: now() });
   for (const p of [old.path, old.thumbPath]) if (p) void api().removeFile(p).catch(() => {});
 }
 
