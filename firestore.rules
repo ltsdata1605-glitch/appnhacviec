@@ -711,36 +711,6 @@ service cloud.firestore {
       allow update: if signedIn() && resource.data.uid == request.auth.uid && validScanList();
     }
 
-    // ---------- Ghi chú bán hàng theo mã sản phẩm ----------
-    // Cả kho cùng xem và bổ sung; mã tài liệu = {kho}_{MÃ}. Chỉ quản lý xoá.
-    match /productNotes/{id} {
-      function validNote() {
-        let d = request.resource.data;
-        return d.storeCode is string && inStore(d.storeCode)
-          && id == d.storeCode + '_' + d.code
-          && d.code is string && d.code.matches('^[A-Z0-9._-]{3,30}$')
-          && d.name is string && d.name.size() <= 120
-          && d.pitch is string && d.pitch.size() <= 1500
-          && d.gift is string && d.gift.size() <= 500
-          && d.stock is string && d.stock.size() <= 200
-          && d.display is string && d.display.size() <= 300
-          && d.faq is string && d.faq.size() <= 1500
-          && d.pinned is bool
-          && d.updatedBy == request.auth.uid && recent(d.updatedAt)
-          && d.updatedByName is string && d.updatedByName.size() <= 100
-          && d.createdAt is int && d.createdBy is string
-          && d.keys().hasOnly(['id', 'storeCode', 'code', 'name', 'pitch', 'gift', 'stock', 'display', 'faq', 'pinned',
-                               'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'updatedByName']);
-      }
-      allow read: if inStore(resource.data.storeCode);
-      allow create: if validNote() && request.resource.data.createdBy == request.auth.uid;
-      allow update: if validNote() && resource.data.storeCode == request.resource.data.storeCode
-        && request.resource.data.createdBy == resource.data.createdBy && request.resource.data.createdAt == resource.data.createdAt
-        // Ghim / bỏ ghim (đang đẩy bán) là việc của quản lý
-        && (request.resource.data.pinned == resource.data.pinned || isManagerOf(resource.data.storeCode));
-      allow delete: if isManagerOf(resource.data.storeCode);
-    }
-
     // ---------- Phân ca tuần ----------
     // Cấu hình ca của kho: cả kho đọc, quản lý sửa.
     match /shiftConfigs/{storeCode} {

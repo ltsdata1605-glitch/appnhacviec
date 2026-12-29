@@ -435,22 +435,11 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
     await t('Người đã chuyển kho không xoá việc ở kho cũ', assertFails(deleteDoc(doc(as('gone'), 'tasks/old1'))));
   }
 
-  console.log('Ghi chú sản phẩm');
+  console.log('Ghi chú sản phẩm (đã bỏ)');
   {
-    const note = (o = {}) => ({ id: '1234_SM-A556', storeCode: '1234', code: 'SM-A556', name: 'Galaxy A55', pitch: 'Pin trâu', gift: '', stock: '', display: '', faq: '', pinned: false, createdAt: now, createdBy: 'kho', updatedAt: now, updatedBy: 'kho', updatedByName: 'kho', ...o });
-    await t('NV tạo ghi chú sản phẩm kho mình', assertSucceeds(setDoc(doc(kho, 'productNotes/1234_SM-A556'), note())));
-    await t('Người kho khác không đọc ghi chú', assertFails(getDoc(doc(mgr2, 'productNotes/1234_SM-A556'))));
-    await t('NV cùng kho đọc và bổ sung', assertSucceeds(setDoc(doc(thungan, 'productNotes/1234_SM-A556'), note({ gift: 'Tặng ốp', updatedBy: 'thungan', updatedByName: 'thungan' }))));
-    await t('Sửa đứng tên người khác: bị chặn', assertFails(setDoc(doc(thungan, 'productNotes/1234_SM-A556'), note({ gift: 'x', updatedBy: 'kho' }))));
-    await t('Đổi người tạo: bị chặn', assertFails(setDoc(doc(thungan, 'productNotes/1234_SM-A556'), note({ createdBy: 'thungan', updatedBy: 'thungan' }))));
-    await t('NV tự ghim “đẩy bán”: bị chặn', assertFails(setDoc(doc(thungan, 'productNotes/1234_SM-A556'), note({ pinned: true, updatedBy: 'thungan' }))));
-    await t('QL ghim “đẩy bán”', assertSucceeds(setDoc(doc(mgr, 'productNotes/1234_SM-A556'), note({ pinned: true, updatedBy: 'mgr', updatedByName: 'mgr' }))));
-    await t('Mã tài liệu không khớp mã sản phẩm: bị chặn', assertFails(setDoc(doc(kho, 'productNotes/1234_KHAC'), note())));
-    await t('Ghi chú vào kho khác: bị chặn', assertFails(setDoc(doc(kho, 'productNotes/5678_SM-A556'), note({ id: '5678_SM-A556', storeCode: '5678' }))));
-    await t('Nội dung quá dài: bị chặn', assertFails(setDoc(doc(kho, 'productNotes/1234_X999'), note({ id: '1234_X999', code: 'X999', pitch: 'a'.repeat(1501) }))));
-    await t('Thêm trường lạ: bị chặn', assertFails(setDoc(doc(kho, 'productNotes/1234_X998'), note({ id: '1234_X998', code: 'X998', price: 1 }))));
-    await t('NV không xoá ghi chú', assertFails(deleteDoc(doc(kho, 'productNotes/1234_SM-A556'))));
-    await t('QL xoá ghi chú', assertSucceeds(deleteDoc(doc(mgr, 'productNotes/1234_SM-A556'))));
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'productNotes/1234_SM-A556'), { id: '1234_SM-A556', storeCode: '1234', code: 'SM-A556' }));
+    await t('Tính năng đã bỏ: quản lý cũng không đọc được', assertFails(getDoc(doc(mgr, 'productNotes/1234_SM-A556'))));
+    await t('Tính năng đã bỏ: không ghi được', assertFails(setDoc(doc(mgr, 'productNotes/1234_X999'), { id: '1234_X999', storeCode: '1234', code: 'X999' })));
   }
 
   console.log('Phân ca tuần');

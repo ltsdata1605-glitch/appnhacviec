@@ -672,31 +672,5 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
     put('shiftSwaps', { id: 'sw-1', storeCode: STORE, uid: 'u-nam', userName: 'Lê Hoàng Nam', date: swapDay, weekStart: ws, fromKey: cur['u-nam'][swapDay], toKey: cur['u-nam'][swapDay] === 'S' ? 'C' : 'S', withUid: null, withName: null, reason: 'Có việc gia đình', status: 'pending', createdAt: t - 2 * 3600000 } as unknown as Doc);
   }
 
-  // ---- Ghi chú bán hàng theo mã sản phẩm ----
-  const productSeed: [string, string, string, string, boolean][] = [
-    ['QA55Q60D', 'Tivi Samsung QLED 55" Q60D', 'Màu Quantum Dot 100% dải màu, Tizen 7 năm cập nhật, chơi game 60Hz mượt. Chốt: “Xem bóng đá màu thật như sân”.', 'Giảm 3 triệu + tặng loa thanh đến 31/12', true],
-    ['SM-A556', 'Galaxy A55 5G 8/128', 'Khung kim loại, IP67, pin 2 ngày, 4 đời Android. So với đối thủ cùng giá: camera chống rung OIS.', 'Thu cũ đổi mới trợ giá 1 triệu', false],
-    ['8935244812345', 'Nồi chiên không dầu 6L', 'Lòng nồi chống dính, hẹn giờ 60 phút, dễ vệ sinh. Bán kèm giấy lót.', 'Mua kèm giấy lót giảm 50%', false],
-  ];
-  productSeed.forEach(([code, name, pitch, gift, pinned], i) =>
-    put('productNotes', {
-      id: `${STORE}_${code}`,
-      storeCode: STORE,
-      code,
-      name,
-      pitch,
-      gift,
-      stock: i === 0 ? 'Còn 2 máy trưng bày, hàng về thứ 6' : '',
-      display: i === 0 ? 'Kệ đầu dãy A, chạy video HDR' : '',
-      faq: i === 1 ? 'Có sạc nhanh 25W, không kèm củ sạc.' : '',
-      pinned,
-      createdAt: t - (i + 2) * 86400000,
-      createdBy: 'u-quan',
-      updatedAt: t - (i + 1) * 3600000,
-      updatedBy: i === 1 ? 'u-mai' : 'u-quan',
-      updatedByName: i === 1 ? 'Võ Thị Mai' : 'Trần Minh Quân',
-    } as unknown as Doc),
-  );
-
   return db;
 }

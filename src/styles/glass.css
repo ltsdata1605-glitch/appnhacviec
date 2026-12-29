@@ -4194,7 +4194,6 @@ html.vp-stuck:not(.kb-fit) .app {
   color: var(--label-3);
   cursor: pointer;
 }
-.pn-area { resize: vertical; min-height: 64px; font: inherit; line-height: 1.4; }
 
 /* ---------- Phân ca tuần ---------- */
 .shift-weeknav { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; }

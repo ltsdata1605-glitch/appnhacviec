@@ -17,7 +17,6 @@ import { KiemHangScreen } from '../kiemhang/KiemHang';
 import { LineBotScreen } from '../linebot/LineBot';
 import { ToolsLinkScreen } from '../tools/ToolsLinkScreen';
 import { ShiftsScreen } from '../shifts/Shifts';
-import { ProductNotesScreen } from '../products/ProductNotes';
 import { quizzesToDo } from '../../lib/quiz';
 
 /** Thao tác nhanh dùng hằng ngày */
@@ -47,7 +46,6 @@ export function QuickActions() {
         {!pg && <QuickTile icon="checklist" color="teal" label="Kiểm hàng" onClick={() => nav.push(<KiemHangScreen />)} />}
         <QuickTile icon="grid" color="blue" label="Tạo - Quét QR" onClick={() => nav.push(<ScanHomeScreen />)} />
         <QuickTile icon="calendar" color="indigo" label="Phân ca" onClick={() => nav.push(<ShiftsScreen />)} />
-        <QuickTile icon="doc" color="orange" label="Ghi chú SP" onClick={() => nav.push(<ProductNotesScreen />)} />
         <QuickTile icon="quiz" color="pink" label="Test CTKM" badge={quizBadge} onClick={() => nav.push(<QuizHomeScreen />)} />
         {s.isManager && <QuickTile icon="message" color="green" label="Bot LINE" onClick={() => nav.push(<LineBotScreen />)} />}
         {s.isManager && <QuickTile icon="link" color="teal" label="Giao Tools" onClick={() => nav.push(<ToolsLinkScreen />)} />}
