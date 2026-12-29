@@ -220,6 +220,13 @@ async function main() {
     if (chainLabel) await page.locator('.cell', { hasText: chainLabel }).first().click();
   }
 
+  // Chạy kiểm thử lúc khuya: hạn mặc định là sáng mai nên app tự hẹn gửi 07:00 — tắt hẹn để giao ngay
+  async function sendNow(page) {
+    if (await sheet(page).locator('.sheet-head .glass-btn', { hasText: 'Hẹn gửi' }).count()) {
+      await sheet(page).locator('.cell', { hasText: 'Hẹn giờ gửi' }).locator('input').uncheck();
+    }
+  }
+
   async function newTask(page, { title, scope, people = [], pick, label, each, approval, priority }) {
     await tap(page, '.glass-btn[aria-label="Giao việc mới"]');
     const s = sheet(page);
@@ -240,10 +247,7 @@ async function main() {
     if (each) await sheet(page).locator('.cell', { hasText: 'Từng người phải xác nhận' }).locator('input').check();
     if (approval) await sheet(page).locator('.cell', { hasText: 'Cần quản lý duyệt' }).locator('input').check();
     if (priority) await sheet(page).locator('.segmented button', { hasText: priority }).last().click();
-    // Chạy kiểm thử lúc khuya: hạn mặc định là sáng mai nên app tự hẹn gửi 07:00 — tắt hẹn để giao ngay
-    if (await sheet(page).locator('.sheet-head .glass-btn', { hasText: 'Hẹn gửi' }).count()) {
-      await sheet(page).locator('.cell', { hasText: 'Hẹn giờ gửi' }).locator('input').uncheck();
-    }
+    await sendNow(page);
     await sheetDone(page, 'Giao');
   }
 
@@ -973,6 +977,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await sheet(A).locator('.cell', { hasText: 'Quản lý' }).first().click();
   await sheetDone(A);
   check('Đã chọn 2 nhóm: "Nhân viên AIO + Quản lý"', (await sheet(A).locator('.cell', { hasText: 'Nhân viên AIO + Quản lý' }).count()) === 1);
+  await sendNow(A);
   await sheetDone(A, 'Giao');
   await A.waitForTimeout(1200);
   const multi = (await fsQuery('tasks', 'title', 'Họp đầu ca'))[0];
@@ -1079,7 +1084,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   check('Giao việc: Giao cho, Thời hạn nằm ngay dưới tiêu đề', edOrder[0] === 'giao cho' && edOrder[1] === 'thời hạn', edOrder.join(', '));
   const whoHoa = ed.locator('.who-chips .chip[aria-label="Nguyễn Thị Hoa"]');
   await whoHoa.click();
-  check('Giao việc: chạm tên là chọn được người nhận, nút Giao bấm được', (await ed.locator('.cell', { hasText: 'Nhân viên' }).first().innerText()).includes('Nguyễn Thị Hoa') && !(await ed.locator('.sheet-head .glass-btn', { hasText: 'Giao' }).isDisabled()));
+  check('Giao việc: chạm tên là chọn được người nhận, nút Giao bấm được', (await ed.locator('.cell', { hasText: 'Nhân viên' }).first().innerText()).includes('Nguyễn Thị Hoa') && !(await ed.locator('.sheet-head .glass-btn', { hasText: /Giao|Hẹn gửi/ }).isDisabled()));
   await whoHoa.click();
   await ed.locator('.cell', { hasText: 'Nhân viên' }).first().click();
   await A.waitForTimeout(600);
