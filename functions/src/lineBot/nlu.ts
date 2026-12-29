@@ -6,7 +6,6 @@
  *  - "mai em xin nghỉ vì đi khám"            → đơn nghỉ chờ duyệt
  *  - "ca của tôi tuần này", "mai em ca gì"   → lịch phân ca
  *  - "việc của tôi"                           → việc đang mở
- *  - "sp 123456"                              → ghi chú bán hàng theo mã sản phẩm
  *  - "DT 25tr5", "bán được 25.450.000", ảnh báo cáo → khen ghi nhận
  */
 import { todayAt, vnDay } from './core';
@@ -316,18 +315,8 @@ export type Intent =
   | { kind: 'leave'; date: string; reason: string }
   | { kind: 'leaveAsk' } // xin nghỉ nhưng thiếu ngày
   | { kind: 'myShift'; date: string; week: boolean }
-  | { kind: 'product'; code: string }
   | { kind: 'sales'; amount: number; pct?: number }
   | { kind: 'unknown' };
-
-/** Mã sản phẩm: chữ in hoa + số + gạch, 3–30 ký tự */
-export const productKey = (s: string) =>
-  String(s || '')
-    .trim()
-    .toUpperCase()
-    .replace(/\s+/g, '')
-    .replace(/[^A-Z0-9._-]/g, '')
-    .slice(0, 30);
 
 const FILLER = /^(?:(?:la|luc|vao|de|giup|dum|ho|voi|cho|nhe|nha|nhen|nghe|di|a|ah|ạ|em|toi|minh|anh|chi|con|tao|tui|nho|hay|ve|viec)\s+)+/;
 
@@ -383,12 +372,6 @@ export function understand(text: string, now: number): Intent {
     return { kind: 'myShift', date: dh?.day || vnDay(now), week };
   }
 
-  // Ghi chú sản phẩm
-  if ((m = /^(?:sp|ma sp|ma|san pham|ghi chu|tra|tra cuu|xem)\s*[:#]?\s*([a-z0-9][a-z0-9._-]{2,29})$/.exec(t)) && /\d/.test(m[1])) {
-    return { kind: 'product', code: productKey(orig.slice(off + m.index + m[0].length - m[1].length)) };
-  }
-  if (/^\d{6,14}$/.test(t)) return { kind: 'product', code: t };
-
   // Việc của tôi
   if (/\b(viec|cong viec|task|nhiem vu)\b/.test(t) && /\b(cua (toi|em|minh|tui|tao)|hom nay|con|chua|nao|gi|can lam|phai lam|dang mo)\b/.test(t)) return { kind: 'myTasks' };
 
@@ -410,7 +393,6 @@ export function wantsAI(text: string, now: number): boolean {
   switch (it.kind) {
     case 'remind':
     case 'leave':
-    case 'product':
       return false;
     case 'help':
       return !/^(giup|help|menu|huong dan|cach dung|tro giup)(?: (?:toi|em|minh|voi|nhe|nha|su dung|dung bot))*$|^(?:ban |may |bot )?(?:biet )?lam (?:duoc )?(?:nhung )?gi(?: duoc)?$/.test(t);
@@ -493,7 +475,6 @@ export const ASSISTANT_HELP = [
   '🌴 “mai em xin nghỉ vì đi khám” · “xin off thứ 7”',
   '🗓 “ca của tôi tuần này” · “mai em làm ca gì”',
   '✅ “việc của tôi hôm nay”',
-  '🏷 “sp 123456” — xem ghi chú bán hàng của sản phẩm',
   '💰 “DT 25tr5” hoặc gửi ảnh báo cáo bán hàng vào nhóm — mình khen ngay!',
   '',
   'Gõ /hd để xem các lệnh nhóm. Mình không lưu nội dung tin nhắn hay hình ảnh của bạn.',
@@ -508,7 +489,7 @@ export function thanksText(seed: number): string {
   return pick(['Không có gì đâu! Cần gì cứ gọi mình nha 😊', 'Rất vui được giúp bạn! 🙌', 'Dạ, có gì cứ nhắn mình nhé! 💬'], seed);
 }
 export function unknownText(seed: number): string {
-  return `${pick(['Mình chưa hiểu lắm 😅', 'Ui, câu này mình chưa rõ ý 🤔', 'Mình chưa bắt được ý bạn rồi 😅'], seed)}\nBạn thử nhắn kiểu: “nhắc tôi 15h gọi khách”, “mai em xin nghỉ”, “ca của tôi tuần này”, “việc của tôi”, “sp 123456”.\nGõ “giúp” để xem hết nhé.`;
+  return `${pick(['Mình chưa hiểu lắm 😅', 'Ui, câu này mình chưa rõ ý 🤔', 'Mình chưa bắt được ý bạn rồi 😅'], seed)}\nBạn thử nhắn kiểu: “nhắc tôi 15h gọi khách”, “mai em xin nghỉ”, “ca của tôi tuần này”, “việc của tôi”.\nGõ “giúp” để xem hết nhé.`;
 }
 
 /** Lấy mã PMH trong nhóm đang tắt: rủ người đó qua chat riêng với bot. Luôn có chữ "chat riêng" và cách nhắn "tk". */

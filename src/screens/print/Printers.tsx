@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useDoc, useSession } from '../../state/session';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Cell, Empty, Group, Pill, Section, SkeletonList } from '../../ui/controls';
+import { Cell, Empty, Group, Pill, Section, SkeletonList, SwipeRow } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { useActor } from '../shared';
 import { saveErrorText } from '../../lib/actions';
@@ -63,6 +63,10 @@ export function PrintersScreen() {
       ],
       p.name,
     );
+    await act(p, v);
+  };
+
+  const act = async (p: Printer, v: string | null) => {
     try {
       if (v === 'pair') await pair(p);
       if (v === 'rename') {
@@ -115,7 +119,18 @@ export function PrintersScreen() {
                     .filter(Boolean)
                     .join(' · ')
                 : 'Chạm để lấy mã ghép nối';
-              return <Cell key={p.id} icon="printer" iconColor={st.color === 'green' ? 'green' : st.color === 'orange' ? 'orange' : 'gray'} title={p.name} sub={sub} trailing={<Pill sm color={st.color}>{st.ready ? 'Sẵn sàng' : p.paired ? 'Tắt' : 'Chưa nối'}</Pill>} chevron onClick={() => manage(p)} />;
+              return (
+                <SwipeRow
+                  key={p.id}
+                  actions={[
+                    { label: 'Ghép nối', icon: 'laptop', color: 'blue', onClick: () => void act(p, 'pair') },
+                    { label: 'Đổi tên', icon: 'pencil', color: 'indigo', onClick: () => void act(p, 'rename') },
+                    { label: 'Xoá', icon: 'trash', color: 'red', onClick: () => void act(p, 'del') },
+                  ]}
+                >
+                  <Cell icon="printer" iconColor={st.color === 'green' ? 'green' : st.color === 'orange' ? 'orange' : 'gray'} title={p.name} sub={sub} trailing={<Pill sm color={st.color}>{st.ready ? 'Sẵn sàng' : p.paired ? 'Tắt' : 'Chưa nối'}</Pill>} chevron onClick={() => manage(p)} />
+                </SwipeRow>
+              );
             })}
           </Group>
         </Section>

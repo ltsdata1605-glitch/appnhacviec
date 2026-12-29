@@ -1,6 +1,7 @@
 // Nghiệp vụ Báo nghỉ: loại nghỉ, chọn câu chúc không trùng, thống kê theo bộ phận / cá nhân, nhắc nghỉ ngơi.
 import { GREETING_LINES, WISHES_BUSY, WISHES_ENERGY, WISHES_PHEP } from './leaveWishes';
-import { addDays, vnDate } from './time';
+import { personGroup } from './constants';
+import { addDays, dm, vnDate } from './time';
 import { shortName } from './text';
 import type { Leave, LeaveKind, UserProfile } from './types';
 
@@ -9,6 +10,8 @@ export interface LeaveKindInfo {
   label: string;
   /** Nhãn ngắn trên thẻ và nhãn Off */
   short: string;
+  /** Chữ trong ô của bảng nghỉ theo tuần */
+  cell: string;
   icon: 'sun' | 'clock' | 'sparkles' | 'pencil';
   /** Nền gradient nổi bật cho nút chọn và thẻ Off */
   grad: string;
@@ -17,10 +20,10 @@ export interface LeaveKindInfo {
 }
 
 export const LEAVE_KINDS: LeaveKindInfo[] = [
-  { key: 'phep', label: 'OFF Phép tuần', short: 'Off Phép', icon: 'sun', grad: 'linear-gradient(135deg,#ff9f0a,#ff375f)', color: '#ff7a1a' },
-  { key: 'busy', label: 'Bận việc cá nhân', short: 'Bận việc', icon: 'clock', grad: 'linear-gradient(135deg,#5e5ce6,#0a84ff)', color: '#5e5ce6' },
-  { key: 'energy', label: 'OFF Nạp năng lượng', short: 'Nạp năng lượng', icon: 'sparkles', grad: 'linear-gradient(135deg,#30d158,#64d2ff)', color: '#30b06a' },
-  { key: 'other', label: 'Lý do khác', short: 'Lý do khác', icon: 'pencil', grad: 'linear-gradient(135deg,#8e8e93,#636366)', color: '#8e8e93' },
+  { key: 'phep', label: 'OFF Phép tuần', short: 'Off Phép', cell: 'Phép', icon: 'sun', grad: 'linear-gradient(135deg,#ff9f0a,#ff375f)', color: '#ff7a1a' },
+  { key: 'busy', label: 'Bận việc cá nhân', short: 'Bận việc', cell: 'Bận', icon: 'clock', grad: 'linear-gradient(135deg,#5e5ce6,#0a84ff)', color: '#5e5ce6' },
+  { key: 'energy', label: 'OFF Nạp năng lượng', short: 'Nạp năng lượng', cell: 'Nạp', icon: 'sparkles', grad: 'linear-gradient(135deg,#30d158,#64d2ff)', color: '#30b06a' },
+  { key: 'other', label: 'Lý do khác', short: 'Lý do khác', cell: 'Khác', icon: 'pencil', grad: 'linear-gradient(135deg,#8e8e93,#636366)', color: '#8e8e93' },
 ];
 
 export const kindInfo = (k?: LeaveKind | null): LeaveKindInfo => LEAVE_KINDS.find((x) => x.key === (k || 'other')) || LEAVE_KINDS[3];
@@ -33,6 +36,20 @@ export function leaveKindOf(l: Pick<Leave, 'kind' | 'reason'>): LeaveKind {
   if (r.includes('bận') || r.includes('cá nhân')) return 'busy';
   if (r.includes('phép') || r.includes('tuần')) return 'phep';
   return 'other';
+}
+
+/**
+ * Tóm tắt các đơn sắp duyệt theo ngày, để thấy ngay ngày nào nhiều người nghỉ:
+ * "28/12 (4 người): Toàn, Hân, Đạt, Hoà". Quá `max` ngày thì gộp phần còn lại.
+ */
+export function leaveSummary(list: Pick<Leave, 'date' | 'uid' | 'userName'>[], max = 6): string {
+  const days = new Map<string, Map<string, string>>();
+  for (const l of list) days.set(l.date, (days.get(l.date) || new Map<string, string>()).set(l.uid, shortName(l.userName)));
+  const rows = [...days.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const lines = rows.slice(0, max).map(([date, names]) => `${dm(date)} (${names.size} người): ${[...names.values()].join(', ')}`);
+  const rest = rows.slice(max);
+  if (rest.length) lines.push(`và ${rest.length} ngày khác`);
+  return lines.join('\n');
 }
 
 // Kho chúc theo nhóm. Lý do khác dùng chung kho với Off Phép (cùng nhóm khi tính trùng trong tháng).
@@ -167,6 +184,72 @@ export function leaveStats(leaves: Leave[], members: UserProfile[], ym: string):
   const perDept = [...depts.values()].sort((a, b) => b.days - a.days || a.dept.localeCompare(b.dept, 'vi'));
   const total = perPerson.reduce((n, p) => n + p.days, 0);
   return { total, people: perPerson.length, byKind, perPerson, perDept };
+}
+
+// ---------- Bảng nghỉ theo tuần ----------
+
+export interface LeaveWeekRow {
+  uid: string;
+  name: string;
+  group: string;
+  /** Đơn nghỉ theo ngày (đã duyệt hoặc đang chờ duyệt) */
+  days: Record<string, Leave>;
+  approved: number;
+  pending: number;
+}
+
+export interface LeaveWeek {
+  days: string[]; // 7 ngày, bắt đầu từ thứ Hai
+  rows: LeaveWeekRow[];
+  /** Số người nghỉ đã duyệt theo ngày */
+  perDay: Record<string, number>;
+  approved: number;
+  pending: number;
+}
+
+const ROLE_ORDER = ['manager', 'staff', 'pg'];
+const LEFT_GROUP = 'Không còn trong kho';
+
+/**
+ * Bảng nhân viên × 7 ngày của tuần bắt đầu từ `weekStart` (thứ Hai). Ai đang làm trong kho cũng có một dòng,
+ * kể cả người không nghỉ; người đã rời kho chỉ hiện khi có ngày nghỉ trong tuần. Đơn bị từ chối không tính;
+ * một ngày có nhiều đơn thì tính một, ưu tiên đơn đã duyệt.
+ */
+export function leaveWeek(leaves: Leave[], members: UserProfile[], weekStart: string): LeaveWeek {
+  const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+  const inWeek = new Set(days);
+  const rank = (m: UserProfile) => {
+    const i = ROLE_ORDER.indexOf(m.role);
+    return i < 0 ? ROLE_ORDER.length : i;
+  };
+  const rows = new Map<string, LeaveWeekRow>();
+  const add = (uid: string, name: string, group: string) => {
+    const row: LeaveWeekRow = { uid, name, group, days: {}, approved: 0, pending: 0 };
+    rows.set(uid, row);
+    return row;
+  };
+  [...members]
+    .sort((a, b) => rank(a) - rank(b) || personGroup(a).localeCompare(personGroup(b), 'vi') || a.fullName.localeCompare(b.fullName, 'vi'))
+    .forEach((m) => add(m.uid, m.fullName, personGroup(m)));
+  for (const l of leaves) {
+    if (l.status === 'rejected' || !inWeek.has(l.date)) continue;
+    const row = rows.get(l.uid) || add(l.uid, l.userName, LEFT_GROUP);
+    if (row.days[l.date]?.status !== 'approved') row.days[l.date] = l;
+  }
+  const perDay: Record<string, number> = Object.fromEntries(days.map((x) => [x, 0]));
+  let approved = 0;
+  let pending = 0;
+  for (const row of rows.values()) {
+    for (const l of Object.values(row.days)) {
+      if (l.status === 'approved') {
+        row.approved++;
+        perDay[l.date]++;
+      } else row.pending++;
+    }
+    approved += row.approved;
+    pending += row.pending;
+  }
+  return { days, rows: [...rows.values()], perDay, approved, pending };
 }
 
 // ---------- Nhắc nghỉ ngơi ----------

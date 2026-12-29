@@ -166,12 +166,6 @@ const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { typ
   r = await dm('Uhoa', 'mai em làm ca gì');
   check('mai: nghỉ', /Nghỉ/.test(r));
 
-  await put(`productNotes/${STORE}_SM-A556`, { storeCode: STORE, code: 'SM-A556', name: 'Galaxy A55', pitch: 'Pin 2 ngày, chống nước IP67', gift: 'Tặng ốp lưng', updatedAt: Date.now() - 3600000, updatedByName: 'Quản Lý' });
-  r = await dm('Uhoa', 'sp sm-a556');
-  check('tra ghi chú sản phẩm theo mã', /Galaxy A55/.test(r) && /IP67/.test(r) && /Tặng ốp lưng/.test(r));
-  r = await dm('Uhoa', 'sp 999999');
-  check('mã chưa có ghi chú → hướng dẫn thêm', /Chưa có ghi chú/.test(r));
-
   console.log('Trong nhóm');
   r = await gm('Ulan', 'Chào cả nhà');
   check('tin nhắn thường trong nhóm: bot im lặng', r === '');

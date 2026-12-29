@@ -761,7 +761,7 @@ export const HELP_TEXT = [
   '/xong — đọc ngay, không chờ 2 phút. Nháp hiện trong app: Bot LINE › Triển khai',
   '',
   '🤖 Trợ lý (nói tự nhiên)',
-  'Trong chat riêng cứ nhắn bình thường: “nhắc tôi 15h gọi khách”, “mai em xin nghỉ”, “ca của tôi tuần này”, “việc của tôi”, “sp 123456”.',
+  'Trong chat riêng cứ nhắn bình thường: “nhắc tôi 15h gọi khách”, “mai em xin nghỉ”, “ca của tôi tuần này”, “việc của tôi”.',
   'Trong nhóm: tag @bot để hỏi, nhờ việc hay báo doanh thu (bot chỉ trò chuyện khi được tag) 🎉',
   '',
   '🎁 PMH / Coupon',

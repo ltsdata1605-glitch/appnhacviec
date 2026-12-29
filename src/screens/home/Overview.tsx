@@ -3,16 +3,19 @@ import { useSession, useStoreData, useWatch } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Avatar, Cell, Group, Pill, Ring, Section, Segmented, SkeletonList, SkeletonStats } from '../../ui/controls';
+import { Avatar, Cell, Group, Pill, Ring, Section, Segmented, SkeletonList, SkeletonStats, SwipeRow } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { dueLabel, longDate, monthRange, vnDate, now, duration, vnAt } from '../../lib/time';
 import { collapseBatches, isOpen, sortTasks, taskState } from '../../lib/tasks';
 import { deadlineOf, failReason, isDoneToday, isRedo, isRetaken, personStats, todayBoard } from '../../lib/reports';
 import { aggregateInventoryKpi, isInventoryToReview, sessionBoard } from '../../lib/inventory';
 import { notify } from '../../lib/actions';
-import { InstallBanner, NavActions, PushBanner, TaskRow, useActor } from '../shared';
+import { InstallBanner, NavActions, PushBanner, useActor } from '../shared';
 import { TaskDetailScreen } from '../tasks/TaskDetail';
-import { BatchRow, TaskBatchScreen } from '../tasks/TaskBatch';
+import { SwipeBatchRow, TaskBatchScreen } from '../tasks/TaskBatch';
+import { SwipeTaskRow } from '../tasks/taskSwipe';
+import { contactSwipe } from '../profile/contactActions';
+import { useAreaSwipe } from '../reports/areaSwipe';
 import { PersonReportsScreen } from '../reports/PersonReports';
 import { ReportDetailScreen } from '../reports/ReportDetail';
 import { ReportsScreen } from '../reports/ReportsHome';
@@ -20,7 +23,7 @@ import { AreasScreen } from '../people/Areas';
 import { InventoryHomeScreen, InventorySessionScreen } from '../inventory/InventoryHome';
 import { InventoryReportDetailScreen } from '../inventory/InventoryReportDetail';
 import { QuickActions } from './QuickActions';
-import { RollcallDetailScreen, RollcallListScreen } from '../rollcall/Rollcall';
+import { RollcallDetailScreen, RollcallListScreen, useRollcallSwipe } from '../rollcall/Rollcall';
 import { CashHistoryScreen } from '../cash/CashHistory';
 import { cashTotals } from '../../lib/cashStats';
 import { fmt } from '../../lib/money';
@@ -55,6 +58,9 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
   const nav = useNav();
   const ui = useUI();
   const actor = useActor();
+  const nttt = useAreaSwipe('8nttt');
+  const price = useAreaSwipe('price');
+  const rollcallSwipe = useRollcallSwipe();
   const store = s.store;
   const today = vnDate();
 
@@ -372,22 +378,20 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
                   const first = d.byUid(x.responsibles[0]);
                   const teamText = x.responsibles.map((u) => d.nameOf(u)).filter(Boolean).join(', ');
                   return (
-                    <Cell
-                      key={x.area.id}
-                      leading={<Avatar name={first?.fullName || '?'} src={first?.photoURL} size={38} />}
-                      sepInset={66}
-                      title={x.responsibles.length > 1 ? `${x.area.name} (${x.responsibles.length} người)` : first?.fullName || 'Chưa rõ'}
-                      sub={x.responsibles.length > 1 ? teamText : x.area.name}
-                      trailing={<Pill sm color={x.status === 'overdue' ? 'red' : 'blue'}>{x.status === 'overdue' ? 'Quá giờ' : 'Chưa nộp'}</Pill>}
-                      onClick={async () => {
-                        const label = x.responsibles.length > 1 ? `Nhắc nhóm (${x.responsibles.length} người)` : `Nhắc ${first?.fullName}`;
-                        const v = await ui.actions([{ label, value: 'n', icon: 'bell' }], `${x.area.name} · Thay giá`);
-                        if (v && store && x.responsibles.length) {
-                          await notify(x.responsibles, store.code, actor, { title: 'Nhắc báo cáo Thay giá', body: `Khu vực ${x.area.name} chưa có báo cáo Thay giá hôm nay. Hạn ${priceDeadline}.`, link: 'price-reports', level: 'high' });
-                          ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
-                        }
-                      }}
-                    />
+                    <SwipeRow key={x.area.id} actions={price.swipe(x)}>
+                      <Cell
+                        leading={<Avatar name={first?.fullName || '?'} src={first?.photoURL} size={38} />}
+                        sepInset={66}
+                        title={x.responsibles.length > 1 ? `${x.area.name} (${x.responsibles.length} người)` : first?.fullName || 'Chưa rõ'}
+                        sub={x.responsibles.length > 1 ? teamText : x.area.name}
+                        trailing={<Pill sm color={x.status === 'overdue' ? 'red' : 'blue'}>{x.status === 'overdue' ? 'Quá giờ' : 'Chưa nộp'}</Pill>}
+                        onClick={async () => {
+                          const label = x.responsibles.length > 1 ? `Nhắc nhóm (${x.responsibles.length} người)` : `Nhắc ${first?.fullName}`;
+                          const v = await ui.actions([{ label, value: 'n', icon: 'bell' }], `${x.area.name} · Thay giá`);
+                          if (v) await price.nudge(x);
+                        }}
+                      />
+                    </SwipeRow>
                   );
                 })}
               </Group>
@@ -400,28 +404,26 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
                 {priceRedo.map((x) => {
                   const p = d.byUid(x.report!.uid);
                   return (
-                    <Cell
-                      key={x.area.id}
-                      leading={<Avatar name={p?.fullName || x.report!.userName} src={p?.photoURL} size={38} />}
-                      sepInset={66}
-                      title={p?.fullName || x.report!.userName}
-                      sub={`${x.area.name} · ${failReason(x.report!)}`}
-                      trailing={<Pill sm color="red">Chụp lại</Pill>}
-                      onClick={async () => {
-                        const v = await ui.actions(
-                          [
-                            { label: 'Xem báo cáo', value: 'open', icon: 'photo' },
-                            { label: `Nhắc ${p?.fullName || x.report!.userName} chụp lại`, value: 'n', icon: 'bell' },
-                          ],
-                          `${x.area.name} · Thay giá`,
-                        );
-                        if (v === 'open') nav.push(<ReportDetailScreen id={x.report!.id} />);
-                        if (v === 'n' && store) {
-                          await notify([x.report!.uid], store.code, actor, { title: 'Báo cáo Thay giá chưa đạt', body: `Khu vực ${x.area.name} cần chụp lại: ${failReason(x.report!)}`, link: 'price-reports', level: 'high' });
-                          ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
-                        }
-                      }}
-                    />
+                    <SwipeRow key={x.area.id} actions={price.swipe(x)}>
+                      <Cell
+                        leading={<Avatar name={p?.fullName || x.report!.userName} src={p?.photoURL} size={38} />}
+                        sepInset={66}
+                        title={p?.fullName || x.report!.userName}
+                        sub={`${x.area.name} · ${failReason(x.report!)}`}
+                        trailing={<Pill sm color="red">Chụp lại</Pill>}
+                        onClick={async () => {
+                          const v = await ui.actions(
+                            [
+                              { label: 'Xem báo cáo', value: 'open', icon: 'photo' },
+                              { label: `Nhắc ${p?.fullName || x.report!.userName} chụp lại`, value: 'n', icon: 'bell' },
+                            ],
+                            `${x.area.name} · Thay giá`,
+                          );
+                          if (v === 'open') nav.push(<ReportDetailScreen id={x.report!.id} />);
+                          if (v === 'n') await price.nudge(x);
+                        }}
+                      />
+                    </SwipeRow>
                   );
                 })}
               </Group>
@@ -434,21 +436,19 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
                 {waiting.map((x) => {
                   const p = d.byUid(x.responsible);
                   return (
-                    <Cell
-                      key={x.area.id}
-                      leading={<Avatar name={p?.fullName || '?'} src={p?.photoURL} size={38} />}
-                      sepInset={66}
-                      title={p?.fullName || 'Chưa rõ'}
-                      sub={x.area.name}
-                      trailing={<Pill sm color={x.status === 'overdue' ? 'red' : 'blue'}>{x.status === 'overdue' ? 'Quá giờ' : 'Chưa nộp'}</Pill>}
-                      onClick={async () => {
-                        const v = await ui.actions([{ label: `Nhắc ${p?.fullName}`, value: 'n', icon: 'bell' }], x.area.name);
-                        if (v && store) {
-                          await notify([x.responsible!], store.code, actor, { title: 'Nhắc báo cáo 8NTTT', body: `Khu vực ${x.area.name} chưa có báo cáo hôm nay.`, link: 'reports', level: 'high' });
-                          ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
-                        }
-                      }}
-                    />
+                    <SwipeRow key={x.area.id} actions={nttt.swipe(x)}>
+                      <Cell
+                        leading={<Avatar name={p?.fullName || '?'} src={p?.photoURL} size={38} />}
+                        sepInset={66}
+                        title={p?.fullName || 'Chưa rõ'}
+                        sub={x.area.name}
+                        trailing={<Pill sm color={x.status === 'overdue' ? 'red' : 'blue'}>{x.status === 'overdue' ? 'Quá giờ' : 'Chưa nộp'}</Pill>}
+                        onClick={async () => {
+                          const v = await ui.actions([{ label: `Nhắc ${p?.fullName}`, value: 'n', icon: 'bell' }], x.area.name);
+                          if (v) await nttt.nudge(x);
+                        }}
+                      />
+                    </SwipeRow>
                   );
                 })}
               </Group>
@@ -461,28 +461,26 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
                 {redo.map((x) => {
                   const p = d.byUid(x.report!.uid);
                   return (
-                    <Cell
-                      key={x.area.id}
-                      leading={<Avatar name={p?.fullName || x.report!.userName} src={p?.photoURL} size={38} />}
-                      sepInset={66}
-                      title={p?.fullName || x.report!.userName}
-                      sub={`${x.area.name} · ${failReason(x.report!)}`}
-                      trailing={<Pill sm color="red">Chụp lại</Pill>}
-                      onClick={async () => {
-                        const v = await ui.actions(
-                          [
-                            { label: 'Xem báo cáo', value: 'open', icon: 'photo' },
-                            { label: `Nhắc ${p?.fullName || x.report!.userName} chụp lại`, value: 'n', icon: 'bell' },
-                          ],
-                          x.area.name,
-                        );
-                        if (v === 'open') nav.push(<ReportDetailScreen id={x.report!.id} />);
-                        if (v === 'n' && store) {
-                          await notify([x.report!.uid], store.code, actor, { title: 'Báo cáo 8NTTT chưa đạt', body: `Khu vực ${x.area.name} cần chụp lại: ${failReason(x.report!)}`, link: 'reports', level: 'high' });
-                          ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
-                        }
-                      }}
-                    />
+                    <SwipeRow key={x.area.id} actions={nttt.swipe(x)}>
+                      <Cell
+                        leading={<Avatar name={p?.fullName || x.report!.userName} src={p?.photoURL} size={38} />}
+                        sepInset={66}
+                        title={p?.fullName || x.report!.userName}
+                        sub={`${x.area.name} · ${failReason(x.report!)}`}
+                        trailing={<Pill sm color="red">Chụp lại</Pill>}
+                        onClick={async () => {
+                          const v = await ui.actions(
+                            [
+                              { label: 'Xem báo cáo', value: 'open', icon: 'photo' },
+                              { label: `Nhắc ${p?.fullName || x.report!.userName} chụp lại`, value: 'n', icon: 'bell' },
+                            ],
+                            x.area.name,
+                          );
+                          if (v === 'open') nav.push(<ReportDetailScreen id={x.report!.id} />);
+                          if (v === 'n') await nttt.nudge(x);
+                        }}
+                      />
+                    </SwipeRow>
                   );
                 })}
               </Group>
@@ -493,7 +491,7 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
             <Section title="Bàn giao chưa xử lý" action={`${openHandovers.length}`}>
               <Group cards>
                 {openHandovers.slice(0, 6).map((t) => (
-                  <TaskRow key={t.id} task={t} onOpen={() => nav.push(<TaskDetailScreen id={t.id} />)} />
+                  <SwipeTaskRow key={t.id} task={t} onOpen={() => nav.push(<TaskDetailScreen id={t.id} />)} />
                 ))}
               </Group>
             </Section>
@@ -503,19 +501,20 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
             <Section title="Điểm danh đang mở">
               <Group cards>
                 {openRollcalls.map(({ r, total, done }) => (
-                  <Cell
-                    key={r.id}
-                    leading={
-                      <Ring value={done} total={total || 1} size={40} width={5} color="var(--indigo)">
-                        <span className="t-cap2 semibold tnum">{done}</span>
-                      </Ring>
-                    }
-                    sepInset={68}
-                    title={r.title}
-                    sub={`${done}/${total} người hoàn tất${r.dueAt ? ` · Hạn ${dueLabel(r.dueAt)}` : ''}`}
-                    chevron
-                    onClick={() => nav.push(<RollcallDetailScreen id={r.id} />)}
-                  />
+                  <SwipeRow key={r.id} actions={rollcallSwipe(r)}>
+                    <Cell
+                      leading={
+                        <Ring value={done} total={total || 1} size={40} width={5} color="var(--indigo)">
+                          <span className="t-cap2 semibold tnum">{done}</span>
+                        </Ring>
+                      }
+                      sepInset={68}
+                      title={r.title}
+                      sub={`${done}/${total} người hoàn tất${r.dueAt ? ` · Hạn ${dueLabel(r.dueAt)}` : ''}`}
+                      chevron
+                      onClick={() => nav.push(<RollcallDetailScreen id={r.id} />)}
+                    />
+                  </SwipeRow>
                 ))}
               </Group>
             </Section>
@@ -528,9 +527,9 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
                   .slice(0, 6)
                   .map((it) =>
                     it.kind === 'batch' ? (
-                      <BatchRow key={it.key} batchId={it.key} onOpen={() => nav.push(<TaskBatchScreen batchId={it.key} />)} />
+                      <SwipeBatchRow key={it.key} batchId={it.key} onOpen={() => nav.push(<TaskBatchScreen batchId={it.key} />)} />
                     ) : (
-                      <TaskRow key={it.task.id} task={it.task} onOpen={() => nav.push(<TaskDetailScreen id={it.task.id} />)} />
+                      <SwipeTaskRow key={it.task.id} task={it.task} onOpen={() => nav.push(<TaskDetailScreen id={it.task.id} />)} />
                     ),
                   )}
               </Group>
@@ -543,16 +542,17 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
                 {monthStats.map((x) => {
                   const p = d.byUid(x.uid);
                   return (
-                    <Cell
-                      key={x.uid}
-                      leading={<Avatar name={p?.fullName || '?'} src={p?.photoURL} size={38} />}
-                      sepInset={66}
-                      title={p?.fullName || ''}
-                      sub={x.streak > 1 ? `${x.streak} ngày liên tiếp gần đây` : `Đúng giờ ${x.ontime} · Trễ ${x.late}`}
-                      trailing={<Pill sm color="red">{x.missingDays} ngày</Pill>}
-                      chevron
-                      onClick={() => nav.push(<PersonReportsScreen uid={x.uid} ym={today.slice(0, 7)} />)}
-                    />
+                    <SwipeRow key={x.uid} actions={contactSwipe(p, actor.uid)}>
+                      <Cell
+                        leading={<Avatar name={p?.fullName || '?'} src={p?.photoURL} size={38} />}
+                        sepInset={66}
+                        title={p?.fullName || ''}
+                        sub={x.streak > 1 ? `${x.streak} ngày liên tiếp gần đây` : `Đúng giờ ${x.ontime} · Trễ ${x.late}`}
+                        trailing={<Pill sm color="red">{x.missingDays} ngày</Pill>}
+                        chevron
+                        onClick={() => nav.push(<PersonReportsScreen uid={x.uid} ym={today.slice(0, 7)} />)}
+                      />
+                    </SwipeRow>
                   );
                 })}
               </Group>

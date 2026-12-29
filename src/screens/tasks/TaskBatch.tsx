@@ -4,12 +4,13 @@ import { useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Cell, Empty, Group, Section } from '../../ui/controls';
+import { Cell, Empty, Group, Section, SwipeRow } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { dueLabel } from '../../lib/time';
 import { batchKey, batchStats, isScheduled, labelOf, sortTasks } from '../../lib/tasks';
 import { deleteTasks, nudgeTasks } from '../../lib/actions';
-import { TaskRow, useActor } from '../shared';
+import { useActor } from '../shared';
+import { SwipeTaskRow, useTaskSwipe } from './taskSwipe';
 import { TaskDetailScreen } from './TaskDetail';
 import { TaskEditor, presetFromTask } from './TaskEditor';
 import type { Task } from '../../lib/types';
@@ -65,6 +66,16 @@ export function BatchRow({ batchId, onOpen }: { batchId: string; onOpen: () => v
   );
 }
 
+/** Thẻ lượt giao có thao tác vuốt */
+export function SwipeBatchRow(p: { batchId: string; onOpen: () => void }) {
+  const swipe = useTaskSwipe();
+  return (
+    <SwipeRow actions={swipe.batch(p.batchId)}>
+      <BatchRow {...p} />
+    </SwipeRow>
+  );
+}
+
 /** Xem từng người trong một lượt giao: ai chưa xong, chờ duyệt, đã xong. Nhắc người chưa xong, xoá cả lượt. */
 export function TaskBatchScreen({ batchId }: { batchId: string }) {
   const s = useSession();
@@ -102,7 +113,7 @@ export function TaskBatchScreen({ batchId }: { batchId: string }) {
   const rows = (list: Task[]) => (
     <Group cards>
       {list.map((x) => (
-        <TaskRow key={x.id} task={x} onOpen={() => go(x)} />
+        <SwipeTaskRow key={x.id} task={x} onOpen={() => go(x)} />
       ))}
     </Group>
   );

@@ -1768,6 +1768,67 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await action(A, 'Duyệt nghỉ');
   check('Quản lý duyệt nghỉ', await hasNot(A, 'Hoa xin nghỉ'));
 
+  // Duyệt nhanh: vuốt thẻ, nút ngay trong thông báo, duyệt tất cả đơn nghỉ; bảng thống kê nghỉ theo tuần
+  {
+    const adminUid = (await fsQuery('users', 'email', 'admin.son@test.vn'))[0].name.split('/').pop();
+    const hoaUid = (await fsQuery('users', 'email', 'hoa@test.vn'))[0].name.split('/').pop();
+    const haUid = (await fsQuery('users', 'email', 'pg@test.vn'))[0].name.split('/').pop();
+    // Bốn ngày liền nhau trong cùng một tuần, cách hôm nay ít nhất 2 tuần
+    const monday = new Date(Date.now() + 7 * 3600000);
+    monday.setUTCDate(monday.getUTCDate() + 21 - ((monday.getUTCDay() + 6) % 7));
+    const dayAt = (i) => new Date(monday.getTime() + i * 86400000).toISOString().slice(0, 10);
+    const vn = (x) => x.split('-').reverse().join('/');
+    const put = (id, uid, userName, i) => fsPut(`leaves/${id}`, { storeCode: '910', uid, userName, date: dayAt(i), kind: 'phep', reason: 'OFF Phép tuần', status: 'pending', createdBy: uid, createdAt: Date.now() });
+    const st = async (id) => (await fsGet(`leaves/${id}`))?.fields.status.stringValue;
+    await put('e2e-lv1', hoaUid, 'Nguyễn Thị Hoa', 0);
+    await put('e2e-lv2', hoaUid, 'Nguyễn Thị Hoa', 1);
+    await put('e2e-lv3', haUid, 'Phạm Thu Hà', 1);
+    await put('e2e-lv4', hoaUid, 'Nguyễn Thị Hoa', 2);
+    await fsPut('notifications/e2e-lvn1', { uid: adminUid, storeCode: '910', fromUid: hoaUid, fromName: 'Nguyễn Thị Hoa', title: 'Xin nghỉ', body: `Nguyễn Thị Hoa xin nghỉ ngày ${vn(dayAt(0))} · OFF Phép tuần`, link: `user:${hoaUid}`, read: false, createdAt: Date.now() });
+    check('Nhân sự: có nút duyệt tất cả đơn nghỉ đang chờ', await has(A, 'Duyệt tất cả 4 đơn nghỉ'));
+    await vis(A, '.swipe', 'Phạm Thu Hà xin nghỉ').first().locator('.swipe-actions button', { hasText: 'Duyệt' }).dispatchEvent('click');
+    check('Vuốt thẻ xin nghỉ → Duyệt: chỉ đơn đó được duyệt', (await has(A, 'Duyệt tất cả 3 đơn nghỉ')) && (await st('e2e-lv3')) === 'approved' && (await st('e2e-lv2')) === 'pending');
+
+    await tap(A, '.glass-btn[aria-label="Thông báo"]');
+    const note = sheet(A).locator('.swipe-content', { hasText: `Nguyễn Thị Hoa xin nghỉ ngày ${vn(dayAt(0))}` });
+    await note.locator('.nreq .btn', { hasText: 'Duyệt' }).click();
+    check('Duyệt đơn nghỉ ngay trong thông báo: đúng ngày ghi trong thông báo', (await note.locator('.nreq-done', { hasText: 'Đã duyệt' }).waitFor({ timeout: 6000 }).then(() => true).catch(() => false)) && (await st('e2e-lv1')) === 'approved' && (await st('e2e-lv2')) === 'pending');
+    await sheet(A).locator('.glass-btn[aria-label="Đóng"]').click();
+    await A.waitForTimeout(600);
+
+    await tap(A, '.section-head button', 'Duyệt tất cả 2 đơn nghỉ');
+    await alertBtn(A, 'Duyệt tất cả');
+    check('Duyệt tất cả đơn nghỉ một lần', (await hasNot(A, 'Hoa xin nghỉ')) && (await st('e2e-lv2')) === 'approved' && (await st('e2e-lv4')) === 'approved');
+
+    await cell(A, 'Thống kê nghỉ');
+    await vis(A, '.lw-pick input[type="date"]').fill(dayAt(3));
+    await A.waitForTimeout(800);
+    const cells = async (name) => (await vis(A, '.lw-table tbody tr', name).first().locator('td').allInnerTexts()).map((x) => x.trim());
+    const rowHoa = await cells('Nguyễn Thị Hoa');
+    const rowHa = await cells('Phạm Thu Hà');
+    check('Thống kê nghỉ: bảng theo tuần đúng ngày, đúng tổng từng người', JSON.stringify(rowHoa) === JSON.stringify(['Phép', 'Phép', 'Phép', '', '', '', '', '3']) && rowHa[1] === 'Phép' && rowHa[7] === '1', JSON.stringify([rowHoa, rowHa]));
+    const [lwPng] = await Promise.all([A.waitForEvent('download', { timeout: 15000 }), vis(A, '.lw .btn', 'Xuất ảnh').click()]);
+    check('Thống kê nghỉ: xuất ảnh', lwPng.suggestedFilename() === `thong-ke-nghi-${dayAt(0)}.png`, lwPng.suggestedFilename());
+    await A.waitForTimeout(600);
+    await back(A);
+
+    // Quản lý kho khác (chưa có trên hệ thống) đăng ký: Admin bấm thông báo là duyệt được
+    await fsPut('users/e2e-mgr922', { uid: 'e2e-mgr922', email: 'mgr922@test.vn', fullName: 'Võ Quản Lý', role: 'manager', userCode: 'QLv', status: 'pending', storeCode: '922', storeName: 'ĐMX Thử 922', chain: 'DMX', createdAt: Date.now() });
+    check('Chờ duyệt ở Nhân sự có quản lý của kho mới', await has(A, 'Kho 922 (mới)'));
+    await tap(A, '.glass-btn[aria-label="Thông báo"]');
+    const reg = sheet(A).locator('.swipe-content', { hasText: 'Võ Quản Lý' }).first();
+    check('Thông báo quản lý mới có nút duyệt', await reg.locator('.nreq .btn', { hasText: 'Duyệt & tạo kho' }).waitFor({ timeout: 10000 }).then(() => true).catch(() => false));
+    await reg.locator('.cell').click();
+    await A.waitForTimeout(1200);
+    check('Bấm thông báo quản lý mới: mở đúng hồ sơ có nút duyệt', (await has(A, 'Đăng ký mới · chờ duyệt')) && (await vis(A, '.decide-card .btn', 'Duyệt & tạo kho').count()) === 1);
+    await vis(A, '.decide-card .btn', 'Duyệt & tạo kho').click();
+    await A.waitForTimeout(1500);
+    check('Duyệt quản lý mới từ hồ sơ: kho được tạo', (await fsGet('users/e2e-mgr922'))?.fields.status.stringValue === 'active' && !!(await fsGet('stores/922')));
+    await back(A);
+    for (const x of ['leaves/e2e-lv1', 'leaves/e2e-lv2', 'leaves/e2e-lv3', 'leaves/e2e-lv4', 'notifications/e2e-lvn1', 'users/e2e-mgr922', 'stores/922']) await fetch(`${FS}/${x}`, { method: 'DELETE', headers: { Authorization: 'Bearer owner' } });
+    await A.waitForTimeout(600);
+  }
+
   await D.reload();
   await D.waitForTimeout(2000);
   await tap(D, '.avatar-btn');

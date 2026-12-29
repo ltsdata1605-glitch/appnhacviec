@@ -2,11 +2,11 @@ import { useMemo, useState } from 'react';
 import { useSession, useWatch } from '../../state/session';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Avatar, Cell, Empty, Group, Pill, SearchBar, Section } from '../../ui/controls';
+import { Avatar, Cell, Empty, Group, Pill, SearchBar, Section, SwipeRow, type SwipeAction } from '../../ui/controls';
 import { CHAIN_LABEL, CHAIN_SHORT } from '../../lib/criteria';
 import { relative } from '../../lib/time';
 import { api } from '../../lib/backend';
-import { approveTransfer, approveUser, createStore, rejectTransfer, rejectUser } from '../../lib/actions';
+import { approveTransfer, approveUser, createStore, rejectTransfer, rejectUser, saveErrorText } from '../../lib/actions';
 import { storeCodeOf, strip } from '../../lib/text';
 import { useActor } from '../shared';
 import type { Chain, Store, UserProfile } from '../../lib/types';
@@ -44,13 +44,34 @@ export function AdminScreen() {
       ],
       `${u.fullName} · ${u.userCode || ''}${u.chain ? ` · kho mới ${CHAIN_SHORT[u.chain]}` : ''}`,
     );
-    if (v === 'ok') {
-      await approveUser(u, actor);
-      ui.toast({ text: 'Đã duyệt quản lý', icon: 'check', color: 'green' });
-    } else if (v === 'no') {
+    if (v) await decide(u, v === 'ok');
+  };
+
+  const run = async (fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+    } catch (e) {
+      ui.alert({ title: 'Chưa thực hiện được', message: saveErrorText(e) });
+    }
+  };
+  const decide = (u: UserProfile, ok: boolean) =>
+    run(async () => {
+      if (ok) {
+        await approveUser(u, actor);
+        ui.toast({ text: 'Đã duyệt quản lý', icon: 'check', color: 'green' });
+        return;
+      }
       const r = await ui.prompt('Lý do từ chối', undefined, 'Lý do', 'Từ chối');
       if (r !== null) await rejectUser(u, actor, r);
-    }
+    });
+  const decideTransfer = (u: UserProfile, ok: boolean) => run(() => (ok ? approveTransfer(u, actor) : rejectTransfer(u, actor)));
+  const yesNo = (onDone: (ok: boolean) => void): SwipeAction[] => [
+    { label: 'Duyệt', icon: 'check', color: 'green', onClick: () => onDone(true) },
+    { label: 'Từ chối', icon: 'xmark', color: 'red', onClick: () => onDone(false) },
+  ];
+  const viewStore = (st: Store) => {
+    s.setViewStore(st.code);
+    ui.toast({ text: `Đang xem kho ${st.code}`, icon: 'eye', color: 'blue' });
   };
 
   const onStore = async (st: Store) => {
@@ -61,10 +82,7 @@ export function AdminScreen() {
       ],
       `${st.name} · Kho ${st.code}`,
     );
-    if (v === 'view') {
-      s.setViewStore(st.code);
-      ui.toast({ text: `Đang xem kho ${st.code}`, icon: 'eye', color: 'blue' });
-    }
+    if (v === 'view') viewStore(st);
     if (v === 'chain') {
       const c = await ui.actions((Object.keys(CHAIN_LABEL) as Chain[]).map((k) => ({ label: CHAIN_LABEL[k], value: k })), 'Chuỗi');
       if (c) await api().update('stores', st.code, { chain: c });
@@ -102,39 +120,40 @@ export function AdminScreen() {
         <Group>
           {pending.length ? (
             pending.map((u) => (
-              <Cell
-                key={u.uid}
-                leading={<Avatar name={u.fullName} src={u.photoURL} size={40} />}
-                sepInset={68}
-                title={u.fullName}
-                sub={`Kho ${u.storeCode}${u.chain ? ` (mới · ${CHAIN_SHORT[u.chain]})` : ''} · ${relative(u.createdAt)}`}
-                trailing={<Pill sm color="blue">Duyệt</Pill>}
-                onClick={() => onPending(u)}
-              />
+              <SwipeRow key={u.uid} actions={yesNo((ok) => void decide(u, ok))}>
+                <Cell
+                  leading={<Avatar name={u.fullName} src={u.photoURL} size={40} />}
+                  sepInset={68}
+                  title={u.fullName}
+                  sub={`Kho ${u.storeCode}${u.chain ? ` (mới · ${CHAIN_SHORT[u.chain]})` : ''} · ${relative(u.createdAt)}`}
+                  trailing={<Pill sm color="blue">Duyệt</Pill>}
+                  onClick={() => onPending(u)}
+                />
+              </SwipeRow>
             ))
           ) : (
             <Cell title={<span className="c2">Không có yêu cầu</span>} />
           )}
           {transfers.map((u) => (
-            <Cell
-              key={`t-${u.uid}`}
-              leading={<Avatar name={u.fullName} src={u.photoURL} size={40} />}
-              sepInset={68}
-              title={u.fullName}
-              sub={`Quản lý xin chuyển kho ${u.storeCode} → ${u.transferTo}`}
-              trailing={<Pill sm color="purple">Chuyển kho</Pill>}
-              onClick={async () => {
-                const v = await ui.actions(
-                  [
-                    { label: 'Duyệt chuyển kho', value: 'ok', icon: 'check' },
-                    { label: 'Từ chối', value: 'no', icon: 'xmark', destructive: true },
-                  ],
-                  u.fullName,
-                );
-                if (v === 'ok') await approveTransfer(u, actor);
-                if (v === 'no') await rejectTransfer(u, actor);
-              }}
-            />
+            <SwipeRow key={`t-${u.uid}`} actions={yesNo((ok) => void decideTransfer(u, ok))}>
+              <Cell
+                leading={<Avatar name={u.fullName} src={u.photoURL} size={40} />}
+                sepInset={68}
+                title={u.fullName}
+                sub={`Quản lý xin chuyển kho ${u.storeCode} → ${u.transferTo}`}
+                trailing={<Pill sm color="purple">Chuyển kho</Pill>}
+                onClick={async () => {
+                  const v = await ui.actions(
+                    [
+                      { label: 'Duyệt chuyển kho', value: 'ok', icon: 'check' },
+                      { label: 'Từ chối', value: 'no', icon: 'xmark', destructive: true },
+                    ],
+                    u.fullName,
+                  );
+                  if (v) await decideTransfer(u, v === 'ok');
+                }}
+              />
+            </SwipeRow>
           ))}
         </Group>
       </Section>
@@ -156,16 +175,17 @@ export function AdminScreen() {
               .map((st) => {
                 const mg = byStore(st.code);
                 return (
-                  <Cell
-                    key={st.code}
-                    icon="store"
-                    iconColor={st.code === s.storeCode ? 'green' : 'blue'}
-                    title={`${st.code} · ${st.name}`}
-                    sub={`${CHAIN_SHORT[st.chain]} · ${mg.length ? mg.map((m) => m.fullName).join(', ') : 'Chưa có quản lý'}`}
-                    trailing={st.code === s.storeCode ? <Pill sm color="green">Đang xem</Pill> : undefined}
-                    chevron
-                    onClick={() => onStore(st)}
-                  />
+                  <SwipeRow key={st.code} actions={st.code === s.storeCode ? [] : [{ label: 'Xem kho', icon: 'eye', color: 'blue', onClick: () => viewStore(st) }]}>
+                    <Cell
+                      icon="store"
+                      iconColor={st.code === s.storeCode ? 'green' : 'blue'}
+                      title={`${st.code} · ${st.name}`}
+                      sub={`${CHAIN_SHORT[st.chain]} · ${mg.length ? mg.map((m) => m.fullName).join(', ') : 'Chưa có quản lý'}`}
+                      trailing={st.code === s.storeCode ? <Pill sm color="green">Đang xem</Pill> : undefined}
+                      chevron
+                      onClick={() => onStore(st)}
+                    />
+                  </SwipeRow>
                 );
               })}
           </Group>

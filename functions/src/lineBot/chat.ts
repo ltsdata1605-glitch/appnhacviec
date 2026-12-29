@@ -2,7 +2,7 @@
  * Trợ lý trò chuyện của Bot LINE chạy bằng Claude (khoá của kho, chỉ khi kho đã cài).
  *
  * - Chat riêng: trò chuyện tự nhiên, hài hước; tra cứu bằng công cụ (việc, ca, nhắc việc, xin nghỉ,
- *   ghi chú sản phẩm, số tin đã nhắn trong các nhóm hôm nay). Quản lý: Claude nhận ra tin chuyển tiếp
+ *   số tin đã nhắn trong các nhóm hôm nay). Quản lý: Claude nhận ra tin chuyển tiếp
  *   là triển khai thì đưa vào Hộp triển khai.
  * - Trong nhóm: chỉ khi được tag bot, trả lời ngắn 1–3 dòng.
  *
@@ -16,7 +16,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { FieldValue } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions/v2';
-import { LINK_HINT, appUser, myShift, myTasks, productAnswer, remind, requestLeave, type ACtx, type ASender } from './assistant';
+import { LINK_HINT, appUser, myShift, myTasks, remind, requestLeave, type ACtx, type ASender } from './assistant';
 import { clip, vnDay } from './core';
 import { MODEL_FAST, recordUsage } from './inbox';
 import { fs, isManagerUser, type AppUser } from './store';
@@ -120,7 +120,7 @@ Tính cách: vui tính, lém lỉnh, ấm áp như một đồng nghiệp tếu 
 Cách trả lời:
 - Tiếng Việt có dấu, xưng "mình", gọi người dùng bằng tên gọi thân mật. Tên LINE dạng mã như "CTH_910_SƠN_21707" thì lấy phần tên người (ở ví dụ là "Sơn").
 - Đây là chat LINE: văn bản thường, KHÔNG dùng markdown (không **, #, bảng). Ngắn gọn: tối đa 5 dòng ngắn trong chat riêng; 1–3 dòng khi trả lời trong nhóm. Emoji vừa phải (1–2).
-- Khi người dùng cần việc thật (việc của tôi, ca làm, nhắc việc, xin nghỉ, sản phẩm, số tin đã nhắn trong nhóm), GỌI CÔNG CỤ rồi trả lời dựa trên kết quả, giữ đúng mọi con số, tên, giờ trong kết quả; có thể thêm một câu vui ngắn.
+- Khi người dùng cần việc thật (việc của tôi, ca làm, nhắc việc, xin nghỉ, số tin đã nhắn trong nhóm), GỌI CÔNG CỤ rồi trả lời dựa trên kết quả, giữ đúng mọi con số, tên, giờ trong kết quả; có thể thêm một câu vui ngắn.
 - TUYỆT ĐỐI không bịa dữ liệu của kho (doanh số, việc, ca, số tin, giá, khuyến mãi, tồn kho, chính sách). Không có công cụ nào trả lời được thì nói thật một cách dí dỏm và gợi ý xem trong app Nhắc việc hoặc hỏi quản lý.
 - Câu hỏi kiến thức chung, xin mẹo bán hàng, nhờ viết câu chào khách, kể chuyện vui, động viên: trả lời trực tiếp, ngắn và vui. Chuyện vui phải là chuyện tự nghĩ, trong sáng.
 - Nhắc việc: tự tính thời điểm tuyệt đối theo giờ Việt Nam từ "bây giờ" bên dưới (ví dụ "chiều nay 3h" = 15:00 hôm nay). Thiếu giờ thì hỏi lại, đừng đoán.
@@ -128,7 +128,7 @@ Cách trả lời:
 
 const SAVE_RULE = `Người đang nhắn là QUẢN LÝ kho. Quản lý hay chuyển tiếp tin "triển khai" từ các nhóm cấp trên (chương trình khuyến mãi, chỉ đạo, yêu cầu báo cáo, lịch, thông báo công việc cho nhân viên) để bot gom vào Hộp triển khai. Nếu tin nhắn mới nhất trông như một tin triển khai / thông báo công việc được chuyển tiếp (không phải câu hỏi hay trò chuyện với bạn), hãy gọi công cụ luu_trien_khai và KHÔNG viết gì thêm. Nếu là câu hỏi hay trò chuyện với bạn thì trả lời bình thường.`;
 
-type ToolName = 'hoat_dong_nhom' | 'viec_cua_toi' | 'ca_lam' | 'nhac_viec' | 'xin_nghi' | 'ghi_chu_san_pham' | 'luu_trien_khai';
+type ToolName = 'hoat_dong_nhom' | 'viec_cua_toi' | 'ca_lam' | 'nhac_viec' | 'xin_nghi' | 'luu_trien_khai';
 
 function toolsFor(opts: { inGroup: boolean; canSave: boolean }): Anthropic.Tool[] {
   const list: Anthropic.Tool[] = [
@@ -173,11 +173,6 @@ function toolsFor(opts: { inGroup: boolean; canSave: boolean }): Anthropic.Tool[
         required: ['noi_dung', 'luc'],
         additionalProperties: false,
       },
-    },
-    {
-      name: 'ghi_chu_san_pham',
-      description: 'Tra ghi chú bán hàng của một sản phẩm theo mã (mã hàng, model) mà kho đã soạn.',
-      input_schema: { type: 'object', properties: { ma: { type: 'string' } }, required: ['ma'], additionalProperties: false },
     },
   ];
   if (!opts.inGroup) {
@@ -326,8 +321,6 @@ async function runTool(ctx: ACtx, me: ASender, user: AppUser | null, isManager: 
       return 'Đã đưa vào Hộp triển khai.';
     case 'hoat_dong_nhom':
       return activityText(ctx.storeCode, ctx.now, me, s('ngay') || null, s('ten') || null, inp.ca_kho === true, isManager);
-    case 'ghi_chu_san_pham':
-      return productAnswer(ctx, s('ma'));
   }
   if (!user) return LINK_HINT;
   switch (name) {

@@ -106,9 +106,9 @@ Trả lời: nhắn bất kỳ tin nào (hoặc trả lời trích dẫn thẻ) 
 
 **Trợ lý AI (khi kho đã cài khoá Claude ở Bot LINE › Cài đặt › AI tóm tắt triển khai)**
 - Chat riêng và khi được tag trong nhóm, các câu trò chuyện hay câu hỏi tự do do Claude (Haiku) trả lời: vui tính, ngắn gọn, không bịa dữ liệu của kho.
-- Claude tự gọi các chức năng có sẵn khi cần: việc của tôi, ca làm, nhắc việc, xin nghỉ (chỉ chat riêng), ghi chú sản phẩm, và **số tin đã nhắn trong từng nhóm** (ví dụ: “Hôm nay tôi đã nhắn ở những nhóm nào, mỗi nhóm bao nhiêu tin?”). Quản lý hỏi được của người khác hoặc của cả kho.
+- Claude tự gọi các chức năng có sẵn khi cần: việc của tôi, ca làm, nhắc việc, xin nghỉ (chỉ chat riêng), và **số tin đã nhắn trong từng nhóm** (ví dụ: “Hôm nay tôi đã nhắn ở những nhóm nào, mỗi nhóm bao nhiêu tin?”). Quản lý hỏi được của người khác hoặc của cả kho.
 - Chat riêng: **mọi câu không phải lệnh rõ ràng đều do Claude trả lời**, kể cả câu có chữ giống lệnh (`giúp em viết tin chào khách`, `khách chốt 15tr mà chê đắt thì sao?`) và câu nhắc việc / xin nghỉ còn thiếu giờ, ngày.
-- Các câu trợ lý cũ hiểu chắc chắn (`nhắc tôi 15h…`, `việc của tôi`, `sp 123456`…) vẫn được làm ngay, không tốn tiền AI.
+- Các câu trợ lý cũ hiểu chắc chắn (`nhắc tôi 15h…`, `việc của tôi`…) vẫn được làm ngay, không tốn tiền AI.
 - Chat riêng của quản lý: Claude tự phân biệt câu hỏi với tin triển khai được chuyển tiếp; tin triển khai được đưa vào Hộp triển khai.
 - Bot chỉ **đếm** số tin mỗi người nhắn trong từng nhóm, không lưu nội dung; số đếm bắt đầu từ ngày bật tính năng và giữ 35 ngày. Chat riêng giữ vài lượt gần nhất trong 30 phút để bot nhớ mạch chuyện, sau 1 ngày tự xoá.
 - Giới hạn chi phí: mỗi người 60 lượt AI/ngày, cả kho 600 lượt/ngày; vượt giới hạn, lỗi mạng hay chưa cài khoá thì trợ lý cũ (không AI) trả lời. Chi phí ước tính khoảng 10–30 đồng mỗi lượt (1.000 lượt ≈ 10.000–30.000 đồng), cộng vào mục chi phí ở Bot LINE › Cài đặt › AI tóm tắt triển khai.
@@ -124,7 +124,6 @@ Bật/tắt theo nhóm: app › Bot LINE › chọn nhóm › **Trợ lý & khen
 | `mai em xin nghỉ vì đi khám` · `xin off thứ 7` · `cho em nghỉ 20/12 do về quê` | Tạo đơn nghỉ chờ duyệt (giống tạo trong app) và báo quản lý |
 | `ca của tôi tuần này` · `mai em làm ca gì` | Đọc lịch Phân ca đã công bố |
 | `việc của tôi` | Liệt kê việc đang mở |
-| `sp 123456` · `mã SM-A556` | Ghi chú bán hàng của sản phẩm |
 | `chào bot` · `cảm ơn` · `giúp` | Chào hỏi theo buổi, hướng dẫn |
 
 Các việc cần tài khoản app (nhắc việc, xin nghỉ, xem ca, việc của tôi) yêu cầu đã liên kết bằng `/lienket`.
@@ -180,7 +179,7 @@ Gom tin triển khai từ LINE thành nháp **Thông báo** hoặc **Việc** đ
 
 **Cách 1: chuyển tiếp 1-1 (nhanh nhất)**
 - Trong nhóm, nhấn giữ tin › Chuyển tiếp, chọn nhiều tin (chữ, ảnh, PDF) rồi gửi cho bot trong chat riêng.
-- Câu ngắn một dòng mà trợ lý hiểu được (`nhắc tôi 15h…`, `việc của tôi`, `sp 123456`) vẫn do trợ lý trả lời. Tin dài, nhiều dòng, ảnh và PDF thì vào Hộp. Khi đang trong một lượt chuyển tiếp, mọi tin đều vào Hộp.
+- Câu ngắn một dòng mà trợ lý hiểu được (`nhắc tôi 15h…`, `việc của tôi`) vẫn do trợ lý trả lời. Tin dài, nhiều dòng, ảnh và PDF thì vào Hộp. Khi đang trong một lượt chuyển tiếp, mọi tin đều vào Hộp.
 - Bot trả lời "📥 Đã nhận" một lần cho mỗi lượt. AI đọc sau **2 phút không có tin mới** (tối đa 10 phút), hoặc ngay khi bạn gõ `/xong`.
 - App báo "Có nháp mới". Mở nháp ra, sửa nếu cần, rồi chọn **Duyệt thành Thông báo** (Thư viện, có xác nhận đã đọc) hoặc **Duyệt thành Việc** (khi có hạn chót).
 

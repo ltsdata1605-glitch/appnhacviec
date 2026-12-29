@@ -40,6 +40,7 @@ import {
   type PhotoAt,
   rollcallCount,
   rollcallDone,
+  rollcallPeople,
   rollcallStats,
 } from '../../lib/rollcall';
 import { shareText } from '../../lib/cashExport';
@@ -50,6 +51,7 @@ import { repeatText, type Repeat } from '../../lib/repeat';
 import { RepeatSection } from '../../ui/RepeatSection';
 import { addDays, dueLabel, fromInputs, friendly, now, stamp, vnDate, vnTime } from '../../lib/time';
 import { PersonPicker, useActor } from '../shared';
+import { contactSwipe } from '../profile/contactActions';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { personGroup } from '../../lib/constants';
 import type { Media, Photo, Rollcall, RollcallAudience, RollcallItem, RollcallProgress, UserProfile } from '../../lib/types';
@@ -133,6 +135,52 @@ async function confirmDeleteRollcall(r: Rollcall, ui: UIApi): Promise<boolean> {
   }
 }
 
+/** Nhắc người chưa xong (người vừa được nhắc thì bỏ qua một lúc). Trả true nếu có gửi. */
+async function nudgePeople(r: Rollcall, people: UserProfile[], label: string, ui: UIApi, actor: Actor): Promise<boolean> {
+  const uids = people.map((m) => m.uid).filter((u) => u !== actor.uid);
+  if (!uids.length || r.closed) return false;
+  const { ready, waitMs } = nudgeSplit(r.id, uids);
+  if (!ready.length) {
+    ui.toast({ text: `Bạn vừa nhắc ${label}. Nhắc lại sau ${waitText(waitMs)}`, icon: 'clock' });
+    return false;
+  }
+  try {
+    await nudgeRollcall(r, actor, ready);
+    const skipped = uids.length - ready.length;
+    ui.toast({ text: skipped ? `Đã nhắc ${ready.length} người · ${skipped} người vừa được nhắc` : `Đã nhắc ${label}`, icon: 'bell', color: 'orange' });
+    return true;
+  } catch (e) {
+    ui.alert({ title: 'Chưa nhắc được', message: saveErrorText(e) });
+    return false;
+  }
+}
+
+/**
+ * Thao tác vuốt trên thẻ điểm danh: Nhắc người chưa xong (ai cũng nhắc được), Đóng / Mở lại (người phụ trách, quản lý, người tạo),
+ * Xoá (quản lý, người tạo). Dùng cho danh sách điểm danh, Hôm nay và Tổng quan.
+ */
+export function useRollcallSwipe(): (r: Rollcall) => SwipeAction[] {
+  const s = useSession();
+  const d = useStoreData();
+  const ui = useUI();
+  const actor = useActor();
+  return (r) => {
+    const manage = s.isManager || r.createdBy === actor.uid;
+    const canClose = manage || isOwner(r, actor.uid);
+    const left = r.closed || isPending(r.showAt) ? [] : rollcallPeople(r, d.active, d.leaves).targets.filter((m) => m.uid !== actor.uid && !rollcallDone(r, m.uid));
+    const nudge = async () => {
+      if (await ui.confirm(`Nhắc ${left.length} người chưa xong?`, r.title, 'Gửi nhắc')) await nudgePeople(r, left, `${left.length} người`, ui, actor);
+    };
+    return [
+      ...(left.length ? [{ label: 'Nhắc', icon: 'bell' as const, color: 'indigo', onClick: () => void nudge() }] : []),
+      ...(canClose
+        ? [{ label: r.closed ? 'Mở lại' : 'Đóng', icon: 'lock' as const, color: r.closed ? 'green' : 'orange', onClick: () => void toggleRollcallClosed(r, !r.closed, ui, d, actor) }]
+        : []),
+      ...(manage ? [{ label: 'Xoá', icon: 'trash' as const, color: 'red', onClick: () => void confirmDeleteRollcall(r, ui) }] : []),
+    ];
+  };
+}
+
 export function RollcallListScreen() {
   const s = useSession();
   const d = useStoreData();
@@ -162,18 +210,7 @@ export function RollcallListScreen() {
   const sorted = [...list].sort((a, b) =>
     seg === 'overdue' ? (b.dueAt || 0) - (a.dueAt || 0) : (a.dueAt || Infinity) - (b.dueAt || Infinity) || b.createdAt - a.createdAt,
   );
-  const actor = useActor();
-  // Trượt sang trái trên từng thẻ: Đóng / Mở lại (người phụ trách, quản lý, người tạo), Xoá (quản lý, người tạo)
-  const swipeActions = (r: Rollcall): SwipeAction[] => {
-    const manage = s.isManager || r.createdBy === actor.uid;
-    const canClose = manage || isOwner(r, actor.uid);
-    return [
-      ...(canClose
-        ? [{ label: r.closed ? 'Mở lại' : 'Đóng', icon: 'lock' as const, color: r.closed ? 'green' : 'orange', onClick: () => void toggleRollcallClosed(r, !r.closed, ui, d, actor) }]
-        : []),
-      ...(manage ? [{ label: 'Xoá', icon: 'trash' as const, color: 'red', onClick: () => void confirmDeleteRollcall(r, ui) }] : []),
-    ];
-  };
+  const swipeActions = useRollcallSwipe();
   const pendingMine = myPendingRollcalls(d.rollcalls, me, d.rcMine);
   const overdueMine = pendingMine.filter((r) => isOverdue(r, t)).length;
 
@@ -803,21 +840,7 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
   const table = [...tableMap.entries()].sort((a, b) => a[1].done / a[1].total - b[1].done / b[1].total || a[0].localeCompare(b[0], 'vi'));
 
   const nudge = async (people: UserProfile[], label: string) => {
-    const uids = people.map((m) => m.uid).filter((u) => u !== actor.uid);
-    if (!uids.length || r.closed) return;
-    const { ready, waitMs } = nudgeSplit(r.id, uids);
-    if (!ready.length) {
-      ui.toast({ text: `Bạn vừa nhắc ${label}. Nhắc lại sau ${waitText(waitMs)}`, icon: 'clock' });
-      return;
-    }
-    try {
-      await nudgeRollcall(r, actor, ready);
-      setNudgeTick((x) => x + 1);
-      const skipped = uids.length - ready.length;
-      ui.toast({ text: skipped ? `Đã nhắc ${ready.length} người · ${skipped} người vừa được nhắc` : `Đã nhắc ${label}`, icon: 'bell', color: 'orange' });
-    } catch (e) {
-      ui.alert({ title: 'Chưa nhắc được', message: saveErrorText(e) });
-    }
+    if (await nudgePeople(r, people, label, ui, actor)) setNudgeTick((x) => x + 1);
   };
 
   const copyList = async () => {
@@ -1007,17 +1030,24 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
                     const np = photosOf(byUid.get(m.uid)).length;
                     const pics = np ? ` · ${np} ảnh` : '';
                     return (
-                      <Cell
+                      <SwipeRow
                         key={m.uid}
-                        leading={<Avatar name={m.fullName} src={m.photoURL} size={32} />}
-                        sepInset={60}
-                        title={m.uid === actor.uid ? `${m.fullName} (bạn)` : m.fullName}
-                        sub={filter === 'leave' ? 'Nghỉ phép, không tính' : at ? `Xong ${vnTime(at)} · ${friendly(at)}${late ? ' · trễ hạn' : ''}${pics}` : n ? `Đã xác nhận ${n}/${r.items.length} việc${pics}` : 'Chưa xác nhận việc nào'}
-                        detail={filter === 'todo' ? `${n}/${r.items.length}` : undefined}
-                        trailing={isOwner(r, m.uid) ? <Pill sm color="purple">Phụ trách</Pill> : undefined}
-                        chevron
-                        onClick={() => person(m)}
-                      />
+                        actions={[
+                          ...(!at && !r.closed && !held && filter !== 'leave' && m.uid !== actor.uid ? [{ label: 'Nhắc', icon: 'bell' as const, color: 'orange', onClick: () => void nudge([m], m.fullName) }] : []),
+                          ...contactSwipe(m, actor.uid),
+                        ]}
+                      >
+                        <Cell
+                          leading={<Avatar name={m.fullName} src={m.photoURL} size={32} />}
+                          sepInset={60}
+                          title={m.uid === actor.uid ? `${m.fullName} (bạn)` : m.fullName}
+                          sub={filter === 'leave' ? 'Nghỉ phép, không tính' : at ? `Xong ${vnTime(at)} · ${friendly(at)}${late ? ' · trễ hạn' : ''}${pics}` : n ? `Đã xác nhận ${n}/${r.items.length} việc${pics}` : 'Chưa xác nhận việc nào'}
+                          detail={filter === 'todo' ? `${n}/${r.items.length}` : undefined}
+                          trailing={isOwner(r, m.uid) ? <Pill sm color="purple">Phụ trách</Pill> : undefined}
+                          chevron
+                          onClick={() => person(m)}
+                        />
+                      </SwipeRow>
                     );
                   })}
                 </Group>

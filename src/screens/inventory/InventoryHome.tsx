@@ -4,7 +4,7 @@ import { useDoc, useSession, useStoreData, useWatch } from '../../state/session'
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI, SheetHead } from '../../ui/Overlay';
-import { Cell, Check, Empty, Group, Img, Loading, Pill, Ring, SearchBar, Section, Segmented, SkeletonList, SwipeRow } from '../../ui/controls';
+import { Cell, Check, Empty, Group, Img, Loading, Pill, Ring, SearchBar, Section, Segmented, SkeletonList, SwipeRow, type SwipeAction } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { matches } from '../../lib/text';
 import { dm, dueLabel, stamp, vnAt, vnDate, vnTime } from '../../lib/time';
@@ -40,7 +40,7 @@ import { shareText } from '../../lib/cashExport';
 import { PersonPicker, useActor } from '../shared';
 import { InventoryAreasScreen, InventoryNamePicker } from './InventoryAreas';
 import { InventoryReportFormScreen } from './InventoryReportForm';
-import { InventoryReportDetailScreen } from './InventoryReportDetail';
+import { InventoryReportDetailScreen, passInventoryReport } from './InventoryReportDetail';
 import type { InventoryReport, InventorySession, InventorySessionArea, InventoryTemplate } from '../../lib/types';
 import { isPending, rollForward, sendAtProblem, sendAtText } from '../../lib/schedule';
 import { ScheduledNotice, SendBadge, SendTimeSection } from '../../ui/Schedule';
@@ -116,13 +116,45 @@ export function InventoryHomeScreen() {
   );
 }
 
+/** Quản lý: vuốt sang trái trên từng đợt để Đóng / Mở lại hoặc Xoá */
+function useSessionSwipe(): (ses: InventorySession) => SwipeAction[] {
+  const s = useSession();
+  const ui = useUI();
+  const actor = useActor();
+  const toggleSession = async (ses: InventorySession) => {
+    const closing = ses.status === 'open';
+    if (!(await ui.confirm(closing ? 'Đóng đợt kiểm kê?' : 'Mở lại đợt kiểm kê?', closing ? 'Nhân viên sẽ không sửa được báo cáo sau khi đóng.' : 'Nhân viên có thể tiếp tục cập nhật báo cáo.', closing ? 'Đóng đợt' : 'Mở lại'))) return;
+    try {
+      await closeInventorySession(ses, actor, closing);
+      ui.toast({ text: closing ? 'Đã đóng đợt kiểm kê' : 'Đã mở lại đợt kiểm kê', icon: 'check', color: 'green' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });
+    }
+  };
+  const removeSession = async (ses: InventorySession) => {
+    if (!(await ui.confirm('Xoá đợt kiểm kê này?', `${ses.title}. Thao tác này không thể hoàn tác.`, 'Xoá', true))) return;
+    try {
+      await deleteInventorySession(ses.id);
+      ui.toast({ text: 'Đã xoá đợt kiểm kê', icon: 'trash' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa xoá được', message: saveErrorText(e) });
+    }
+  };
+  return (ses) =>
+    s.isManager
+      ? [
+          { label: ses.status === 'open' ? 'Đóng' : 'Mở lại', icon: 'lock', color: ses.status === 'open' ? 'orange' : 'green', onClick: () => void toggleSession(ses) },
+          { label: 'Xoá', icon: 'trash', color: 'red', onClick: () => void removeSession(ses) },
+        ]
+      : [];
+}
+
 // ---------------- Danh sách các đợt kiểm kê + 4 kỳ kiểm kê mẫu ----------------
 function SessionsList({ onNew }: { onNew: (template?: InventoryTemplate) => void }) {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
   const ui = useUI();
-  const actor = useActor();
   if (d.loading) return <SkeletonList rows={3} />;
   const open = d.inventorySessions.filter((x) => x.status === 'open');
   const closed = d.inventorySessions.filter((x) => x.status === 'closed');
@@ -164,38 +196,9 @@ function SessionsList({ onNew }: { onNew: (template?: InventoryTemplate) => void
   const editSession = (ses: InventorySession) =>
     ui.sheet((c) => <NewSessionSheet editing={ses} reports={d.inventoryReports.filter((r) => r.sessionId === ses.id)} close={c} />);
 
-  // Quản lý: vuốt sang trái trên từng đợt để Đóng / Mở lại hoặc Xoá
-  const toggleSession = async (ses: InventorySession) => {
-    const closing = ses.status === 'open';
-    if (!(await ui.confirm(closing ? 'Đóng đợt kiểm kê?' : 'Mở lại đợt kiểm kê?', closing ? 'Nhân viên sẽ không sửa được báo cáo sau khi đóng.' : 'Nhân viên có thể tiếp tục cập nhật báo cáo.', closing ? 'Đóng đợt' : 'Mở lại'))) return;
-    try {
-      await closeInventorySession(ses, actor, closing);
-      ui.toast({ text: closing ? 'Đã đóng đợt kiểm kê' : 'Đã mở lại đợt kiểm kê', icon: 'check', color: 'green' });
-    } catch (e) {
-      ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });
-    }
-  };
-  const removeSession = async (ses: InventorySession) => {
-    if (!(await ui.confirm('Xoá đợt kiểm kê này?', `${ses.title}. Thao tác này không thể hoàn tác.`, 'Xoá', true))) return;
-    try {
-      await deleteInventorySession(ses.id);
-      ui.toast({ text: 'Đã xoá đợt kiểm kê', icon: 'trash' });
-    } catch (e) {
-      ui.alert({ title: 'Chưa xoá được', message: saveErrorText(e) });
-    }
-  };
+  const swipe = useSessionSwipe();
   const row = (ses: InventorySession) => (
-    <SwipeRow
-      key={ses.id}
-      actions={
-        s.isManager
-          ? [
-              { label: ses.status === 'open' ? 'Đóng' : 'Mở lại', icon: 'lock', color: ses.status === 'open' ? 'orange' : 'green', onClick: () => void toggleSession(ses) },
-              { label: 'Xoá', icon: 'trash', color: 'red', onClick: () => void removeSession(ses) },
-            ]
-          : []
-      }
-    >
+    <SwipeRow key={ses.id} actions={swipe(ses)}>
       {rowBody(ses)}
     </SwipeRow>
   );
@@ -729,6 +732,10 @@ export function InventorySessionScreen({ id }: { id: string }) {
     ];
     if (!acts.length) return;
     const v = await ui.actions(acts, `${x.area.name} · Chưa báo cáo`);
+    await act(x, v);
+  };
+
+  const act = async (x: InventoryRow, v: string | null) => {
     if (v === 'submit') nav.push(<InventoryReportFormScreen session={session} area={x.area} />);
     if (v === 'nudge') {
       await notify(x.area.ownerUids, session.storeCode, actor, {
@@ -763,6 +770,25 @@ export function InventorySessionScreen({ id }: { id: string }) {
         ui.toast({ text: `Đã bỏ ${x.area.name}`, icon: 'trash' });
       }
     }
+  };
+
+  // Vuốt trái trên từng khu vực: chưa báo cáo thì nhắc, đổi người, bỏ khỏi đợt; đã báo cáo thì duyệt
+  const swipe = (x: InventoryRow): SwipeAction[] => {
+    const r = x.report;
+    if (r)
+      return canReview && isInventoryToReview(r)
+        ? [{ label: 'Duyệt', icon: 'check', color: 'green', onClick: () => void passInventoryReport(ui, r, session, actor) }]
+        : [];
+    const edit = s.isManager && session.status === 'open';
+    return [
+      ...(canReview && session.status === 'open' && !isPending(session.showAt) && x.area.ownerUids.some((u) => u !== actor.uid) ? [{ label: 'Nhắc', icon: 'bell' as const, color: 'orange', onClick: () => void act(x, 'nudge') }] : []),
+      ...(edit
+        ? [
+            { label: 'Đổi người', icon: 'people' as const, color: 'blue', onClick: () => void act(x, 'owners') },
+            { label: 'Bỏ', icon: 'trash' as const, color: 'red', onClick: () => void act(x, 'remove') },
+          ]
+        : []),
+    ];
   };
 
   const kickerParts = [
@@ -869,36 +895,37 @@ export function InventorySessionScreen({ id }: { id: string }) {
                 ? [r.surplus ? `Dư ${r.surplus}` : '', r.shortage ? `Thiếu ${r.shortage}` : ''].filter(Boolean).join(' · ') || 'Không lệch'
                 : '';
               return (
-                <Cell
-                  key={x.area.id}
-                  leading={
-                    r ? (
-                      <div className="thumb" style={{ width: 52, height: 52, position: 'relative' }}>
-                        <Img src={r.photos[0]?.thumbUrl || r.photos[0]?.url} />
-                        {x.state === 'retaken' && <span className="rep-retaken-tag">Lần {r.attempt}</span>}
-                      </div>
-                    ) : (
-                      <div className="thumb" style={{ width: 52, height: 52, display: 'grid', placeItems: 'center', color: 'var(--label-3)' }}>
-                        <Icon name="box" size={22} />
-                      </div>
-                    )
-                  }
-                  sepInset={80}
-                  title={x.area.name}
-                  sub={
-                    r
-                      ? `${diffParts}${r.issuePhotos?.length ? ` · ${r.issuePhotos.length} phát sinh` : ''} · ${r.userName} ${vnTime(r.updatedAt)}`
-                      : owners.length
-                        ? `${owners.length} người: ${owners.join(', ')}`
-                        : 'Chưa phân công'
-                  }
-                  trailing={
-                    <Pill sm color={st.color} icon={x.state === 'retaken' ? 'retake' : undefined}>
-                      {st.label}
-                    </Pill>
-                  }
-                  onClick={() => void onRow(x)}
-                />
+                <SwipeRow key={x.area.id} actions={swipe(x)}>
+                  <Cell
+                    leading={
+                      r ? (
+                        <div className="thumb" style={{ width: 52, height: 52, position: 'relative' }}>
+                          <Img src={r.photos[0]?.thumbUrl || r.photos[0]?.url} />
+                          {x.state === 'retaken' && <span className="rep-retaken-tag">Lần {r.attempt}</span>}
+                        </div>
+                      ) : (
+                        <div className="thumb" style={{ width: 52, height: 52, display: 'grid', placeItems: 'center', color: 'var(--label-3)' }}>
+                          <Icon name="box" size={22} />
+                        </div>
+                      )
+                    }
+                    sepInset={80}
+                    title={x.area.name}
+                    sub={
+                      r
+                        ? `${diffParts}${r.issuePhotos?.length ? ` · ${r.issuePhotos.length} phát sinh` : ''} · ${r.userName} ${vnTime(r.updatedAt)}`
+                        : owners.length
+                          ? `${owners.length} người: ${owners.join(', ')}`
+                          : 'Chưa phân công'
+                    }
+                    trailing={
+                      <Pill sm color={st.color} icon={x.state === 'retaken' ? 'retake' : undefined}>
+                        {st.label}
+                      </Pill>
+                    }
+                    onClick={() => void onRow(x)}
+                  />
+                </SwipeRow>
               );
             })}
           </Group>
@@ -914,6 +941,7 @@ export function InventorySessionScreen({ id }: { id: string }) {
 function InventoryStatsTab() {
   const d = useStoreData();
   const nav = useNav();
+  const swipe = useSessionSwipe();
   const [scope, setScope] = useState<'all' | 'open' | 'closed'>('all');
   const sessions = d.inventorySessions.filter((x) => (scope === 'all' ? true : x.status === scope));
   const kpi = useMemo(() => aggregateInventoryKpi(sessions, d.inventoryReports), [sessions, d.inventoryReports]);
@@ -947,20 +975,21 @@ function InventoryStatsTab() {
             {sessions.map((ses) => {
               const k = sessionKpi(ses, d.inventoryReports);
               return (
-                <Cell
-                  key={ses.id}
-                  leading={
-                    <Ring value={k.done} total={k.total || 1} size={42} width={5} color={k.incomplete ? 'var(--orange)' : 'var(--green)'}>
-                      <span className="t-cap2 semibold tnum">{k.progressPct}%</span>
-                    </Ring>
-                  }
-                  sepInset={70}
-                  title={ses.title}
-                  sub={`Hoàn tất ${k.done}/${k.total} · Chưa xong ${k.incomplete} · Dư ${k.surplus} · Thiếu ${k.shortage}`}
-                  trailing={<Pill sm color={ses.status === 'open' ? 'blue' : 'gray'}>{ses.status === 'open' ? 'Đang mở' : 'Đã đóng'}</Pill>}
-                  chevron
-                  onClick={() => nav.push(<InventorySessionScreen id={ses.id} />)}
-                />
+                <SwipeRow key={ses.id} actions={swipe(ses)}>
+                  <Cell
+                    leading={
+                      <Ring value={k.done} total={k.total || 1} size={42} width={5} color={k.incomplete ? 'var(--orange)' : 'var(--green)'}>
+                        <span className="t-cap2 semibold tnum">{k.progressPct}%</span>
+                      </Ring>
+                    }
+                    sepInset={70}
+                    title={ses.title}
+                    sub={`Hoàn tất ${k.done}/${k.total} · Chưa xong ${k.incomplete} · Dư ${k.surplus} · Thiếu ${k.shortage}`}
+                    trailing={<Pill sm color={ses.status === 'open' ? 'blue' : 'gray'}>{ses.status === 'open' ? 'Đang mở' : 'Đã đóng'}</Pill>}
+                    chevron
+                    onClick={() => nav.push(<InventorySessionScreen id={ses.id} />)}
+                  />
+                </SwipeRow>
               );
             })}
           </Group>

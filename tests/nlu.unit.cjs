@@ -69,12 +69,12 @@ t('"ngày mốt em xin nghỉ" ≠ "một"', () => eq([U('ngày mốt em xin ngh
 t('"em nghĩ là..." (suy nghĩ) không phải xin nghỉ', () => eq(U('em nghĩ là mai trời mưa').kind !== 'leave', true));
 t('thiếu ngày → hỏi lại', () => eq(U('em xin nghỉ phép').kind, 'leaveAsk'));
 
-console.log('Phân ca · việc · sản phẩm · chào');
+console.log('Phân ca · việc · chào');
 t('"ca của tôi tuần này" · "mai em làm ca gì"', () => eq([U('ca của tôi tuần này'), U('mai em làm ca gì')], [{ kind: 'myShift', date: '2026-12-11', week: true }, { kind: 'myShift', date: '2026-12-12', week: false }]));
 t('"lịch làm tuần sau"', () => eq(U('lịch làm tuần sau'), { kind: 'myShift', date: '2026-12-14', week: true }));
 t('"cà phê" không phải ca làm', () => eq(U('mai tôi uống cà phê').kind !== 'myShift', true));
 t('"việc của tôi" · "hôm nay còn việc gì"', () => eq([U('việc của tôi').kind, U('hôm nay còn việc gì không bot').kind], ['myTasks', 'myTasks']));
-t('"sp 123456" · "mã SM-A556" · mã vạch trần', () => eq([U('sp 123456'), U('mã SM-A556'), U('8935244812345')], [{ kind: 'product', code: '123456' }, { kind: 'product', code: 'SM-A556' }, { kind: 'product', code: '8935244812345' }]));
+t('đã bỏ tra ghi chú sản phẩm: "sp 123456", mã vạch trần không còn là lệnh', () => eq([U('sp 123456').kind, U('8935244812345').kind], ['unknown', 'unknown']));
 t('chào · cảm ơn · giúp · không hiểu', () => eq([U('chào bot').kind, U('cảm ơn nha').kind, U('bot làm được gì').kind, U('trời đẹp quá').kind], ['greet', 'thanks', 'help', 'unknown']));
 t('"bot ơi DT 25tr" vẫn là báo cáo', () => eq(U('bot ơi DT 25tr').kind, 'sales'));
 
@@ -95,7 +95,7 @@ console.log('Chat riêng: câu nào để Claude trả lời');
 const NOW_AI = Date.UTC(2026, 11, 22, 3, 0);
 for (const s of ['giúp em viết tin nhắn chào khách mua tivi', 'khách chốt 15tr mà chê đắt thì sao?', 'làm gì khi khách bảo để suy nghĩ thêm', 'nhắc tôi gọi khách', 'em xin nghỉ', 'hôm nay có việc gì vui kể nghe cho đỡ buồn ngủ đi bot', 'máy lạnh inverter là gì', 'chào bot', 'cảm ơn nha'])
   t(`Claude: ${s}`, () => N.wantsAI(s, NOW_AI) === true);
-for (const s of ['giúp', 'Hướng dẫn', 'bot làm được gì?', 'việc của tôi', 'ca của tôi tuần này', 'nhắc tôi 15h gọi khách Lan', 'mai em xin nghỉ vì đi khám', 'sp 123456', 'DT 25tr5', 'bán được 18 triệu'])
+for (const s of ['giúp', 'Hướng dẫn', 'bot làm được gì?', 'việc của tôi', 'ca của tôi tuần này', 'nhắc tôi 15h gọi khách Lan', 'mai em xin nghỉ vì đi khám', 'DT 25tr5', 'bán được 18 triệu'])
   t(`làm ngay, không gọi AI: ${s}`, () => N.wantsAI(s, NOW_AI) === false);
 
 console.log(`\n${pass} đạt, ${fail} lỗi`);

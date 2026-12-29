@@ -3,19 +3,20 @@ import { useDoc, useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Avatar, Cell, Empty, Group, Loading, Pill, Section } from '../../ui/controls';
+import { Avatar, Cell, Empty, Group, Loading, Pill, Section, SwipeRow } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { ImageCarousel, useDownload } from '../../ui/ImageCarousel';
 import { POST_CATEGORIES } from '../../lib/constants';
 import { dmy, friendly } from '../../lib/time';
-import { ackPost, deletePost, notify, releasePost, saveErrorText } from '../../lib/actions';
+import { ackPost, deletePost, nudgePost, releasePost, saveErrorText } from '../../lib/actions';
 import { isPending, sendAtText } from '../../lib/schedule';
 import { ScheduledNotice } from '../../ui/Schedule';
 import { useActor } from '../shared';
+import { contactSwipe } from '../profile/contactActions';
 import { Prose, audienceText, needsAck, visibleTo } from './Library';
 import { PostEditor } from './PostEditor';
-import type { Post } from '../../lib/types';
+import type { Post, UserProfile } from '../../lib/types';
 import { openSafe } from '../../lib/safeUrl';
 
 export function PostDetailScreen({ id }: { id: string }) {
@@ -48,6 +49,15 @@ export function PostDetailScreen({ id }: { id: string }) {
       </Page>
     );
 
+  const nudgeOne = async (m: UserProfile) => {
+    try {
+      await nudgePost(p, [m.uid], actor);
+      ui.toast({ text: `Đã nhắc ${m.fullName}`, icon: 'bell', color: 'orange' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa nhắc được', message: saveErrorText(e) });
+    }
+  };
+
   const more = async () => {
     const v = await ui.actions(
       [
@@ -59,7 +69,7 @@ export function PostDetailScreen({ id }: { id: string }) {
     );
     if (v === 'edit') ui.sheet((c) => <PostEditor close={c} post={p} />);
     if (v === 'nudge') {
-      await notify(notAcked.map((m) => m.uid), p.storeCode, actor, { title: 'Nhắc đọc thư viện', body: `Vui lòng đọc và xác nhận: ${p.title}`, link: `post:${p.id}` });
+      await nudgePost(p, notAcked.map((m) => m.uid), actor);
       ui.toast({ text: `Đã nhắc ${notAcked.length} người`, icon: 'bell', color: 'orange' });
     }
     if (v === 'delete' && (await ui.confirm('Xoá bài viết?', 'Không thể hoàn tác.', 'Xoá', true))) {
@@ -202,7 +212,15 @@ export function PostDetailScreen({ id }: { id: string }) {
               </div>
               <Group>
                 {notAcked.map((m) => (
-                  <Cell key={m.uid} leading={<Avatar name={m.fullName} src={m.photoURL} size={32} />} sepInset={60} title={m.fullName} sub={p.acks?.[m.uid] ? 'Đã đọc bản cũ' : undefined} />
+                  <SwipeRow
+                    key={m.uid}
+                    actions={[
+                      ...(m.uid !== actor.uid && !isPending(p.showAt) ? [{ label: 'Nhắc', icon: 'bell' as const, color: 'orange', onClick: () => void nudgeOne(m) }] : []),
+                      ...contactSwipe(m, actor.uid),
+                    ]}
+                  >
+                    <Cell leading={<Avatar name={m.fullName} src={m.photoURL} size={32} />} sepInset={60} title={m.fullName} sub={p.acks?.[m.uid] ? 'Đã đọc bản cũ' : undefined} />
+                  </SwipeRow>
                 ))}
               </Group>
             </>

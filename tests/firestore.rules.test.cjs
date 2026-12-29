@@ -1,6 +1,6 @@
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
 const fs = require('fs');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, collection, query, where, getDocs } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, collection, query, where, getDocs, writeBatch } = require('firebase/firestore');
 
 const VN = 7 * 3600000;
 const vnDate = (ms) => { const d = new Date(ms + VN); return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`; };
@@ -414,25 +414,32 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
     await t('Người duyệt nghỉ không chuyển đơn sang kho khác', assertFails(updateDoc(doc(lead, 'leaves/lv9'), { storeCode: '5678' })));
     await t('Người duyệt nghỉ không đổi người nghỉ', assertFails(updateDoc(doc(lead, 'leaves/lv9'), { uid: 'kho' })));
     await t('Người duyệt nghỉ duyệt đơn', assertSucceeds(updateDoc(doc(lead, 'leaves/lv9'), { status: 'approved' })));
+    // Duyệt tất cả: 45 đơn của 45 người và 45 thông báo trong một lượt lưu (không vượt giới hạn số lần đọc của luật)
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const b = writeBatch(ctx.firestore());
+      for (let i = 0; i < 45; i++) b.set(doc(ctx.firestore(), `leaves/many${i}`), { storeCode: '1234', uid: `many-${i}`, userName: `NV ${i}`, date: today, status: 'pending', createdBy: `many-${i}`, createdAt: now });
+      await b.commit();
+    });
+    const approveAll = (db, uid, extra = {}) => {
+      const b = writeBatch(db);
+      for (let i = 0; i < 45; i++) {
+        b.update(doc(db, `leaves/many${i}`), { status: 'approved', ...extra });
+        b.set(doc(db, `notifications/many-${uid}-${i}`), { uid: `many-${i}`, storeCode: '1234', fromUid: uid, fromName: uid, title: 'Đã duyệt nghỉ', body: 'Ngày 28/12/2026, 30/12/2026', link: null, level: 'normal', urgent: false, read: false, createdAt: now });
+      }
+      return b.commit();
+    };
+    await t('Nhân viên không có quyền duyệt không duyệt nghỉ hàng loạt', assertFails(approveAll(kho, 'kho')));
+    await t('Người duyệt nghỉ duyệt 45 đơn và báo 45 người trong một lượt', assertSucceeds(approveAll(lead, 'lead')));
+    await t('Chủ thông báo xoá thông báo của mình', assertSucceeds(deleteDoc(doc(as('many-0'), 'notifications/many-lead-0'))));
+    await t('Người khác không xoá được thông báo', assertFails(deleteDoc(doc(kho, 'notifications/many-lead-1'))));
     await t('Người đã chuyển kho không xoá việc ở kho cũ', assertFails(deleteDoc(doc(as('gone'), 'tasks/old1'))));
   }
 
-  console.log('Ghi chú sản phẩm');
+  console.log('Ghi chú sản phẩm (đã bỏ)');
   {
-    const note = (o = {}) => ({ id: '1234_SM-A556', storeCode: '1234', code: 'SM-A556', name: 'Galaxy A55', pitch: 'Pin trâu', gift: '', stock: '', display: '', faq: '', pinned: false, createdAt: now, createdBy: 'kho', updatedAt: now, updatedBy: 'kho', updatedByName: 'kho', ...o });
-    await t('NV tạo ghi chú sản phẩm kho mình', assertSucceeds(setDoc(doc(kho, 'productNotes/1234_SM-A556'), note())));
-    await t('Người kho khác không đọc ghi chú', assertFails(getDoc(doc(mgr2, 'productNotes/1234_SM-A556'))));
-    await t('NV cùng kho đọc và bổ sung', assertSucceeds(setDoc(doc(thungan, 'productNotes/1234_SM-A556'), note({ gift: 'Tặng ốp', updatedBy: 'thungan', updatedByName: 'thungan' }))));
-    await t('Sửa đứng tên người khác: bị chặn', assertFails(setDoc(doc(thungan, 'productNotes/1234_SM-A556'), note({ gift: 'x', updatedBy: 'kho' }))));
-    await t('Đổi người tạo: bị chặn', assertFails(setDoc(doc(thungan, 'productNotes/1234_SM-A556'), note({ createdBy: 'thungan', updatedBy: 'thungan' }))));
-    await t('NV tự ghim “đẩy bán”: bị chặn', assertFails(setDoc(doc(thungan, 'productNotes/1234_SM-A556'), note({ pinned: true, updatedBy: 'thungan' }))));
-    await t('QL ghim “đẩy bán”', assertSucceeds(setDoc(doc(mgr, 'productNotes/1234_SM-A556'), note({ pinned: true, updatedBy: 'mgr', updatedByName: 'mgr' }))));
-    await t('Mã tài liệu không khớp mã sản phẩm: bị chặn', assertFails(setDoc(doc(kho, 'productNotes/1234_KHAC'), note())));
-    await t('Ghi chú vào kho khác: bị chặn', assertFails(setDoc(doc(kho, 'productNotes/5678_SM-A556'), note({ id: '5678_SM-A556', storeCode: '5678' }))));
-    await t('Nội dung quá dài: bị chặn', assertFails(setDoc(doc(kho, 'productNotes/1234_X999'), note({ id: '1234_X999', code: 'X999', pitch: 'a'.repeat(1501) }))));
-    await t('Thêm trường lạ: bị chặn', assertFails(setDoc(doc(kho, 'productNotes/1234_X998'), note({ id: '1234_X998', code: 'X998', price: 1 }))));
-    await t('NV không xoá ghi chú', assertFails(deleteDoc(doc(kho, 'productNotes/1234_SM-A556'))));
-    await t('QL xoá ghi chú', assertSucceeds(deleteDoc(doc(mgr, 'productNotes/1234_SM-A556'))));
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'productNotes/1234_SM-A556'), { id: '1234_SM-A556', storeCode: '1234', code: 'SM-A556' }));
+    await t('Tính năng đã bỏ: quản lý cũng không đọc được', assertFails(getDoc(doc(mgr, 'productNotes/1234_SM-A556'))));
+    await t('Tính năng đã bỏ: không ghi được', assertFails(setDoc(doc(mgr, 'productNotes/1234_X999'), { id: '1234_X999', storeCode: '1234', code: 'X999' })));
   }
 
   console.log('Phân ca tuần');

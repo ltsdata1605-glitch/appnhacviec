@@ -363,7 +363,8 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
     { uid: 'u-nam', title: 'Việc mới từ Trần Minh Quân', body: 'Thay bảng giá CTKM Black Friday line Tivi · Hạn 10:30', link: 'task:t1', at: t - 3600000, read: true },
     { uid: 'u-nam', title: 'Sắp hết hạn', body: 'Kiểm tra máy demo bàn trải nghiệm · còn 15 phút', link: 'task:t3', at: t - 35 * 60000, read: false },
     { uid: 'u-nam', title: 'Bài mới cần xác nhận', body: 'Chính sách đổi trả 12/2026', link: 'post:p1', at: t - 9000000, read: false },
-    { uid: 'u-quan', title: 'Có người đăng ký mới', body: 'Đỗ Kim Ngân (PG Panasonic) đang chờ duyệt', link: 'people', at: t - 3600000, read: false },
+    { uid: 'u-quan', title: 'Có người đăng ký mới', body: 'Đỗ Kim Ngân (PG Panasonic) đang chờ duyệt', link: 'user:u-pending1', at: t - 3600000, read: false },
+    { uid: 'u-quan', title: 'Có người đăng ký mới', body: 'Cao Minh Tuấn (Quản lý) xin vào kho 9012', link: 'user:u-mgr2', at: t - 5400000, read: false },
     { uid: 'u-quan', title: 'Chờ duyệt hoàn tất', body: 'Phạm Văn Hùng đã hoàn tất: Sắp xếp lại kệ kho theo bảng định vị mới', link: 'task:t8', at: t - 2.5 * 3600000, read: false },
   ];
   notes.forEach((n, i) =>
@@ -670,32 +671,6 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
     const cur = planOf(ws) as Record<string, Record<string, string>>;
     put('shiftSwaps', { id: 'sw-1', storeCode: STORE, uid: 'u-nam', userName: 'Lê Hoàng Nam', date: swapDay, weekStart: ws, fromKey: cur['u-nam'][swapDay], toKey: cur['u-nam'][swapDay] === 'S' ? 'C' : 'S', withUid: null, withName: null, reason: 'Có việc gia đình', status: 'pending', createdAt: t - 2 * 3600000 } as unknown as Doc);
   }
-
-  // ---- Ghi chú bán hàng theo mã sản phẩm ----
-  const productSeed: [string, string, string, string, boolean][] = [
-    ['QA55Q60D', 'Tivi Samsung QLED 55" Q60D', 'Màu Quantum Dot 100% dải màu, Tizen 7 năm cập nhật, chơi game 60Hz mượt. Chốt: “Xem bóng đá màu thật như sân”.', 'Giảm 3 triệu + tặng loa thanh đến 31/12', true],
-    ['SM-A556', 'Galaxy A55 5G 8/128', 'Khung kim loại, IP67, pin 2 ngày, 4 đời Android. So với đối thủ cùng giá: camera chống rung OIS.', 'Thu cũ đổi mới trợ giá 1 triệu', false],
-    ['8935244812345', 'Nồi chiên không dầu 6L', 'Lòng nồi chống dính, hẹn giờ 60 phút, dễ vệ sinh. Bán kèm giấy lót.', 'Mua kèm giấy lót giảm 50%', false],
-  ];
-  productSeed.forEach(([code, name, pitch, gift, pinned], i) =>
-    put('productNotes', {
-      id: `${STORE}_${code}`,
-      storeCode: STORE,
-      code,
-      name,
-      pitch,
-      gift,
-      stock: i === 0 ? 'Còn 2 máy trưng bày, hàng về thứ 6' : '',
-      display: i === 0 ? 'Kệ đầu dãy A, chạy video HDR' : '',
-      faq: i === 1 ? 'Có sạc nhanh 25W, không kèm củ sạc.' : '',
-      pinned,
-      createdAt: t - (i + 2) * 86400000,
-      createdBy: 'u-quan',
-      updatedAt: t - (i + 1) * 3600000,
-      updatedBy: i === 1 ? 'u-mai' : 'u-quan',
-      updatedByName: i === 1 ? 'Võ Thị Mai' : 'Trần Minh Quân',
-    } as unknown as Doc),
-  );
 
   return db;
 }

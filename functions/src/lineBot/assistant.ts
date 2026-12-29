@@ -17,7 +17,6 @@ import {
   mondayOf,
   moneyText,
   praiseText,
-  productKey,
   seedOf,
   thanksText,
   understand,
@@ -77,8 +76,6 @@ async function handle(ctx: ACtx, me: ASender, intent: Intent, seed: number, inGr
       return `⏰ Bạn muốn mình nhắc lúc mấy giờ${intent.title ? ` cho việc “${clip(intent.title, 60)}”` : ''}?\nVí dụ: “nhắc tôi 15h gọi khách”, “30 phút nữa nhắc kiểm kho”, “nhắc tôi 9h sáng mai họp”.`;
     case 'leaveAsk':
       return '🌴 Bạn muốn nghỉ ngày nào? Ví dụ: “mai em xin nghỉ vì đi khám”, “xin off thứ 7”, “xin nghỉ 20/12 do về quê”.';
-    case 'product':
-      return productAnswer(ctx, intent.code);
   }
   const u = await appUser(ctx, me);
   if (!u) return LINK_HINT;
@@ -229,23 +226,6 @@ export async function myShift(ctx: ACtx, u: AppUser, date: string, week: boolean
   if (!week) return `🗓 ${dayLabel(date)}: ${shiftLine(byKey.get(mine[date]))}`;
   const rows = Array.from({ length: 7 }, (_, i) => addDays(mon, i)).map((d) => `${d === vnDay(ctx.now) ? '👉 ' : ''}${dayLabel(d)}: ${shiftLine(byKey.get(mine[d]))}`);
   return `🗓 Ca làm tuần ${dayLabel(mon).split(' · ')[1]} – ${dayLabel(addDays(mon, 6)).split(' · ')[1]}\n${rows.join('\n')}`;
-}
-
-// ───────────────────────── Ghi chú sản phẩm ─────────────────────────
-export async function productAnswer(ctx: ACtx, raw: string): Promise<string> {
-  const code = productKey(raw);
-  if (code.length < 3) return '🏷 Mã sản phẩm chưa đúng. Ví dụ: “sp 123456”.';
-  const snap = await fs().doc(`productNotes/${ctx.storeCode}_${code}`).get();
-  if (!snap.exists) return `🏷 Chưa có ghi chú bán hàng cho mã ${code}. Bạn có thể thêm trong app: Trang chủ › Ghi chú SP.`;
-  const n = snap.data() as { name?: string; gift?: string; stock?: string; display?: string; pitch?: string; faq?: string; updatedByName?: string; updatedAt?: number };
-  const L = [`🏷 ${code}${n.name ? ` · ${clip(n.name, 80)}` : ''}`];
-  if (n.pitch) L.push(`💬 Điểm nhấn: ${clip(n.pitch, 600)}`);
-  if (n.gift) L.push(`🎁 Khuyến mãi: ${clip(n.gift, 300)}`);
-  if (n.stock) L.push(`📦 Tồn/hàng: ${clip(n.stock, 200)}`);
-  if (n.display) L.push(`🖼 Trưng bày: ${clip(n.display, 200)}`);
-  if (n.faq) L.push(`❓ Khách hay hỏi: ${clip(n.faq, 600)}`);
-  if (n.updatedAt) L.push(`— cập nhật ${deadlineText(n.updatedAt, ctx.now)}${n.updatedByName ? ` bởi ${n.updatedByName}` : ''}`);
-  return L.join('\n');
 }
 
 // ───────────────────────── Khen ghi nhận ─────────────────────────
