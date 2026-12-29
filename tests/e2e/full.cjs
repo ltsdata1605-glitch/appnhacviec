@@ -1078,7 +1078,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   const tomorrowVN = vnD(Date.now() + 86400000);
   await tap(A, '.glass-btn[aria-label="Giao việc mới"]');
   const ed = sheet(A);
-  check('Chọn hạn bằng nút: có "1 giờ nữa", "Sáng mai 9:00", "Chọn ngày giờ"; chưa mở ô ngày giờ', (await ed.locator('.due-chips .chip', { hasText: '1 giờ nữa' }).count()) === 1 && (await ed.locator('.due-chips .chip', { hasText: 'Sáng mai 9:00' }).count()) === 1 && (await ed.locator('input[type="date"]').count()) === 0);
+  check('Chọn hạn bằng nút: có "1 giờ nữa", "Sáng mai 9:00", "Chọn ngày giờ"; chưa mở ô ngày giờ', (await ed.locator('.due-chips .chip', { hasText: '1 giờ nữa' }).count()) === 1 && (await ed.locator('.due-chips .chip', { hasText: 'Sáng mai 9:00' }).count()) === 1 && (await ed.locator('.section', { has: A.locator('.due-chips') }).locator('input[type="date"]').count()) === 0);
   await ed.locator('input[placeholder="Tiêu đề công việc"]').fill('Kiểm tra giá kệ');
   const edOrder = (await ed.locator('.section-head').allInnerTexts()).map((x) => x.trim().toLowerCase());
   check('Giao việc: Giao cho, Thời hạn nằm ngay dưới tiêu đề', edOrder[0] === 'giao cho' && edOrder[1] === 'thời hạn', edOrder.join(', '));
@@ -1227,7 +1227,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await sheet(A).locator('.cell', { hasText: 'Phạm Thu Hà' }).first().click();
   await sheetDone(A);
   await vis(A, '.qa-send').first().click();
-  check('Giao cho 2 người: tạo 2 việc riêng', await has(A, 'Đã giao 2 việc'));
+  check('Giao cho 2 người: tạo 2 việc riêng', (await has(A, 'Đã giao 2 việc')) || (await fsQuery('tasks', 'title', 'Thông báo họp chiều')).length === 2); // khuya thì báo Đã lên lịch
   await A.waitForTimeout(1500);
   check('Máy chủ lưu 2 việc cùng một lượt giao', (await fsQuery('tasks', 'title', 'Thông báo họp chiều')).filter((x) => x.fields.groupId?.stringValue).length === 2);
   const brow = vis(A, '.batch-row', 'Thông báo họp chiều');
