@@ -206,7 +206,8 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('Không thêm trường lạ', assertFails(setDoc(doc(thungan, 'rollcallProgress/rc1_thungan'), prog('rc1', 'thungan', { doneBy: { x: 1 } }))));
   const pic = { url: 'https://x/a.jpg', thumbUrl: 'https://x/a_t.jpg', capturedAt: now };
   await t('NV gửi ảnh xác nhận điểm danh', assertSucceeds(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { photos: [pic, pic], updatedAt: now })));
-  await t('Không gửi quá 6 ảnh xác nhận', assertFails(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { photos: Array(7).fill(pic), updatedAt: now })));
+  await t('NV gửi ảnh riêng cho từng việc (hơn 6 ảnh)', assertSucceeds(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { photos: Array.from({ length: 9 }, (_, i) => ({ ...pic, item: `i${i % 3}` })), updatedAt: now })));
+  await t('Không gửi quá 100 ảnh xác nhận', assertFails(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { photos: Array(101).fill(pic), updatedAt: now })));
   await t('NV xem tiến độ của mình', assertSucceeds(getDocs(query(collection(kho, 'rollcallProgress'), where('storeCode', '==', '1234'), where('uid', '==', 'kho'), where('rcCreatedAt', '>=', 0)))));
   await t('NV cùng kho xem ai đã xong, ai chưa', assertSucceeds(getDoc(doc(thungan, 'rollcallProgress/rc1_kho'))));
   await t('NV xem tiến độ chung theo điểm danh', assertSucceeds(getDocs(query(collection(thungan, 'rollcallProgress'), where('storeCode', '==', '1234'), where('rollcallId', '==', 'rc1')))));

@@ -2987,6 +2987,146 @@ html.kb-fit .scroll.fixed-body {
   width: 30px;
   height: 30px;
 }
+/* Điểm danh: một việc gồm dòng tích, bên dưới là link mở được và ảnh của việc đó */
+.rc-row,
+.rc-edit {
+  position: relative;
+  background: var(--bg-2);
+}
+.rc-row:not(:last-child)::after,
+.rc-edit::after {
+  content: '';
+  position: absolute;
+  left: 54px;
+  right: 0;
+  bottom: 0;
+  height: 0.5px;
+  background: var(--separator);
+}
+.rc-row > .cell::after,
+.rc-edit > .field::after {
+  display: none;
+}
+.rc-row:has(> .rc-extra) > .cell {
+  min-height: 0;
+  padding-bottom: 8px;
+}
+.cell .cell-sub.rc-need {
+  color: var(--orange-text);
+}
+.rc-extra {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 0 16px 12px 54px;
+}
+.rc-link {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--tint) 11%, transparent);
+  color: var(--tint);
+  font-size: 15px;
+  letter-spacing: -0.24px;
+  text-decoration: none;
+}
+.rc-link > * {
+  flex: none;
+}
+.rc-link > .grow {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+.rc-link:active {
+  opacity: 0.6;
+}
+.rc-pics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rc-pics .ph {
+  width: 60px;
+  height: 60px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--fill-3);
+}
+.rc-pics .ph img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rc-pics .ph.add {
+  display: grid;
+  place-items: center;
+  color: var(--tint);
+  background: color-mix(in srgb, var(--tint) 11%, transparent);
+}
+.rc-pics .rc-shoot {
+  min-height: 44px;
+}
+/* Soạn điểm danh: link và công tắc "Cần ảnh" của từng việc */
+.rc-edit-opts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px 11px 54px;
+}
+.rc-edit-link {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 36px;
+  border-radius: 18px;
+  color: var(--tint);
+  background: var(--fill-4);
+  font-size: 15px;
+  letter-spacing: -0.24px;
+}
+.rc-edit-link.on {
+  background: color-mix(in srgb, var(--tint) 11%, transparent);
+}
+.rc-edit-link > button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 13px;
+  color: inherit;
+}
+.rc-edit-link.on > button:first-child {
+  padding-right: 4px;
+}
+.rc-edit-link > button > svg {
+  flex: none;
+}
+.rc-edit-link > .x {
+  flex: none;
+  padding: 0 12px 0 8px;
+  color: var(--label-2);
+}
+.rc-edit-link > button:active {
+  opacity: 0.55;
+}
+.rc-edit-photo {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  letter-spacing: -0.24px;
+  color: var(--label-2);
+}
+.rc-edit-photo .switch {
+  margin-left: 3px;
+}
 
 /* Gợi ý gắn tên không bị khung bo góc che */
 .group:has(> .mention-wrap) {

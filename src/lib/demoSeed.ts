@@ -389,18 +389,18 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
     id: 'rc1', storeCode: STORE, title: 'Triển khai trưng bày Black Friday',
     body: 'Mỗi bạn xem video hướng dẫn, đọc tài liệu và xác nhận đã thực hiện đủ 3 việc tại khu vực mình phụ trách.\nTài liệu: https://example.com/black-friday',
     media: [{ type: 'link', url: 'https://example.com/black-friday', name: 'Tài liệu triển khai Black Friday' }],
-    items: [{ id: 'i1', text: 'Thay toàn bộ bảng giá CTKM mới' }, { id: 'i2', text: 'Dán decal Black Friday ô kính' }, { id: 'i3', text: 'Mở video CTKM trên tivi trưng bày' }],
+    items: [{ id: 'i1', text: 'Thay toàn bộ bảng giá CTKM mới' }, { id: 'i2', text: 'Dán decal Black Friday ô kính' }, { id: 'i3', text: 'Mở video CTKM trên tivi trưng bày', link: 'https://example.com/video-ctkm-black-friday' }],
     audience: { type: 'all' }, dueAt: vnAt(today, '20:00'), remindBefore: 60,
     progress: { 'u-lan': { items: { i1: t - 7000000, i2: t - 6900000, i3: t - 6800000 }, doneAt: t - 6800000, name: 'Nguyễn Thị Lan' }, 'u-nam': { items: { i1: t - 3600000 }, doneAt: null, name: 'Lê Hoàng Nam' } },
     createdBy: 'u-quan', createdByName: 'Trần Minh Quân', createdAt: t - 8 * 3600000, updatedAt: t - 8 * 3600000, reminded: {},
   });
 
-  // Điểm danh đã qua hạn mà chưa đóng (nằm ở tab Quá hạn), bắt buộc ảnh xác nhận
+  // Điểm danh đã qua hạn mà chưa đóng (nằm ở tab Quá hạn), có việc bắt buộc ảnh xác nhận, có việc kèm link
   put('rollcalls', {
     id: 'rc2', storeCode: STORE, title: 'Chụp ảnh khu trưng bày máy lạnh sau khi sắp xếp',
     body: 'Sắp xếp lại khu máy lạnh theo sơ đồ mới, chụp ảnh gửi kèm để xác nhận.',
-    media: [], items: [{ id: 'i1', text: 'Sắp xếp máy lạnh theo sơ đồ' }, { id: 'i2', text: 'Gắn bảng giá đầy đủ' }],
-    audience: { type: 'all' }, dueAt: vnAt(addDays(today, -1), '18:00'), remindBefore: 60, requirePhoto: true,
+    media: [], items: [{ id: 'i1', text: 'Sắp xếp máy lạnh theo sơ đồ', link: 'https://example.com/so-do-may-lanh', requirePhoto: true }, { id: 'i2', text: 'Gắn bảng giá đầy đủ' }],
+    audience: { type: 'all' }, dueAt: vnAt(addDays(today, -1), '18:00'), remindBefore: 60,
     createdBy: 'u-quan', createdByName: 'Trần Minh Quân', createdAt: t - 30 * 3600000, updatedAt: t - 30 * 3600000, reminded: {},
   });
 

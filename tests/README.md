@@ -37,6 +37,15 @@ npm --prefix functions run build
 npx firebase emulators:exec --only firestore --project demo-nhacviec "node tests/scanLists.rules.test.cjs && node tests/toolsFiles.emu.cjs"
 ```
 
+## Điểm danh: việc bắt buộc ảnh riêng
+
+Máy chủ tự kiểm lại người điểm danh đã gửi ảnh của đúng việc chưa, tính lại khi quản lý bật / tắt "Cần ảnh":
+
+```bash
+npm --prefix functions run build
+npx firebase emulators:exec --only firestore,functions --project demo-nhacviec "node tests/rollcallPhotos.emu.cjs"
+```
+
 ## Bot LINE (logic thuần, không cần emulator)
 
 Kiểm tra cú pháp lệnh, hạn chót, nhận diện trả lời, câu nhắc ghép, điều kiện push đặc biệt, chữ ký webhook và giới hạn thẻ Flex:
