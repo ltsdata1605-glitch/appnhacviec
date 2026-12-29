@@ -245,6 +245,14 @@ async function main() {
     await sheetDone(page, 'Giao');
   }
 
+  // Tự kiểm tra: phải chạm từng tiêu chí, còn thiếu thì chưa gửi được báo cáo
+  async function tickCriteria(page) {
+    const rows = page.locator('.camera .section', { hasText: 'Tự kiểm tra' }).last().locator('button.cell');
+    await rows.first().waitFor({ timeout: 10000 });
+    for (let i = 0, n = await rows.count(); i < n; i++) await rows.nth(i).click();
+    await page.waitForTimeout(300);
+  }
+
   async function captureAndSend(page, { expectBlocked = false } = {}) {
     await page.locator('.camera .shutter').waitFor({ timeout: 10000 });
     await page.waitForTimeout(1500);
@@ -254,8 +262,7 @@ async function main() {
     await page.waitForTimeout(700);
     await page.locator('.camera-top .glass-btn', { hasText: 'Tiếp' }).click();
     await page.waitForTimeout(1500);
-    await page.locator('.section-head .action', { hasText: 'Đạt tất cả' }).click();
-    await page.waitForTimeout(300);
+    await tickCriteria(page);
     const btn = page.locator('.camera .bottom-bar .btn');
     if (expectBlocked) return btn;
     await btn.click();
@@ -1419,8 +1426,13 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await C.waitForTimeout(1200);
   const tags = await C.locator('.photo-grid .media-tag').allInnerTexts();
   check('Màn gửi: đánh dấu ảnh từ camera điện thoại, không có video', tags.length === 1 && tags[0].includes('Camera ĐT') && !/\d:\d\d/.test(tags[0]), tags.join(' | '));
-  await C.locator('.section-head .action', { hasText: 'Đạt tất cả' }).click();
-  await C.locator('.camera .bottom-bar .btn').click();
+  {
+    const send = C.locator('.camera .bottom-bar .btn');
+    check('Chưa tích đủ tiêu chí Tự kiểm tra: khoá nút gửi, ghi còn mấy tiêu chí', /Còn \d+ tiêu chí chưa tích/.test(await send.innerText()) && (await send.isDisabled()));
+    await tickCriteria(C);
+    check('Tích đủ tiêu chí: mở nút Gửi báo cáo', (await send.innerText()).includes('Gửi báo cáo') && !(await send.isDisabled()));
+    await send.click();
+  }
   check('Hoa gửi lại báo cáo (chỉ ảnh)', await has(C, 'Chờ quản lý chấm', 15000));
   {
     // Đợi bản gửi lại (có ảnh từ camera điện thoại) tới máy chủ
