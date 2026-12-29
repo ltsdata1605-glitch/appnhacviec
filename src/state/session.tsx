@@ -1,3 +1,4 @@
+import { setUsageActor } from '../lib/usage';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, type Where } from '../lib/backend';
 import { addDays, now, syncServerTime, vnDate } from '../lib/time';
@@ -179,6 +180,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (!auth || !profileLoaded) return;
     writeCache(auth.uid, { profile, isAdmin, store: store && profile && store.code === profile.storeCode ? store : null });
   }, [auth, profile, profileLoaded, isAdmin, store]);
+
+  // Đếm số lần dùng theo người và kho đang làm việc (Thống kê nhân viên)
+  useEffect(() => {
+    setUsageActor(auth && active && profile?.storeCode ? { storeCode: profile.storeCode, uid: auth.uid } : null);
+  }, [auth, active, profile?.storeCode]);
 
   const value = useMemo<Session>(() => {
     const viewingOther = isAdmin && !!viewStore && viewStore !== profile?.storeCode;

@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ReactElement } from 'react';
 import { useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Empty, Group, Pill, SearchBar, Section, SkeletonList, SwipeRow, type SwipeAction } from '../../ui/controls';
+import { Icon, type IconName } from '../../ui/Icon';
 import { ROLE_LABEL } from '../../lib/constants';
 import { matches } from '../../lib/text';
 import { dm, relative, vnDate } from '../../lib/time';
@@ -15,6 +16,7 @@ import { contactSwipe } from '../profile/contactActions';
 import { TaskEditor } from '../tasks/TaskEditor';
 import { useDecide } from './decide';
 import { PersonDetailScreen } from './PersonDetail';
+import { StaffStatsScreen } from '../stats/StaffStats';
 import { AreasScreen } from './Areas';
 import { InventoryAreasScreen } from '../inventory/InventoryAreas';
 import { StoreSettingsScreen } from './StoreSettings';
@@ -23,7 +25,9 @@ import { LeaveWeekScreen } from './LeaveWeek';
 import { LeavesScreen } from './Leaves';
 import { AuditScreen } from './Audit';
 import { AdminScreen } from '../admin/Admin';
-import type { Leave, UserProfile } from '../../lib/types';
+import type { Leave, ReportKind, UserProfile } from '../../lib/types';
+
+const CLOSED_KEY = 'nv-people-closed';
 
 export function PeopleScreen() {
   const s = useSession();
@@ -121,6 +125,38 @@ export function PeopleScreen() {
       await enableUser(m, actor);
       ui.toast({ text: `Đã kích hoạt ${m.fullName}`, icon: 'check', color: 'green' });
     });
+  const active = (kind: ReportKind) => areasOfKind(d.areas, kind).filter((a) => a.active).length;
+  const menu: { label: string; icon: IconName; color: string; count?: number; to: () => ReactElement }[] = [
+    { label: 'Khu vực 8NTTT', icon: 'grid', color: 'teal', count: active('8nttt'), to: () => <AreasScreen kind="8nttt" /> },
+    { label: 'Khu vực Thay giá', icon: 'tag', color: 'orange', count: active('price'), to: () => <AreasScreen kind="price" /> },
+    { label: 'Khu vực Kiểm kê', icon: 'box', color: 'indigo', count: d.inventoryAreas.filter((a) => a.active).length, to: () => <InventoryAreasScreen /> },
+    { label: 'Lịch nghỉ', icon: 'calendar', color: 'orange', to: () => <LeavesScreen /> },
+    { label: 'Thống kê nghỉ', icon: 'chart', color: 'green', to: () => <LeaveWeekScreen /> },
+    { label: 'Thống kê nhân viên', icon: 'trend', color: 'blue', to: () => <StaffStatsScreen /> },
+    { label: 'Cài đặt siêu thị', icon: 'store', color: 'blue', to: () => <StoreSettingsScreen /> },
+    { label: 'Máy in phiếu', icon: 'printer', color: 'gray', to: () => <PrintersScreen /> },
+    { label: 'Nhật ký hoạt động', icon: 'list', color: 'gray', to: () => <AuditScreen /> },
+    ...(s.isAdmin ? [{ label: 'Quản trị hệ thống', icon: 'shieldCheck' as const, color: 'indigo', to: () => <AdminScreen /> }] : []),
+  ];
+
+  // Nhóm đang thu gọn, nhớ trên máy này
+  const [closed, setClosed] = useState<string[]>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(CLOSED_KEY) || '[]');
+      return Array.isArray(v) ? v : [];
+    } catch {
+      return [];
+    }
+  });
+  const toggle = (g: string) => {
+    const next = closed.includes(g) ? closed.filter((x) => x !== g) : [...closed, g];
+    setClosed(next);
+    try {
+      localStorage.setItem(CLOSED_KEY, JSON.stringify(next));
+    } catch {
+      /* không nhớ được cũng không sao */
+    }
+  };
   const canEnable = (m: UserProfile) => s.isManager && (m.role !== 'manager' || s.isAdmin);
 
   return (
@@ -188,46 +224,52 @@ export function PeopleScreen() {
 
       {!q && s.isManager && (
         <Section>
-          <Group>
-            <Cell icon="grid" iconColor="teal" title="Khu vực 8NTTT" detail={areasOfKind(d.areas, '8nttt').filter((a) => a.active).length || undefined} chevron onClick={() => nav.push(<AreasScreen kind="8nttt" />)} />
-            <Cell icon="tag" iconColor="orange" title="Khu vực Thay giá" detail={areasOfKind(d.areas, 'price').filter((a) => a.active).length || undefined} chevron onClick={() => nav.push(<AreasScreen kind="price" />)} />
-            <Cell icon="box" iconColor="indigo" title="Khu vực Kiểm kê" detail={d.inventoryAreas.filter((a) => a.active).length || undefined} chevron onClick={() => nav.push(<InventoryAreasScreen />)} />
-            <Cell icon="calendar" iconColor="orange" title="Lịch nghỉ" chevron onClick={() => nav.push(<LeavesScreen />)} />
-            <Cell icon="chart" iconColor="green" title="Thống kê nghỉ" sub="Bảng nhân viên theo tuần, xuất ảnh" chevron onClick={() => nav.push(<LeaveWeekScreen />)} />
-            <Cell icon="store" iconColor="blue" title="Cài đặt siêu thị" chevron onClick={() => nav.push(<StoreSettingsScreen />)} />
-            <Cell icon="printer" iconColor="gray" title="Máy in phiếu" sub="In phiếu tài khoản cho khách" chevron onClick={() => nav.push(<PrintersScreen />)} />
-            <Cell icon="list" iconColor="gray" title="Nhật ký hoạt động" chevron onClick={() => nav.push(<AuditScreen />)} />
-            {s.isAdmin && <Cell icon="shieldCheck" iconColor="indigo" title="Quản trị hệ thống" sub="Duyệt quản lý, danh sách kho" chevron onClick={() => nav.push(<AdminScreen />)} />}
-          </Group>
+          <div className="pp-menu">
+            {menu.map((m) => (
+              <button key={m.label} onClick={() => nav.push(m.to())}>
+                <span className={`cell-icon bg-${m.color}`}>
+                  <Icon name={m.icon} size={19} stroke={2} />
+                </span>
+                {m.label}
+                {!!m.count && <i className="tnum">{m.count}</i>}
+              </button>
+            ))}
+          </div>
         </Section>
       )}
 
       {groups.length ? (
-        groups.map(([g, list]) => (
-          <Section key={g} title={g} small action={`${list.length}`}>
-            <Group>
-              {list.map((m) => (
-                <SwipeRow key={m.uid} actions={memberSwipe(m)}>
-                  <Cell
-                    leading={<Avatar name={m.fullName} src={m.photoURL} size={40} />}
-                    sepInset={68}
-                    title={m.fullName}
-                    sub={[m.role === 'pg' ? `PG ${m.brand}` : m.position || ROLE_LABEL[m.role], m.userCode].filter(Boolean).join(' · ')}
-                    trailing={
-                      offToday.has(m.uid) ? (
-                        <Pill sm color="gray">Off Phép</Pill>
-                      ) : Object.values(m.permissions || {}).some(Boolean) && m.role !== 'manager' ? (
-                        <Pill sm color="purple">Có quyền</Pill>
-                      ) : undefined
-                    }
-                    chevron
-                    onClick={() => nav.push(<PersonDetailScreen uid={m.uid} />)}
-                  />
-                </SwipeRow>
-              ))}
-            </Group>
-          </Section>
-        ))
+        groups.map(([g, list]) => {
+          // Đang tìm thì luôn mở để thấy kết quả
+          const open = !!q || !closed.includes(g);
+          return (
+            <section className="section pp-sec" key={g}>
+              <button className="pp-head" aria-expanded={open} disabled={!!q} onClick={() => toggle(g)}>
+                <span>{g}</span>
+                <b className="tnum">{list.length}</b>
+                {!q && <Icon name={open ? 'chevronUp' : 'chevronDown'} size={15} stroke={2.4} />}
+              </button>
+              {open && (
+                <Group>
+                  {list.map((m) => (
+                    <SwipeRow key={m.uid} actions={memberSwipe(m)}>
+                      <button className="cell pp-row" style={{ ['--sep-inset' as string]: '54px' }} onClick={() => nav.push(<PersonDetailScreen uid={m.uid} />)}>
+                        <Avatar name={m.fullName} src={m.photoURL} size={30} />
+                        <span className="pp-name ellipsis">{m.fullName}</span>
+                        <span className="pp-sub ellipsis">{(m.role === 'pg' ? [m.brand] : [m.position && m.position !== ROLE_LABEL[m.role] ? m.position : '', m.userCode]).filter(Boolean).join(' · ')}</span>
+                        {offToday.has(m.uid) ? (
+                          <Pill sm color="gray">Off Phép</Pill>
+                        ) : Object.values(m.permissions || {}).some(Boolean) && m.role !== 'manager' ? (
+                          <Pill sm color="purple">Có quyền</Pill>
+                        ) : null}
+                      </button>
+                    </SwipeRow>
+                  ))}
+                </Group>
+              )}
+            </section>
+          );
+        })
       ) : d.loading ? (
         <SkeletonList rows={4} />
       ) : (

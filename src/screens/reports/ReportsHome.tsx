@@ -6,7 +6,7 @@ import { useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Empty, Group, Img, Pill, Ring, SearchBar, Section, Segmented, SkeletonList, SwipeRow } from '../../ui/controls';
 import { matches } from '../../lib/text';
 import { Icon } from '../../ui/Icon';
-import { addDays, dm, dmy, longDate, monthRange, vnAt, vnDate, vnTime, weekRange, weekdayName } from '../../lib/time';
+import { dm, dmy, longDate, monthRange, vnAt, vnDate, vnTime } from '../../lib/time';
 import {
   STATUS_META,
   REPORT_META,
@@ -38,12 +38,15 @@ import {
   type ReportMonthsMeta,
 } from '../../lib/reports';
 import { reportStatsImage, reportStatsText, type StatsReport } from '../../lib/statsExport';
+import { periodName, periodOf, periodTitle, type Period } from '../../lib/period';
+import { PeriodBar } from '../../ui/PeriodBar';
 import { shareImage, shareText } from '../../lib/cashExport';
 import { slug } from '../../lib/marks';
 import { api, type Where } from '../../lib/backend';
 import { personGroup } from '../../lib/constants';
 import { notify } from '../../lib/actions';
 import { useActor } from '../shared';
+import { StatsButton } from '../stats/StatsButton';
 import { AreaCard } from './AreaCard';
 import { useAreaSwipe, useReviewSwipe } from './areaSwipe';
 import { ReportDetailScreen } from './ReportDetail';
@@ -97,7 +100,7 @@ function MyReports({ kind = '8nttt' }: { kind?: ReportKind }) {
     <>
       <Section title="Hôm nay">
         {mine.length ? (
-          <div style={{ display: 'grid', gap: 12 }}>
+          <div className="cards">
             {mine.map((x) => (
               <AreaCard key={x.area.id} item={x} store={store!} onOpenReport={(id) => nav.push(<ReportDetailScreen id={id} />)} />
             ))}
@@ -248,6 +251,7 @@ function ManagerReports({ kind = '8nttt' }: { kind?: ReportKind }) {
       kicker={s.store ? `${longDate()} · Hạn ${deadline}` : undefined}
       right={
         <>
+          <StatsButton feature={kind} />
           {s.isManager && (
             <button className="glass-btn icon" aria-label={meta.areasTitle} onClick={() => nav.push(<AreasScreen kind={kind} />)}>
               <Icon name="sliders" size={21} />
@@ -539,36 +543,6 @@ function Mini({ label, value, color }: { label: string; value: number; color: st
   );
 }
 
-type Period = 'day' | 'week' | 'month' | 'year';
-
-function periodOf(kind: Period, anchor: string): { from: string; to: string } {
-  if (kind === 'day') return { from: anchor, to: anchor };
-  if (kind === 'week') return weekRange(anchor);
-  if (kind === 'month') return monthRange(anchor.slice(0, 7));
-  const y = anchor.slice(0, 4);
-  return { from: `${y}-01-01`, to: `${y}-12-31` };
-}
-
-/** Tiêu đề trên màn hình */
-function periodTitle(kind: Period, from: string, to: string, today: string): string {
-  if (kind === 'day') {
-    if (from === today) return `Hôm nay · ${weekdayName(from)} ${dm(from)}`;
-    if (from === addDays(today, -1)) return `Hôm qua · ${weekdayName(from)} ${dm(from)}`;
-    return `${weekdayName(from)}, ${dmy(from)}`;
-  }
-  if (kind === 'week') return weekRange(today).from === from ? `Tuần này · ${dm(from)} – ${dm(to)}` : `Tuần ${dm(from)} – ${dm(to)}`;
-  if (kind === 'month') return `Tháng ${Number(from.slice(5, 7))}/${from.slice(0, 4)}`;
-  return `Năm ${from.slice(0, 4)}`;
-}
-
-/** Tên kỳ trong báo cáo gửi đi (đủ ngày tháng năm) */
-function periodName(kind: Period, from: string, to: string): string {
-  if (kind === 'day') return `Ngày ${dmy(from)} (${weekdayName(from)})`;
-  if (kind === 'week') return `Tuần ${dm(from)} – ${dmy(to)}`;
-  if (kind === 'month') return `Tháng ${Number(from.slice(5, 7))}/${from.slice(0, 4)}`;
-  return `Năm ${from.slice(0, 4)}`;
-}
-
 const ymList = (year: string) => Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
 
 /** Thống kê các tháng đã qua của một năm, máy chủ tổng hợp sẵn (reportMonths) */
@@ -646,16 +620,6 @@ function StatsBoard({ kind: repKind = '8nttt' }: { kind?: ReportKind }) {
   const people = scoped.filter((x) => !q.trim() || matches(`${d.nameOf(x.uid)} ${groupOf(x.uid)}`, q)).sort(byIssues);
   const loading = reps.loading || months.loading;
 
-  const shift = (n: number) => {
-    if (kind === 'day') setAnchor(addDays(anchor, n));
-    else if (kind === 'week') setAnchor(addDays(from, n * 7));
-    else if (kind === 'year') setAnchor(`${Number(from.slice(0, 4)) + n}-01-01`);
-    else {
-      const [y, m] = from.split('-').map(Number);
-      const dt = new Date(Date.UTC(y, m - 1 + n, 1));
-      setAnchor(`${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-01`);
-    }
-  };
   const title = periodTitle(kind, from, to, today);
   const sub =
     kind === 'day'
@@ -665,9 +629,6 @@ function StatsBoard({ kind: repKind = '8nttt' }: { kind?: ReportKind }) {
       : isCurrent
         ? `Tính đến hôm nay ${dm(today)}`
         : `${dm(from)} – ${dmy(to)}`;
-  const curYear = Number(today.slice(0, 4));
-  const years = Array.from({ length: 3 }, (_, i) => String(curYear - 2 + i));
-
   const report = (): StatsReport => ({
     title: meta.reportHeader,
     storeName: s.store?.name || `Kho ${s.storeCode}`,
@@ -721,62 +682,15 @@ function StatsBoard({ kind: repKind = '8nttt' }: { kind?: ReportKind }) {
 
   return (
     <>
-      <Section>
-        <Segmented
-          fill
-          value={kind}
-          onChange={(k) => {
-            setKind(k);
-            setAnchor(today);
-          }}
-          options={[
-            { value: 'day', label: 'Ngày' },
-            { value: 'week', label: 'Tuần' },
-            { value: 'month', label: 'Tháng' },
-            { value: 'year', label: 'Năm' },
-          ]}
-        />
-        <div className="row" style={{ justifyContent: 'space-between', padding: '12px 4px 6px' }}>
-          <button className="glass-btn icon" onClick={() => shift(-1)} aria-label="Kỳ trước">
-            <Icon name="chevronLeft" size={20} stroke={2.3} />
-          </button>
-          <label className="st-title">
-            <span className="t-headline st-title-main">
-              {title}
-              <Icon name="chevronDown" size={14} stroke={2.6} className="c2" />
-            </span>
-            <span className="t-foot c2">{sub}</span>
-            {kind === 'year' ? (
-              <select className="st-pick" value={from.slice(0, 4)} onChange={(e) => setAnchor(`${e.target.value}-01-01`)} aria-label="Chọn năm">
-                {years.map((y) => (
-                  <option key={y} value={y}>
-                    Năm {y}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                className="st-pick"
-                type="date"
-                value={anchor}
-                max={today}
-                aria-label={kind === 'day' ? 'Chọn ngày' : kind === 'week' ? 'Chọn một ngày trong tuần' : 'Chọn một ngày trong tháng'}
-                onChange={(e) => e.target.value && setAnchor(e.target.value > today ? today : e.target.value)}
-                onClick={(e) => {
-                  try {
-                    (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
-                  } catch {
-                    /* trình duyệt tự mở bảng chọn ngày */
-                  }
-                }}
-              />
-            )}
-          </label>
-          <button className="glass-btn icon" onClick={() => shift(1)} disabled={isCurrent} aria-label="Kỳ sau">
-            <Icon name="chevronRight" size={20} stroke={2.3} />
-          </button>
-        </div>
-      </Section>
+      <PeriodBar
+        kind={kind}
+        anchor={anchor}
+        sub={sub}
+        onChange={(k, x) => {
+          setKind(k);
+          setAnchor(x);
+        }}
+      />
 
       <div className="chip-row st-chips">
         <button className={`chip${!group ? ' on' : ''}`} onClick={() => setGroup(null)}>

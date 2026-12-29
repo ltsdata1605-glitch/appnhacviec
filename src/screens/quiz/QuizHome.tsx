@@ -1,5 +1,6 @@
 // TEST CTKM: danh sách bài test (quản lý: đang mở / nháp / đã kết thúc; nhân viên: cần làm / đã làm)
 // và màn thống kê của quản lý (đạt, không đạt, chưa làm, điểm trung bình, từng người, từng câu, nhắc nhở, chép báo cáo).
+import { StatsButton } from '../stats/StatsButton';
 import { useMemo, useState } from 'react';
 import { useDoc, useSession, useStoreData, useWatch } from '../../state/session';
 import { useNav } from '../../ui/Nav';
@@ -123,9 +124,12 @@ export function QuizHomeScreen() {
     <Page
       title="Test CTKM"
       right={
-        <button className="glass-btn icon prominent" onClick={() => nav.push(<QuizEditorScreen />)} aria-label="Tạo bài test">
-          <Icon name="plus" size={22} stroke={2.3} />
-        </button>
+        <>
+          <StatsButton feature="quiz" />
+          <button className="glass-btn icon prominent" onClick={() => nav.push(<QuizEditorScreen />)} aria-label="Tạo bài test">
+            <Icon name="plus" size={22} stroke={2.3} />
+          </button>
+        </>
       }
       headerExtra={
         <div style={{ padding: '0 16px 8px' }}>

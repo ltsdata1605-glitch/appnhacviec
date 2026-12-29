@@ -4,12 +4,13 @@ import { useDoc, useSession, useStoreData, useWatch } from '../../state/session'
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Avatar, Empty, Section, SkeletonList, SkeletonStats } from '../../ui/controls';
+import { Avatar, Empty, Group, Section, SkeletonList, SkeletonStats } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { emptyContrib, fmtTr, GROUP_META, GROUP_ORDER, insuranceTr, pct, sumAggs, summaryText, type Contrib } from '../../lib/sales';
 import { cardImage, type CardSection } from '../../lib/salesExport';
 import { shareImage, shareText } from '../../lib/cashExport';
 import { addDays, dm, monthRange, vnDate, weekdayOf } from '../../lib/time';
+import { StatsCell } from '../stats/StatsButton';
 import { useSalesAll } from './Sales';
 import type { SalesAgg, SalesRanks } from '../../lib/types';
 
@@ -223,6 +224,13 @@ export function SalesStats({ uid }: { uid?: string }) {
           <TopItems c={total} />
 
           {!personUid && people.length > 0 && <Leaderboard people={people} />}
+          {!personUid && s.isManager && (
+            <Section>
+              <Group>
+                <StatsCell feature="sales" />
+              </Group>
+            </Section>
+          )}
 
           <Section>
             <div className="row gap8">

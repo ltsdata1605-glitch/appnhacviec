@@ -34,11 +34,11 @@ export function AreaCard({ item, store, onOpenReport }: { item: AreaToday; store
                 ? 'Bạn đang Off Phép hôm nay · không cần báo cáo'
                 : status === 'pending'
                   ? `Hạn ${deadline} · còn ${duration(left)}`
-                  : `Quá giờ ${duration(-left)} · vẫn nộp được, tính trễ`}
+                  : `Trễ ${duration(-left)} · vẫn nộp được`}
           </div>
         </div>
         <Pill sm color={color}>
-          {failed ? 'Không đạt' : meta.label}
+          {failed ? 'Không đạt' : status === 'overdue' ? 'Quá giờ' : meta.label}
         </Pill>
       </div>
       {report && !failed && (

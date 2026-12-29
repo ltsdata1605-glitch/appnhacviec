@@ -2,6 +2,7 @@
 // và phiếu tính trả chậm (trả góp). Cả hai in ra máy in nhiệt ở quầy.
 // Thông tin khách chỉ nằm trong bộ nhớ màn hình này: không lưu nháp, không lưu máy, tự xoá sau khi in
 // hoặc khi app nằm nền quá 3 phút. Lệnh in được mã hoá trên iPhone trước khi gửi đi.
+import { StatsButton } from '../stats/StatsButton';
 import { useEffect, useState } from 'react';
 import { useSession } from '../../state/session';
 import { useNav } from '../../ui/Nav';
@@ -100,9 +101,12 @@ export function AccountSlipScreen() {
       large={false}
       right={
         s.isManager ? (
-          <button className="glass-btn icon" aria-label="Máy in phiếu" onClick={() => nav.push(<PrintersScreen />)}>
-            <Icon name="sliders" size={19} />
-          </button>
+          <>
+            <StatsButton feature="usage" />
+            <button className="glass-btn icon" aria-label="Máy in phiếu" onClick={() => nav.push(<PrintersScreen />)}>
+              <Icon name="sliders" size={19} />
+            </button>
+          </>
         ) : undefined
       }
       footer={

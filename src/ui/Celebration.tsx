@@ -80,12 +80,20 @@ function LeaveCelebration({ item, onClose }: { item: Extract<CelebrateDetail, { 
 function GreetBanner({ item, onClose }: { item: Extract<CelebrateDetail, { variant: 'greet' }>; onClose: () => void }) {
   const [out, setOut] = useState(false);
   useEffect(() => {
-    // Che phần đầu màn hình (tiêu đề, chuông, hồ sơ) nên chỉ hiện 5 giây; chạm để tắt sớm
+    // Che phần đầu màn hình (tiêu đề, nút Giao, chuông) nên chỉ hiện 5 giây; chạm vào đâu cũng tắt ngay để làm việc
     const t1 = window.setTimeout(() => setOut(true), 4500);
     const t2 = window.setTimeout(onClose, 5000);
+    let t3 = 0;
+    const touch = () => {
+      setOut(true);
+      if (!t3) t3 = window.setTimeout(onClose, 400);
+    };
+    window.addEventListener('pointerdown', touch, true);
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
+      clearTimeout(t3);
+      window.removeEventListener('pointerdown', touch, true);
     };
   }, [onClose]);
   return (

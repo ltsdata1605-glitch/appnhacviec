@@ -101,6 +101,8 @@ export interface KiemHangSession {
     received: Record<string, number>;
     unknown: UnknownEntry[];
     log: ScanEvent[];
+    /** Số lượng đã cộng vào Thống kê nhân viên; mở lại phiên rồi kết thúc lần nữa thì chỉ cộng phần thêm. */
+    counted?: number;
     /** Tên người kiểm hàng, ghi vào báo cáo. Phiên lưu từ bản trước không có. */
     checker?: string;
 }

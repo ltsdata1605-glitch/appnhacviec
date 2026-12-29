@@ -1,4 +1,5 @@
 // Thống kê nghỉ theo tuần: bảng nhân viên × 7 ngày, chọn tuần, lọc người có nghỉ / chưa nghỉ, xuất ảnh.
+import { StatsButton } from '../stats/StatsButton';
 import { Fragment, useMemo, useState, type CSSProperties } from 'react';
 import { useSession, useStoreData, useWatch } from '../../state/session';
 import { Page } from '../../ui/Page';
@@ -120,9 +121,12 @@ export function LeaveWeekScreen() {
       title="Thống kê nghỉ"
       large={false}
       right={
-        <button className="glass-btn icon" aria-label="Xuất ảnh bảng nghỉ" disabled={loading || d.loading || busy || !rows.length} onClick={() => void exportImage()}>
-          <Icon name="photo" size={20} />
-        </button>
+        <>
+          <StatsButton feature="leave" />
+          <button className="glass-btn icon" aria-label="Xuất ảnh bảng nghỉ" disabled={loading || d.loading || busy || !rows.length} onClick={() => void exportImage()}>
+            <Icon name="photo" size={20} />
+          </button>
+        </>
       }
     >
       <div className="lw">
