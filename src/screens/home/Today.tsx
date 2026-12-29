@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
-import { Cell, Empty, Group, Section, SkeletonList } from '../../ui/controls';
+import { Cell, Empty, Group, Section, SkeletonList, SwipeRow } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { dueLabel, greeting, longDate, vnDate, now } from '../../lib/time';
 import { forMe, isOpen, sortTasks, hiddenFor } from '../../lib/tasks';
@@ -10,7 +10,8 @@ import { visibleTo } from '../library/Library';
 import { areaOwners, areasOfKind, isDoneToday, leftFor, todayBoard } from '../../lib/reports';
 import { isInventoryDone, isInventoryPending, sessionBoard } from '../../lib/inventory';
 import { shortName } from '../../lib/text';
-import { InstallBanner, NavActions, PushBanner, TaskRow } from '../shared';
+import { InstallBanner, NavActions, PushBanner } from '../shared';
+import { SwipeTaskRow } from '../tasks/taskSwipe';
 import { TaskDetailScreen } from '../tasks/TaskDetail';
 import { ReportDetailScreen } from '../reports/ReportDetail';
 import { ReportsScreen } from '../reports/ReportsHome';
@@ -19,7 +20,7 @@ import { PostDetailScreen } from '../library/PostDetail';
 import { AreaCard } from '../reports/AreaCard';
 import { QuickActions } from './QuickActions';
 import { MyShiftCard, ShiftsScreen } from '../shifts/Shifts';
-import { RollcallDetailScreen } from '../rollcall/Rollcall';
+import { RollcallDetailScreen, useRollcallSwipe } from '../rollcall/Rollcall';
 import { itemsOf, myPendingRollcalls } from '../../lib/rollcall';
 import { quizzesToDo } from '../../lib/quiz';
 import { QuizTakeScreen } from '../quiz/QuizTake';
@@ -87,6 +88,7 @@ export function MyDaySections(_props: { goTab?: (k: string) => void }) {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
+  const rollcallSwipe = useRollcallSwipe();
   const { me, myAreas, myPriceAreas, hasPriceAreas, myInvGroups, handovers, rollcalls, quizzes, mine, group, doneToday, acks } = useMyDay();
   if (d.loading)
     return (
@@ -102,7 +104,7 @@ export function MyDaySections(_props: { goTab?: (k: string) => void }) {
         <Section title="Được bàn giao" action={`${handovers.length}`}>
           <Group cards>
             {handovers.map((t) => (
-              <TaskRow key={t.id} task={t} onOpen={() => nav.push(<TaskDetailScreen id={t.id} />)} />
+              <SwipeTaskRow key={t.id} task={t} onOpen={() => nav.push(<TaskDetailScreen id={t.id} />)} />
             ))}
           </Group>
         </Section>
@@ -130,15 +132,16 @@ export function MyDaySections(_props: { goTab?: (k: string) => void }) {
         <Section title="Cần điểm danh" action={`${rollcalls.length}`}>
           <Group cards>
             {rollcalls.map((r) => (
-              <Cell
-                key={r.id}
-                icon="hand"
-                iconColor="indigo"
-                title={r.title}
-                sub={`${Object.keys(itemsOf(r, me.uid, d.rcMine[r.id])).length}/${r.items.length} việc${r.dueAt ? ` · Hạn ${dueLabel(r.dueAt)}` : ''}`}
-                chevron
-                onClick={() => nav.push(<RollcallDetailScreen id={r.id} />)}
-              />
+              <SwipeRow key={r.id} actions={rollcallSwipe(r)}>
+                <Cell
+                  icon="hand"
+                  iconColor="indigo"
+                  title={r.title}
+                  sub={`${Object.keys(itemsOf(r, me.uid, d.rcMine[r.id])).length}/${r.items.length} việc${r.dueAt ? ` · Hạn ${dueLabel(r.dueAt)}` : ''}`}
+                  chevron
+                  onClick={() => nav.push(<RollcallDetailScreen id={r.id} />)}
+                />
+              </SwipeRow>
             ))}
           </Group>
         </Section>
@@ -184,7 +187,7 @@ export function MyDaySections(_props: { goTab?: (k: string) => void }) {
         {mine.length ? (
           <Group cards>
             {mine.map((t) => (
-              <TaskRow key={t.id} task={t} showTarget={false} onOpen={() => nav.push(<TaskDetailScreen id={t.id} />)} />
+              <SwipeTaskRow key={t.id} task={t} showTarget={false} onOpen={() => nav.push(<TaskDetailScreen id={t.id} />)} />
             ))}
           </Group>
         ) : (
@@ -199,7 +202,7 @@ export function MyDaySections(_props: { goTab?: (k: string) => void }) {
         <Section title="Việc chung" footer={doneToday ? `Đã hoàn tất ${doneToday} việc hôm nay.` : undefined}>
           <Group cards>
             {group.map((t) => (
-              <TaskRow key={t.id} task={t} onOpen={() => nav.push(<TaskDetailScreen id={t.id} />)} />
+              <SwipeTaskRow key={t.id} task={t} onOpen={() => nav.push(<TaskDetailScreen id={t.id} />)} />
             ))}
           </Group>
         </Section>

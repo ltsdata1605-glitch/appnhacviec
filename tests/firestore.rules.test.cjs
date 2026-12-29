@@ -1,6 +1,6 @@
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
 const fs = require('fs');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, collection, query, where, getDocs } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, collection, query, where, getDocs, writeBatch } = require('firebase/firestore');
 
 const VN = 7 * 3600000;
 const vnDate = (ms) => { const d = new Date(ms + VN); return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`; };
@@ -414,6 +414,24 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
     await t('Người duyệt nghỉ không chuyển đơn sang kho khác', assertFails(updateDoc(doc(lead, 'leaves/lv9'), { storeCode: '5678' })));
     await t('Người duyệt nghỉ không đổi người nghỉ', assertFails(updateDoc(doc(lead, 'leaves/lv9'), { uid: 'kho' })));
     await t('Người duyệt nghỉ duyệt đơn', assertSucceeds(updateDoc(doc(lead, 'leaves/lv9'), { status: 'approved' })));
+    // Duyệt tất cả: 45 đơn của 45 người và 45 thông báo trong một lượt lưu (không vượt giới hạn số lần đọc của luật)
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const b = writeBatch(ctx.firestore());
+      for (let i = 0; i < 45; i++) b.set(doc(ctx.firestore(), `leaves/many${i}`), { storeCode: '1234', uid: `many-${i}`, userName: `NV ${i}`, date: today, status: 'pending', createdBy: `many-${i}`, createdAt: now });
+      await b.commit();
+    });
+    const approveAll = (db, uid, extra = {}) => {
+      const b = writeBatch(db);
+      for (let i = 0; i < 45; i++) {
+        b.update(doc(db, `leaves/many${i}`), { status: 'approved', ...extra });
+        b.set(doc(db, `notifications/many-${uid}-${i}`), { uid: `many-${i}`, storeCode: '1234', fromUid: uid, fromName: uid, title: 'Đã duyệt nghỉ', body: 'Ngày 28/12/2026, 30/12/2026', link: null, level: 'normal', urgent: false, read: false, createdAt: now });
+      }
+      return b.commit();
+    };
+    await t('Nhân viên không có quyền duyệt không duyệt nghỉ hàng loạt', assertFails(approveAll(kho, 'kho')));
+    await t('Người duyệt nghỉ duyệt 45 đơn và báo 45 người trong một lượt', assertSucceeds(approveAll(lead, 'lead')));
+    await t('Chủ thông báo xoá thông báo của mình', assertSucceeds(deleteDoc(doc(as('many-0'), 'notifications/many-lead-0'))));
+    await t('Người khác không xoá được thông báo', assertFails(deleteDoc(doc(kho, 'notifications/many-lead-1'))));
     await t('Người đã chuyển kho không xoá việc ở kho cũ', assertFails(deleteDoc(doc(as('gone'), 'tasks/old1'))));
   }
 

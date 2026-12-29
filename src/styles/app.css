@@ -1443,6 +1443,7 @@ button.cell:active,
   line-height: 20px;
   color: var(--label);
   letter-spacing: -0.24px;
+  white-space: pre-line;
 }
 .alert .alert-actions {
   display: flex;

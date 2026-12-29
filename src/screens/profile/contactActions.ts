@@ -1,5 +1,6 @@
 // Gọi điện / nhắn Zalo nhanh một nhân viên: dùng trong các menu thao tác ở báo cáo, hồ sơ.
 import { telLink, validPhone, zaloLink } from '../../lib/contact';
+import type { SwipeAction } from '../../ui/controls';
 import type { UserProfile } from '../../lib/types';
 
 export type ContactItem = { label: string; value: string; icon: 'phone' | 'message' };
@@ -14,6 +15,15 @@ export function contactItems(uids: string[], byUid: (uid?: string | null) => Use
       { label: `Nhắn Zalo ${p.fullName}`, value: `zalo:${uid}`, icon: 'message' as const },
     ];
   });
+}
+
+/** Nút vuốt Gọi / Zalo trên thẻ của một người; chưa có số điện thoại hoặc là chính mình thì không có nút */
+export function contactSwipe(p: UserProfile | undefined | null, meUid?: string): SwipeAction[] {
+  if (!p || p.uid === meUid || !validPhone(p.phone || '')) return [];
+  return [
+    { label: 'Gọi', icon: 'phone', color: 'green', onClick: () => void runContact(`call:${p.uid}`, () => p) },
+    { label: 'Zalo', icon: 'message', color: 'blue', onClick: () => void runContact(`zalo:${p.uid}`, () => p) },
+  ];
 }
 
 /** Thực hiện lựa chọn Gọi / Nhắn Zalo. Trả về false nếu không phải lựa chọn liên hệ. */

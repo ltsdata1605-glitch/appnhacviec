@@ -3,7 +3,7 @@ import { useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI, SheetHead } from '../../ui/Overlay';
-import { Avatar, Cell, Check, Empty, Group, Img, Pill, SearchBar, Section, Switch } from '../../ui/controls';
+import { Avatar, Cell, Check, Empty, Group, Img, Pill, SearchBar, Section, SwipeRow, Switch, type SwipeAction } from '../../ui/controls';
 import { matches } from '../../lib/text';
 import { Icon } from '../../ui/Icon';
 import { CHAIN_LABEL, CRITERIA, PRICE_CRITERIA_DEFAULT, priceTemplatesFor } from '../../lib/criteria';
@@ -13,7 +13,38 @@ import { deleteArea, saveArea, saveErrorText } from '../../lib/actions';
 import { areaKind, areaOwners, areasOfKind, minPhotosOf, REPORT_META } from '../../lib/reports';
 import { vnDate } from '../../lib/time';
 import { PersonPicker } from '../shared';
-import type { Area, ReportKind } from '../../lib/types';
+import type { Area, ReportKind, UserProfile } from '../../lib/types';
+
+type UIApi = ReturnType<typeof useUI>;
+
+/** Chọn người phụ trách khu vực: 8NTTT một người, Thay giá nhiều người làm chung */
+function pickAreaOwner(ui: UIApi, people: UserProfile[], a: Area) {
+  const save = (p: Partial<Area>) => void saveArea({ id: a.id, storeCode: a.storeCode, ...p }).catch((e) => ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) }));
+  const many = areaKind(a) === 'price';
+  ui.sheet((c) => (
+    <PersonPicker
+      title={many ? 'Người phụ trách (chọn nhiều)' : 'Người phụ trách'}
+      people={people}
+      selected={many ? areaOwners(a) : a.ownerUid ? [a.ownerUid] : []}
+      multi={many}
+      allowNone
+      close={c}
+      onDone={(u) => save({ ...(many ? { ownerUids: u } : {}), ownerUid: u[0] || null, ownerSince: u.length ? (many && a.ownerSince) || vnDate() : null })}
+    />
+  ));
+}
+
+/** Xoá khu vực (hỏi trước). Trả true nếu đã xoá. */
+async function confirmDeleteArea(ui: UIApi, a: Area): Promise<boolean> {
+  if (!(await ui.confirm(`Xoá khu vực “${a.name}”?`, 'Báo cáo cũ vẫn được giữ. Nên dùng “Tạm dừng” nếu chỉ ngưng tạm thời.', 'Xoá', true))) return false;
+  try {
+    await deleteArea(a.id);
+    return true;
+  } catch (e) {
+    ui.alert({ title: 'Chưa xoá được', message: saveErrorText(e) });
+    return false;
+  }
+}
 
 export function AreasScreen({ kind = '8nttt' }: { kind?: ReportKind }) {
   const s = useSession();
@@ -59,6 +90,21 @@ export function AreasScreen({ kind = '8nttt' }: { kind?: ReportKind }) {
   };
 
   const unassigned = areas.filter((a) => a.active && !areaOwners(a).length).length;
+
+  const toggle = async (a: Area) => {
+    try {
+      await saveArea({ id: a.id, storeCode: a.storeCode, active: !a.active });
+      ui.toast({ text: a.active ? `Đã tạm dừng ${a.name}` : `Đã bật lại ${a.name}`, icon: 'check', color: a.active ? 'orange' : 'green' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });
+    }
+  };
+  // Vuốt trái: phân công, tạm dừng / bật lại, xoá
+  const swipe = (a: Area): SwipeAction[] => [
+    { label: 'Giao', icon: 'person', color: 'blue', onClick: () => pickAreaOwner(ui, d.active, a) },
+    { label: a.active ? 'Tạm dừng' : 'Bật lại', icon: a.active ? 'lock' : 'check', color: a.active ? 'orange' : 'green', onClick: () => void toggle(a) },
+    { label: 'Xoá', icon: 'trash', color: 'red', onClick: () => void confirmDeleteArea(ui, a) },
+  ];
 
   return (
     <Page
@@ -108,24 +154,25 @@ export function AreasScreen({ kind = '8nttt' }: { kind?: ReportKind }) {
               const first = owners[0];
               const ownerText = owners.length > 1 ? `${owners.length} người · ${namesOf(owners)}` : first ? d.nameOf(first) : '';
               return (
-                <Cell
-                  key={a.id}
-                  leading={
-                    first ? (
-                      <Avatar name={d.nameOf(first)} src={d.byUid(first)?.photoURL} size={38} />
-                    ) : (
-                      <span className="avatar" style={{ width: 38, height: 38, background: 'var(--fill-3)', color: 'var(--label-3)' }}>
-                        <Icon name={isPrice ? 'people' : 'person'} size={20} />
-                      </span>
-                    )
-                  }
-                  sepInset={66}
-                  title={<span className={a.active ? '' : 'c2'}>{a.name}</span>}
-                  sub={owners.length ? `${ownerText}${isPrice && a.backupUid ? ` · Dự phòng: ${d.nameOf(a.backupUid)}` : ''}` : 'Chưa phân công'}
-                  trailing={!a.active ? <Pill sm>Tạm dừng</Pill> : !owners.length ? <Pill sm color="red">Trống</Pill> : undefined}
-                  chevron
-                  onClick={() => nav.push(<AreaEditScreen id={a.id} />)}
-                />
+                <SwipeRow key={a.id} actions={swipe(a)}>
+                  <Cell
+                    leading={
+                      first ? (
+                        <Avatar name={d.nameOf(first)} src={d.byUid(first)?.photoURL} size={38} />
+                      ) : (
+                        <span className="avatar" style={{ width: 38, height: 38, background: 'var(--fill-3)', color: 'var(--label-3)' }}>
+                          <Icon name={isPrice ? 'people' : 'person'} size={20} />
+                        </span>
+                      )
+                    }
+                    sepInset={66}
+                    title={<span className={a.active ? '' : 'c2'}>{a.name}</span>}
+                    sub={owners.length ? `${ownerText}${isPrice && a.backupUid ? ` · Dự phòng: ${d.nameOf(a.backupUid)}` : ''}` : 'Chưa phân công'}
+                    trailing={!a.active ? <Pill sm>Tạm dừng</Pill> : !owners.length ? <Pill sm color="red">Trống</Pill> : undefined}
+                    chevron
+                    onClick={() => nav.push(<AreaEditScreen id={a.id} />)}
+                  />
+                </SwipeRow>
               );
             })}
             {!shown.length && <div className="cell t-sub c2">Không có khu vực hoặc người phụ trách nào khớp “{q.trim()}”.</div>}
@@ -296,38 +343,20 @@ export function AreaEditScreen({ id, pickOwner }: { id: string; pickOwner?: bool
   const patch = (p: Partial<Area>) => saveArea({ id: a.id, storeCode: a.storeCode, ...p });
 
   const pick = (field: 'ownerUid' | 'backupUid') => {
-    if (field === 'ownerUid' && isPrice) {
-      ui.sheet((c) => (
-        <PersonPicker
-          title="Người phụ trách (chọn nhiều)"
-          people={d.active}
-          selected={owners}
-          multi
-          allowNone
-          close={c}
-          onDone={(u) =>
-            patch({
-              ownerUids: u,
-              ownerUid: u[0] || null,
-              ownerSince: u.length ? a.ownerSince || vnDate() : null,
-            })
-          }
-        />
-      ));
+    if (field === 'ownerUid') {
+      pickAreaOwner(ui, d.active, a);
       return;
     }
     ui.sheet((c) => (
-      <PersonPicker
-        title={field === 'ownerUid' ? 'Người phụ trách' : 'Người dự phòng'}
-        people={d.active}
-        selected={a[field] ? [a[field]!] : []}
-        allowNone
-        close={c}
-        onDone={(u) => patch(field === 'ownerUid' ? { ownerUid: u[0] || null, ownerSince: u[0] ? vnDate() : null } : { backupUid: u[0] || null })}
-      />
+      <PersonPicker title="Người dự phòng" people={d.active} selected={a.backupUid ? [a.backupUid] : []} allowNone close={c} onDone={(u) => patch({ backupUid: u[0] || null })} />
     ));
   };
   pickRef.current = pick;
+
+  const editCriterion = async (i: number) => {
+    const v = await ui.prompt('Sửa tiêu chí', undefined, '', 'Lưu', a.criteria[i]);
+    if (v?.trim()) await patch({ criteria: a.criteria.map((x, k) => (k === i ? v.trim() : x)) });
+  };
 
   /** Nhân bản: line mới cùng tiêu chí, số ảnh, ảnh chuẩn; chỉ cần đặt tên và chọn người phụ trách */
   const duplicate = async () => {
@@ -483,27 +512,31 @@ export function AreaEditScreen({ id, pickOwner }: { id: string; pickOwner?: bool
       }}>
         <Group>
           {a.criteria.map((c, i) => (
-            <Cell
+            <SwipeRow
               key={i}
-              leading={<span className="t-sub c2 tnum" style={{ width: 22 }}>{i + 1}.</span>}
-              sepInset={50}
-              title={<span className="t-sub">{c}</span>}
-              style={{ alignItems: 'flex-start' }}
-              onClick={async () => {
-                const v = await ui.actions(
-                  [
-                    { label: 'Sửa', value: 'edit', icon: 'pencil' },
-                    { label: 'Xoá tiêu chí', value: 'del', icon: 'trash', destructive: true },
-                  ],
-                  c,
-                );
-                if (v === 'edit') {
-                  const t = await ui.prompt('Sửa tiêu chí', undefined, '', 'Lưu', c);
-                  if (t?.trim()) patch({ criteria: a.criteria.map((x, k) => (k === i ? t.trim() : x)) });
-                }
-                if (v === 'del') patch({ criteria: a.criteria.filter((_, k) => k !== i) });
-              }}
-            />
+              actions={[
+                { label: 'Sửa', icon: 'pencil', color: 'blue', onClick: () => void editCriterion(i) },
+                { label: 'Xoá', icon: 'trash', color: 'red', onClick: () => void patch({ criteria: a.criteria.filter((_, k) => k !== i) }) },
+              ]}
+            >
+              <Cell
+                leading={<span className="t-sub c2 tnum" style={{ width: 22 }}>{i + 1}.</span>}
+                sepInset={50}
+                title={<span className="t-sub">{c}</span>}
+                style={{ alignItems: 'flex-start' }}
+                onClick={async () => {
+                  const v = await ui.actions(
+                    [
+                      { label: 'Sửa', value: 'edit', icon: 'pencil' },
+                      { label: 'Xoá tiêu chí', value: 'del', icon: 'trash', destructive: true },
+                    ],
+                    c,
+                  );
+                  if (v === 'edit') await editCriterion(i);
+                  if (v === 'del') patch({ criteria: a.criteria.filter((_, k) => k !== i) });
+                }}
+              />
+            </SwipeRow>
           ))}
           {!a.criteria.length && <Cell title={<span className="c2">Chưa có tiêu chí</span>} />}
         </Group>
@@ -522,10 +555,7 @@ export function AreaEditScreen({ id, pickOwner }: { id: string; pickOwner?: bool
             centered
             title="Xoá khu vực"
             onClick={async () => {
-              if (await ui.confirm('Xoá khu vực?', 'Báo cáo cũ vẫn được giữ. Nên dùng “Tạm dừng” nếu chỉ ngưng tạm thời.', 'Xoá', true)) {
-                await deleteArea(a.id);
-                nav.pop();
-              }
+              if (await confirmDeleteArea(ui, a)) nav.pop();
             }}
           />
         </Group>

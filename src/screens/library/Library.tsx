@@ -3,14 +3,15 @@ import { useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Cell, Empty, Group, Img, Pill, SearchBar, Section, SkeletonList, SwipeRow } from '../../ui/controls';
-import { deletePost, saveErrorText } from '../../lib/actions';
+import { Cell, Empty, Group, Img, Pill, SearchBar, Section, SkeletonList, SwipeRow, type SwipeAction } from '../../ui/controls';
+import { deletePost, nudgePost, saveErrorText } from '../../lib/actions';
 import { Icon, type IconName } from '../../ui/Icon';
 import { POST_CATEGORIES } from '../../lib/constants';
 import { CHAIN_LABEL, CRITERIA } from '../../lib/criteria';
 import { matches } from '../../lib/text';
 import { dm, vnDate } from '../../lib/time';
-import { NavActions } from '../shared';
+import { isPending } from '../../lib/schedule';
+import { NavActions, useActor } from '../shared';
 import { PostDetailScreen } from './PostDetail';
 import { PostEditor } from './PostEditor';
 import type { Post, PostCategory, UserProfile } from '../../lib/types';
@@ -121,8 +122,10 @@ export function LibraryScreen() {
 
 export function PostGroup({ posts, uid, onOpen }: { posts: Post[]; uid: string; onOpen: (p: Post) => void }) {
   const s = useSession();
+  const d = useStoreData();
   const ui = useUI();
-  // Người quản lý thư viện: vuốt sang trái để xoá nhanh
+  const actor = useActor();
+  // Người quản lý thư viện: vuốt sang trái để nhắc người chưa đọc, sửa, xoá nhanh
   const canEdit = s.can('library');
   const remove = async (p: Post) => {
     if (!(await ui.confirm('Xoá bài viết?', `${p.title}. Không thể hoàn tác.`, 'Xoá', true))) return;
@@ -132,6 +135,23 @@ export function PostGroup({ posts, uid, onOpen }: { posts: Post[]; uid: string; 
     } catch (e) {
       ui.alert({ title: 'Chưa xoá được', message: saveErrorText(e) });
     }
+  };
+  const nudge = async (p: Post, people: UserProfile[]) => {
+    if (!(await ui.confirm(`Nhắc ${people.length} người chưa đọc?`, p.title, 'Gửi nhắc'))) return;
+    try {
+      await nudgePost(p, people.map((m) => m.uid), actor);
+      ui.toast({ text: `Đã nhắc ${people.length} người`, icon: 'bell', color: 'orange' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa nhắc được', message: saveErrorText(e) });
+    }
+  };
+  const swipe = (p: Post): SwipeAction[] => {
+    const unread = p.requireAck && !isPending(p.showAt) ? d.active.filter((m) => m.uid !== actor.uid && visibleTo(p, m, false) && !(p.acks?.[m.uid] && p.acks[m.uid].v >= p.version)) : [];
+    return [
+      ...(unread.length ? [{ label: 'Nhắc', icon: 'bell' as const, color: 'orange', onClick: () => void nudge(p, unread) }] : []),
+      { label: 'Sửa', icon: 'pencil', color: 'blue', onClick: () => ui.sheet((c) => <PostEditor close={c} post={p} />) },
+      { label: 'Xoá', icon: 'trash', color: 'red', onClick: () => void remove(p) },
+    ];
   };
   return (
     <Group>
@@ -143,33 +163,33 @@ export function PostGroup({ posts, uid, onOpen }: { posts: Post[]; uid: string; 
         const thumb = imgs[0];
         const imgCount = imgs.length;
         return (
-          <SwipeRow key={p.id} actions={canEdit ? [{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => void remove(p) }] : []}>
-          <Cell
-            icon={thumb ? undefined : (cat.icon as IconName)}
-            iconColor={cat.color}
-            leading={
-              thumb ? (
-                <span className="post-thumb">
-                  <Img src={thumb.url} alt={thumb.name} />
-                  {imgCount > 1 && <b className="tnum">{imgCount}</b>}
+          <SwipeRow key={p.id} actions={canEdit ? swipe(p) : []}>
+            <Cell
+              icon={thumb ? undefined : (cat.icon as IconName)}
+              iconColor={cat.color}
+              leading={
+                thumb ? (
+                  <span className="post-thumb">
+                    <Img src={thumb.url} alt={thumb.name} />
+                    {imgCount > 1 && <b className="tnum">{imgCount}</b>}
+                  </span>
+                ) : undefined
+              }
+              sepInset={thumb ? 70 : undefined}
+              title={<span className={need ? 'semibold' : ''}>{p.title}</span>}
+              sub={
+                <span className="row gap6 wrap">
+                  <span>
+                    {cat.label} · {dm(p.updatedAt)}
+                  </span>
+                  {p.version > 1 && <span>· Bản {p.version}</span>}
+                  <SendBadge at={p.showAt} />
                 </span>
-              ) : undefined
-            }
-            sepInset={thumb ? 70 : undefined}
-            title={<span className={need ? 'semibold' : ''}>{p.title}</span>}
-            sub={
-              <span className="row gap6 wrap">
-                <span>
-                  {cat.label} · {dm(p.updatedAt)}
-                </span>
-                {p.version > 1 && <span>· Bản {p.version}</span>}
-                <SendBadge at={p.showAt} />
-              </span>
-            }
-            trailing={need ? <Pill sm color="orange">Chưa đọc</Pill> : p.pinned ? <Icon name="flag" size={16} className="c-orange" /> : undefined}
-            chevron
-            onClick={() => onOpen(p)}
-          />
+              }
+              trailing={need ? <Pill sm color="orange">Chưa đọc</Pill> : p.pinned ? <Icon name="flag" size={16} className="c-orange" /> : undefined}
+              chevron
+              onClick={() => onOpen(p)}
+            />
           </SwipeRow>
         );
       })}

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useSession } from '../../state/session';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Cell, Group, Pill, Section } from '../../ui/controls';
+import { Cell, Group, Pill, Section, SwipeRow } from '../../ui/controls';
 import type { IconName } from '../../ui/Icon';
 import { api } from '../../lib/backend';
 import { catalogOf, DEFAULT_CATALOG, GROUP_META, slugKey } from '../../lib/sales';
@@ -39,7 +39,13 @@ export function SalesCatalogScreen() {
       ],
       x.name,
     );
+    await act(gi, ii, v);
+  };
+
+  const act = async (gi: number, ii: number, v: string | null) => {
     if (!v) return;
+    const g = cat[gi];
+    const x = g.items[ii];
     const items = [...g.items];
     if (v === 'rename') {
       const name = (await ui.prompt('Đổi tên', undefined, x.name, 'Lưu', x.name))?.trim();
@@ -75,20 +81,28 @@ export function SalesCatalogScreen() {
         <Section key={g.key} title={g.name} small>
           <Group>
             {g.items.map((x, ii) => (
-              <Cell
+              <SwipeRow
                 key={x.key}
-                icon={GROUP_META[g.key].icon as IconName}
-                iconColor={x.hidden ? 'gray' : GROUP_META[g.key].color}
-                title={<span className={x.hidden ? 'c3' : ''}>{x.name}</span>}
-                trailing={
-                  <span className="row gap6">
-                    {x.money && <Pill sm color="blue">Tr</Pill>}
-                    {x.hidden && <Pill sm>Đang ẩn</Pill>}
-                  </span>
-                }
-                chevron
-                onClick={() => editItem(gi, ii)}
-              />
+                actions={[
+                  { label: 'Đổi tên', icon: 'pencil', color: 'blue', onClick: () => void act(gi, ii, 'rename') },
+                  { label: x.hidden ? 'Hiện lại' : 'Ẩn', icon: x.hidden ? 'eye' : 'eyeOff', color: x.hidden ? 'green' : 'orange', onClick: () => void act(gi, ii, 'hide') },
+                  { label: 'Xoá', icon: 'trash', color: 'red', onClick: () => void act(gi, ii, 'del') },
+                ]}
+              >
+                <Cell
+                  icon={GROUP_META[g.key].icon as IconName}
+                  iconColor={x.hidden ? 'gray' : GROUP_META[g.key].color}
+                  title={<span className={x.hidden ? 'c3' : ''}>{x.name}</span>}
+                  trailing={
+                    <span className="row gap6">
+                      {x.money && <Pill sm color="blue">Tr</Pill>}
+                      {x.hidden && <Pill sm>Đang ẩn</Pill>}
+                    </span>
+                  }
+                  chevron
+                  onClick={() => editItem(gi, ii)}
+                />
+              </SwipeRow>
             ))}
             <Cell icon="plus" iconColor="green" title="Thêm mặt hàng" onClick={() => addItem(gi)} />
           </Group>

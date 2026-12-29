@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { Page } from '../../ui/Page';
 import { SheetHead, useUI } from '../../ui/Overlay';
-import { Cell, Empty, Group, Loading, Pill, Section, SearchBar, Switch } from '../../ui/controls';
+import { Cell, Empty, Group, Loading, Pill, Section, SearchBar, SwipeRow, Switch, type SwipeAction } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { useSession, useWatch } from '../../state/session';
 import { actorOf } from '../../lib/actions';
@@ -111,6 +111,31 @@ export function ProductNotesScreen() {
 
   const open = (note: ProductNote | null, code?: string) => ui.sheet((c) => <NoteSheet close={c} note={note} code={code} />);
 
+  const run = async (fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+    } catch (e) {
+      ui.toast({ text: errText(e), icon: 'xmark', color: 'red' });
+    }
+  };
+  const togglePin = (n: ProductNote) =>
+    run(async () => {
+      await saveNote(n.storeCode, n.code, { name: n.name, pitch: n.pitch, gift: n.gift, stock: n.stock, display: n.display, faq: n.faq }, !n.pinned, actorOf(s.profile, s.auth), n);
+      ui.toast({ text: n.pinned ? `Đã bỏ ghim ${n.code}` : `Đã ghim ${n.code} lên đầu`, icon: 'star', color: 'orange' });
+    });
+  const remove = (n: ProductNote) =>
+    run(async () => {
+      if (await ui.confirm(`Xoá ghi chú ${n.code}?`, undefined, 'Xoá', true)) await deleteNote(n.id);
+    });
+  // Quản lý vuốt trái: ghim / bỏ ghim, xoá
+  const swipe = (n: ProductNote): SwipeAction[] =>
+    s.isManager
+      ? [
+          { label: n.pinned ? 'Bỏ ghim' : 'Ghim', icon: 'star', color: 'orange', onClick: () => void togglePin(n) },
+          { label: 'Xoá', icon: 'trash', color: 'red', onClick: () => void remove(n) },
+        ]
+      : [];
+
   const scan = () => {
     prepareScanner();
     ui.sheet((close) => (
@@ -167,20 +192,21 @@ export function ProductNotesScreen() {
         <Section title={`${list.length} sản phẩm`} footer="Quét mã vạch bằng nút máy ảnh để mở nhanh ghi chú của sản phẩm.">
           <Group cards>
             {list.map((n) => (
-              <Cell
-                key={n.id}
-                icon="tag"
-                iconColor={n.pinned ? 'orange' : 'teal'}
-                title={
-                  <span>
-                    {n.code}
-                    {n.name ? <span className="c2"> · {n.name}</span> : null} {n.pinned && <Pill sm color="orange">Đẩy bán</Pill>}
-                  </span>
-                }
-                sub={[n.gift && `🎁 ${n.gift}`, n.pitch].filter(Boolean).join(' · ').slice(0, 140) || undefined}
-                chevron
-                onClick={() => open(n)}
-              />
+              <SwipeRow key={n.id} actions={swipe(n)}>
+                <Cell
+                  icon="tag"
+                  iconColor={n.pinned ? 'orange' : 'teal'}
+                  title={
+                    <span>
+                      {n.code}
+                      {n.name ? <span className="c2"> · {n.name}</span> : null} {n.pinned && <Pill sm color="orange">Đẩy bán</Pill>}
+                    </span>
+                  }
+                  sub={[n.gift && `🎁 ${n.gift}`, n.pitch].filter(Boolean).join(' · ').slice(0, 140) || undefined}
+                  chevron
+                  onClick={() => open(n)}
+                />
+              </SwipeRow>
             ))}
           </Group>
         </Section>

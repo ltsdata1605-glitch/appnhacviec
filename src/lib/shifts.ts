@@ -137,6 +137,14 @@ export async function requestSwap(s: Omit<ShiftSwap, 'id' | 'status' | 'createdA
   await api().batch(ops);
 }
 
+/** Duyệt / từ chối yêu cầu đổi ca với lịch tuần mới nhất trên máy chủ. Trả false khi tuần đó chưa có lịch để đổi. */
+export async function settleSwap(sw: ShiftSwap, ok: boolean, by: Actor): Promise<boolean> {
+  const week = await api().get<ShiftWeek>('shiftWeeks', weekId(sw.storeCode, sw.weekStart));
+  if (ok && !week) return false;
+  await decideSwap(sw, ok, by, week);
+  return true;
+}
+
 /** Duyệt: cập nhật lịch tuần (đổi chéo nếu đổi với đồng nghiệp) + báo người xin (và người được đổi) */
 export async function decideSwap(sw: ShiftSwap, ok: boolean, by: Actor, week: ShiftWeek | null) {
   const t = now();

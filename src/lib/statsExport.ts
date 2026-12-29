@@ -102,9 +102,10 @@ const COLS: Col[] = [
   { key: 'rate', label: ['Đúng', 'giờ %'], w: 110, get: (s) => ontimeRate(s), color: (v, s) => (s.required ? rateColor(v) : GRAY), suffix: '%' },
 ];
 
-const font = (w: number, s: number) => `${w} ${s}px -apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif`;
+export const font = (w: number, s: number) => `${w} ${s}px -apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif`;
 
-function fit(g: CanvasRenderingContext2D, text: string, max: number): string {
+/** Cắt bớt chữ cho vừa bề rộng ô */
+export function fit(g: CanvasRenderingContext2D, text: string, max: number): string {
   if (g.measureText(text).width <= max) return text;
   let t = text;
   while (t.length > 1 && g.measureText(`${t}…`).width > max) t = t.slice(0, -1);

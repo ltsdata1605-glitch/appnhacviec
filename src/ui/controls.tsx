@@ -335,13 +335,24 @@ export interface SwipeAction {
   label: string;
   icon: IconName;
   color: string; // css var name, vd 'green'
-  onClick: () => void;
+  /** Trả false (hoặc Promise false) khi người dùng bỏ ngang hay lưu lỗi */
+  onClick: () => unknown;
 }
+
+// Mỗi lúc chỉ một thẻ mở nút vuốt: vuốt thẻ khác thì thẻ đang mở tự đóng lại
+let closeOpened: (() => void) | null = null;
 
 export function SwipeRow({ actions, children }: { actions: SwipeAction[]; children: ReactNode }) {
   const [x, setX] = useState(0);
+  const close = useRef(() => setX(0)).current;
+  useEffect(
+    () => () => {
+      if (closeOpened === close) closeOpened = null;
+    },
+    [close],
+  );
   const [drag, setDrag] = useState(false);
-  const st = useRef<{ sx: number; sy: number; base: number; lock: boolean | null } | null>(null);
+  const st = useRef<{ sx: number; sy: number; base: number; x: number; lock: boolean | null } | null>(null);
   const width = actions.length * 78;
 
   if (!actions.length) return <>{children}</>;
@@ -367,7 +378,7 @@ export function SwipeRow({ actions, children }: { actions: SwipeAction[]; childr
         className={`swipe-content${drag ? ' dragging' : ''}`}
         style={{ transform: `translateX(${x}px)` }}
         onTouchStart={(e) => {
-          st.current = { sx: e.touches[0].clientX, sy: e.touches[0].clientY, base: x, lock: null };
+          st.current = { sx: e.touches[0].clientX, sy: e.touches[0].clientY, base: x, x, lock: null };
         }}
         onTouchMove={(e) => {
           const s = st.current;
@@ -380,14 +391,20 @@ export function SwipeRow({ actions, children }: { actions: SwipeAction[]; childr
           }
           if (!s.lock) return;
           setDrag(true);
-          setX(Math.min(0, Math.max(-width - 40, s.base + dx)));
+          s.x = Math.min(0, Math.max(-width - 40, s.base + dx));
+          setX(s.x);
         }}
         onTouchEnd={() => {
           const s = st.current;
           st.current = null;
           setDrag(false);
           if (!s?.lock) return;
-          setX((cur) => (cur < -width / 2 ? -width : 0));
+          const opened = s.x < -width / 2;
+          setX(opened ? -width : 0);
+          if (opened && closeOpened !== close) {
+            closeOpened?.();
+            closeOpened = close;
+          }
         }}
         onClickCapture={(e) => {
           if (x !== 0) {

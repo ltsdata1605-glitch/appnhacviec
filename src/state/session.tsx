@@ -256,7 +256,7 @@ export function useDoc<T>(col: string, id: string | null | undefined): { data: T
 export interface StoreData {
   members: UserProfile[]; // tất cả hồ sơ thuộc kho (kể cả chờ duyệt)
   active: UserProfile[];
-  pending: UserProfile[];
+  pending: UserProfile[]; // chờ duyệt vào kho; Admin thấy thêm quản lý mới của mọi kho
   transfersIn: UserProfile[];
   areas: Area[];
   leaves: Leave[];
@@ -299,6 +299,8 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
 
   const members = useWatch<UserProfile>('users', code ? [['storeCode', '==', code]] : null);
   const transfers = useWatch<UserProfile>('users', code && approver ? [['transferTo', '==', code]] : null);
+  // Quản lý mới đăng ký thường thuộc kho khác: Admin thấy ngay trong mục Chờ duyệt, không phải vào Quản trị hệ thống
+  const newManagers = useWatch<UserProfile>('users', s.isAdmin ? [['role', '==', 'manager'], ['status', '==', 'pending']] : null);
   const areas = useWatch<Area>('areas', code ? [['storeCode', '==', code]] : null);
   const leaves = useWatch<Leave>('leaves', code ? [['storeCode', '==', code], ['date', '>=', sinceDate]] : null);
   const allTasks = useWatch<Task>('tasks', code && s.isManager ? [['storeCode', '==', code], ['createdAt', '>=', since]] : null);
@@ -358,11 +360,13 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
     const seen = <T extends { showAt?: number | null; createdBy?: string }>(x: T, extra = false) => s.isManager || extra || x.createdBy === uid || !isPending(x.showAt, t);
     const map = new Map(list.map((m) => [m.uid, m]));
     transfers.data.forEach((m) => map.set(m.uid, m));
+    const mgrWaiting = newManagers.data.filter((m) => !map.has(m.uid));
+    mgrWaiting.forEach((m) => map.set(m.uid, m));
     const tasks = s.isManager ? allTasks.data : mergeById(sharedTasks.data, myTasks.data, createdTasks.data);
     return {
       members: list,
       active: list.filter((m) => m.status === 'active').sort((a, b) => a.fullName.localeCompare(b.fullName, 'vi')),
-      pending: list.filter((m) => m.status === 'pending'),
+      pending: [...mgrWaiting, ...list.filter((m) => m.status === 'pending')],
       transfersIn: transfers.data.filter((m) => m.transferTo === code),
       areas: areas.data.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt),
       leaves: leaves.data,
@@ -388,7 +392,7 @@ export function StoreDataProvider({ children }: { children: ReactNode }) {
       byUid: (id) => (id ? map.get(id) : undefined),
       nameOf: (id) => (id ? map.get(id)?.fullName || 'Không rõ' : ''),
     };
-  }, [members, transfers, areas, leaves, allTasks, sharedTasks, myTasks, createdTasks, allReports, myReports, sharedReports, posts, rollcalls, rcMine, invAreas, invSessions, invReports, notifications, allQuizzes, myQuizzes, openResults, myResults, s.isManager, reviewer, code, uid, tick]);
+  }, [members, transfers, newManagers, areas, leaves, allTasks, sharedTasks, myTasks, createdTasks, allReports, myReports, sharedReports, posts, rollcalls, rcMine, invAreas, invSessions, invReports, notifications, allQuizzes, myQuizzes, openResults, myResults, s.isManager, reviewer, code, uid, tick]);
 
   return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;
 }

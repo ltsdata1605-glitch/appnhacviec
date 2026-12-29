@@ -363,7 +363,8 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
     { uid: 'u-nam', title: 'Việc mới từ Trần Minh Quân', body: 'Thay bảng giá CTKM Black Friday line Tivi · Hạn 10:30', link: 'task:t1', at: t - 3600000, read: true },
     { uid: 'u-nam', title: 'Sắp hết hạn', body: 'Kiểm tra máy demo bàn trải nghiệm · còn 15 phút', link: 'task:t3', at: t - 35 * 60000, read: false },
     { uid: 'u-nam', title: 'Bài mới cần xác nhận', body: 'Chính sách đổi trả 12/2026', link: 'post:p1', at: t - 9000000, read: false },
-    { uid: 'u-quan', title: 'Có người đăng ký mới', body: 'Đỗ Kim Ngân (PG Panasonic) đang chờ duyệt', link: 'people', at: t - 3600000, read: false },
+    { uid: 'u-quan', title: 'Có người đăng ký mới', body: 'Đỗ Kim Ngân (PG Panasonic) đang chờ duyệt', link: 'user:u-pending1', at: t - 3600000, read: false },
+    { uid: 'u-quan', title: 'Có người đăng ký mới', body: 'Cao Minh Tuấn (Quản lý) xin vào kho 9012', link: 'user:u-mgr2', at: t - 5400000, read: false },
     { uid: 'u-quan', title: 'Chờ duyệt hoàn tất', body: 'Phạm Văn Hùng đã hoàn tất: Sắp xếp lại kệ kho theo bảng định vị mới', link: 'task:t8', at: t - 2.5 * 3600000, read: false },
   ];
   notes.forEach((n, i) =>

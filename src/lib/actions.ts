@@ -119,6 +119,11 @@ export async function markNotificationsRead(ids: string[]) {
   await api().batch(ids.map((id) => ({ type: 'update', col: 'notifications', id, data: { read: true } })));
 }
 
+/** Người nhận xoá thông báo của mình */
+export async function removeNotification(id: string) {
+  await api().remove('notifications', id);
+}
+
 export async function audit(storeCode: string, actor: Actor, action: string, target?: UserProfile, detail?: string) {
   try {
     await api().set('audit', api().newId(), {
@@ -650,24 +655,52 @@ export async function addLeave(l: Omit<Leave, 'id' | 'createdAt'>, by: Actor, ma
   const id = `${l.storeCode}_${l.uid}_${l.date}`;
   await api().set('leaves', id, { ...l, createdAt: now() });
   if (l.status === 'approved') await notifySubstitute(l, by);
-  if (l.status === 'pending') await notify(managers, l.storeCode, by, { title: 'Xin nghỉ', body: `${l.userName} xin nghỉ ngày ${l.date.split('-').reverse().join('/')}${l.reason ? ` · ${l.reason}` : ''}`, link: `user:${l.uid}` });
+  if (l.status === 'pending') await notify(managers, l.storeCode, by, { title: 'Xin nghỉ', body: `${l.userName} xin nghỉ ngày ${leaveDay(l.date)}${l.reason ? ` · ${l.reason}` : ''}`, link: `user:${l.uid}` });
 }
+
+const leaveDay = (date: string) => date.split('-').reverse().join('/');
+const leaveDays = (dates: string[]) => [...new Set(dates)].sort().map(leaveDay).join(', ');
 
 export async function decideLeave(l: Leave, by: Actor, ok: boolean) {
   await api().update('leaves', l.id, { status: ok ? 'approved' : 'rejected' });
-  await notify([l.uid], l.storeCode, by, { title: ok ? 'Đã duyệt nghỉ' : 'Không duyệt nghỉ', body: `Ngày ${l.date.split('-').reverse().join('/')}` });
+  await notify([l.uid], l.storeCode, by, { title: ok ? 'Đã duyệt nghỉ' : 'Không duyệt nghỉ', body: `Ngày ${leaveDay(l.date)}` });
   if (ok) await notifySubstitute(l, by);
 }
 
 /** Báo người được chọn làm báo cáo thay trong ngày nghỉ */
 async function notifySubstitute(l: Omit<Leave, 'id' | 'createdAt'>, by: Actor) {
-  if (!l.substituteUid || l.substituteUid === l.uid) return;
-  await notify([l.substituteUid], l.storeCode, by, {
-    title: 'Báo cáo thay trong ngày nghỉ',
-    body: `Bạn làm báo cáo thay ${l.userName} ngày ${l.date.split('-').reverse().join('/')}.`,
-    link: 'home',
-    level: 'high',
-  });
+  const ops = substituteOps([l], by);
+  if (ops.length) await batchAll(ops);
+}
+
+/** Mỗi cặp người nghỉ – người làm thay một thông báo, gộp các ngày */
+function substituteOps(list: Omit<Leave, 'id' | 'createdAt'>[], by: Actor): BatchOp[] {
+  const pairs = new Map<string, Omit<Leave, 'id' | 'createdAt'>[]>();
+  for (const l of list) {
+    if (!l.substituteUid || l.substituteUid === l.uid) continue;
+    const key = `${l.substituteUid}|${l.uid}`;
+    pairs.set(key, [...(pairs.get(key) || []), l]);
+  }
+  return [...pairs.values()].flatMap((ls) =>
+    notifyOps([ls[0].substituteUid!], ls[0].storeCode, by, {
+      title: 'Báo cáo thay trong ngày nghỉ',
+      body: `Bạn làm báo cáo thay ${ls[0].userName} ngày ${leaveDays(ls.map((l) => l.date))}.`,
+      link: 'home',
+      level: 'high',
+    }),
+  );
+}
+
+/** Duyệt nhiều đơn nghỉ một lượt. Người xin nhiều ngày chỉ nhận một thông báo ghi đủ các ngày. */
+export async function approveLeaves(list: Leave[], by: Actor) {
+  if (!list.length) return;
+  const people = new Map<string, Leave[]>();
+  for (const l of list) people.set(l.uid, [...(people.get(l.uid) || []), l]);
+  await batchAll([
+    ...list.map((l): BatchOp => ({ type: 'update', col: 'leaves', id: l.id, data: { status: 'approved' } })),
+    ...[...people.values()].flatMap((ls) => notifyOps([ls[0].uid], ls[0].storeCode, by, { title: 'Đã duyệt nghỉ', body: `Ngày ${leaveDays(ls.map((l) => l.date))}` })),
+    ...substituteOps(list, by),
+  ]);
 }
 
 export async function removeLeave(l: Leave) {
@@ -720,6 +753,11 @@ export async function releasePost(post: Post, by: Actor, recipients: string[]) {
 
 export async function ackPost(post: Post, by: Actor) {
   await api().update('posts', post.id, { [`acks.${by.uid}`]: { at: now(), v: post.version, name: by.name } });
+}
+
+/** Nhắc người chưa xác nhận đã đọc bài */
+export async function nudgePost(post: Post, uids: string[], by: Actor) {
+  await notify(uids, post.storeCode, by, { title: 'Nhắc đọc thư viện', body: `Vui lòng đọc và xác nhận: ${post.title}`, link: `post:${post.id}` });
 }
 
 export async function deletePost(post: Post) {
