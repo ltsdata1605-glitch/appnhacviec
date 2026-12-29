@@ -199,7 +199,7 @@ export function ScanHomeScreen() {
       title="Tạo - Quét QR"
       right={
         <>
-          <StatsButton feature="usage" />
+          <StatsButton feature="qr" />
           <button className="glass-btn icon prominent" onClick={create} aria-label="Tạo danh sách">
             <Icon name="plus" size={22} stroke={2.3} />
           </button>

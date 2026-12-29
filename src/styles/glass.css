@@ -4405,7 +4405,6 @@ button.pmh-tr:active {
 .ps { display: grid; gap: 12px; padding: 4px 16px 0; }
 .ps > * { min-width: 0; }
 .ps > .sk-section, .ps > .section { margin-inline: -16px; }
-.ps-chips { padding-top: 6px; padding-bottom: 16px; margin-bottom: -20px; }
 .ps-table { --ps-line: color-mix(in srgb, var(--label) 9%, transparent); }
 .ps-table table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
 .ps-head, .ps-body { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; background: var(--bg-2); box-shadow: var(--shadow-card); overscroll-behavior-x: contain; }

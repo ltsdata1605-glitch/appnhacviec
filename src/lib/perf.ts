@@ -18,10 +18,9 @@ import type { Plan, ShiftDef, ShiftWeek } from './shifts';
 import type { UsageDay } from './usage';
 import type { Area, CashCount, InventoryReport, InventorySession, Leave, Post, Quiz, QuizResult, Report, Rollcall, SalesAgg, Store, Task, UserProfile } from './types';
 
-export type Feature = 'all' | 'tasks' | '8nttt' | 'price' | 'rollcall' | 'inventory' | 'quiz' | 'library' | 'sales' | 'cash' | 'leave' | 'shift' | 'handover' | 'pmh' | 'usage';
+export type Feature = 'tasks' | '8nttt' | 'price' | 'rollcall' | 'inventory' | 'quiz' | 'library' | 'sales' | 'cash' | 'leave' | 'shift' | 'handover' | 'pmh' | 'print' | 'check' | 'qr';
 
 export const FEATURES: { key: Feature; label: string; title: string }[] = [
-  { key: 'all', label: 'Tổng hợp', title: 'TỔNG HỢP' },
   { key: 'tasks', label: 'Công việc', title: 'CÔNG VIỆC' },
   { key: '8nttt', label: '8NTTT', title: 'BÁO CÁO 8NTTT' },
   { key: 'price', label: 'Thay giá', title: 'BÁO CÁO THAY GIÁ' },
@@ -33,14 +32,13 @@ export const FEATURES: { key: Feature; label: string; title: string }[] = [
   { key: 'cash', label: 'Kiểm quỹ', title: 'KIỂM QUỸ' },
   { key: 'handover', label: 'Bàn giao ca', title: 'BÀN GIAO CA' },
   { key: 'pmh', label: 'Mã PMH', title: 'NHẬN MÃ PMH' },
-  { key: 'usage', label: 'In phiếu, quét mã', title: 'IN PHIẾU, QUÉT MÃ' },
+  { key: 'print', label: 'In phiếu', title: 'IN PHIẾU' },
+  { key: 'check', label: 'Kiểm hàng', title: 'KIỂM HÀNG' },
+  { key: 'qr', label: 'Quét QR', title: 'TẠO, QUÉT MÃ QR' },
   { key: 'shift', label: 'Phân ca', title: 'PHÂN CA' },
   { key: 'leave', label: 'Nghỉ phép', title: 'NGHỈ PHÉP' },
 ];
 export const featureOf = (k: Feature) => FEATURES.find((f) => f.key === k) || FEATURES[0];
-
-/** Các mục có phần "phải làm": tính được % hoàn thành đúng hạn và góp vào bảng Tổng hợp */
-export const DUTY: Feature[] = ['tasks', '8nttt', 'price', 'rollcall', 'inventory', 'quiz', 'library'];
 
 /** Con số gốc, cộng dồn được. Mục "phải làm" luôn có: ok (đúng hạn / đạt), late (trễ), miss (không làm), open (chưa tới hạn) */
 export type Nums = Record<string, number>;
@@ -343,19 +341,19 @@ function pmh(c: Ctx) {
   }
 }
 
-function usage(c: Ctx) {
+/** Số lần dùng: mỗi tính năng chỉ lấy các ô đếm của mình (print_…, check_…, qr_…) */
+function usage(c: Ctx, of: 'print' | 'check' | 'qr') {
   for (const x of c.d.usage) {
     if (!c.inRange(x.date) || !c.has(x.uid)) continue;
-    const n = c.get(x.uid);
     for (const [k, v] of Object.entries(x)) {
-      if (typeof v !== 'number') continue;
-      add(n, k, v);
-      if (k.startsWith('print_')) add(n, 'print', v);
+      if (typeof v !== 'number' || !v || !k.startsWith(`${of}_`)) continue;
+      add(c.get(x.uid), k, v);
+      if (of === 'print') add(c.get(x.uid), 'print', v);
     }
   }
 }
 
-const RUN: Record<Exclude<Feature, 'all'>, (c: Ctx) => void> = {
+const RUN: Record<Feature, (c: Ctx) => void> = {
   tasks,
   '8nttt': (c) => reports(c, '8nttt'),
   price: (c) => reports(c, 'price'),
@@ -367,7 +365,9 @@ const RUN: Record<Exclude<Feature, 'all'>, (c: Ctx) => void> = {
   cash,
   handover: handovers,
   pmh,
-  usage,
+  print: (c) => usage(c, 'print'),
+  check: (c) => usage(c, 'check'),
+  qr: (c) => usage(c, 'qr'),
   shift: shifts,
   leave: leaves,
 };
@@ -381,21 +381,6 @@ export function collect(feature: Feature, d: PerfData, people: UserProfile[], fr
     if (!n) out.set(uid, (n = {}));
     return n;
   };
-  if (feature === 'all') {
-    for (const f of DUTY)
-      for (const [uid, x] of collect(f, d, people, from, to)) {
-        if (!dueOf(x)) continue;
-        const n = get(uid);
-        add(n, `${f}:ok`, x.ok || 0);
-        add(n, `${f}:due`, dueOf(x));
-        add(n, 'ok', x.ok || 0);
-        // Test chưa đạt không phải là làm trễ
-        add(n, 'late', f === 'quiz' ? 0 : x.late || 0);
-        add(n, 'miss', x.miss || 0);
-        add(n, 'due', dueOf(x));
-      }
-    return out;
-  }
   RUN[feature]({ d, people, from, to, inRange: (x) => x >= from && x <= to, get, has: (u) => !!u && uids.has(u) });
   return out;
 }
@@ -408,14 +393,6 @@ const c = (key: string, label: string, tone?: PerfCol['tone']): PerfCol => ({ ke
 
 export function columnsOf(feature: Feature, d: Pick<PerfData, 'shifts' | 'coupons'>, rows: Nums[] = []): PerfCol[] {
   switch (feature) {
-    case 'all':
-      return [
-        { key: 'rate', label: 'Hoàn thành', get: (n) => (n.due ? pct(n.ok || 0, n.due) : null), tone: 'rate', fmt: 'pct' },
-        c('due', 'Lượt phải làm'),
-        c('late', 'Trễ', 'warn'),
-        c('miss', 'Không làm', 'bad'),
-        ...DUTY.map((f): PerfCol => ({ key: f, label: featureOf(f).label, get: (n) => (n[`${f}:due`] ? pct(n[`${f}:ok`] || 0, n[`${f}:due`]) : null), tone: 'rate', fmt: 'pct' })),
-      ];
     case 'tasks':
       return [RATE('Đúng hạn'), DUE('Việc'), c('ok', 'Xong đúng hạn'), c('late', 'Xong trễ', 'warn'), c('miss', 'Quá hạn chưa xong', 'bad'), c('open', 'Đang làm'), c('returned', 'Bị trả lại', 'warn')];
     case '8nttt':
@@ -472,7 +449,7 @@ export function columnsOf(feature: Feature, d: Pick<PerfData, 'shifts' | 'coupon
       const cats = [...new Set(rows.flatMap((n) => Object.keys(n).filter((k) => k.startsWith('c:'))))].map((k) => k.slice(2)).sort((a, b) => catRank(a) - catRank(b));
       return [c('codes', 'Mã đã nhận'), ...cats.map((x) => c(`c:${x}`, x))];
     }
-    case 'usage':
+    case 'print':
       return [
         c('print', 'Phiếu đã in'),
         c('print_accountSlip', 'Phiếu tài khoản'),
@@ -480,17 +457,16 @@ export function columnsOf(feature: Feature, d: Pick<PerfData, 'shifts' | 'coupon
         c('print_installment', 'Phiếu trả góp'),
         c('print_cashCount', 'Phiếu kiểm quỹ'),
         c('print_salesReport', 'Phiếu khai thác'),
-        c('check_sessions', 'Lần kiểm hàng'),
-        c('check_qty', 'Hàng đã kiểm'),
-        c('qr_scan', 'Mã đã quét'),
-        c('qr_gen', 'Mã đã tạo'),
       ];
+    case 'check':
+      return [c('check_qty', 'Hàng đã kiểm'), c('check_sessions', 'Lần kiểm hàng')];
+    case 'qr':
+      return [c('qr_scan', 'Mã đã quét'), c('qr_gen', 'Mã đã tạo')];
   }
 }
 
 /** Ghi chú cách tính, hiện dưới bảng và ở cuối ảnh */
 export const FEATURE_NOTE: Record<Feature, string> = {
-  all: 'Hoàn thành: số lượt làm đúng hạn (test phải đạt) trên tổng số lượt phải làm của cả 7 mục. Lượt chưa tới hạn chưa tính.',
   tasks: 'Tính việc giao đích danh và việc cả nhóm phải từng người xác nhận. Việc giao chung chỉ tính cho người đã làm xong.',
   '8nttt': 'Lượt chưa tới giờ nộp chưa tính. Ngày nghỉ đã duyệt không tính.',
   price: 'Lượt chưa tới giờ nộp chưa tính. Ngày nghỉ đã duyệt không tính.',
@@ -504,7 +480,9 @@ export const FEATURE_NOTE: Record<Feature, string> = {
   shift: 'Chỉ tính lịch đã công bố.',
   handover: 'Còn tồn: việc bàn giao chưa ai làm xong.',
   pmh: 'Tính mã nhân viên đã bấm Nhận mã trên LINE.',
-  usage: 'Chỉ đếm số lượng, không lưu nội dung phiếu hay mã. Bắt đầu đếm từ khi có bản cập nhật này.',
+  print: 'Đếm phiếu in xong, không lưu nội dung phiếu. Bắt đầu đếm từ khi có bản cập nhật này.',
+  check: 'Đếm khi kết thúc phiên kiểm hàng. Bắt đầu đếm từ khi có bản cập nhật này.',
+  qr: 'Chỉ đếm số lượng, không lưu nội dung mã. Bắt đầu đếm từ khi có bản cập nhật này.',
 };
 
 // ---------------- Dòng của bảng ----------------

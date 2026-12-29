@@ -16,7 +16,7 @@ import { contactSwipe } from '../profile/contactActions';
 import { TaskEditor } from '../tasks/TaskEditor';
 import { useDecide } from './decide';
 import { PersonDetailScreen } from './PersonDetail';
-import { StaffStatsScreen } from '../stats/StaffStats';
+import { StatsHomeScreen } from '../stats/StatsHome';
 import { AreasScreen } from './Areas';
 import { InventoryAreasScreen } from '../inventory/InventoryAreas';
 import { StoreSettingsScreen } from './StoreSettings';
@@ -132,7 +132,7 @@ export function PeopleScreen() {
     { label: 'Khu vực Kiểm kê', icon: 'box', color: 'indigo', count: d.inventoryAreas.filter((a) => a.active).length, to: () => <InventoryAreasScreen /> },
     { label: 'Lịch nghỉ', icon: 'calendar', color: 'orange', to: () => <LeavesScreen /> },
     { label: 'Thống kê nghỉ', icon: 'chart', color: 'green', to: () => <LeaveWeekScreen /> },
-    { label: 'Thống kê nhân viên', icon: 'trend', color: 'blue', to: () => <StaffStatsScreen /> },
+    { label: 'Thống kê nhân viên', icon: 'trend', color: 'blue', to: () => <StatsHomeScreen /> },
     { label: 'Cài đặt siêu thị', icon: 'store', color: 'blue', to: () => <StoreSettingsScreen /> },
     { label: 'Máy in phiếu', icon: 'printer', color: 'gray', to: () => <PrintersScreen /> },
     { label: 'Nhật ký hoạt động', icon: 'list', color: 'gray', to: () => <AuditScreen /> },

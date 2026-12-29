@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useDoc, useSession, useStoreData, useWatch } from '../../state/session';
 import { api, type Where } from '../../lib/backend';
 import { couponStaff, type LineCoupon } from '../../lib/lineBotPmh';
-import { DUTY, quizDate, type Feature, type PerfData } from '../../lib/perf';
+import { quizDate, type Feature, type PerfData } from '../../lib/perf';
 import { shiftsOf, weekStartOf, type ShiftDef, type ShiftWeek } from '../../lib/shifts';
 import { addDays, now, vnAt, vnDate } from '../../lib/time';
 import type { UsageDay } from '../../lib/usage';
@@ -36,7 +36,7 @@ export function usePerfData(feature: Feature, from: string, to: string): { data:
   const d = useStoreData();
   const sc = s.isManager ? s.storeCode || null : null;
   const today = vnDate();
-  const need = (...fs: Feature[]) => fs.includes(feature) || (feature === 'all' && fs.some((f) => DUTY.includes(f)));
+  const need = (...fs: Feature[]) => fs.includes(feature);
   const recent = from >= addDays(today, -31);
   /** Kỳ cũ: đọc các mục tạo từ 31 ngày trước đầu kỳ (việc giao trước, làm xong trong kỳ) tới hết kỳ */
   const old = (yes: boolean, field: string, back: number, up = true): Where[] | null =>
@@ -56,7 +56,7 @@ export function usePerfData(feature: Feature, from: string, to: string): { data:
   const results = useWatchIn<QuizResult>('quizResults', need('quiz') ? sc : null, 'quizId', quizIds);
   const cash = useWatch<CashCount>('cashCounts', sc && feature === 'cash' ? [['storeCode', '==', sc], ['createdAt', '>=', vnAt(from)], ['createdAt', '<', vnAt(addDays(to, 1))]] : null);
   const sales = useWatch<SalesAgg>('salesDaily', byDate(feature === 'sales'));
-  const usage = useWatch<UsageDay>('usageDaily', byDate(feature === 'usage'));
+  const usage = useWatch<UsageDay>('usageDaily', byDate(need('print', 'check', 'qr')));
   const weekKeys = useMemo(() => {
     const out: string[] = [];
     for (let w = weekStartOf(from); w <= to; w = addDays(w, 7)) out.push(w);
@@ -88,7 +88,7 @@ export function usePerfData(feature: Feature, from: string, to: string): { data:
       posts: d.posts,
       cash: feature === 'cash' ? cash.data : NONE,
       sales: feature === 'sales' ? sales.data : NONE,
-      usage: feature === 'usage' ? usage.data : NONE,
+      usage: usage.data,
       weeks: weeks.data,
       shifts: shiftsOf(shiftCfg.data),
       coupons: coupons.data,

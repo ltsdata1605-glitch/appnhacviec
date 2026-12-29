@@ -478,7 +478,7 @@ export function KiemHangScreen() {
             </button>
           </>
         ) : (
-          <StatsButton feature="usage" />
+          <StatsButton feature="check" />
         )
       }
     >

@@ -102,7 +102,7 @@ export function AccountSlipScreen() {
       right={
         s.isManager ? (
           <>
-            <StatsButton feature="usage" />
+            <StatsButton feature="print" />
             <button className="glass-btn icon" aria-label="Máy in phiếu" onClick={() => nav.push(<PrintersScreen />)}>
               <Icon name="sliders" size={19} />
             </button>

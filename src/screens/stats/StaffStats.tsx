@@ -1,6 +1,6 @@
-// Thống kê nhân viên (Quản lý): bảng theo từng nhân viên cho mọi tính năng, xem theo ngày / tuần / tháng, xuất ảnh.
+// Thống kê nhân viên (Quản lý): mỗi tính năng một bảng riêng, xem theo ngày / tuần / tháng, xuất ảnh.
 // Chạm tên một người: cũng bảng đó nhưng mỗi dòng là một ngày trong kỳ.
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
@@ -10,7 +10,7 @@ import { Empty, Segmented, SkeletonList } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { shareImage } from '../../lib/cashExport';
 import { slug } from '../../lib/marks';
-import { FEATURES, FEATURE_NOTE, cellText, cellTone, collect, columnsOf, featureOf, groupRows, perfGroup, perfRows, sortRows, sumNums, type Feature, type Nums, type PerfCol, type PerfGroup, type PerfSort } from '../../lib/perf';
+import { FEATURE_NOTE, cellText, cellTone, collect, columnsOf, featureOf, groupRows, perfGroup, perfRows, sortRows, sumNums, type Feature, type Nums, type PerfCol, type PerfGroup, type PerfSort } from '../../lib/perf';
 import { perfImage } from '../../lib/perfExport';
 import { periodName, periodOf, type Period } from '../../lib/period';
 import { WEEKDAY_SHORT, daysInRange, dm, dmy, now, vnDate, vnTime, weekdayOf } from '../../lib/time';
@@ -18,21 +18,20 @@ import { useActor } from '../shared';
 import { usePerfData } from './usePerfData';
 
 interface Props {
-  feature?: Feature;
+  feature: Feature;
   /** Xem riêng một người, mỗi dòng một ngày */
   uid?: string;
   kind?: Period;
   anchor?: string;
 }
 
-export function StaffStatsScreen({ feature: first = 'all', uid, kind: firstKind = 'week', anchor: firstAnchor }: Props) {
+export function StaffStatsScreen({ feature, uid, kind: firstKind = 'week', anchor: firstAnchor }: Props) {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
   const ui = useUI();
   const actor = useActor();
   const today = vnDate();
-  const [feature, setFeature] = useState<Feature>(first);
   const [kind, setKind] = useState<Period>(firstKind);
   const [anchor, setAnchor] = useState(firstAnchor || today);
   const [group, setGroup] = useState<string>('all');
@@ -42,6 +41,7 @@ export function StaffStatsScreen({ feature: first = 'all', uid, kind: firstKind 
   const isCurrent = from <= today && today <= to;
   const { data, loading } = usePerfData(feature, from, to);
   const person = uid ? d.byUid(uid) : undefined;
+  const label = featureOf(feature).label;
 
   const all = useMemo<PerfGroup[]>(() => {
     if (!data || loading) return [];
@@ -66,10 +66,6 @@ export function StaffStatsScreen({ feature: first = 'all', uid, kind: firstKind 
   const order = sort || (uid || !cols.length ? null : { key: cols[0].key, dir: -1 as const });
   const groups = order ? shown.map((g) => ({ ...g, rows: sortRows(g.rows, cols, order) })) : shown;
 
-  const pick = (f: Feature) => {
-    setFeature(f);
-    setSort(null);
-  };
   const sub = kind === 'day' ? (isCurrent ? `Tính đến ${vnTime(now())}` : 'Cả ngày') : isCurrent ? `Tính đến hôm nay ${dm(today)}` : `${dm(from)} – ${dmy(to)}`;
 
   const exportImage = async () => {
@@ -90,7 +86,7 @@ export function StaffStatsScreen({ feature: first = 'all', uid, kind: firstKind 
         at: now(),
       });
       const tag = `${kind === 'month' ? from.slice(0, 7) : from}${kind === 'week' ? '-tuan' : ''}`;
-      await shareImage(blob, `thong-ke-${slug(featureOf(feature).label.toLowerCase())}-${tag}${person ? `-${slug(person.fullName)}` : scope === 'all' ? '' : `-${slug(scope)}`}.png`);
+      await shareImage(blob, `thong-ke-${slug(label.toLowerCase())}-${tag}${person ? `-${slug(person.fullName)}` : scope === 'all' ? '' : `-${slug(scope)}`}.png`);
     } catch (e) {
       console.error('Xuất ảnh thống kê nhân viên', e);
       ui.toast({ text: 'Không tạo được ảnh, thử lại', icon: 'warning', color: 'red' });
@@ -108,14 +104,13 @@ export function StaffStatsScreen({ feature: first = 'all', uid, kind: firstKind 
 
   return (
     <Page
-      title={uid ? person?.fullName || 'Nhân viên' : 'Thống kê nhân viên'}
+      title={uid ? `${label} · ${person?.fullName || 'Nhân viên'}` : `Thống kê ${label}`}
       large={false}
       right={
         <button className="glass-btn icon" aria-label="Xuất ảnh bảng thống kê" disabled={busy || loading || !groups.length} onClick={() => void exportImage()}>
           <Icon name="photo" size={20} />
         </button>
       }
-      headerExtra={<FeatureChips value={feature} onChange={pick} />}
     >
       <PeriodBar
         kind={kind}
@@ -139,7 +134,7 @@ export function StaffStatsScreen({ feature: first = 'all', uid, kind: firstKind 
         {loading || d.loading ? (
           <SkeletonList rows={6} />
         ) : !groups.length ? (
-          <Empty icon="chart" title="Chưa có số liệu" text={`Chưa có gì về ${featureOf(feature).label} trong ${kind === 'day' ? 'ngày' : kind === 'week' ? 'tuần' : 'tháng'} này.`} />
+          <Empty icon="chart" title="Chưa có số liệu" text={`Chưa có gì về ${label} trong ${kind === 'day' ? 'ngày' : kind === 'week' ? 'tuần' : 'tháng'} này.${feature === 'print' || feature === 'check' || feature === 'qr' ? ` ${FEATURE_NOTE[feature]}` : ''}`} />
         ) : (
           <>
             <PerfTable
@@ -161,25 +156,6 @@ export function StaffStatsScreen({ feature: first = 'all', uid, kind: firstKind 
         )}
       </div>
     </Page>
-  );
-}
-
-function FeatureChips({ value, onChange }: { value: Feature; onChange: (f: Feature) => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  // Đưa mục đang chọn vào giữa dải
-  useEffect(() => {
-    const box = ref.current;
-    const on = box?.querySelector<HTMLElement>('.on');
-    if (box && on) box.scrollTo({ left: on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2, behavior: 'smooth' });
-  }, [value]);
-  return (
-    <div className="chip-row ps-chips" ref={ref} role="group" aria-label="Chọn tính năng">
-      {FEATURES.map((f) => (
-        <button key={f.key} className={`chip${value === f.key ? ' on' : ''}`} aria-pressed={value === f.key} onClick={() => onChange(f.key)}>
-          {f.label}
-        </button>
-      ))}
-    </div>
   );
 }
 

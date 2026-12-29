@@ -2578,9 +2578,11 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await toRoot(A);
     await tab(A, 'Tổng quan');
     await tap(A, '.quick button', 'Thống kê NV');
+    // Mỗi tính năng một bảng riêng: mở từ danh sách, xong quay lại danh sách
     const feature = async (label) => {
-      await vis(A, '.ps-chips .chip').filter({ hasText: new RegExp(`^${label}$`) }).click();
-      await A.waitForTimeout(500);
+      if (!(await vis(A, '.quick button', 'Quét QR').filter({ hasNotText: 'Tạo' }).count())) await back(A);
+      await vis(A, '.quick button').filter({ hasText: new RegExp(`^${label}$`) }).click();
+      await A.waitForTimeout(700);
     };
     const kind = (label) => vis(A, '.segmented button').filter({ hasText: new RegExp(`^${label}$`) }).first().click().then(() => A.waitForTimeout(500));
     // Một dòng của bảng: { tên cột: giá trị }
@@ -2591,17 +2593,18 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
         const tr = [...(box?.querySelectorAll('.ps-body tr') || [])].find((x) => x.innerText.trim().startsWith(n));
         return tr ? Object.fromEntries([...tr.children].map((c, i) => [heads[i], c.innerText.trim()])) : null;
       }, name);
-    check('Thống kê nhân viên: mở từ Tổng quan, mặc định Tổng hợp theo tuần, có đủ người trong kho', (await has(A, 'Tuần này')) && !!(await row('Nguyễn Thị Hoa')) && !!(await row('Cả siêu thị')));
-    const all = await row('Nguyễn Thị Hoa');
-    check('Tổng hợp: có % hoàn thành của nhân viên', /^\d+%$/.test(all?.['Hoàn thành'] || ''), JSON.stringify(all));
+    const items = (await vis(A, '.quick button').allInnerTexts()).map((x) => x.trim());
+    check('Thống kê nhân viên: mỗi tính năng một mục riêng, không có bảng gộp chung', items.length === 16 && ['Công việc', '8NTTT', 'Kiểm quỹ', 'In phiếu', 'Kiểm hàng', 'Quét QR', 'Nghỉ phép'].every((x) => items.includes(x)) && !items.includes('Tổng hợp'), items.join(', '));
 
     await feature('Công việc');
+    check('Bảng Công việc: chỉ có số liệu công việc, mặc định tuần này, đủ người trong kho', (await has(A, 'Thống kê Công việc')) && (await vis(A, '.ps-chips').count()) === 0 && (await has(A, 'Tuần này')) && !!(await row('Nguyễn Thị Hoa')) && !!(await row('Cả siêu thị')));
     await kind('Tháng');
     const t1 = await row('Nguyễn Thị Hoa');
     const sum = ['Xong đúng hạn', 'Xong trễ', 'Quá hạn chưa xong', 'Đang làm'].reduce((n, k) => n + Number(t1?.[k]), 0);
     check('Công việc theo tháng: tổng số việc bằng tổng các cột', Number(t1?.['Việc']) > 0 && sum === Number(t1?.['Việc']), JSON.stringify(t1));
 
-    await feature('In phiếu, quét mã');
+    await feature('In phiếu');
+    await kind('Tháng');
     const uid = (await fsQuery('users', 'email', 'hoa@test.vn'))[0].name.split('/').pop();
     const days = await fsQuery('usageDaily', 'uid', uid);
     const stored = days.reduce((n, x) => n + Object.entries(x.fields).filter(([k]) => k.startsWith('print_')).reduce((m, [, v]) => m + Number(v.integerValue || 0), 0), 0);
@@ -2611,6 +2614,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     check('In phiếu: chỉ lưu con số, không lưu nội dung phiếu', kept.length === 0, kept.join(', '));
 
     await feature('8NTTT');
+    await kind('Tháng');
     await vis(A, '.ps-body button', 'Nguyễn Thị Hoa').first().click();
     await A.waitForTimeout(700);
     check('Chạm tên: xem từng ngày của người đó', (await vis(A, '.ps-head', 'Ngày').count()) === 1 && !!(await row('Cả kỳ')));

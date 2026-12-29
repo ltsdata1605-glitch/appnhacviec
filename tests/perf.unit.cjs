@@ -82,21 +82,25 @@ eq('kiểm quỹ: khớp, thiếu, thừa, không nhập tiền Đang giữ', ru
 eq('phân ca: lịch nháp bỏ qua, ca qua đêm tính đúng giờ, ngày off không phải buổi làm', run('shift', {
   weeks: [{ id: 'w', status: 'published', plan: { an: { '2026-12-07': 'S', '2026-12-08': 'D', '2026-12-09': 'OFF' } } }, { id: 'n', status: 'draft', plan: { binh: { '2026-12-07': 'S' } } }],
 }, '2026-12-07', '2026-12-13'), { an: { 's:S': 1, work: 2, minutes: 930, 's:D': 1, 's:OFF': 1 } });
-eq('in phiếu: cộng các loại phiếu, không lẫn kiểm hàng', run('usage', { usage: [{ id: 'x', storeCode: '910', uid: 'an', date: D, print_contact: 2, print_installment: 1, check_qty: 40 }] }), { an: { print_contact: 2, print: 3, print_installment: 1, check_qty: 40 } });
+{
+  const x = { usage: [{ id: 'x', storeCode: '910', uid: 'an', date: D, print_contact: 2, print_installment: 1, check_qty: 40, check_sessions: 1 }, { id: 'y', storeCode: '910', uid: 'binh', date: D, qr_scan: 9 }] };
+  eq('in phiếu, kiểm hàng, quét mã: mỗi mục một bảng, chỉ lấy số của mình', [run('print', x), run('check', x), run('qr', x)], [{ an: { print_contact: 2, print: 3, print_installment: 1 } }, { an: { check_qty: 40, check_sessions: 1 } }, { binh: { qr_scan: 9 } }]);
+}
 
-console.log('Tổng hợp, bảng, sắp xếp');
+console.log('Bảng, sắp xếp');
 {
   const d = { ...base(), tasks: [task('a', { assigneeUid: 'an', status: 'done', completedAt: at(D, '11:00') }), task('c', { assigneeUid: 'an' }), task('b', { assigneeUid: 'binh', status: 'done', completedAt: at(D, '13:00') })] };
-  const rows = perfRows('all', d, people, D, D);
-  const cols = columnsOf('all', d);
+  const rows = perfRows('tasks', d, people, D, D);
+  const cols = columnsOf('tasks', d);
   const rate = cols[0];
-  eq('Hoàn thành = lượt đúng hạn / lượt phải làm; người không có việc hiện "–"', rows.map((r) => cellText(rate, rate.get(r.nums))), ['–', '50%', '0%', '–']);
+  eq('Đúng hạn = lượt đúng hạn / lượt đã tới hạn; người không có việc hiện "–"', rows.map((r) => cellText(rate, rate.get(r.nums))), ['–', '50%', '0%', '–']);
   const g = groupRows(rows);
   eq('nhóm không ai có số liệu thì không hiện', g.map((x) => x.label), [g[0].label]);
   eq('tổng nhóm tính trên tổng số lượt', rate.get(sumNums(rows.map((r) => r.nums))), 33);
   eq('sắp xếp hai chiều, người không có số liệu luôn cuối', [sortRows(rows, cols, { key: 'rate', dir: -1 }).map((r) => r.id), sortRows(rows, cols, { key: 'rate', dir: 1 }).map((r) => r.id)], [['an', 'binh', 'pg', 'ql'], ['binh', 'an', 'pg', 'ql']]);
   eq('màu theo mức', [95, 75, 40, null].map((v) => cellTone(rate, v)), ['good', 'warn', 'bad', 'none']);
 }
+eq('không có bảng gộp chung, mỗi tính năng một bảng', [FEATURES.length, FEATURES.some((f) => f.key === 'all'), new Set(FEATURES.map((f) => f.label)).size], [16, false, 16]);
 eq('mọi mục đều có cột, ghi chú và chạy được khi chưa có dữ liệu', FEATURES.filter((f) => !columnsOf(f.key, base()).length || !FEATURE_NOTE[f.key] || collect(f.key, base(), people, D, D).size).map((f) => f.key), []);
 
 console.log(`\n${pass} đạt, ${fail} lỗi`);
