@@ -3051,6 +3051,7 @@ html.kb-fit .scroll.fixed-body {
   gap: 8px;
 }
 .rc-pics .ph {
+  position: relative;
   width: 60px;
   height: 60px;
   border-radius: 12px;
@@ -3070,6 +3071,69 @@ html.kb-fit .scroll.fixed-body {
 }
 .rc-pics .rc-shoot {
   min-height: 44px;
+}
+/* Tự kiểm tra ảnh điểm danh: dấu trên góc ảnh và lý do chưa đạt */
+.ph-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+}
+.ph-badge.ok {
+  background: var(--green);
+}
+.ph-badge.bad {
+  background: var(--red);
+}
+.ph-badge .spinner {
+  width: 13px;
+  height: 13px;
+  border-width: 2px;
+  border-color: rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+}
+.ph-notes {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.rc-extra > .ph-notes {
+  margin-top: 0;
+}
+.ph-notes li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--label-2);
+}
+.ph-notes li.bad .grow {
+  color: var(--red-text);
+}
+.ph-notes li button {
+  flex: none;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  font-weight: 600;
+  color: var(--tint);
+  background: color-mix(in srgb, var(--tint) 11%, transparent);
+}
+.rc-rule {
+  margin: 16px 16px 0;
+}
+.thumb.rc-bad {
+  width: 42px;
+  height: 42px;
 }
 /* Soạn điểm danh: link và công tắc "Cần ảnh" của từng việc */
 .rc-edit-opts {

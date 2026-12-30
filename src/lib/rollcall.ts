@@ -4,6 +4,7 @@ import { vnDate, vnTime } from './time';
 import type { Leave, Photo, Rollcall, RollcallAudience, RollcallItem, RollcallProgress, UserProfile } from './types';
 import { safeUrl, splitLink } from './safeUrl';
 import { isPending } from './schedule';
+import { okPhotos } from './photoCheck';
 
 /**
  * Người thuộc nhóm cần điểm danh. Quản lý, admin điểm danh như mọi người (kể cả người tạo):
@@ -111,8 +112,14 @@ export function rollcallPeople(rc: Rollcall, members: UserProfile[], leaves: Lea
   return { targets: all.filter((m) => !off.includes(m)), onLeave: off };
 }
 
-/** Việc bắt buộc ảnh mà người này chưa gửi ảnh của việc đó (ảnh đã bị dọn theo thời hạn lưu thì coi như đã gửi) */
-export const needsItemPhoto = (it: RollcallItem, mine?: RollcallProgress | null) => !!it.requirePhoto && !mine?.photosPurged && !photosOf(mine).some((p) => p.item === it.id);
+/**
+ * Việc bắt buộc ảnh mà người này chưa gửi ảnh của việc đó (ảnh đã bị dọn theo thời hạn lưu thì coi như đã gửi).
+ * Điểm danh bật tự kiểm tra ảnh: chỉ ảnh đạt mới tính, ảnh đang kiểm tra hoặc chưa đạt thì việc vẫn còn thiếu ảnh.
+ */
+export function needsItemPhoto(rc: Rollcall, it: RollcallItem, mine?: RollcallProgress | null): boolean {
+  if (!it.requirePhoto || okPhotos(rc, mine).some((p) => p.item === it.id)) return false;
+  return !(mine?.photosPurged && !photosOf(mine).some((p) => p.item === it.id));
+}
 
 /**
  * Việc đã xác nhận của một người: bản ghi mới, không có thì đọc kiểu cũ.
@@ -120,7 +127,7 @@ export const needsItemPhoto = (it: RollcallItem, mine?: RollcallProgress | null)
  */
 export function itemsOf(rc: Rollcall, uid: string, mine?: RollcallProgress | null): Record<string, number> {
   const ticks = mine?.items ?? rc.progress?.[uid]?.items ?? {};
-  return Object.fromEntries(rc.items.filter((it) => ticks[it.id] && !needsItemPhoto(it, mine)).map((it) => [it.id, ticks[it.id]]));
+  return Object.fromEntries(rc.items.filter((it) => ticks[it.id] && !needsItemPhoto(rc, it, mine)).map((it) => [it.id, ticks[it.id]]));
 }
 
 export function doneAtOf(rc: Rollcall, uid: string, mine?: RollcallProgress | null): number | null {
@@ -158,7 +165,7 @@ export function itemLinks(it: RollcallItem): string[] {
   return [...new Set([it.link, ...inText].map(safeUrl).filter(Boolean))];
 }
 
-/** Đủ điều kiện hoàn tất: tích đủ mọi việc (items lấy từ itemsOf: việc thiếu ảnh không tính), và có ảnh nếu điểm danh bắt buộc ảnh */
+/** Đủ điều kiện hoàn tất: tích đủ mọi việc (items lấy từ itemsOf: việc thiếu ảnh không tính), và có ảnh được tính (okPhotos) nếu điểm danh bắt buộc ảnh */
 export function completeNow(rc: Pick<Rollcall, 'items' | 'requirePhoto'>, items: Record<string, number>, photoCount: number): boolean {
   return rc.items.length > 0 && rc.items.every((i) => items[i.id]) && (!rc.requirePhoto || photoCount > 0);
 }

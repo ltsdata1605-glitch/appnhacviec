@@ -487,6 +487,8 @@ export interface Rollcall {
   owners?: string[];
   /** Bắt buộc gửi ít nhất 1 ảnh xác nhận mới được tính hoàn tất */
   requirePhoto?: boolean;
+  /** Tự kiểm tra ảnh đã gửi: mục nào bật thì ảnh phải đạt mục đó mới được tính */
+  photoCheck?: Partial<Record<PhotoCheckKind, boolean>>;
   /** Kiểu cũ: tiến độ của mọi người nằm chung trong điểm danh. Bản mới lưu mỗi người một bản ghi rollcallProgress. */
   progress?: Record<string, { items: Record<string, number>; doneAt?: number | null; name: string }>;
   /** Ai đã hoàn tất, lúc nào: máy chủ cộng từ rollcallProgress (app không tự ghi) */
@@ -502,6 +504,30 @@ export interface Rollcall {
   reminded?: { before?: boolean; due?: boolean; allDone?: boolean };
 }
 
+/** date: đúng ngày mua · dup: không trùng ảnh · name: đúng tên người gửi */
+export type PhotoCheckKind = 'date' | 'dup' | 'name';
+
+/** Kết quả máy chủ kiểm tra một ảnh điểm danh (chỉ máy chủ ghi) */
+export interface PhotoCheck {
+  /** Đang kiểm tra (lúc bắt đầu) */
+  run?: number;
+  at?: number;
+  /** wrong: ngày mua trong ảnh (seen) khác ngày gửi · none: không thấy ngày mua */
+  date?: 'ok' | 'wrong' | 'none';
+  seen?: string;
+  /** other: trong ảnh là tên đồng nghiệp (who) · none: không thấy tên người gửi */
+  name?: 'ok' | 'other' | 'none';
+  who?: string;
+  /** dup: trùng ảnh dupName đã gửi lúc dupAt ở điểm danh dupTitle */
+  dup?: 'ok' | 'dup';
+  dupUid?: string;
+  dupName?: string;
+  dupAt?: number;
+  dupTitle?: string;
+  /** Không mở được ảnh */
+  error?: boolean;
+}
+
 /** Tiến độ điểm danh của một người: rollcallProgress/{rollcallId}_{uid} */
 export interface RollcallProgress {
   id: string;
@@ -514,6 +540,10 @@ export interface RollcallProgress {
   photos?: Photo[];
   /** Máy chủ đã dọn ảnh theo thời hạn lưu (danh sách ảnh giữ lại để vẫn tính đã gửi ảnh) */
   photosPurged?: boolean;
+  /** Kết quả tự kiểm tra từng ảnh, theo photoKey */
+  checks?: Record<string, PhotoCheck>;
+  /** Ảnh chưa đạt nhưng được quản lý / người phụ trách chấp nhận, theo photoKey */
+  accepted?: Record<string, { uid: string; name: string; at: number }>;
   doneAt: number | null;
   rcCreatedAt: number; // để lọc theo thời gian cùng điểm danh
   updatedAt: number;

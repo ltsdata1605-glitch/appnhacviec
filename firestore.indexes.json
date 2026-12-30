@@ -641,5 +641,11 @@
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    {
+      "collectionGroup": "rollcallPrints",
+      "fieldPath": "shots",
+      "indexes": []
+    }
+  ]
 }

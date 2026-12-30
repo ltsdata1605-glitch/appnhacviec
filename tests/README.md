@@ -46,6 +46,21 @@ npm --prefix functions run build
 npx firebase emulators:exec --only firestore,functions --project demo-nhacviec "node tests/rollcallPhotos.emu.cjs"
 ```
 
+## Điểm danh: tự kiểm tra ảnh
+
+Đọc ngày mua, tên người gửi, mã đơn từ chữ trong ảnh (logic thuần, không cần emulator):
+
+```bash
+npm --prefix functions run build
+node tests/photoRead.unit.cjs
+```
+
+Trọn luồng thật: tải ảnh hoá đơn lên, máy chủ đọc chữ, bắt hình cũ, ảnh trùng (cả ảnh đã nén lại qua Zalo, hai người gửi cùng lúc), sai tên, người phụ trách chấp nhận, bật / tắt sau khi đã gửi. Claude được giả lập, không gọi mạng thật:
+
+```bash
+ANTHROPIC_BASE_URL=http://127.0.0.1:9095 npx firebase emulators:exec --only firestore,functions,storage --project demo-nhacviec "node tests/photoCheck.emu.cjs"
+```
+
 ## Thống kê nhân viên (logic thuần, không cần emulator)
 
 Cách tính từng bảng theo ngày, tuần, tháng (đúng hạn, trễ, không làm, nghỉ phép, dòng tổng, sắp xếp):

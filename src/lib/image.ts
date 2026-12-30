@@ -23,12 +23,16 @@ export interface StampInfo {
   store: string;
   geo?: string; // "Cách siêu thị 35 m"
   tag?: string; // dòng nhận diện góc trên, mặc định "Nhắc việc · Ảnh chụp trực tiếp"
+  /** Dấu nằm ở dải riêng dưới ảnh, không che nội dung (điểm danh tự kiểm tra ảnh: máy chủ cắt dải này ra rồi mới đọc chữ) */
+  below?: boolean;
 }
 
 // Giữ nguyên độ phân giải camera (1920×1440). Đo trên 6 ảnh siêu thị thật (kệ hàng, quầy, kho):
 // so với cách cũ (thu về 1600px, nén cố định 82%), ảnh mới nét hơn hoặc bằng (SSIM) mà nhẹ hơn.
 const MAX_EDGE = 1920;
 const THUMB_EDGE = 480;
+/** Ảnh cần đọc chữ (hoá đơn, ảnh chụp màn hình): giữ cỡ lớn hơn để chữ nhỏ không bị nhoè */
+const TEXT_EDGE = 2560;
 /** Mức nén theo độ phức tạp ảnh (số byte/điểm ảnh khi nén thử ở 70%): ảnh đơn giản cần mức cao hơn để
  *  mảng màu trơn không bị vỡ khối; ảnh nhiều chi tiết (kệ hàng dày) giữ chi tiết tốt ở mức thấp hơn. */
 const Q_CURVE: [number, number][] = [
@@ -146,14 +150,19 @@ export function hamming(a: string, b: string): number {
   return d;
 }
 
-export function drawStamp(ctx: CanvasRenderingContext2D, w: number, h: number, s: StampInfo) {
+/** Cỡ chữ và chiều cao dải dấu theo bề ngang ảnh (máy chủ tính lại y hệt ở functions/src/photoCheck.ts để cắt dải này) */
+function stampSize(w: number) {
   const base = Math.max(14, Math.round(w / 38));
   const pad = Math.round(base * 0.8);
+  const lh = Math.round(base * 1.35);
+  return { base, pad, lh, boxH: pad * 2 + lh * 3 };
+}
+
+export function drawStamp(ctx: CanvasRenderingContext2D, w: number, h: number, s: StampInfo) {
+  const { base, pad, lh, boxH } = stampSize(w);
   const who = s.userCode ? `${s.name} (${s.userCode})` : s.name;
   const lines = [s.time, `Người chụp: ${who} · ${s.area}`, `Kho ${s.store}${s.geo ? ` · ${s.geo}` : ''}`];
-  const lh = Math.round(base * 1.35);
-  const boxH = pad * 2 + lh * lines.length;
-  ctx.fillStyle = 'rgba(0,0,0,0.58)';
+  ctx.fillStyle = s.below ? '#1c1c1e' : 'rgba(0,0,0,0.58)';
   ctx.fillRect(0, h - boxH, w, boxH);
   ctx.textBaseline = 'top';
   lines.forEach((line, i) => {
@@ -161,9 +170,16 @@ export function drawStamp(ctx: CanvasRenderingContext2D, w: number, h: number, s
     ctx.font = `${i <= 1 ? 700 : 500} ${i === 0 ? Math.round(base * 1.1) : base}px -apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif`;
     ctx.fillText(line, pad, h - boxH + pad + i * lh, w - pad * 2);
   });
-  // Dấu nhận diện góc trên
+  // Dấu nhận diện: góc trên ảnh, hoặc cuối dải dấu khi dải nằm dưới ảnh
   ctx.font = `600 ${Math.round(base * 0.8)}px -apple-system, "SF Pro Text", Arial, sans-serif`;
   const tag = s.tag || 'Nhắc việc · Ảnh chụp trực tiếp';
+  if (s.below) {
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    ctx.textAlign = 'right';
+    ctx.fillText(tag, w - pad, h - boxH + pad, w * 0.45);
+    ctx.textAlign = 'left';
+    return;
+  }
   const tw = Math.min(w - pad * 2, ctx.measureText(tag).width + pad * 1.4);
   ctx.fillStyle = 'rgba(0,0,0,0.5)';
   const th = Math.round(base * 1.5);
@@ -176,9 +192,15 @@ export function drawStamp(ctx: CanvasRenderingContext2D, w: number, h: number, s
 }
 
 /** Đóng dấu, nén, tạo ảnh nhỏ cho một ảnh đã thu về đúng cỡ */
-async function finishShot(canvas: HTMLCanvasElement, stampInfo: StampInfo, capturedAt: number): Promise<Shot> {
+async function finishShot(photo: HTMLCanvasElement, stampInfo: StampInfo, capturedAt: number): Promise<Shot> {
+  const hash = dhash(photo); // tính trước khi đóng dấu để dấu thời gian không ảnh hưởng
+  let canvas = photo;
+  if (stampInfo.below) {
+    const { c, ctx } = makeCanvas(photo.width, photo.height + stampSize(photo.width).boxH);
+    ctx.drawImage(photo, 0, 0);
+    canvas = c;
+  }
   const { width: w, height: h } = canvas;
-  const hash = dhash(canvas); // tính trước khi đóng dấu để dấu thời gian không ảnh hưởng
   drawStamp(canvas.getContext('2d')!, w, h, stampInfo);
   const { blob, quality } = await encodeSmart(canvas);
   const thumb = await thumbOf(canvas);
@@ -190,7 +212,7 @@ export async function captureFrame(video: HTMLVideoElement, stampInfo: StampInfo
   const vw = video.videoWidth;
   const vh = video.videoHeight;
   if (!vw || !vh) throw new Error('Camera chưa sẵn sàng');
-  const { w, h } = scaled(vw, vh, MAX_EDGE);
+  const { w, h } = scaled(vw, vh, stampInfo.below ? TEXT_EDGE : MAX_EDGE);
   return finishShot(resample(video, vw, vh, w, h), stampInfo, capturedAt);
 }
 
@@ -210,7 +232,7 @@ export async function shotFromImageFile(file: Blob, stampInfo: StampInfo, captur
   } catch {
     throw new Error('Máy không đọc được ảnh này. Hãy chụp lại.');
   }
-  const { w, h } = scaled(bmp.width, bmp.height, MAX_EDGE);
+  const { w, h } = scaled(bmp.width, bmp.height, stampInfo.below ? TEXT_EDGE : MAX_EDGE);
   const c = resample(bmp, bmp.width, bmp.height, w, h);
   bmp.close?.();
   return finishShot(c, stampInfo, capturedAt);

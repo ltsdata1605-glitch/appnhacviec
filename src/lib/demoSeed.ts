@@ -405,6 +405,27 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
     createdBy: 'u-quan', createdByName: 'Trần Minh Quân', createdAt: t - 30 * 3600000, updatedAt: t - 30 * 3600000, reminded: {},
   });
 
+  // Điểm danh kèm ảnh hoá đơn, bật tự kiểm tra ảnh: một người đạt, hai người chưa đạt
+  put('rollcalls', {
+    id: 'rc3', storeCode: STORE, title: 'Gửi ảnh đơn mua qua app hôm nay',
+    body: 'Mỗi bạn mua một đơn qua app, chụp màn hình chi tiết đơn (thấy rõ ngày mua và họ tên) rồi gửi vào đây.',
+    media: [], items: [{ id: 'i1', text: 'Gửi ảnh chi tiết đơn hàng', requirePhoto: true }], photoCheck: { date: true, dup: true, name: true },
+    audience: { type: 'all' }, dueAt: vnAt(today, '21:00'), remindBefore: 60, doneBy: { 'u-lan': t - 5000000 },
+    createdBy: 'u-quan', createdByName: 'Trần Minh Quân', createdAt: t - 6 * 3600000, updatedAt: t - 6 * 3600000, reminded: {},
+  });
+  const receipt = (uid: string, name: string, ago: number, check: Record<string, unknown>) => {
+    const at = t - ago;
+    const shot = `demo:DMX:TU_PHONE:${today}:0:${uid}`;
+    put('rollcallProgress', {
+      id: `rc3_${uid}`, rollcallId: 'rc3', storeCode: STORE, uid, name, items: { i1: at }, doneAt: check.date === 'ok' && check.dup === 'ok' && check.name === 'ok' ? at : null,
+      photos: [{ url: shot, thumbUrl: shot, path: `rollcallProofs/${STORE}/rc3/${uid}/${at}_0.jpg`, capturedAt: at, item: 'i1' }], checks: { [`${at}_0`]: { at: at + 4000, ...check } },
+      rcCreatedAt: t - 6 * 3600000, updatedAt: at,
+    });
+  };
+  receipt('u-lan', 'Nguyễn Thị Lan', 5000000, { date: 'ok', dup: 'ok', name: 'ok' });
+  receipt('u-nam', 'Lê Hoàng Nam', 4000000, { date: 'ok', dup: 'dup', dupUid: 'u-lan', dupName: 'Nguyễn Thị Lan', dupAt: t - 5000000, name: 'other', who: 'Nguyễn Thị Lan' });
+  receipt('u-mai', 'Võ Thị Mai', 3000000, { date: 'wrong', seen: addDays(today, -3), dup: 'ok', name: 'ok' });
+
   // Kiểm quỹ
   put('cashCounts', {
     id: 'cc1', storeCode: STORE, name: `Ca sáng ${today.slice(8)}/${today.slice(5, 7)} · Lan`,

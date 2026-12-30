@@ -11,6 +11,7 @@ import { areaKind, areaOwners, REPORT_META, reportId, reportKindOf } from './rep
 import { inventoryReportId } from './inventory';
 import { contribOf, sumAggs } from './sales';
 import { completeNow, firstRepeatAt, isTarget, itemsOf, markNudged, needsItemPhoto, photoRoom, photosOf } from './rollcall';
+import { okPhotos, photoKey } from './photoCheck';
 import { fmt } from './money';
 import type {
   Activity,
@@ -893,7 +894,7 @@ export async function submitHandover(storeCode: string, by: Actor, shift: string
 export { inAudience, rollcallDone } from './rollcall';
 
 /** Phần quản lý được sửa; tiến độ (doneBy, progress) không bao giờ ghi đè từ máy người sửa */
-const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'showAt', 'remindBefore', 'reminded', 'owners', 'repeatMinutes', 'repeatNextAt', 'repeat', 'repeatDate', 'requirePhoto'] as const;
+const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'showAt', 'remindBefore', 'reminded', 'owners', 'repeatMinutes', 'repeatNextAt', 'repeat', 'repeatDate', 'requirePhoto', 'photoCheck'] as const;
 
 /**
  * Tạo / sửa điểm danh. Người phụ trách mới được báo riêng; người điểm danh được báo khi tạo.
@@ -993,7 +994,7 @@ export async function toggleRollcallItem(rc: Rollcall, itemId: string, by: Actor
   const on = !items[itemId];
   if (on) items[itemId] = now();
   else delete items[itemId];
-  const allDone = completeNow(rc, items, photosOf(mine).length);
+  const allDone = completeNow(rc, items, okPhotos(rc, mine).length);
   const doneAt = allDone ? now() : null;
   const id = progressId(rc.id, by.uid);
   if (mine) await api().update('rollcallProgress', id, { [`items.${itemId}`]: on ? items[itemId] : F.del(), doneAt, updatedAt: now() });
@@ -1008,9 +1009,9 @@ export async function toggleRollcallItem(rc: Rollcall, itemId: string, by: Actor
 export async function confirmAllRollcall(rc: Rollcall, by: Actor, mine?: RollcallProgress | null, added: Photo[] = []) {
   const t = now();
   const items = { ...itemsOf(rc, by.uid, mine) };
-  for (const i of rc.items) if (!items[i.id] && !needsItemPhoto(i, mine)) items[i.id] = t;
+  for (const i of rc.items) if (!items[i.id] && !needsItemPhoto(rc, i, mine)) items[i.id] = t;
   const all = [...photosOf(mine), ...added.slice(0, photoRoom(rc, photosOf(mine)))];
-  const done = completeNow(rc, items, all.length);
+  const done = completeNow(rc, items, okPhotos(rc, { ...mine, photos: all }).length);
   await writeProgress(rc, by, items, done ? t : null, all);
   return done;
 }
@@ -1024,8 +1025,11 @@ export async function addRollcallPhotos(rc: Rollcall, by: Actor, mine: RollcallP
   const fit = added.slice(0, photoRoom(rc, old, itemId));
   const photos = [...old, ...(itemId ? fit.map((p) => ({ ...p, item: itemId })) : fit)];
   const items = { ...itemsOf(rc, by.uid, mine) };
-  if (itemId && !items[itemId]) items[itemId] = now();
-  const done = completeNow(rc, items, photos.length);
+  // Đã tích lúc gửi ảnh trước (đang kiểm tra hoặc chưa đạt) thì giữ giờ đó
+  if (itemId && !items[itemId]) items[itemId] = mine?.items[itemId] || now();
+  // Tự kiểm tra ảnh: ảnh vừa gửi chưa tính, máy chủ kiểm tra xong mới ghi hoàn tất
+  const sent = { ...mine, photos };
+  const done = rc.items.every((it) => items[it.id] && !needsItemPhoto(rc, it, sent as RollcallProgress)) && completeNow(rc, items, okPhotos(rc, sent).length);
   const doneAt = done ? mine?.doneAt || now() : null;
   if (mine) await api().update('rollcallProgress', progressId(rc.id, by.uid), { photos, ...(itemId ? { [`items.${itemId}`]: items[itemId] } : {}), doneAt, updatedAt: now() });
   else await writeProgress(rc, by, items, doneAt, photos);
@@ -1040,14 +1044,15 @@ export async function removeRollcallPhoto(rc: Rollcall, by: Actor, mine: Rollcal
   const left = { ...mine, photos };
   // Việc bắt buộc ảnh vừa hết ảnh: bỏ tích luôn
   const it = rc.items.find((x) => x.id === old.item);
-  const untick = it && needsItemPhoto(it, left) ? { [`items.${it.id}`]: F.del() } : {};
-  const done = completeNow(rc, itemsOf(rc, by.uid, left), photos.length);
+  const untick = it && needsItemPhoto(rc, it, left) && !photos.some((p) => p.item === it.id) ? { [`items.${it.id}`]: F.del() } : {};
+  const done = completeNow(rc, itemsOf(rc, by.uid, left), okPhotos(rc, left).length);
   await api().update('rollcallProgress', progressId(rc.id, by.uid), { photos, ...untick, doneAt: done ? mine.doneAt || now() : null, updatedAt: now() });
   for (const p of [old.path, old.thumbPath]) if (p) void api().removeFile(p).catch(() => {});
 }
 
+/** Ghi gộp: giữ kết quả kiểm tra ảnh (checks, accepted) và việc đã tích đang chờ kiểm tra ảnh */
 function writeProgress(rc: Rollcall, by: Actor, items: Record<string, number>, doneAt: number | null, photos: Photo[]) {
-  return api().set('rollcallProgress', progressId(rc.id, by.uid), {
+  const data = {
     rollcallId: rc.id,
     storeCode: rc.storeCode,
     uid: by.uid,
@@ -1057,8 +1062,25 @@ function writeProgress(rc: Rollcall, by: Actor, items: Record<string, number>, d
     doneAt,
     rcCreatedAt: rc.createdAt,
     updatedAt: now(),
-  });
+  };
+  return api().set('rollcallProgress', progressId(rc.id, by.uid), data, true);
 }
+
+/** Quản lý, người tạo, người phụ trách xem ảnh máy chấm chưa đạt rồi chấp nhận (hoặc bỏ chấp nhận). Máy chủ tính lại hoàn tất. */
+export async function acceptRollcallPhoto(rc: Rollcall, prog: RollcallProgress, photo: Photo, by: Actor, on: boolean) {
+  const t = now();
+  await api().update('rollcallProgress', prog.id, { [`accepted.${photoKey(photo)}`]: on ? { uid: by.uid, name: by.name.slice(0, 80), at: t } : F.del(), updatedAt: t });
+  if (prog.uid !== by.uid)
+    await notify([prog.uid], rc.storeCode, by, {
+      title: `${on ? 'Ảnh được chấp nhận' : 'Ảnh không được chấp nhận'} · ${rc.title}`,
+      body: on ? `${by.name} đã xem và chấp nhận ảnh bạn gửi.` : `${by.name} đã bỏ chấp nhận ảnh bạn gửi. Hãy gửi ảnh khác.`,
+      link: `rollcall:${rc.id}`,
+      level: on ? 'normal' : 'high',
+    });
+}
+
+/** Ảnh chờ kiểm tra quá lâu (máy chủ bị ngắt giữa chừng): nhờ máy chủ kiểm tra lại */
+export const recheckRollcallPhotos = (prog: RollcallProgress) => api().update('rollcallProgress', prog.id, { updatedAt: now() });
 
 /** Ai trong kho cũng nhắc được người chưa xong; thông báo ghi rõ ai nhắc. Mỗi máy chặn nhắc dồn 10 phút/người. */
 export async function nudgeRollcall(rc: Rollcall, by: Actor, uids: string[]) {

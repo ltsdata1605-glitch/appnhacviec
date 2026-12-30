@@ -30,17 +30,17 @@ export function useCapture() {
   };
 }
 
-/** Camera chụp ảnh xác nhận hoàn tất công việc (không cần định vị). */
+/** Camera chụp ảnh xác nhận hoàn tất công việc (không cần định vị). below: dấu giờ nằm dưới ảnh, không che chữ trong ảnh. */
 export function useProofCamera() {
-  const [state, setState] = useState<{ title: string; resolve: (s: Shot[] | null) => void } | null>(null);
+  const [state, setState] = useState<{ title: string; below?: boolean; resolve: (s: Shot[] | null) => void } | null>(null);
   const [shots, setShots] = useState<Shot[]>([]);
   const s = useSession();
   const actor = useActor();
   return {
-    capture: (title: string) =>
+    capture: (title: string, below?: boolean) =>
       new Promise<Shot[] | null>((resolve) => {
         setShots([]);
-        setState({ title, resolve });
+        setState({ title, below, resolve });
       }),
     element: state ? (
       <CameraView
@@ -50,6 +50,7 @@ export function useProofCamera() {
         geo={{ status: 'loading' }}
         shots={shots}
         minPhotos={1}
+        stampBelow={state.below}
         onShot={(sh) => setShots((x) => [...x, sh])}
         onClose={() => {
           state.resolve(null);
@@ -137,6 +138,7 @@ function CameraView({
   shots,
   minPhotos,
   allowVideo = false,
+  stampBelow,
   onShot,
   onClose,
   onNext,
@@ -149,6 +151,7 @@ function CameraView({
   shots: Shot[];
   minPhotos: number;
   allowVideo?: boolean;
+  stampBelow?: boolean;
   onShot: (s: Shot) => void;
   onClose: () => void;
   onNext: () => void;
@@ -283,6 +286,7 @@ function CameraView({
     store: storeCode,
     geo: geoText,
     tag: tag || defaultTag,
+    below: stampBelow,
   });
 
   const shoot = async () => {
