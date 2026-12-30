@@ -1,6 +1,6 @@
 // Giao việc nhanh: chọn hạn bằng nút bấm và hiểu câu giao việc một dòng
 // ("Lau kệ tivi @Hoa 15h #Kho") thành người nhận, hạn chót, nhãn, mức ưu tiên.
-import { addDays, now, vnAt, vnDate, vnTime } from './time';
+import { addDays, dmy, now, vnAt, vnDate, vnTime } from './time';
 import { extractMentions } from './mentions';
 import { strip } from './text';
 import type { Priority, Role, TaskScope, UserProfile } from './types';
@@ -76,6 +76,35 @@ export function dueText(at: number, t = now()): string {
   if (d === today) return `${vnTime(at)} hôm nay`;
   if (d === addDays(today, 1)) return `${vnTime(at)} mai`;
   return `${vnTime(at)} · ${d.slice(8)}/${d.slice(5, 7)}`;
+}
+
+// ---------------- Tiêu đề nhanh ----------------
+/** Việc siêu thị giao mỗi ngày: chạm một lần là có tiêu đề kèm ngày và hạn chót trong ngày đó */
+export interface QuickTitle {
+  name: string;
+  due: string; // giờ hạn chót 'HH:mm'
+}
+
+export const QUICK_TITLES: QuickTitle[] = [
+  { name: 'PHÁT TỜ RƠI', due: '15:00' },
+  { name: 'TRUYỀN THÔNG ROADSHOW', due: '15:00' },
+  { name: 'TEST KTSP', due: '15:00' },
+  { name: 'TEST CTKM', due: '15:00' },
+];
+
+/**
+ * Tiêu đề kèm ngày hiện tại, hạn chót cùng ngày: "PHÁT TỜ RƠI 30/12/2026", hạn 15:00.
+ * Tạo sau giờ hạn: ngày trong tiêu đề và hạn cùng chuyển sang mai (không tạo ra việc vừa giao đã quá hạn).
+ */
+export function fillQuickTitle(q: QuickTitle, t = now()): { title: string; dueAt: number; tomorrow: boolean } {
+  const dueAt = dueFromKey(q.due, t)!;
+  return { title: `${q.name} ${dmy(dueAt)}`, dueAt, tomorrow: vnDate(dueAt) !== vnDate(t) };
+}
+
+/** Tiêu đề đang dùng tiêu đề nhanh nào (có hoặc không kèm ngày) */
+export function quickTitleOf(title: string): QuickTitle | null {
+  const name = title.trim().replace(/\s+\d{2}\/\d{2}\/\d{4}$/, '');
+  return QUICK_TITLES.find((q) => q.name === name) || null;
 }
 
 // ---------------- Giao một dòng ----------------
