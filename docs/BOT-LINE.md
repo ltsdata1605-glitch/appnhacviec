@@ -148,7 +148,7 @@ Chép từ Bot LINE của repo `report` (màn hình “BOT LINE PMH”), **trừ
 - **Bấm "Nhận mã" để lấy mã (Event, Giờ Vàng, PMH)**: quản lý nạp mã trong app → người dùng gõ `tk` → chọn sản phẩm → bot **giữ** một mã và trả thẻ flex có nút **Nhận mã** (chưa hiện mã). Người xin chạm nút trong **15 phút** → bot mở thẻ copy mã (mã + nút 📋 Copy mã của LINE), **ghi nhận người đó đã dùng mã** (trạng thái Đã dùng, cấp số thẻ PMH) và báo tồn kho còn lại của sản phẩm. Chạm lại chỉ báo "Bạn đã lấy mã này rồi" (không mở lại thẻ). Thẻ của lần giữ đã trả hoặc hết hạn thì bấm gì cũng chỉ báo "Thẻ đã hết hiệu lực", kể cả khi mã đó đang được giữ lại cho chính người đó ở lần xin sau. Bấm nút trên thẻ không hiện tin nhắn của người bấm trong chat. Chỉ người xin chạm được thẻ của mình. Chạm **Không lấy, trả mã**, hoặc không chạm quá 15 phút, mã **tự hoàn về kho**: người xin nhận thông báo app; nhóm được báo "↩️ Quá 15 phút, mã đã về kho" ở lần trả lời PMH kế tiếp trong nhóm (`tk`, xin mã), hoặc ngay (lịch 5 phút) nếu kho + nhóm bật push đặc biệt. Trong 15 phút giữ, mã đã được giữ riêng nên không cấp cho người khác. Trong app, mã đang giữ hiện "Đang giữ cho … · chờ bấm "Nhận mã" đến …".
 - Mã được duyệt (lệnh `DUYỆT` trên bot hoặc nút Duyệt trong app) cũng chỉ được **giữ**, người xin vẫn phải bấm "Nhận mã" trong 15 phút. `DUYỆT` trên bot trả 1 dòng tóm tắt + thẻ "Nhận mã" cho tối đa 4 người mỗi lần (giới hạn 5 tin của một lần trả lời; còn thì gõ `DUYỆT` lần nữa). Duyệt trong app thì người xin nhận thông báo app, vào nhóm gõ **`nhận phiếu`** để mở thẻ (bot không push). `nhận phiếu` cũng dùng để mở lại thẻ bị trôi. `csd` cũng hiện các mã kho đang giữ cho mình (đứng trước các thẻ PMH lọc chưa dùng); trong nhóm khi tắt lấy mã trong nhóm, `csd` chỉ nhắc số mã đang giữ và nhắn riêng bot để bấm "Nhận mã".
 - **Tự duyệt** (mặc định bật). Tắt thì yêu cầu vào hàng chờ: quản lý vuốt duyệt trong app hoặc gõ `DUYỆT` / `DUYỆT <MĐH>` trong nhóm (đổi được lệnh duyệt). Người duyệt: quản lý của kho đã liên kết LINE, hoặc Admin bot vai trò Toàn quyền / Duyệt đơn.
-- `huy <mã|MĐH>` trả mã về kho (người nhận hoặc người duyệt; mã đã dùng thì không). `cp` cú pháp, `csd` mã chưa dùng, `pmh` hướng dẫn, dán 1 mã → tra trạng thái.
+- `huy <mã|MĐH>` trả mã về kho (người nhận hoặc người duyệt; mã đã dùng thì không). `cp` cú pháp, `csd` mã chưa dùng, `hdpmh` hướng dẫn (`pmh` cũng là hướng dẫn khi chưa bật Lấy PMH từ admintnb.com), dán 1 mã → tra trạng thái.
 - Tuỳ chọn: tự trả mã về kho sau N phút chưa dùng (mặc định tắt), ngưỡng báo sắp hết.
 
 **Coupon lọc (tin chuyển tiếp)**: chuyển tiếp tin gộp phát mã vào chat riêng với bot → bot chỉ trả các mã đứng tên mình (theo tên LINE, tên app, mã NV). **Trong nhóm** (tính năng Lọc PMH bật): tin phát mã (`TC_910_TÊN_MÃNV` + `➔/➜ PMH … : MÃ`) được tự lọc, mỗi mã gắn cho người trong kho đứng tên; mã không khớp ai thì bot im lặng. Gõ `lọc` + tin để chỉ lấy mã của chính mình. Nhận mọi kiểu mũi tên (➔ ➜ → ▶ -> =>). Thẻ lọc có đầu màu xanh: chạm **Chạm để copy** là chép mã ngay. Dùng xong thì chạm dòng chữ nhỏ **✓ Báo đã dùng** → bot hiện **popup xác nhận** (Đã dùng / Không), bấm **Đã dùng** thì bot ghi "👉 Tên đã sử dụng PMH ML200 · PMH 0002 lúc …" (nút copy của LINE không báo về bot nên cần dòng này). Mỗi thẻ chỉ báo được 1 lần, bấm lại bot im lặng. Mã chưa báo dùng vẫn lưu trong kho; `csd` hiện lại các thẻ chưa dùng đứng tên mình. Mã chưa bấm vẫn lưu trong kho; `csd` hiện lại các thẻ chưa dùng đứng tên mình. Thêm tên/mã NV: `/tenloc Nguyễn Văn A, 12345`. Quản lý xem/xoá trong app.
@@ -163,11 +163,39 @@ Chép từ Bot LINE của repo `report` (màn hình “BOT LINE PMH”), **trừ
 
 **Không chép (và lý do)**
 - **Gọi Gemini** (đọc ảnh/chat AI): theo yêu cầu, và vì không gửi dữ liệu ra dịch vụ AI ngoài.
-- **Chuyển tiếp PMH sang admintnb.com** (userscript relay), **Coupon lấy từ Google Sheet**: gửi/nhận dữ liệu với hệ thống ngoài app. Thay bằng nạp mã trong app.
-- **LIFF** (trang LINE mở để copy/đánh dấu): thay bằng nút chạm để copy và nút postback **Đã dùng**.
+- **Coupon lấy từ Google Sheet**: gửi/nhận dữ liệu với hệ thống ngoài app. Thay bằng nạp mã trong app.
+- **Relay PMH kiểu cũ** (gửi qua phòng chat của admintnb.com): thay bằng mục **Lấy PMH từ admintnb.com** bên dưới, dùng form PMH mới của trang.
+- **LIFF** để copy/đánh dấu mã trong kho: thay bằng nút chạm để copy và nút postback **Đã dùng**.
 - **Sticker Event / duyệt tài khoản dashboard**: thuộc app in sticker / dashboard của repo `report`, không phải tính năng bot.
 
 **Dữ liệu** (đều theo kho, app chỉ đọc; mọi thay đổi qua hàm `linePmhAdmin` của máy chủ): `lineCoupons`, `lineCouponReqs`, `lineFiltered`, `lineKeywords`, `lineBotAdmins`, `lineSchedules`, `lineTagGroups`, `lineBotConfig`; `lineBotCounters` chỉ máy chủ dùng.
+
+## Lấy PMH từ admintnb.com
+
+Nhân viên nhắn **`pmh`** cho bot trong chat riêng, bấm **Mở form lấy PMH**, chọn loại PMH, nhập mã đơn hàng, bấm **Gửi**. Yêu cầu vào hàng đợi của kho. Một máy đã đăng nhập sẵn `admintnb.com/pmh` chạy script Tampermonkey, lấy lần lượt từng mã rồi trả về form và chat riêng của người xin.
+
+**Quy tắc**
+- Chỉ người đã `/lienket` và đang hoạt động ở kho mới lấy được. PG mặc định không được, quản lý bật ở mục **Ai được lấy**.
+- Mỗi mã đơn chỉ một PMH: người khác gửi lại đơn đó thì bị từ chối kèm tên người đã lấy; chính người đã lấy gửi lại thì nhận lại mã cũ.
+- Mỗi lúc chỉ lấy một mã, hai lần cách nhau ít nhất **60 giây** (chỉnh được 60, 90, 120, 180). Script giữ nhịp thêm một lớp trên máy, tính cả lần bấm tay.
+- Mỗi người tối đa 3 yêu cầu chờ, cả kho 30. Chờ quá 60 phút thì bỏ và báo người xin.
+- Trang báo chặn, mất đăng nhập, bảo trì, hoặc nhiều lần liên tiếp không lấy được: **dừng cả hàng đợi** và báo quản lý qua app. Quản lý xem lại trang rồi bấm **Chạy tiếp**. Bot không tìm cách vượt qua hệ thống chống spam của trang.
+- Có người đang dùng form trên máy thì script nhường, 60 giây sau lần chạm cuối mới làm tiếp.
+
+**Tốn tin LINE khi nào**: form còn mở thì form tự nhắn `Nhận PMH <MĐH>` vào chat, bot trả thẻ mã bằng reply, miễn phí. Form đã đóng thì bot gửi 1 tin push vào chat riêng. Hạn mức sắp hết (dưới số tin chừa lại) thì báo mã qua thông báo app. Lỗi luôn báo qua app.
+
+**Cài một lần** (quản lý, trong app: Bot LINE › PMH › **Lấy PMH từ admintnb.com**)
+1. **LIFF ID**. Vào developers.line.biz, mở đúng **Provider đang chứa bot** của kho (LINE cấp mã người dùng theo Provider, khác Provider thì bot không nhận ra nhân viên). Tạo kênh **LINE Login** loại Web app › mục LIFF › Add: Size `Full`, Endpoint URL chép từ app (`https://nhac-viec-90eb7.web.app/pmh.html?s=<mã kho>`), Scopes `openid` và `chat_message.write`. Lưu, bấm **Publish** kênh, dán LIFF ID vào app.
+2. **Máy lấy mã**. Cài tiện ích Tampermonkey cho Chrome, bật cho phép chạy script người dùng, mở `https://nhac-viec-90eb7.web.app/scripts/pmh-lay-ma.user.js` và bấm Install. Mở `admintnb.com/pmh`, đăng nhập. Trong app bấm **Ghép nối máy lấy mã**, nhập mã 8 ký tự vào bảng nhỏ góc dưới bên phải của trang.
+3. Bật **Cho nhân viên lấy PMH**.
+
+**Giữ máy chạy**: để trang PMH ở cửa sổ riêng, không thu nhỏ, tắt chế độ ngủ của máy. Mỗi kho chỉ một máy, ghép máy mới thì máy cũ mất quyền. Trang được mở lại khi rảnh mỗi 6 giờ để phiên không cũ.
+
+**Khi trang admintnb.com đổi giao diện**: script báo "Form của trang đã đổi", sau 3 lần thì hàng đợi tự dừng. Cập nhật các chỗ đọc trang trong `public/scripts/pmh-lay-ma.user.js`, tăng `@version` rồi triển khai hosting; Tampermonkey tự cập nhật.
+
+**Bảo mật**: máy chủ không giữ mật khẩu hay cookie của admintnb.com và không gọi trang đó. Khoá của máy chỉ lưu dạng băm. Form xác thực bằng ID token của LINE, vé vào form hết hạn sau 3 giờ.
+
+**Mã nguồn**: `functions/src/lineBot/pmhWebCore.ts` (hàng đợi, thuần), `pmhWeb.ts` (hàm `pmhWebApi`, chat, trả kết quả), `public/pmh.html` (form), `public/scripts/pmh-lay-ma.user.js` (script), `src/screens/linebot/PmhWeb.tsx` (màn quản lý). **Dữ liệu**: `linePmhWeb`, `linePmhWebReqs` (quản lý chỉ đọc, tự xoá sau 90 ngày), `linePmhWebDevices`, `linePmhWebPairings` (chỉ máy chủ).
 
 ## Hộp triển khai (ô "Triển khai" ở Bot LINE; AI tóm tắt tin triển khai)
 Gom tin triển khai từ LINE thành nháp **Thông báo** hoặc **Việc** để quản lý duyệt nhanh.

@@ -690,6 +690,22 @@ service cloud.firestore {
     match /lineBotCounters/{id} {
       allow read, write: if false;
     }
+    // Lấy mã PMH từ admintnb.com: quản lý của kho xem cấu hình và hàng đợi; ghi qua linePmhAdmin / pmhWebApi.
+    // Khoá của máy lấy mã và mã ghép nối: chỉ máy chủ.
+    match /linePmhWeb/{code} {
+      allow get: if isManagerOf(code);
+      allow list, write: if false;
+    }
+    match /linePmhWebReqs/{id} {
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+    match /linePmhWebDevices/{id} {
+      allow read, write: if false;
+    }
+    match /linePmhWebPairings/{code} {
+      allow read, write: if false;
+    }
 
     // ---------- Tạo - Quét QR (file mã của từng tài khoản) ----------
     // Trong app chỉ chủ tài khoản (trường uid) đọc / ghi được. File có storeCode thì máy Tools đã ghép nối của kho đó

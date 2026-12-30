@@ -618,6 +618,18 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
       } as unknown as Doc);
     }
   }
+  // Lấy PMH từ admintnb.com: máy đang chạy, một yêu cầu đang lấy, một đang chờ, vài yêu cầu đã xong
+  put('linePmhWeb', {
+    id: STORE, storeCode: STORE, enabled: true, liffId: '2001234567-AbCdEfGh', gapSec: 60, lastStartAt: t - 4000,
+    device: { id: 'demo', name: 'Chrome trên Windows', at: t + 365 * 86400000, state: 'ready' },
+  });
+  const pmhReq = (n: number, status: string, requesterName: string, name: string, ago: number, extra: Record<string, unknown> = {}) =>
+    put('linePmhWebReqs', { id: `${STORE}_0${STORE}SO2612000${1000 + n}`, storeCode: STORE, orderId: `0${STORE}SO2612000${1000 + n}`, group: 'Gia dụng', name, requesterName, status, createdAt: t - ago * 60000, ...(status === 'queued' || status === 'running' ? {} : { doneAt: t - ago * 60000 + 70000 }), ...extra });
+  pmhReq(4, 'running', 'Phạm Văn Hùng', 'Nồi cơm Kangaroo 1.8L', 1);
+  pmhReq(5, 'queued', 'Lê Hoài Nam', 'Quạt đứng Senko', 0.5);
+  pmhReq(1, 'done', 'Nguyễn Thị Lan', 'Nồi chiên Philips 4.1L', 140, { code: 'TNB4K8Q2M7' });
+  pmhReq(2, 'done', 'Lê Hoài Nam', 'OPPO A6x', 95, { code: 'TNB9X3C5V1', reused: true });
+  pmhReq(3, 'error', 'Phạm Văn Hùng', 'Tivi Samsung 55"', 40, { error: 'Mã đơn hàng không tồn tại' });
   put('lineGroups', { id: `${STORE}_Cvung`, storeCode: STORE, groupId: 'Cvung', chatType: 'group', name: 'Triển khai Vùng 7', active: true, features: { capture: true }, memberCount: 38, lastEventAt: t - 20 * 60000 });
   const slide = (title: string, line: string) =>
     `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect width="600" height="600" fill="#fff3cd"/><text x="40" y="120" font-size="48" font-family="sans-serif" font-weight="700" fill="#b45309">${title}</text><text x="40" y="220" font-size="34" font-family="sans-serif" fill="#1f2937">${line}</text></svg>`)}`;

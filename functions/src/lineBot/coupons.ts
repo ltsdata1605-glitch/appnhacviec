@@ -53,6 +53,7 @@ import {
   type CouponLike,
   type PmhItem,
 } from './pmh';
+import { webChat } from './pmhWeb';
 import { featuresOf, fs, isManagerUser, loadBot, loadUser, memberDocId, notifyApp, type GroupDoc, type MemberDoc } from './store';
 
 export interface PCtx {
@@ -547,6 +548,13 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
   const say = (msgs: unknown[]) => reply(ctx.token, replyToken, msgs);
   const raw = String(text || '').trim();
   if (!raw) return false;
+
+  // "pmh" → form lấy mã từ admintnb.com (khi kho bật); chưa bật thì "pmh" vẫn là hướng dẫn
+  const web = await webChat(ctx, inGroup, me, raw);
+  if (web) {
+    await say(web);
+    return true;
+  }
 
   // Lệnh duyệt cấp mã
   const cfgP = loadPmhConfig(ctx.storeCode);

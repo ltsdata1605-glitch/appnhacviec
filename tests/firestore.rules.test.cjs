@@ -514,6 +514,26 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
     await t('Bộ đếm số thẻ PMH: không ai đọc từ app', assertFails(getDoc(doc(mgr, 'lineBotCounters/1234_EVENT_2026-12'))));
   }
 
+  console.log('Lấy PMH từ admintnb.com');
+  {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'linePmhWeb/1234'), { storeCode: '1234', enabled: true });
+      await setDoc(doc(db, 'linePmhWebReqs/1234_a'), { storeCode: '1234', orderId: 'a', code: 'X', createdAt: now });
+      await setDoc(doc(db, 'linePmhWebReqs/9999_a'), { storeCode: '9999', orderId: 'a', code: 'X', createdAt: now });
+      await setDoc(doc(db, 'linePmhWebDevices/h'), { storeCode: '1234' });
+      await setDoc(doc(db, 'linePmhWebPairings/ABCD2345'), { storeCode: '1234', expiresAt: now + 60000 });
+    });
+    await t('QL đọc cấu hình và hàng đợi kho mình', assertSucceeds(Promise.all([getDoc(doc(mgr, 'linePmhWeb/1234')), getDocs(query(collection(mgr, 'linePmhWebReqs'), where('storeCode', '==', '1234'), where('createdAt', '>=', now - 1000)))])));
+    await t('QL không đọc hàng đợi kho khác', assertFails(getDoc(doc(mgr, 'linePmhWebReqs/9999_a'))));
+    await t('NV không đọc cấu hình', assertFails(getDoc(doc(kho, 'linePmhWeb/1234'))));
+    await t('NV không đọc mã của người khác', assertFails(getDoc(doc(kho, 'linePmhWebReqs/1234_a'))));
+    await t('QL không ghi trực tiếp cấu hình', assertFails(setDoc(doc(mgr, 'linePmhWeb/1234'), { storeCode: '1234', gapSec: 1 })));
+    await t('QL không ghi trực tiếp hàng đợi', assertFails(setDoc(doc(mgr, 'linePmhWebReqs/1234_b'), { storeCode: '1234' })));
+    await t('Khoá máy lấy mã: không ai đọc từ app', assertFails(getDoc(doc(mgr, 'linePmhWebDevices/h'))));
+    await t('Mã ghép nối: không ai đọc từ app', assertFails(getDoc(doc(mgr, 'linePmhWebPairings/ABCD2345'))));
+  }
+
   console.log(`\n${pass} đạt, ${fail} lỗi`);
   await env.cleanup();
   process.exit(fail ? 1 : 0);
