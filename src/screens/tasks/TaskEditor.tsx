@@ -11,7 +11,8 @@ import { fetchBlob } from '../../lib/download';
 import { rollForward, sendAtProblem, sendAtText } from '../../lib/schedule';
 import { SendTimeSection } from '../../ui/Schedule';
 import { generateForToday, recurrenceText } from '../../lib/recurring';
-import { dueChoices, dueFromKey, dueText, defaultDue } from '../../lib/quickTask';
+import { dueChoices, dueFromKey, dueText, defaultDue, fillQuickTitle, quickTitleOf, type QuickTitle } from '../../lib/quickTask';
+import { QuickTitles } from './QuickTitles';
 import { BriefPicker, uploadBrief, type BriefItem } from './BriefPhotos';
 import { api } from '../../lib/backend';
 import { shortName } from '../../lib/text';
@@ -188,8 +189,18 @@ export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceR
     setEach(p.completionMode === 'each');
     setUsed({ id: p.id, uses: p.uses });
   };
+  // Tiêu đề nhanh: điền tiêu đề kèm ngày và hạn chót. Việc lặp lại thì không kèm ngày (mỗi kỳ là một ngày khác)
+  const quick = quickTitleOf(title);
+  const applyQuickTitle = (q: QuickTitle) => {
+    const f = fillQuickTitle(q);
+    setTitle(repeat === 'none' ? f.title : q.name);
+    setHasDue(true);
+    setDueAt(f.dueAt);
+    setCustomDue(!choices.some((c) => c.at === f.dueAt));
+    if (repeat === 'none' && f.tomorrow) ui.toast({ text: `Đã qua ${q.due}: đặt ngày và hạn sang ngày mai`, icon: 'clock', color: 'orange' });
+  };
   const saveAsPreset = async () => {
-    const name = await ui.prompt('Lưu thành mẫu việc', 'Lần sau chạm vào mẫu là điền sẵn người nhận, hạn, nhãn, checklist.', 'Tên mẫu', 'Lưu', title.trim());
+    const name = await ui.prompt('Lưu thành mẫu việc', 'Lần sau chạm vào mẫu là điền sẵn người nhận, hạn, nhãn, checklist.', 'Tên mẫu', 'Lưu', quick ? quick.name : title.trim());
     if (!name?.trim()) return;
     try {
       await savePreset(
@@ -204,7 +215,7 @@ export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceR
           brand: scope === 'brand' ? brand : null,
           label,
           priority,
-          dueKey: hasDue ? dueKeyNow : null,
+          dueKey: hasDue ? dueKeyNow || (quick?.due === dueTime ? quick.due : null) : null,
           remindBefore: remind,
           checklist: checklist.filter((x) => x.trim()),
           requirePhoto,
@@ -410,6 +421,7 @@ export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceR
         );
         if (!v) return;
         setRepeat(v as Recurrence['type'] | 'none');
+        if (quick) setTitle(v === 'none' ? fillQuickTitle(quick).title : quick.name);
         if (v === 'monthly') setRepeatDays([1]);
         if (v === 'weekly') setRepeatDays([1, 2, 3, 4, 5, 6, 7]);
       }}
@@ -448,6 +460,7 @@ export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceR
             <div className="hairline" style={{ marginLeft: 16 }} />
             <MentionInput multiline rows={3} className="textarea" placeholder="Mô tả, hướng dẫn (tuỳ chọn). Gõ @ để gắn tên" value={note} onChange={setNote} below />
           </Group>
+          {!editing && !tplSrc && !pre?.copy && <QuickTitles current={quick} onPick={applyQuickTitle} />}
         </Section>
 
         {!editing && (
