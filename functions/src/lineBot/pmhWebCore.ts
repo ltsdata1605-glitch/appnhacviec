@@ -278,6 +278,30 @@ function pack(groups: Section[], head?: Section): Section[][] {
   return cards;
 }
 
+/** Quy định của trang admintnb.com/pmh, hiện trên thẻ đầu của bảng phiếu và thẻ chọn loại */
+export const PMH_RULES = ['Nhập Khống MĐH Không Có Thật.', 'Nhập MĐH Đã Lấy PMH Để Lấy Thêm PMH Khác.', 'Lấy PMH Nhưng Thực Tế Không Sử Dụng.'];
+const rulesBox: Flex = {
+  type: 'box',
+  layout: 'horizontal',
+  margin: 'md',
+  backgroundColor: '#FDF3F4',
+  borderColor: '#E8C4C8',
+  borderWidth: '1px',
+  contents: [
+    { type: 'box', layout: 'vertical', width: '4px', flex: 0, backgroundColor: '#8F1D2C', contents: [{ type: 'filler' }] },
+    {
+      type: 'box',
+      layout: 'vertical',
+      paddingAll: '8px',
+      spacing: 'xs',
+      contents: [
+        { type: 'text', text: 'NGHIÊM CẤM CÁC HÀNH VI SAI THIẾT KẾ:', size: 'xxs', weight: 'bold', color: '#8F1D2C', wrap: true },
+        ...PMH_RULES.map((t, i) => ({ type: 'text', text: `${i + 1}. ${t}`, size: 'xxs', color: '#8F1D2C', wrap: true })),
+      ],
+    },
+  ],
+};
+
 /** Bảng PMH nhiều trang, cùng kiểu với thẻ tồn kho Coupon (inventoryFlex): đầu thẻ màu, dòng xen kẽ, số còn lại bên phải */
 function tableFlex(p: { alt: string; title: string; sub: string; hint: string; notes: string[]; more: string; cards: Section[][]; tap?: (x: Row) => Flex; link?: { label: string; uri: string } }): Flex {
   const left = (it: WebItem) => (it.ok ? (it.stock === null ? 'Còn' : it.stock.toLocaleString('vi-VN')) : /hạn/i.test(it.note) ? 'HẾT HẠN' : /chờ/i.test(it.note) ? 'CHỜ' : 'HẾT');
@@ -331,6 +355,7 @@ function tableFlex(p: { alt: string; title: string; sub: string; hint: string; n
         contents: [
           { type: 'text', text: p.hint, size: 'xs', color: '#475569', align: 'center', wrap: true },
           ...(n ? [] : notes.map((t) => ({ type: 'text', text: t, size: 'xs', color: '#B45309', align: 'center', wrap: true, margin: 'sm' }))),
+          ...(n ? [] : [rulesBox]),
           ...sections.flatMap((g) => [{ type: 'text', text: g.title, size: 'xs', weight: 'bold', color: '#334155', margin: 'md' }, ...g.items.map(line)]),
         ],
       },
