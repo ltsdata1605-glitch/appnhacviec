@@ -37,13 +37,19 @@ npm --prefix functions run build
 npx firebase emulators:exec --only firestore --project demo-nhacviec "node tests/scanLists.rules.test.cjs && node tests/toolsFiles.emu.cjs"
 ```
 
-## Điểm danh: việc bắt buộc ảnh riêng
+## Điểm danh: việc bắt buộc ảnh riêng, số ảnh tối thiểu
 
-Máy chủ tự kiểm lại người điểm danh đã gửi ảnh của đúng việc chưa, tính lại khi quản lý bật / tắt "Cần ảnh":
+Máy chủ tự kiểm lại người điểm danh đã gửi đủ số ảnh của đúng việc và của cả điểm danh chưa, tính lại khi quản lý bật / tắt "Cần ảnh" hoặc đổi số ảnh:
 
 ```bash
 npm --prefix functions run build
 npx firebase emulators:exec --only firestore,functions --project demo-nhacviec "node tests/rollcallPhotos.emu.cjs"
+```
+
+Cách tính số ảnh còn thiếu, số ảnh tối đa trong app (logic thuần, không cần emulator):
+
+```bash
+node tests/rollcall.unit.cjs
 ```
 
 ## Bot LINE (logic thuần, không cần emulator)

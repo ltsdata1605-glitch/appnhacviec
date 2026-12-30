@@ -2082,6 +2082,20 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await A.waitForTimeout(400);
   await prompt(A, 'youtube.com/watch?v=posm12', 'Xong');
   check('Gắn link cho việc 1; việc nào cũng có công tắc "Cần ảnh" (mặc định tắt)', (await sheet(A).locator('.rc-edit-link.on').innerText()).includes('youtube.com/watch?v=posm12') && (await sheet(A).locator('.rc-edit-photo input').count()) === 2 && !(await sheet(A).locator('.rc-edit-photo input').first().isChecked()));
+  // Số ảnh tối thiểu: bật "Cần ảnh" thì hiện ô số (gõ hoặc bấm − / +), tắt đi thì ẩn
+  const need2 = sheet(A).locator('[aria-label="Việc 2 cần ảnh xác nhận"]');
+  const min2 = sheet(A).locator('input[aria-label="số ảnh tối thiểu việc 2"]');
+  await need2.click();
+  const minDefault = await min2.inputValue();
+  await min2.fill('25');
+  await min2.press('Enter');
+  const minCapped = await min2.inputValue();
+  await min2.fill('3');
+  await min2.press('Enter');
+  await sheet(A).locator('[aria-label="Tăng số ảnh tối thiểu việc 2"]').click();
+  check('Số ảnh tối thiểu của việc: mặc định 1, tối đa 10, gõ hoặc bấm − / +', minDefault === '1' && minCapped === '10' && (await min2.inputValue()) === '4', JSON.stringify({ minDefault, minCapped, now: await min2.inputValue() }));
+  await need2.click();
+  check('Tắt "Cần ảnh": ẩn ô số ảnh', (await min2.count()) === 0);
   // Thêm liên kết: ô "Tên hiển thị" để trống (không mang link sang), có nút ⓧ xoá nhanh
   await sheet(A).locator('.btn', { hasText: 'Liên kết' }).click();
   await A.waitForTimeout(400);
@@ -2963,7 +2977,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
 
     // --- Điểm danh có việc bắt buộc ảnh riêng ---
     await fsPut('rollcalls/e2e-rc-photo', {
-      id: 'e2e-rc-photo', storeCode: '910', title: 'Điểm danh cần ảnh', body: '', media: [], items: [{ id: 'i1', text: 'Đọc hướng dẫn' }, { id: 'i2', text: 'Dán decal', requirePhoto: true }],
+      id: 'e2e-rc-photo', storeCode: '910', title: 'Điểm danh cần ảnh', body: '', media: [], items: [{ id: 'i1', text: 'Đọc hướng dẫn' }, { id: 'i2', text: 'Dán decal', requirePhoto: true, minPhotos: 2 }],
       audience: { type: 'people', uids: [hoaUid] }, dueAt: Date.now() + 3 * 3600000, remindBefore: null, createdBy: adminUid, createdByName: 'Admin', createdAt: Date.now(), updatedAt: Date.now(), reminded: {},
     });
     const origin = new URL(H.url()).origin;
@@ -2978,12 +2992,17 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await H.waitForTimeout(1500);
     const ph1 = await phProg();
     check('Việc cần ảnh: xác nhận chung bỏ qua việc 2, chưa hoàn tất', !!ph1.items?.mapValue?.fields?.i1 && !ph1.items?.mapValue?.fields?.i2 && !(await phDone()), JSON.stringify(ph1.items));
-    const phFc = H.waitForEvent('filechooser');
-    await rcTop.locator('.rc-item').nth(1).click();
-    await H.waitForTimeout(400);
-    await action(H, 'Chọn ảnh trong máy');
-    await (await phFc).setFiles([{ name: 'decal.png', mimeType: 'image/png', buffer: fs.readFileSync(path.join(ROOT0, 'public/icons/icon-512.png')) }]);
-    check('Gửi ảnh việc 2: việc được xác nhận, hoàn tất điểm danh', await has(H, 'Bạn đã điểm danh hoàn tất', 15000));
+    const sendOne = async () => {
+      const phFc = H.waitForEvent('filechooser');
+      await rcTop.locator('.rc-item').nth(1).click();
+      await H.waitForTimeout(400);
+      await action(H, 'Chọn ảnh trong máy');
+      await (await phFc).setFiles([{ name: 'decal.png', mimeType: 'image/png', buffer: fs.readFileSync(path.join(ROOT0, 'public/icons/icon-512.png')) }]);
+    };
+    await sendOne();
+    check('Việc cần 2 ảnh, mới gửi 1: ghi còn thiếu, chưa xác nhận', (await has(H, 'đã gửi 1/2 ảnh', 15000)) && !(await phProg()).items?.mapValue?.fields?.i2 && !(await phDone()));
+    await sendOne();
+    check('Gửi đủ 2 ảnh việc 2: việc được xác nhận, hoàn tất điểm danh', await has(H, 'Bạn đã điểm danh hoàn tất', 15000));
     for (let i = 0; i < 20 && !(await phDone()); i++) await H.waitForTimeout(500);
     const ph2 = (await phProg()).photos?.arrayValue?.values?.[0]?.mapValue?.fields;
     check('Máy chủ: ảnh ghi đúng việc, tính hoàn tất', ph2?.item?.stringValue === 'i2' && (await phDone()), JSON.stringify(ph2));
@@ -2993,7 +3012,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await action(H, 'Xoá ảnh');
     await alertBtn(H, 'Xoá');
     for (let i = 0; i < 20 && (await phDone()); i++) await H.waitForTimeout(500);
-    check('Xoá ảnh của việc: hết xác nhận việc đó, hết hoàn tất', !(await phProg()).items?.mapValue?.fields?.i2 && !(await phDone()));
+    check('Xoá bớt ảnh, còn dưới mức tối thiểu: hết xác nhận việc đó, hết hoàn tất', !(await phProg()).items?.mapValue?.fields?.i2 && !(await phDone()));
     await H.goto(origin);
     await H.waitForTimeout(2000);
 
