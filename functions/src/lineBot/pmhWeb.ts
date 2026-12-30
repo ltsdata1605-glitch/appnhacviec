@@ -574,6 +574,8 @@ async function verifyIdToken(idToken: string, channelId: string): Promise<string
   return d.sub;
 }
 
+/** Kết quả đã nằm trong chat của người xin: form không hiện lại */
+const inChat = (r: WebReq) => !isWaiting(r.status) && !r.undelivered && (r.deliveredBy === 'chat' || r.deliveredBy === 'push');
 const rowOut = (id: string, r: WebReq) => ({
   id,
   orderId: r.orderId,
@@ -584,6 +586,7 @@ const rowOut = (id: string, r: WebReq) => ({
   error: r.status === 'done' ? '' : r.error || '',
   createdAt: r.createdAt,
   doneAt: r.doneAt || 0,
+  inChat: inChat(r),
 });
 const stateOut = (s: WebState, now: number) => ({
   online: isOnline(s, now),
@@ -619,14 +622,14 @@ async function liffStart(req: Req) {
     fs().collection('linePmhWebReqs').where('storeCode', '==', sc).where('requesterKey', '==', key).where('createdAt', '>', now - 86400000).orderBy('createdAt', 'desc').limit(15).get(),
   ]);
   if (!a.user) throw new ApiError(403, a.reason, 'not-allowed');
-  // Kết quả có lúc form đang đóng: hiện ngay trên form, không gửi thêm tin
+  // Kết quả có lúc form đang đóng: form nhận rồi nhắn vào chat, không tốn tin
   for (const d of mine.docs) if (d.get('undelivered')) await d.ref.update({ undelivered: false, deliveredBy: 'form', viewerAt: now });
   return {
     ticket: makeTicket(sec.secret, sc, key, now),
     me: a.user.fullName || member?.lineName || 'Bạn',
     store: sc,
     storeName: shop?.name || '',
-    mine: mine.docs.map((d) => ({ ...rowOut(d.id, d.data() as WebReq), fresh: !!d.get('undelivered') })),
+    mine: mine.docs.filter((d) => !inChat(d.data() as WebReq)).map((d) => ({ ...rowOut(d.id, d.data() as WebReq), fresh: !!d.get('undelivered') })),
     ...stateOut(s, now),
   };
 }

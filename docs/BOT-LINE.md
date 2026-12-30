@@ -179,7 +179,7 @@ Trong **chat riêng** với bot
 
 Nhắn **`pmh`** thì bot gửi bảng phiếu như trên trang (cả loại đã hết, có giờ số liệu) và nút **Xem trang PMH** mở `admintnb.com/pmh`; xem bảng trên trang không cần đăng nhập. Bảng lấy từ số liệu máy lấy mã gửi về, bot không tự gọi trang. Trang ngừng tự làm mới khi tab nằm dưới nền, nên muốn số liệu mới thì để trang hiện trên màn hình.
 
-Form LIFF (chọn loại và nhập mã đơn trên một trang) vẫn chạy nhưng bot không gửi ra nữa. Hai cách vào cùng một hàng đợi của kho. Một máy đã đăng nhập sẵn `admintnb.com/pmh` chạy script Tampermonkey, lấy lần lượt từng mã.
+Form LIFF (chọn loại và nhập mã đơn trên một trang) vẫn chạy nhưng bot không gửi ra nữa. Mã lấy từ form cũng về chat; form chỉ liệt kê yêu cầu đang chờ, và chỉ hiện mã khi không nhắn được vào chat. Hai cách vào cùng một hàng đợi của kho. Một máy đã đăng nhập sẵn `admintnb.com/pmh` chạy script Tampermonkey, lấy lần lượt từng mã.
 
 **Quy tắc**
 - Chỉ người đã `/lienket` và đang hoạt động ở kho mới lấy được. PG mặc định không được, quản lý bật ở mục **Ai được lấy**.

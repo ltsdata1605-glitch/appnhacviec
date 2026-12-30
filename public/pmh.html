@@ -30,6 +30,8 @@
   .sub { color: var(--label-2); font-size: 14px; margin-top: 2px; }
   .notice { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--card); color: var(--orange); font-size: 15px; }
   .notice.bad { color: var(--red); }
+  .notice.sent { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; color: var(--green); }
+  .notice.sent span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .card { background: var(--card); border-radius: 14px; overflow: hidden; }
   button, input { font: inherit; color: inherit; }
   button { border: 0; background: none; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -76,6 +78,7 @@
     <h1>Lấy phiếu mua hàng</h1>
     <p class="sub" id="who"></p>
     <p class="notice" id="notice" role="status" hidden></p>
+    <div class="notice sent" id="sent" role="status" hidden><span id="sentText"></span><button type="button" class="link" id="toLine">Xem chat</button></div>
 
     <section id="mineBox" hidden>
       <h2>Yêu cầu của bạn</h2>
@@ -321,7 +324,9 @@
     update();
     try {
       const r = await call('/liff/send', { ...S.pick, orderId: id });
-      S.mine = [r.req, ...S.mine.filter((x) => x.id !== r.req.id)];
+      const done = r.req.status === 'done';
+      if (!done) put(r.req);
+      $('sent').hidden = true;
       $('order').value = '';
       S.confirmFor = '';
       S.pick = null;
@@ -330,8 +335,8 @@
       renderPick();
       renderMine();
       checkOrder();
-      if (r.already && r.req.status === 'done') help('Đơn này bạn đã lấy mã, xem ở trên.');
-      $('mineBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (done) void settle(r.req); // đơn này đã lấy mã: bot gửi lại vào chat
+      else $('mineBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
       schedule(1500);
     } catch (err) {
       if (err.code === 'reopen') return gate(err.message);
@@ -354,14 +359,12 @@
     try {
       const d = await call('/liff/state', { ids: waiting().map((r) => r.id) });
       apply(d);
-      let got = false;
       for (const r of d.reqs) {
-        const i = S.mine.findIndex((x) => x.id === r.id);
-        if (i >= 0) S.mine[i] = r;
-        if (r.fresh && r.status === 'done') { got = true; void toChat(r); }
+        if (r.inChat) drop(r);
+        else if (r.fresh && r.status === 'done') void settle(r);
+        else put(r);
       }
       if (d.reqs.length) renderMine();
-      if (got) $('mineBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
       update();
     } catch (e) {
       if (e.code === 'reopen') return gate(e.message);
@@ -370,9 +373,37 @@
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.ticket) schedule(100); });
 
-  // Nhắn một tin vào chat để bot trả thẻ mã bằng lượt trả lời miễn phí. Không gửi được thì mã vẫn nằm trên form.
+  function put(r) {
+    const i = S.mine.findIndex((x) => x.id === r.id);
+    if (i >= 0) S.mine[i] = r; else S.mine.unshift(r);
+  }
+  /** Kết quả đã nằm trong chat: bỏ khỏi form, chỉ báo một dòng */
+  function drop(r) {
+    S.mine = S.mine.filter((x) => x.id !== r.id);
+    if (r.status !== 'done') return;
+    $('sentText').textContent = 'Mã của đơn ' + r.orderId + ' đã có trong chat.';
+    $('toLine').hidden = !liff.isInClient();
+    $('sent').hidden = false;
+  }
+  $('toLine').onclick = () => liff.closeWindow();
+
+  // Mã vừa có: nhắn vào chat để bot trả thẻ mã bằng lượt trả lời miễn phí. Không gửi được thì mã hiện trên form, không để mất.
+  async function settle(r) {
+    if (await toChat(r)) drop(r); else put(r);
+    renderMine();
+    ($('sent').hidden ? $('mineBox') : $('sent')).scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
   async function toChat(r) {
-    try { if (liff.isInClient()) await liff.sendMessages([{ type: 'text', text: 'Nhận PMH ' + r.orderId }]); } catch { /* thiếu quyền chat_message.write hoặc không mở từ chat */ }
+    try {
+      if (!liff.isInClient()) return false;
+      await Promise.race([
+        liff.sendMessages([{ type: 'text', text: 'Nhận PMH ' + r.orderId }]),
+        new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 5000)),
+      ]);
+      return true;
+    } catch {
+      return false; // thiếu quyền chat_message.write hoặc không mở từ chat
+    }
   }
 
   function apply(d) {
@@ -412,14 +443,15 @@
       sessionStorage.removeItem('pmh-relogin');
       S.ticket = d.ticket;
       S.store = d.store;
-      S.mine = d.mine;
+      const fresh = d.mine.filter((r) => r.fresh && r.status === 'done');
+      S.mine = d.mine.filter((r) => !fresh.includes(r));
       const who = d.me + ' · ' + (d.storeName || 'Kho ' + d.store);
       remember({ liffId, who });
       apply(d);
       // Đang chọn dở thì để yêu cầu cũ ở dưới, không đẩy danh sách khỏi ngón tay
       if (S.touched) $('form').after($('mineBox'));
       renderMine();
-      for (const r of S.mine) if (r.fresh && r.status === 'done') void toChat(r);
+      for (const r of fresh) void settle(r);
       checkOrder();
       update();
       showApp(who);

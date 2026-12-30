@@ -201,7 +201,7 @@ const order = (n) => `00910SO2612${String(n).padStart(7, '0')}`;
       const q = route.request();
       const u = q.url();
       if (u.startsWith('https://nhac-viec-90eb7.web.app/pmh.html')) return route.fulfill({ contentType: 'text/html', body: page });
-      if (u.startsWith('https://static.line-scdn.net/')) return route.fulfill({ contentType: 'text/javascript', body: `window.liff={init:async()=>{},isLoggedIn:()=>true,isInClient:()=>true,getIDToken:()=>'idt:'+(sessionStorage.who||'Uhoa'),sendMessages:(m)=>window.__chat(m[0].text),login(){},logout(){}};` });
+      if (u.startsWith('https://static.line-scdn.net/')) return route.fulfill({ contentType: 'text/javascript', body: `window.liff={init:async()=>{},isLoggedIn:()=>true,isInClient:()=>true,getIDToken:()=>'idt:'+(sessionStorage.who||'Uhoa'),sendMessages:(m)=>sessionStorage.noChat?Promise.reject(new Error('403')):window.__chat(m[0].text),closeWindow(){window.closedByForm=true},login(){},logout(){}};` });
       if (u.includes('/pmhWebApi/')) {
         asked.push(u.split('/pmhWebApi')[1].split('?')[0]);
         if (slow && u.endsWith('/liff/start')) await slow;
@@ -232,13 +232,14 @@ const order = (n) => `00910SO2612${String(n).padStart(7, '0')}`;
     await shot('2-hoi-lai');
     await ph.getByLabel('Mã đơn hàng').fill(order(1));
     await sendBtn.click();
-    await ph.locator('.code output').waitFor({ timeout: 20000 });
+    await ph.locator('#sent').waitFor({ timeout: 20000 });
     const claims = () => pc.evaluate(() => window.claims);
     check('script điền đúng form của trang và gửi đúng một lần', JSON.stringify((await claims()).map(({ mst, order: o, code }) => [mst, o, code])) === JSON.stringify([['910', order(1), 'g1']]));
-    check('mã hiện trên form', (await ph.locator('.code output').textContent()) === 'PMH000001');
-    await until(() => chat.length);
     check('form nhắn vào chat, bot trả thẻ mã miễn phí', chat[0]?.[0] === `Nhận PMH ${order(1)}` && chat[0][1].includes('PMH000001') && pushes.length === 0);
+    check('mã đã vào chat: form chỉ báo một dòng, không hiện lại mã', (await ph.locator('#sentText').textContent()) === `Mã của đơn ${order(1)} đã có trong chat.` && !/PMH000001/.test(await ph.locator('main').innerText()) && !(await ph.locator('#mineBox').isVisible()));
     await shot('3-co-ma');
+    await ph.getByRole('button', { name: 'Xem chat' }).click();
+    check('"Xem chat" đóng form', await ph.evaluate(() => window.closedByForm === true));
     check('form trên trang được dọn sạch sau khi lấy', (await pc.locator('#tnbp-order').inputValue()) === '');
     r = await dm('Ulan', `Nhận PMH ${order(1)}`);
     check('người khác không lấy được mã của mình', !r.includes('PMH000001'));
@@ -256,8 +257,15 @@ const order = (n) => `00910SO2612${String(n).padStart(7, '0')}`;
     await shot('4-mo-lan-sau', ph2);
     letGo();
     await until(() => ph2.locator('#send').isEnabled());
+    check('mở lại form: không hiện yêu cầu đã có mã trong chat', !(await ph2.locator('#mineBox').isVisible()) && !(await ph2.locator('#sent').isVisible()));
     check('kết nối xong: giữ nguyên phần đã nhập, không hỏi lại LIFF ID', (await ph2.getByLabel('Mã đơn hàng').inputValue()) === order(20) && (await ph2.locator('#pickedName').textContent()) === 'OPPO A6x (hạn 28/02)' && !asked.includes('/liff/config'));
     check('máy của nhân viên không lưu mã nào', !/PMH0000/.test(await ph2.evaluate(() => JSON.stringify(localStorage))));
+    // Không nhắn được vào chat (LIFF thiếu quyền): mã phải còn trên form
+    await ph2.evaluate(() => { sessionStorage.noChat = '1'; });
+    await ph2.getByLabel('Mã đơn hàng').fill(order(1));
+    await ph2.locator('#send').click();
+    await ph2.locator('.code output').waitFor({ timeout: 10000 });
+    check('không nhắn được vào chat: mã hiện trên form, không bị mất', (await ph2.locator('.code output').textContent()) === 'PMH000001' && !(await ph2.locator('#sent').isVisible()));
     await ph2.close();
 
     // ───── Giãn cách, trùng đơn ─────
