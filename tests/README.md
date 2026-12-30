@@ -52,6 +52,14 @@ Cách tính số ảnh còn thiếu, số ảnh tối đa trong app (logic thu�
 node tests/rollcall.unit.cjs
 ```
 
+## Thống kê nhân viên (logic thuần, không cần emulator)
+
+Cách tính từng bảng theo ngày, tuần, tháng (đúng hạn, trễ, không làm, nghỉ phép, dòng tổng, sắp xếp):
+
+```bash
+node tests/perf.unit.cjs
+```
+
 ## Bot LINE (logic thuần, không cần emulator)
 
 Kiểm tra cú pháp lệnh, hạn chót, nhận diện trả lời, câu nhắc ghép, điều kiện push đặc biệt, chữ ký webhook và giới hạn thẻ Flex:

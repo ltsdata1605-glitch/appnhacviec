@@ -14,6 +14,7 @@ import { generateForToday, recurrenceText } from '../../lib/recurring';
 import { dueChoices, dueFromKey, dueText, defaultDue } from '../../lib/quickTask';
 import { BriefPicker, uploadBrief, type BriefItem } from './BriefPhotos';
 import { api } from '../../lib/backend';
+import { shortName } from '../../lib/text';
 import { PersonPicker, useActor } from '../shared';
 import { MentionInput } from '../../ui/Mention';
 import type { Photo, Priority, Recurrence, Role, Task, TaskPreset, TaskScope, TaskTemplate } from '../../lib/types';
@@ -273,6 +274,20 @@ export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceR
     (scope !== 'brand' || !!brand) &&
     (repeat === 'none' || repeat === 'daily' || repeatDays.length > 0);
 
+  // Chạm tên là chọn: người mình hay giao gần đây lên trước, "Tôi" cho việc của mình
+  const often = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const t of d.tasks) if (t.createdBy === actor.uid && t.scope === 'personal' && t.assigneeUid) n.set(t.assigneeUid, (n.get(t.assigneeUid) || 0) + 1);
+    const names = d.active.map((m) => shortName(m.fullName));
+    return d.active
+      .map((m, i) => ({ uid: m.uid, name: m.fullName, n: n.get(m.uid) || 0, short: m.uid === actor.uid ? 'Tôi' : names.filter((x) => x === names[i]).length > 1 ? m.fullName.trim().split(/\s+/).slice(-2).join(' ') : names[i] }))
+      // Người không có quyền giao cho nhóm thường tạo việc cho chính mình
+      .sort((a, b) => (canBroad ? 0 : Number(b.uid === actor.uid) - Number(a.uid === actor.uid)) || b.n - a.n || a.short.localeCompare(b.short, 'vi'))
+      .slice(0, 12);
+    // Chỉ xếp một lần lúc mở để các nút không nhảy chỗ
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [d.active]);
+
   const pickPeople = () =>
     ui.sheet((c) => <PersonPicker title="Giao cho" people={d.active} selected={assignees} multi onDone={setAssignees} close={c} />);
 
@@ -375,6 +390,32 @@ export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceR
     }
   };
 
+  const repeatCell =
+    canRepeat || template ? (
+    <Cell
+      icon="repeat"
+      iconColor="indigo"
+      title="Lặp lại"
+      detail={repeat === 'none' ? 'Không' : repeat === 'daily' ? 'Hằng ngày' : repeat === 'weekly' ? 'Hằng tuần' : 'Hằng tháng'}
+      chevron
+      onClick={async () => {
+        const v = await ui.actions(
+          [
+            ...(template ? [] : [{ label: 'Không lặp lại', value: 'none' }]),
+            { label: 'Hằng ngày', value: 'daily' },
+            { label: 'Hằng tuần', value: 'weekly' },
+            { label: 'Hằng tháng', value: 'monthly' },
+          ],
+          'Lặp lại',
+        );
+        if (!v) return;
+        setRepeat(v as Recurrence['type'] | 'none');
+        if (v === 'monthly') setRepeatDays([1]);
+        if (v === 'weekly') setRepeatDays([1, 2, 3, 4, 5, 6, 7]);
+      }}
+    />
+    ) : null;
+
   const assigneeText = assignees.length === 0 ? 'Chọn người' : assignees.length === 1 ? d.nameOf(assignees[0]) : `${assignees.length} người`;
 
   return (
@@ -409,12 +450,6 @@ export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceR
           </Group>
         </Section>
 
-        {!editing && repeat === 'none' && (
-          <Section title="Ảnh mô tả" small footer={brief.length ? undefined : 'Chụp chỗ cần xử lý để người nhận làm đúng ngay.'}>
-            <BriefPicker items={brief} onChange={setBrief} />
-          </Section>
-        )}
-
         {!editing && (
           <Section
             title="Giao cho"
@@ -423,7 +458,7 @@ export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceR
               scope === 'personal'
                 ? assignees.length > 1
                   ? `Sẽ tạo ${assignees.length} việc riêng, mỗi người tự đánh dấu xong. Trong danh sách công việc, ${assignees.length} việc này hiện gọn thành 1 dòng.`
-                  : 'Mỗi người nhận một việc riêng, bắt buộc người đó hoàn tất. Chỉ quản lý và người được giao thấy việc cá nhân.'
+                  : 'Mỗi người một việc riêng. Chỉ quản lý và người được giao thấy.'
                 : 'Cả nhóm được báo và nhắc. Ai trong kho cũng xem và hoàn tất được.'
             }
           >
@@ -437,6 +472,15 @@ export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceR
               />
             )}
             <Group>
+              {scope === 'personal' && often.length > 0 && (
+                <div className="who-chips chip-row" role="group" aria-label="Người hay giao">
+                  {often.map((p) => (
+                    <button key={p.uid} className={`chip${assignees.includes(p.uid) ? ' on' : ''}`} aria-pressed={assignees.includes(p.uid)} aria-label={p.name} onClick={() => setAssignees((x) => (x.includes(p.uid) ? x.filter((u) => u !== p.uid) : [...x, p.uid]))}>
+                      {p.short}
+                    </button>
+                  ))}
+                </div>
+              )}
               {scope === 'personal' && <Cell icon="person" iconColor="blue" title="Nhân viên" detail={assigneeText} chevron onClick={pickPeople} />}
               {scope === 'role' && (
                 <Cell
@@ -475,47 +519,9 @@ export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceR
           </Section>
         )}
 
-        {labels.length > 0 && (
-          <Section title="Nhãn" small footer="Phân loại công việc để dễ lọc, tìm. Không ảnh hưởng ai nhận việc.">
-            <div className="chip-row task-labels">
-              <button className={`chip${!label ? ' on' : ''}`} onClick={() => setLabel(null)}>
-                Không
-              </button>
-              {[...labels, ...(label && !labels.includes(label) ? [label] : [])].map((x) => (
-                <button key={x} className={`chip${label === x ? ' on' : ''}`} onClick={() => setLabel(label === x ? null : x)}>
-                  {x}
-                </button>
-              ))}
-            </div>
-          </Section>
-        )}
-
         <Section title="Thời hạn" small>
           <Group>
-            {canRepeat || template ? (
-              <Cell
-                icon="repeat"
-                iconColor="indigo"
-                title="Lặp lại"
-                detail={repeat === 'none' ? 'Không' : repeat === 'daily' ? 'Hằng ngày' : repeat === 'weekly' ? 'Hằng tuần' : 'Hằng tháng'}
-                chevron
-                onClick={async () => {
-                  const v = await ui.actions(
-                    [
-                      ...(template ? [] : [{ label: 'Không lặp lại', value: 'none' }]),
-                      { label: 'Hằng ngày', value: 'daily' },
-                      { label: 'Hằng tuần', value: 'weekly' },
-                      { label: 'Hằng tháng', value: 'monthly' },
-                    ],
-                    'Lặp lại',
-                  );
-                  if (!v) return;
-                  setRepeat(v as Recurrence['type'] | 'none');
-                  if (v === 'monthly') setRepeatDays([1]);
-                  if (v === 'weekly') setRepeatDays([1, 2, 3, 4, 5, 6, 7]);
-                }}
-              />
-            ) : null}
+            {repeat !== 'none' && repeatCell}
             {repeat === 'none' && (
               <Cell icon="calendar" iconColor="red" title="Có hạn chót" trailing={<Switch checked={hasDue} onChange={setHasDue} label="Có hạn chót" />} />
             )}
@@ -560,6 +566,7 @@ export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceR
                 }}
               />
             )}
+            {repeat === 'none' && repeatCell}
           </Group>
           {repeat === 'weekly' && (
             <div className="row gap6 mt12" style={{ justifyContent: 'space-between' }}>
@@ -586,15 +593,25 @@ export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceR
           )}
         </Section>
 
-        {repeat === 'none' && (!editing || wasPending) && (
-          <SendTimeSection
-            value={showAtEff}
-            onChange={setSendPick}
-            dueAt={hasDue ? dueMs : null}
-            who={scope === 'personal' ? 'Người được giao' : 'Người nhận'}
-            what="việc này"
-            offText={editing ? 'Tắt hẹn giờ rồi bấm Lưu: gửi ngay cho người nhận.' : 'Gửi ngay khi bấm Giao: người nhận thấy việc và nhận thông báo liền.'}
-          />
+        {!editing && repeat === 'none' && (
+          <Section title="Ảnh mô tả" small footer={brief.length ? undefined : 'Chụp chỗ cần xử lý để người nhận làm đúng ngay.'}>
+            <BriefPicker items={brief} onChange={setBrief} />
+          </Section>
+        )}
+
+        {labels.length > 0 && (
+          <Section title="Nhãn" small footer="Phân loại công việc để dễ lọc, tìm. Không ảnh hưởng ai nhận việc.">
+            <div className="chip-row task-labels">
+              <button className={`chip${!label ? ' on' : ''}`} onClick={() => setLabel(null)}>
+                Không
+              </button>
+              {[...labels, ...(label && !labels.includes(label) ? [label] : [])].map((x) => (
+                <button key={x} className={`chip${label === x ? ' on' : ''}`} onClick={() => setLabel(label === x ? null : x)}>
+                  {x}
+                </button>
+              ))}
+            </div>
+          </Section>
         )}
 
         <Section title="Mức ưu tiên" small>
@@ -624,6 +641,17 @@ export function TaskEditor({ close, task, template: tplSrc, copyTemplate, forceR
             )}
           </Group>
         </Section>
+
+        {repeat === 'none' && (!editing || wasPending) && (
+          <SendTimeSection
+            value={showAtEff}
+            onChange={setSendPick}
+            dueAt={hasDue ? dueMs : null}
+            who={scope === 'personal' ? 'Người được giao' : 'Người nhận'}
+            what="việc này"
+            offText={editing ? 'Tắt hẹn giờ rồi bấm Lưu: gửi ngay cho người nhận.' : 'Gửi ngay khi bấm Giao: người nhận thấy việc và nhận thông báo liền.'}
+          />
+        )}
 
         <Section title={editing ? 'Tóm tắt' : 'Tóm tắt trước khi giao'} small footer={valid ? undefined : 'Nhập tiêu đề (ít nhất 2 ký tự) và chọn người nhận thì nút Giao mới bấm được.'}>
           <Group>

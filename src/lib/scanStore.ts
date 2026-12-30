@@ -4,6 +4,7 @@
 // File lưu trước khi có tính năng này chưa có storeCode nên chưa sang Tools, sửa file một lần là được gắn.
 // Khi mở danh sách, app đọc theo thời gian thực; thay đổi hiện ngay trên máy và được ghi lên máy chủ.
 // Quét trùng một mã thì tự cộng thêm (mặc định +1). Mỗi thao tác trả về Promise; ghi lỗi thì hoàn lại trạng thái cũ.
+import { trackUsage } from './usage';
 import { useEffect, useSyncExternalStore } from 'react';
 import { api } from './backend';
 
@@ -232,6 +233,7 @@ export async function saveGeneratedList(id: string, name: string, items: ScanIte
     updatedAt: now,
   };
   await save([l, ...state.lists], l);
+  trackUsage('qr_gen', l.items.length);
   return l;
 }
 
@@ -289,6 +291,7 @@ export async function addScanCode(listId: string, raw: string, qty = 1): Promise
   }
   const next = touch(cur, { items });
   await save(state.lists.map((l) => (l.id === listId ? next : l)), next);
+  if (!hit) trackUsage('qr_scan');
   return { item, added: !hit };
 }
 

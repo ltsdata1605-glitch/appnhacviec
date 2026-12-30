@@ -1,3 +1,4 @@
+import { StatsButton } from '../stats/StatsButton';
 import { useMemo, useState } from 'react';
 import { useDoc, useSession, useStoreData, useWatch } from '../../state/session';
 import { useNav } from '../../ui/Nav';
@@ -147,11 +148,14 @@ export function CashHistoryScreen({ initialRange = '7' }: { initialRange?: Range
       title="Lịch sử kiểm quỹ"
       large={false}
       right={
-        list.length ? (
-          <button className="glass-btn icon" aria-label="Gửi thống kê" onClick={share}>
-            <Icon name="share" size={19} />
-          </button>
-        ) : undefined
+        <>
+          <StatsButton feature="cash" />
+          {list.length > 0 && (
+            <button className="glass-btn icon" aria-label="Gửi thống kê" onClick={share}>
+              <Icon name="share" size={19} />
+            </button>
+          )}
+        </>
       }
       headerExtra={
         <div className="header-pills">

@@ -30,8 +30,9 @@ service cloud.firestore {
     function recent(t) { return t is int && t > nowMs() - 15 * 60000 && t < nowMs() + 5 * 60000; }
     function changedOnly(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
     // Ngày 'YYYY-MM-DD' có phải hôm nay theo giờ Việt Nam
-    function isVnToday(d) {
-      let t = request.time + duration.value(7, 'h');
+    function isVnToday(d) { return isVnDay(d, request.time); }
+    function isVnDay(d, at) {
+      let t = at + duration.value(7, 'h');
       let p = d.split('-');
       return p.size() == 3 && int(p[0]) == t.year() && int(p[1]) == t.month() && int(p[2]) == t.day();
     }
@@ -746,6 +747,31 @@ service cloud.firestore {
         && request.resource.data.status in ['approved', 'rejected'] && resource.data.status == 'pending';
       allow delete: if isManagerOf(resource.data.storeCode)
         || (resource.data.uid == request.auth.uid && resource.data.status == 'pending');
+    }
+
+    // ---------- Số lần dùng In phiếu, Kiểm hàng, Quét mã ----------
+    // Mỗi người mỗi ngày một bản ghi, chỉ có con số. Chính người đó cộng thêm (không bớt được); quản lý đọc để thống kê.
+    match /usageDaily/{id} {
+      function usageKeys() {
+        return ['print_accountSlip', 'print_contact', 'print_installment', 'print_cashCount', 'print_salesReport', 'check_sessions', 'check_qty', 'qr_scan', 'qr_gen'];
+      }
+      function was(k) { return resource == null ? 0 : resource.data.get(k, 0); }
+      function step(k) {
+        let v = request.resource.data.get(k, 0);
+        return v is int && v >= was(k) && v <= was(k) + 5000;
+      }
+      function validUsage(d) {
+        return id == d.storeCode + '_' + d.date + '_' + request.auth.uid
+          && d.uid == request.auth.uid && inStore(d.storeCode)
+          // Số còn tồn trên máy có thể gửi vào hôm sau
+          && (isVnToday(d.date) || isVnDay(d.date, request.time - duration.value(1, 'd')))
+          && d.keys().hasOnly(['id', 'storeCode', 'uid', 'date'].concat(usageKeys()))
+          && step('print_accountSlip') && step('print_contact') && step('print_installment') && step('print_cashCount') && step('print_salesReport')
+          && step('check_sessions') && step('check_qty') && step('qr_scan') && step('qr_gen');
+      }
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow create, update: if signedIn() && validUsage(request.resource.data);
+      allow delete: if false;
     }
 
     match /{document=**} {

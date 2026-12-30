@@ -284,7 +284,7 @@ export function TaskDetailScreen({ id }: { id: string }) {
             {t.checklist.map((c) => (
               <Cell
                 key={c.id}
-                leading={<Check on={c.done} size={24} onClick={actorMe || manage ? () => toggleChecklist(t, c.id, actor) : undefined} />}
+                leading={<Check on={c.done} size={24} />}
                 sepInset={54}
                 title={<span style={{ textDecoration: c.done ? 'line-through' : undefined, color: c.done ? 'var(--label-2)' : undefined }}>{c.text}</span>}
                 sub={c.done && c.by ? `${d.nameOf(c.by)} · ${friendly(c.at!)}` : undefined}

@@ -1,3 +1,4 @@
+import { StatsCell } from '../stats/StatsButton';
 import { useState, type ReactNode } from 'react';
 import { useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
@@ -12,20 +13,11 @@ import { matches } from '../../lib/text';
 import { dm, vnDate } from '../../lib/time';
 import { isPending } from '../../lib/schedule';
 import { NavActions, useActor } from '../shared';
+import { visibleTo } from '../../lib/posts';
 import { PostDetailScreen } from './PostDetail';
 import { PostEditor } from './PostEditor';
 import type { Post, PostCategory, UserProfile } from '../../lib/types';
 import { SendBadge } from '../../ui/Schedule';
-
-export function visibleTo(p: Post, me: UserProfile | null, manager: boolean): boolean {
-  if (manager || !me) return true;
-  const a = p.audience;
-  if (a.type === 'all') return true;
-  if (a.type === 'department') return true; // bài cũ gửi theo bộ phận: bộ phận nay chỉ là nhãn, ai cũng đọc
-  if (a.type === 'brand') return a.value === me.brand;
-  if (a.type === 'role') return a.value === me.role;
-  return true;
-}
 
 /** Ai cần đọc bài: Toàn siêu thị, một nhóm (Quản lý / Nhân viên AIO / PG) hoặc PG một hãng */
 export function audienceText(a: Post['audience']): string {
@@ -96,6 +88,7 @@ export function LibraryScreen() {
               })}
               <Cell icon="shieldCheck" iconColor="teal" title="Tiêu chí 8NTTT" detail={s.store ? CHAIN_LABEL[s.store.chain] : undefined} chevron onClick={() => nav.push(<CriteriaLibrary />)} />
               <Cell icon="clock" iconColor="gray" title="Đã hết hiệu lực" detail={posts.filter(isExpired).length || undefined} chevron onClick={() => nav.push(<CategoryScreen category="expired" />)} />
+              <StatsCell feature="library" />
             </Group>
           </Section>
 

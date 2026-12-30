@@ -1,6 +1,6 @@
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
 const fs = require('fs');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, collection, query, where, getDocs, writeBatch } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, collection, query, where, getDocs, writeBatch, increment } = require('firebase/firestore');
 
 const VN = 7 * 3600000;
 const vnDate = (ms) => { const d = new Date(ms + VN); return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`; };
@@ -468,6 +468,27 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
     await t('QL duyệt rồi không sửa lại người xin', assertFails(updateDoc(doc(mgr, 'shiftSwaps/sw1'), { uid: 'thungan' })));
     await t('QL cập nhật lịch theo đổi ca (đường dẫn plan.uid.ngày)', assertSucceeds(updateDoc(doc(mgr, `shiftWeeks/1234_${ws}`), { [`plan.kho.${ws}`]: 'C', updatedAt: now })));
     await t('Máy chủ: nhật ký khen Bot LINE không ai đọc được từ app', assertFails(getDoc(doc(mgr, `linePraise/1234_${today}`))));
+  }
+
+  console.log('Đếm In phiếu, Kiểm hàng, Quét mã (Thống kê nhân viên)');
+  {
+    const day = (o = {}) => ({ storeCode: '1234', date: today, uid: 'kho', ...o });
+    const id = `usageDaily/1234_${today}_kho`;
+    await t('NV ghi số của mình hôm nay', assertSucceeds(setDoc(doc(kho, id), day({ print_contact: increment(2), qr_scan: increment(30) }), { merge: true })));
+    await t('NV cộng thêm trong ngày', assertSucceeds(setDoc(doc(kho, id), day({ print_contact: increment(1), check_qty: increment(120), check_sessions: increment(1) }), { merge: true })));
+    await t('NV bớt số đã ghi: bị chặn', assertFails(setDoc(doc(kho, id), day({ print_contact: 0 }), { merge: true })));
+    await t('NV cộng quá lớn một lần: bị chặn', assertFails(setDoc(doc(kho, id), day({ qr_scan: increment(5001) }), { merge: true })));
+    await t('NV ghi mục lạ: bị chặn', assertFails(setDoc(doc(kho, id), day({ ghichu: 'x' }), { merge: true })));
+    await t('NV ghi chữ vào ô số: bị chặn', assertFails(setDoc(doc(kho, id), day({ qr_gen: '9' }), { merge: true })));
+    await t('NV ghi số hộ người khác: bị chặn', assertFails(setDoc(doc(kho, `usageDaily/1234_${today}_thungan`), day({ uid: 'thungan', qr_scan: 1 }))));
+    await t('NV ghi số vào kho khác: bị chặn', assertFails(setDoc(doc(kho, `usageDaily/5678_${today}_kho`), day({ storeCode: '5678', qr_scan: 1 }))));
+    await t('Số còn tồn của hôm qua gửi được', assertSucceeds(setDoc(doc(kho, `usageDaily/1234_${yesterday}_kho`), day({ date: yesterday, qr_scan: 1 }))));
+    const old = vnDate(now - 2 * 86400000);
+    await t('Số của hai ngày trước: bị chặn', assertFails(setDoc(doc(kho, `usageDaily/1234_${old}_kho`), day({ date: old, qr_scan: 1 }))));
+    await t('QL đọc số của kho mình', assertSucceeds(getDocs(query(collection(mgr, 'usageDaily'), where('storeCode', '==', '1234'), where('date', '>=', yesterday), where('date', '<=', today)))));
+    await t('QL kho khác không đọc', assertFails(getDoc(doc(mgr2, id))));
+    await t('NV không đọc bảng số của kho', assertFails(getDoc(doc(thungan, id))));
+    await t('Không ai xoá số đã ghi', assertFails(deleteDoc(doc(mgr, id))));
   }
 
   console.log('Bot LINE: PMH / Coupon, Chat BOT, Admin, lịch, nhóm vai trò (app chỉ đọc, ghi qua máy chủ)');

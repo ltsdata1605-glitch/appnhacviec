@@ -1,5 +1,6 @@
 // Quét & tạo mã: trang danh sách các danh sách đã quét, và chi tiết một danh sách (quét camera, nhập tay, số lượng, xuất Excel).
 // Danh sách lưu thành file trên tài khoản của từng người, máy Tools của kho xem được ở mục Danh sách (kèm tên người lưu).
+import { StatsButton } from '../stats/StatsButton';
 import { useState } from 'react';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
@@ -197,9 +198,12 @@ export function ScanHomeScreen() {
     <Page
       title="Tạo - Quét QR"
       right={
-        <button className="glass-btn icon prominent" onClick={create} aria-label="Tạo danh sách">
-          <Icon name="plus" size={22} stroke={2.3} />
-        </button>
+        <>
+          <StatsButton feature="qr" />
+          <button className="glass-btn icon prominent" onClick={create} aria-label="Tạo danh sách">
+            <Icon name="plus" size={22} stroke={2.3} />
+          </button>
+        </>
       }
     >
       <Section>

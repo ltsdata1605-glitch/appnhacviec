@@ -1,3 +1,4 @@
+import { StatsHomeScreen } from '../stats/StatsHome';
 import { useMemo } from 'react';
 import { useDoc, useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
@@ -258,6 +259,7 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
               </>
             )}
             <Cell icon="checklist" iconColor="blue" title="Việc hoàn tất (30 ngày)" detail={`${tasksDone}/${tasks.length}`} chevron={s.isManager} onClick={s.isManager ? () => nav.push(<PersonTasksScreen uid={u.uid} />) : undefined} />
+            {s.isManager && <Cell icon="chart" iconColor="indigo" title="Thống kê từng mục" sub="Từng ngày trong tuần, tháng · xuất ảnh" chevron onClick={() => nav.push(<StatsHomeScreen uid={u.uid} />)} />}
           </Group>
         </Section>
       )}

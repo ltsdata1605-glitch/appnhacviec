@@ -1,6 +1,7 @@
 // Phân ca tuần.
 //  - Quản lý: lưới nhân viên × 7 ngày, chọn “cọ” ca rồi chạm ô để xếp; chép tuần trước; số người mỗi ca; lưu nháp / công bố.
 //  - Nhân viên: xem ca của mình và cả kho (lịch đã công bố), xin đổi ca (có thể đổi chéo với đồng nghiệp).
+import { StatsButton } from '../stats/StatsButton';
 import { useMemo, useState } from 'react';
 import { Page } from '../../ui/Page';
 import { SheetHead, useUI } from '../../ui/Overlay';
@@ -258,9 +259,12 @@ function ManagerShifts({ initial }: { initial?: string }) {
     <Page
       title="Phân ca tuần"
       right={
-        <button className="glass-btn icon" aria-label="Cài đặt ca" onClick={() => ui.sheet((c) => <ConfigSheet close={c} defs={defs} />)}>
-          <Icon name="sliders" size={20} />
-        </button>
+        <>
+          <StatsButton feature="shift" />
+          <button className="glass-btn icon" aria-label="Cài đặt ca" onClick={() => ui.sheet((c) => <ConfigSheet close={c} defs={defs} />)}>
+            <Icon name="sliders" size={20} />
+          </button>
+        </>
       }
       footer={
         <div className="shift-footer">

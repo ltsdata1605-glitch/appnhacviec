@@ -1,6 +1,7 @@
 // Điểm danh: nội dung (chữ, ảnh, video, link) + nhiều đầu việc; từng người tích đủ mới hoàn tất.
 // Mọi người trong kho (kể cả quản lý) cùng điểm danh, cùng xem ai xong ai chưa, ai cũng nhắc được.
 // Người phụ trách theo dõi, nhắc và đóng điểm danh khi xong.
+import { StatsButton } from '../stats/StatsButton';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useDoc, useSession, useStoreData, useWatch } from '../../state/session';
 import { useNav } from '../../ui/Nav';
@@ -225,11 +226,14 @@ export function RollcallListScreen() {
       title="Điểm danh"
       large={false}
       right={
-        canCreate ? (
-          <button className="glass-btn icon prominent" aria-label="Tạo điểm danh" onClick={() => ui.sheet((c) => <RollcallEditor close={c} />)}>
-            <Icon name="plus" size={22} stroke={2.4} />
-          </button>
-        ) : undefined
+        <>
+          <StatsButton feature="rollcall" />
+          {canCreate && (
+            <button className="glass-btn icon prominent" aria-label="Tạo điểm danh" onClick={() => ui.sheet((c) => <RollcallEditor close={c} />)}>
+              <Icon name="plus" size={22} stroke={2.4} />
+            </button>
+          )}
+        </>
       }
       headerExtra={
         <div className="header-pills">
