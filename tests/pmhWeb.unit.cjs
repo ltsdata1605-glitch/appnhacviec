@@ -122,6 +122,12 @@ t('"pmh": bảng đủ các loại kể cả đã hết, giờ số liệu, nút
   const j = JSON.stringify(C.boardFlex({ stock: SHOP, asOf: '20:39', note: 'Máy lấy mã đang tắt.' }));
   eq([j.includes('Số liệu lúc 20:39 · 11/13 loại còn phiếu'), j.includes('Redmi 15'), (j.match(/"HẾT"/g) || []).length, j.includes('"uri":"https://admintnb.com/pmh"'), j.includes('Máy lấy mã đang tắt.'), j.includes('postback')], [true, true, 2, true, true, false]);
 });
+t('cảnh báo hành vi cấm: có trên bảng phiếu và thẻ chọn, chỉ ở thẻ đầu', () => {
+  for (const f of [C.boardFlex({ stock: SHOP, asOf: '20:39' }), pick()]) {
+    const n = cardsOf(f).map((b) => [...C.PMH_RULES, 'NGHIÊM CẤM'].filter((x) => JSON.stringify(b).includes(x)).length);
+    eq(n, n.map((_, i) => (i ? 0 : 4)));
+  }
+});
 t('"pmh" khi chưa có bảng: vẫn có nút mở trang', () => JSON.stringify(C.boardFlex({ stock: null, asOf: '' })).includes('https://admintnb.com/pmh'));
 t('hết sạch phiếu hoặc chưa có bảng tồn: không có thẻ', () => eq([C.pickFlex({ storeCode: '910', orderId: O, stock: [SHOP[3]] }), C.pickFlex({ storeCode: '910', orderId: O, stock: null })], [null, null]));
 t('bảng tồn rất dài: vẫn trong giới hạn của LINE (12 thẻ, 50 KB), có nhắc cách xem đủ', () => {
