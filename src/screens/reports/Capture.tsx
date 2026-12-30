@@ -32,15 +32,16 @@ export function useCapture() {
 
 /** Camera chụp ảnh xác nhận hoàn tất công việc (không cần định vị). */
 export function useProofCamera() {
-  const [state, setState] = useState<{ title: string; resolve: (s: Shot[] | null) => void } | null>(null);
+  const [state, setState] = useState<{ title: string; min: number; resolve: (s: Shot[] | null) => void } | null>(null);
   const [shots, setShots] = useState<Shot[]>([]);
   const s = useSession();
   const actor = useActor();
   return {
-    capture: (title: string) =>
+    /** min: số ảnh cần chụp, hiện trên máy ảnh (chụp chưa đủ vẫn gửi được phần đã chụp) */
+    capture: (title: string, min = 1) =>
       new Promise<Shot[] | null>((resolve) => {
         setShots([]);
-        setState({ title, resolve });
+        setState({ title, min: Math.min(min, MAX_PHOTOS), resolve });
       }),
     element: state ? (
       <CameraView
@@ -49,7 +50,7 @@ export function useProofCamera() {
         name={actor.name}
         geo={{ status: 'loading' }}
         shots={shots}
-        minPhotos={1}
+        minPhotos={state.min}
         onShot={(sh) => setShots((x) => [...x, sh])}
         onClose={() => {
           state.resolve(null);

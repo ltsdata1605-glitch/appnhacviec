@@ -689,8 +689,8 @@ export const onTaskWritten = onDocumentWritten('tasks/{id}', async (event) => {
 interface RollcallDoc {
   storeCode: string;
   title: string;
-  /** requirePhoto: việc phải có ảnh của chính việc đó mới tính đã xong */
-  items: { id: string; text: string; link?: string; requirePhoto?: boolean }[];
+  /** requirePhoto: việc phải có ảnh của chính việc đó mới tính đã xong; minPhotos: số ảnh tối thiểu (không có là 1) */
+  items: { id: string; text: string; link?: string; requirePhoto?: boolean; minPhotos?: number | null }[];
   audience: { type: string; value?: string | null; uids?: string[] };
   dueAt: number | null;
   /** Hẹn giờ gửi: đến lúc này mới báo người điểm danh */
@@ -707,8 +707,9 @@ interface RollcallDoc {
   createdAt?: number;
   /** Người phụ trách (không chọn thì người tạo phụ trách) */
   owners?: string[];
-  /** Bắt buộc ảnh xác nhận mới tính hoàn tất */
+  /** Bắt buộc ảnh xác nhận mới tính hoàn tất; minPhotos: số ảnh tối thiểu của cả điểm danh (không có là 1) */
   requirePhoto?: boolean;
+  minPhotos?: number | null;
   repeatMinutes?: number | null;
   repeatNextAt?: number | null;
   closed?: boolean;
@@ -778,14 +779,16 @@ async function checkAllDone(rref: FirebaseFirestore.DocumentReference) {
   });
 }
 
-/** Hoàn tất khi đã xác nhận đủ mọi việc hiện có, việc bắt buộc ảnh có ảnh của việc đó, và có ảnh nếu cả điểm danh bắt buộc ảnh */
-function completeAt(r: Pick<RollcallDoc, 'items' | 'requirePhoto'>, p: Pick<RollcallProgressDoc, 'items' | 'photos' | 'photosPurged'>, claimed?: number | null): number | null {
+/** Số ảnh tối thiểu của một việc hoặc của cả điểm danh; 0 là không bắt buộc ảnh */
+const minPhotosOf = (x: { requirePhoto?: boolean; minPhotos?: number | null }) => (x.requirePhoto ? Math.max(1, x.minPhotos || 1) : 0);
+
+/** Hoàn tất khi đã xác nhận đủ mọi việc hiện có, việc bắt buộc ảnh có đủ ảnh của việc đó, và đủ ảnh nếu cả điểm danh bắt buộc ảnh */
+function completeAt(r: Pick<RollcallDoc, 'items' | 'requirePhoto' | 'minPhotos'>, p: Pick<RollcallProgressDoc, 'items' | 'photos' | 'photosPurged'>, claimed?: number | null): number | null {
   const items = r.items || [];
   const got = p.items;
   if (!items.length || !got || !items.every((i) => got[i.id])) return null;
   const photos = p.photos || [];
-  if (r.requirePhoto && !photos.length && !p.photosPurged) return null;
-  if (!p.photosPurged && items.some((i) => i.requirePhoto && !photos.some((x) => x.item === i.id))) return null;
+  if (!p.photosPurged && (photos.length < minPhotosOf(r) || items.some((i) => photos.filter((x) => x.item === i.id).length < minPhotosOf(i)))) return null;
   return claimed || Math.max(...items.map((i) => got[i.id]));
 }
 
@@ -814,7 +817,7 @@ export const onRollcallProgressWritten = onDocumentWritten('rollcallProgress/{pi
   if (doneAt && !cur) await checkAllDone(rref);
 });
 
-/** Sửa danh sách việc, bật / tắt bắt buộc ảnh thì tính lại ai đã xong; xoá điểm danh thì xoá tiến độ đi kèm */
+/** Sửa danh sách việc, bật / tắt bắt buộc ảnh, đổi số ảnh tối thiểu thì tính lại ai đã xong; xoá điểm danh thì xoá tiến độ đi kèm */
 export const onRollcallWritten = onDocumentWritten('rollcalls/{id}', async (event) => {
   const id = event.params.id;
   const after = event.data?.after;
@@ -831,7 +834,7 @@ export const onRollcallWritten = onDocumentWritten('rollcalls/{id}', async (even
   }
   const a = after.data() as RollcallDoc;
   const b = before?.exists ? (before.data() as RollcallDoc) : null;
-  const ids = (r: RollcallDoc | null) => (r?.items || []).map((i) => i.id + (i.requirePhoto ? '#photo' : '')).join('|') + (r?.requirePhoto ? '|photo' : '');
+  const ids = (r: RollcallDoc | null) => (r?.items || []).map((i) => `${i.id}#${minPhotosOf(i)}`).join('|') + `|${r ? minPhotosOf(r) : 0}`;
   if (!b || ids(a) === ids(b)) return;
   const snap = await progress();
   const doneBy: Record<string, number> = {};

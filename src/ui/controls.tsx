@@ -175,6 +175,47 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
   );
 }
 
+// ---------- Ô nhập số nhỏ gọn: [−] 3 ảnh [+], chạm vào số để gõ ----------
+export function NumberStepper({ value, min = 1, max, unit, label, onChange }: { value: number; min?: number; max: number; unit?: string; label: string; onChange: (n: number) => void }) {
+  // Đang gõ: giữ nguyên chữ người dùng gõ, rời ô mới hiện lại số đã nhận
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? String(value);
+  const set = (n: number) => onChange(Math.min(max, Math.max(min, n)));
+  return (
+    <span className="num-stepper" role="group" aria-label={label}>
+      <button type="button" aria-label={`Giảm ${label}`} disabled={value <= min} onClick={() => set(value - 1)}>
+        <Icon name="minus" size={15} stroke={2.6} />
+      </button>
+      <label>
+        <input
+          inputMode="numeric"
+          aria-label={label}
+          value={shown}
+          style={{ width: `${Math.max(1, shown.length) + 0.6}ch` }}
+          onFocus={(e) => {
+            setDraft(String(value));
+            const el = e.currentTarget;
+            requestAnimationFrame(() => el.select());
+          }}
+          onChange={(e) => {
+            const t = e.target.value.replace(/\D/g, '').slice(0, 2);
+            setDraft(t);
+            if (t) set(Number(t));
+          }}
+          onBlur={() => setDraft(null)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
+        />
+        {unit}
+      </label>
+      <button type="button" aria-label={`Tăng ${label}`} disabled={value >= max} onClick={() => set(value + 1)}>
+        <Icon name="plus" size={15} stroke={2.6} />
+      </button>
+    </span>
+  );
+}
+
 // ---------- Check circle ----------
 export function Check({
   on,

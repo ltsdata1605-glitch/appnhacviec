@@ -1,4 +1,4 @@
-/* Điểm danh: việc bắt buộc ảnh riêng. Máy chủ tự kiểm lại, không tin mốc hoàn tất do app gửi.
+/* Điểm danh: việc bắt buộc ảnh riêng, số ảnh tối thiểu. Máy chủ tự kiểm lại, không tin mốc hoàn tất do app gửi.
  * Chạy: npm --prefix functions run build && npx -y firebase-tools@13 emulators:exec --only firestore,functions --project demo-nhacviec "node tests/rollcallPhotos.emu.cjs"
  */
 const path = require('path');
@@ -44,6 +44,24 @@ const until = async (fn) => { for (let i = 0; i < 60; i++) { if (await fn()) ret
   ok('Bật "Cần ảnh" cho việc 1: người chưa có ảnh việc 1 hết hoàn tất', (await until(async () => !(await doneBy()).hoa)) && !!(await doneBy()).an, await doneBy());
   await rc.update({ items });
   ok('Tắt lại: được tính hoàn tất như cũ', await until(async () => !!(await doneBy()).hoa), await doneBy());
+
+  // Số ảnh tối thiểu của một việc: việc 2 cần 3 ảnh
+  await rc.update({ items: [items[0], { ...items[1], minPhotos: 3 }] });
+  ok('Nâng việc 2 lên 3 ảnh: người mới gửi 1 ảnh hết hoàn tất, ảnh đã dọn thì vẫn tính', (await until(async () => !(await doneBy()).hoa)) && !!(await doneBy()).an, await doneBy());
+  await prog('hoa').update({ photos: [pic('i2'), pic('i2'), pic(), pic('i1')], doneAt: now });
+  ok('Mới 2/3 ảnh của việc 2 (ảnh chung, ảnh việc khác không tính): chưa hoàn tất', (await until(async () => (await prog('hoa').get()).get('doneAt') === null)) && !(await doneBy()).hoa);
+  await prog('hoa').update({ photos: [pic('i2'), pic('i2'), pic('i2')], doneAt: now });
+  ok('Đủ 3 ảnh của việc 2: hoàn tất', await until(async () => !!(await doneBy()).hoa));
+
+  // Số ảnh tối thiểu của cả điểm danh, tính cả ảnh của từng việc
+  await rc.update({ requirePhoto: true, minPhotos: 5 });
+  ok('Cả điểm danh cần 5 ảnh, mới có 3: hết hoàn tất', await until(async () => !(await doneBy()).hoa), await doneBy());
+  await prog('hoa').update({ photos: [pic('i2'), pic('i2'), pic('i2'), pic(), pic()], doneAt: now });
+  ok('Thêm 2 ảnh chung cho đủ 5: hoàn tất', await until(async () => !!(await doneBy()).hoa));
+  await prog('hoa').update({ photos: [pic('i2'), pic('i2'), pic('i2'), pic()], doneAt: now });
+  ok('Bớt còn 4 ảnh: hết hoàn tất', await until(async () => !(await doneBy()).hoa));
+  await rc.update({ minPhotos: 4 });
+  ok('Hạ mức xuống 4 ảnh: được tính hoàn tất', await until(async () => !!(await doneBy()).hoa), await doneBy());
   await rc.delete();
   ok('Xoá điểm danh: xoá luôn tiến độ', await until(async () => (await db.collection('rollcallProgress').where('rollcallId', '==', 'rcPic').get()).empty));
 
