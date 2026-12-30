@@ -53,7 +53,7 @@ import {
   type CouponLike,
   type PmhItem,
 } from './pmh';
-import { webChat } from './pmhWeb';
+import { webChat, webTap } from './pmhWeb';
 import { featuresOf, fs, isManagerUser, loadBot, loadUser, memberDocId, notifyApp, type GroupDoc, type MemberDoc } from './store';
 
 export interface PCtx {
@@ -549,7 +549,7 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
   const raw = String(text || '').trim();
   if (!raw) return false;
 
-  // "pmh" → form lấy mã từ admintnb.com (khi kho bật); chưa bật thì "pmh" vẫn là hướng dẫn
+  // Mã đơn, "pmh" → lấy mã từ admintnb.com (khi kho bật); chưa bật thì "pmh" vẫn là hướng dẫn
   const web = await webChat(ctx, inGroup, me, raw);
   if (web) {
     await say(web);
@@ -887,9 +887,15 @@ async function saveFiltered(ctx: PCtx, picked: { it: PmhItem; key: string; name:
 
 /** Nút trên thẻ PMH. Trả true nếu là nút PMH. */
 export async function handlePmhPostback(ctx: PCtx, chat: PChat, group: GroupDoc | null, me: PSender, data: string, replyToken: string): Promise<boolean> {
+  const say = (msgs: unknown[]) => reply(ctx.token, replyToken, msgs);
+  // Chạm loại PMH trên thẻ chọn (lấy từ admintnb.com); mảng rỗng: kết quả sẽ về sau bằng chính mã trả lời này
+  const web = await webTap(ctx, chat.type !== 'user', me, data, replyToken);
+  if (web) {
+    if (web.length) await say(web);
+    return true;
+  }
   const p = parsePmhPostback(data);
   if (!p) return false;
-  const say = (msgs: unknown[]) => reply(ctx.token, replyToken, msgs);
   if (p.a === 'pc') {
     if (!featuresOf(group).pmhIssue) return true;
     const cfg = await loadPmhConfig(ctx.storeCode);

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Nhắc việc: lấy PMH cho bot LINE
 // @namespace    https://nhac-viec-90eb7.web.app/
-// @version      1.0.0
+// @version      1.1.0
 // @description  Nhận yêu cầu từ bot LINE, điền form trên trang PMH đã đăng nhập, trả mã về cho nhân viên. Mỗi lần một yêu cầu, có giãn cách.
 // @match        https://admintnb.com/pmh*
 // @run-at       document-idle
@@ -41,7 +41,20 @@
     del: (k) => GM_deleteValue('pmh_' + k),
   };
   const now = () => Date.now();
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Tab nằm dưới nền thì Chrome chỉ cho đồng hồ của trang chạy mỗi phút một lần, nhân viên phải chờ lâu.
+  // Đếm giờ thêm trong Worker (không bị chậm); trình duyệt chặn Worker thì vẫn còn đồng hồ của trang.
+  const tick = (() => {
+    const waits = new Map();
+    let n = 0;
+    try {
+      const w = new Worker(URL.createObjectURL(new Blob(['onmessage = (e) => setTimeout(() => postMessage(e.data[0]), e.data[1]);'], { type: 'text/javascript' })));
+      w.onmessage = (e) => { const f = waits.get(e.data); waits.delete(e.data); if (f) f(); };
+      return (f, ms) => { waits.set(++n, f); w.postMessage([n, ms]); };
+    } catch {
+      return () => {};
+    }
+  })();
+  const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); tick(r, ms); });
   const norm = (v, max) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, max);
   const openedAt = now();
   let lastHuman = 0;

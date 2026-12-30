@@ -1,13 +1,15 @@
 /**
  * Lõi "Lấy mã PMH từ admintnb.com" (thuần, không gọi Firestore hay LINE — kiểm thử bằng tests/pmhWeb.unit.cjs).
  *
- * Luồng: nhân viên gõ "pmh" trong chat riêng → mở form LIFF → chọn loại + MĐH → vào HÀNG ĐỢI của kho →
+ * Luồng chính: nhân viên dán MĐH vào chat riêng → chạm loại PMH → vào HÀNG ĐỢI của kho →
  * máy đã đăng nhập admintnb.com (script Tampermonkey) lấy lần lượt từng yêu cầu, cách nhau ít nhất `gapSec` giây →
- * mã trả về form và chat riêng của người xin.
+ * mã trả về chat riêng của người xin. Gõ "pmh" thì bot gửi bảng phiếu của trang kèm đường dẫn.
+ * Form LIFF (chọn loại + MĐH trên một trang) vẫn chạy cho ai còn giữ đường dẫn, bot không gửi ra nữa.
  *
  * Nguyên tắc với admintnb.com: đi đúng form của trang, một yêu cầu một lần, có giãn cách. Trang báo chặn, mất đăng nhập
  * hay lỗi liên tiếp thì DỪNG cả hàng đợi và báo quản lý, không tìm cách vượt qua.
  */
+import { createHash } from 'node:crypto';
 
 /** Giãn cách giữa hai lần lấy mã (giây) */
 export const GAP_DEFAULT = 60;
@@ -29,6 +31,12 @@ export const FAIL_STREAK_RETRY = 3;
 export const FAIL_STREAK_ORDER = 5;
 /** Form đã đóng bao lâu thì bot chủ động gửi mã vào chat (tốn 1 tin) */
 export const VIEW_GRACE_MS = 20000;
+/** Mã trả lời của LINE sống 1 phút: trong khoảng này trả kết quả bằng reply (miễn phí), quá thì phải push (tính tin) */
+export const REPLY_MS = 50000;
+/** Ước tính có mã trong bấy nhiêu giây thì im lặng chờ (LINE hiện "đang soạn"), lâu hơn thì báo thứ tự trước */
+export const QUIET_ETA_SEC = 35;
+/** Có người vừa dán mã đơn: máy hỏi việc dày hơn trong lúc này */
+export const HOT_MS = 90000;
 
 export type WebStatus = 'queued' | 'running' | 'done' | 'error' | 'cancelled' | 'expired';
 export const isWaiting = (s?: string) => s === 'queued' || s === 'running';
@@ -177,15 +185,16 @@ export function queuePlace(rows: QueueRow[], id: string, o: { now: number; gapSe
   return { place: i + 1, etaSec: Math.ceil(coolLeft(o.lastStartAt, o.gapSec, o.now) / 1000) + ahead * o.gapSec + 10 };
 }
 
-/** Bao lâu nữa máy hỏi việc lại (ms): đêm thưa để đỡ tốn */
-export function pollMs(now: number, waiting: number): number {
+/** Bao lâu nữa máy hỏi việc lại (ms): có người đang chọn loại thì dày, đêm thưa để đỡ tốn */
+export function pollMs(now: number, waiting: number, hotAt = 0): number {
+  if (now - hotAt < HOT_MS) return 3000;
   if (waiting > 0) return 5000;
   const h = new Date(now + 7 * 3600000).getUTCHours();
   return h >= 23 || h < 6 ? 60000 : 10000;
 }
 
 // ───────────────────────── Lệnh trong chat ─────────────────────────
-/** "pmh": mở form */
+/** "pmh": xem bảng phiếu */
 export const isPmhOpen = (t: string) => /^[./!#]?(?:pmh|lấy pmh|lay pmh)$/i.test(String(t || '').normalize('NFC').trim());
 /** Tin do form tự gửi vào chat khi có mã: bot trả lời thẻ mã (miễn phí) */
 export const claimText = (orderId: string) => `Nhận PMH ${orderId}`;
@@ -194,25 +203,229 @@ export function parseClaimText(t: string): string | null {
   return m ? m[1].toUpperCase() : null;
 }
 
-/** Thẻ mở form (chat riêng) */
-export function openFormFlex(liffId: string, storeCode: string, note?: string): Record<string, unknown> {
+/**
+ * Dán mã đơn để chọn loại ngay trong chat: "<MĐH>", "<MĐH> vivo", "pmh <MĐH>", "pmh vivo <MĐH>", "MĐH: <MĐH>".
+ * words = chữ kèm theo, dùng để lọc loại PMH. Câu khác có mã đơn ("huy <MĐH>", "duyệt <MĐH>"…) thì bỏ qua.
+ */
+export function parseOrderText(t: string): { orderId: string; words: string } | null {
+  const s = String(t || '').normalize('NFC').trim();
+  if (s.length > 100 || s.includes('\n')) return null;
+  const m = s.match(/^(?:[./!#]?(?:lấy |lay )?pmh(?:\s+(.*?))?|(?:mđh|mdh|mã đơn(?: hàng)?|đơn(?: hàng)?)\s*:?)?\s*(\d{5}so\d{11})(?![0-9a-z])\s*(.*)$/i);
+  return m ? { orderId: m[2].toUpperCase(), words: [m[1], m[3]].filter(Boolean).join(' ').replace(/[^\p{L}\p{N}+ ]/gu, ' ').trim() } : null;
+}
+/** Gõ tay mã đơn mà thiếu hoặc dư số: nói rõ thiếu dư mấy ký tự */
+export function orderTypo(t: string): string | null {
+  const v = String(t || '').trim().toUpperCase();
+  // Ngắn quá thì có thể là mã phiếu (8–12 ký tự), để phần tra mã lo
+  if (!/^\d{3,8}SO\d{4,16}$/.test(v) || v.length < 13 || ORDER_RE.test(v)) return null;
+  const d = v.length - 18;
+  return `Mã đơn phải có 5 số + SO + 11 số${d ? `, mã này ${d < 0 ? 'thiếu' : 'dư'} ${Math.abs(d)} ký tự` : ''}. Xem lại trên phiếu bán hàng rồi gửi lại.`;
+}
+
+// ───────────────────────── Chọn loại trong chat ─────────────────────────
+const fold = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+/** Mã ngắn của một loại PMH, để nút bấm không phải mang cả tên (nút tối đa 300 ký tự) */
+export const itemKey = (group: string, name: string) => createHash('sha256').update(`${group}\n${name}`).digest('base64url').slice(0, 10);
+export function findByKey(stock: WebGroup[] | undefined | null, key: string): { group: string; name: string } | null {
+  for (const g of stock || []) for (const it of g.items) if (itemKey(g.name, it.name) === key) return { group: g.name, name: it.name };
+  return null;
+}
+/** "PMH 1.500.000Đ Mua Xiaomi 18 Pro 5G" → { amount: "1,5 triệu", rest: "Xiaomi 18 Pro 5G" } */
+export function shortName(name: string): { amount: string; rest: string } {
+  const m = name.normalize('NFC').match(/^PMH\s+(\d{1,3}(?:\.\d{3})+)\s*đ\s+(?:mua\s+)?(.+)$/i);
+  if (!m) return { amount: '', rest: name };
+  const n = Number(m[1].replace(/\./g, ''));
+  return { amount: n >= 1e6 ? `${String(n / 1e6).replace('.', ',')} triệu` : `${n / 1000}K`, rest: m[2] };
+}
+export const shortLabel = (name: string) => {
+  const s = shortName(name);
+  return s.amount ? `${s.amount} · ${s.rest}` : s.rest;
+};
+
+/** Nút chọn loại: wp = lấy PMH từ web */
+export const pickData = (orderId: string, key: string) => JSON.stringify({ a: 'wp', o: orderId, k: key });
+export function parsePick(data: string): { orderId: string; key: string } | null {
+  try {
+    const p = JSON.parse(String(data || ''));
+    if (p?.a === 'wp' && ORDER_RE.test(p.o) && typeof p.k === 'string' && /^[A-Za-z0-9_-]{10}$/.test(p.k)) return { orderId: p.o, key: p.k };
+  } catch {
+    /* không phải nút này */
+  }
+  return null;
+}
+
+export const PMH_PAGE = 'https://admintnb.com/pmh';
+const ROWS_PER_CARD = 8;
+const MAX_CARDS = 12; // giới hạn của LINE cho một hàng thẻ
+const MAX_BYTES = 48000; // LINE cho 50 KB
+type Row = { group: string; it: WebItem };
+type Section = { title: string; items: Row[] };
+type Flex = Record<string, unknown>;
+
+/** Mỗi thẻ tối đa 8 dòng. Nhóm nhỏ ghép vào thẻ đầu tiên còn đủ chỗ để ít phải vuốt; nhóm lớn tách ra các thẻ nối tiếp. */
+function pack(groups: Section[], head?: Section): Section[][] {
+  const cards: Section[][] = head ? [[head]] : [];
+  for (const g of groups) {
+    let from = 0;
+    for (let i = 0; i < g.items.length; i += ROWS_PER_CARD) {
+      const items = g.items.slice(i, i + ROWS_PER_CARD);
+      let at = cards.findIndex((c, n) => n >= from && c.reduce((sum, x) => sum + x.items.length, items.length) <= ROWS_PER_CARD);
+      if (at < 0) at = cards.push([]) - 1;
+      cards[at].push({ title: g.title, items });
+      from = at + 1;
+    }
+  }
+  return cards;
+}
+
+/** Bảng PMH nhiều trang, cùng kiểu với thẻ tồn kho Coupon (inventoryFlex): đầu thẻ màu, dòng xen kẽ, số còn lại bên phải */
+function tableFlex(p: { alt: string; title: string; sub: string; hint: string; notes: string[]; more: string; cards: Section[][]; tap?: (x: Row) => Flex; link?: { label: string; uri: string } }): Flex {
+  const left = (it: WebItem) => (it.ok ? (it.stock === null ? 'Còn' : it.stock.toLocaleString('vi-VN')) : /hạn/i.test(it.note) ? 'HẾT HẠN' : /chờ/i.test(it.note) ? 'CHỜ' : 'HẾT');
+  const line = (x: Row, i: number): Flex => {
+    const s = shortName(x.it.name);
+    const low = x.it.ok && x.it.stock !== null && x.it.stock <= 20;
+    const color = !x.it.ok ? '#DC2626' : low ? '#B45309' : '#047857';
+    return {
+      type: 'box',
+      layout: 'horizontal',
+      alignItems: 'center',
+      spacing: 'sm',
+      paddingAll: '7px',
+      cornerRadius: 'md',
+      backgroundColor: !x.it.ok ? '#FEF2F2' : low ? '#FFFBEB' : i % 2 ? '#FFFFFF' : '#F1F5F9',
+      ...(p.tap ? { action: p.tap(x) } : {}),
+      contents: [
+        ...(s.amount ? [{ type: 'text', text: s.amount, size: 'xs', weight: 'bold', color, flex: 5 }] : []),
+        { type: 'text', text: text(s.rest, 100), size: 'xs', color: x.it.ok ? '#0F172A' : '#64748B', wrap: true, flex: s.amount ? 13 : 18 },
+        {
+          type: 'box',
+          layout: 'vertical',
+          flex: 5,
+          contents: [
+            { type: 'text', text: left(x.it), size: 'xxs', weight: 'bold', color, align: 'end' },
+            ...(x.it.expiry ? [{ type: 'text', text: x.it.expiry, size: 'xxs', color: '#64748B', align: 'end' }] : []),
+          ],
+        },
+      ],
+    };
+  };
+  const build = (count: number): Flex => {
+    const notes = count < p.cards.length ? [...p.notes, p.more] : p.notes;
+    const bubbles = p.cards.slice(0, count).map((sections, n) => ({
+      type: 'bubble',
+      size: 'mega',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#047857',
+        paddingAll: '10px',
+        contents: [
+          { type: 'text', text: `${p.title}${count > 1 ? ` (${n + 1}/${count})` : ''}`, color: '#FFFFFF', weight: 'bold', size: 'sm' },
+          { type: 'text', text: p.sub, color: '#ECFDF5', size: 'xs', margin: 'xs', wrap: true },
+        ],
+      },
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        paddingAll: '8px',
+        contents: [
+          { type: 'text', text: p.hint, size: 'xs', color: '#475569', align: 'center', wrap: true },
+          ...(n ? [] : notes.map((t) => ({ type: 'text', text: t, size: 'xs', color: '#B45309', align: 'center', wrap: true, margin: 'sm' }))),
+          ...sections.flatMap((g) => [{ type: 'text', text: g.title, size: 'xs', weight: 'bold', color: '#334155', margin: 'md' }, ...g.items.map(line)]),
+        ],
+      },
+      ...(p.link && !n ? { footer: { type: 'box', layout: 'vertical', paddingAll: '4px', contents: [{ type: 'button', style: 'link', height: 'sm', action: { type: 'uri', label: p.link.label, uri: p.link.uri } }] } } : {}),
+    }));
+    return { type: 'flex', altText: p.alt, contents: bubbles.length > 1 ? { type: 'carousel', contents: bubbles } : bubbles[0] };
+  };
+  for (let n = Math.min(p.cards.length, MAX_CARDS); ; n--) {
+    const f = build(n);
+    if (n <= 1 || Buffer.byteLength(JSON.stringify(f)) <= MAX_BYTES) return f;
+  }
+}
+
+const sectionsOf = (stock: WebGroup[] | undefined | null, keep: (it: WebItem) => boolean): Section[] =>
+  (stock || []).map((g) => ({ title: g.name, items: g.items.filter(keep).map((it) => ({ group: g.name, it })) })).filter((g) => g.items.length);
+
+/**
+ * Thẻ chọn loại PMH cho một mã đơn: chỉ loại còn lấy được, xếp theo nhóm, vuốt ngang.
+ * Loại người này hay lấy nằm trên đầu. words: lọc theo chữ kèm mã đơn. Trả null nếu không còn loại nào.
+ */
+export function pickFlex(p: { storeCode: string; orderId: string; stock: WebGroup[] | undefined | null; words?: string; recent?: string[] }): Flex | null {
+  const all = sectionsOf(p.stock, (it) => it.ok);
+  if (!all.length) return null;
+  const words = fold(p.words || '').split(/\s+/).filter(Boolean);
+  const match = (g: Section, x: Row) => {
+    const t = fold(`${g.title} ${x.it.name} ${shortLabel(x.it.name)}`);
+    return words.every((w) => t.includes(w));
+  };
+  const hit = all.map((g) => ({ ...g, items: g.items.filter((x) => match(g, x)) })).filter((g) => g.items.length);
+  const groups = hit.length ? hit : all;
+  const flat = groups.flatMap((g) => g.items);
+  const recent = flat.length > ROWS_PER_CARD ? [...new Set(p.recent || [])].map((k) => flat.find((x) => itemKey(x.group, x.it.name) === k)).filter((x) => !!x).slice(0, 3) : [];
+  return tableFlex({
+    alt: `Chọn loại PMH cho đơn ${p.orderId}`,
+    title: '🎁 CHỌN LOẠI PMH',
+    sub: `MĐH ${p.orderId}`,
+    hint: '💡 Chạm vào loại PMH để nhận mã',
+    notes: [
+      ...(Number(p.orderId.slice(0, 5)) !== Number(p.storeCode) ? [`Mã đơn không phải của kho ${p.storeCode}, kiểm tra lại trước khi chọn.`] : []),
+      ...(words.length && !hit.length ? [`Không có loại nào khớp “${text(p.words, 40)}”.`] : []),
+    ],
+    more: 'Còn loại khác: thêm tên hãng sau mã đơn để lọc.',
+    cards: pack(groups, recent.length ? { title: 'Bạn vừa lấy', items: recent } : undefined),
+    tap: (x) => ({ type: 'postback', label: text(shortLabel(x.it.name), 20), data: pickData(p.orderId, itemKey(x.group, x.it.name)), displayText: text(shortLabel(x.it.name), 60) }),
+  });
+}
+
+/** Trả lời "pmh": bảng phiếu như trên trang (cả loại đã hết), kèm nút mở trang để tự xem. asOf: giờ của số liệu. */
+export function boardFlex(p: { stock: WebGroup[] | undefined | null; asOf: string; note?: string }): Flex {
+  const all = sectionsOf(p.stock, () => true);
+  const rows = all.flatMap((g) => g.items);
+  const left = rows.filter((x) => x.it.ok).length;
+  return tableFlex({
+    alt: rows.length ? `Bảng PMH: ${left} loại còn phiếu` : 'Bảng PMH',
+    title: '🎁 PHIẾU MUA HÀNG',
+    sub: rows.length ? `Số liệu lúc ${p.asOf} · ${left}/${rows.length} loại còn phiếu` : 'Chưa có bảng phiếu từ máy lấy mã',
+    hint: '💡 Gửi mã đơn hàng vào đây để lấy mã',
+    notes: p.note ? [p.note] : [],
+    more: 'Bảng dài, xem đủ trên trang.',
+    cards: rows.length ? pack(all) : [[]],
+    link: { label: 'Xem trang PMH', uri: PMH_PAGE },
+  });
+}
+
+/** Thẻ mã gọn: loại, mã và nút Copy cùng hàng, mã đơn. Tên thông báo có sẵn mã, khỏi mở chat. */
+export function codeFlex(p: { name: string; code: string; orderId: string; time: string; reused?: boolean }): Flex {
   return {
     type: 'flex',
-    altText: 'Mở form lấy PMH',
+    altText: text(`Mã PMH: ${p.code} · ${shortLabel(p.name)}`, 390),
     contents: {
       type: 'bubble',
       size: 'kilo',
       body: {
         type: 'box',
         layout: 'vertical',
-        paddingAll: '16px',
+        paddingAll: '12px',
         contents: [
-          { type: 'text', text: 'Lấy phiếu mua hàng', weight: 'bold', size: 'md', color: '#0F172A' },
-          { type: 'text', text: 'Chọn loại PMH, nhập mã đơn hàng rồi bấm Gửi. Mã trả về ngay trong chat này.', size: 'xs', color: '#475569', wrap: true, margin: 'sm' },
-          ...(note ? [{ type: 'text', text: note, size: 'xs', color: '#B45309', wrap: true, margin: 'md' }] : []),
-          { type: 'button', style: 'primary', color: '#06C755', height: 'sm', margin: 'lg', action: { type: 'uri', label: 'Mở form lấy PMH', uri: `https://liff.line.me/${liffId}?s=${encodeURIComponent(storeCode)}` } },
+          { type: 'text', text: shortLabel(p.name), size: 'xs', color: '#475569', wrap: true },
+          {
+            type: 'box',
+            layout: 'horizontal',
+            alignItems: 'center',
+            margin: 'sm',
+            contents: [
+              { type: 'text', text: p.code, size: 'lg', weight: 'bold', color: '#0F172A', wrap: true, flex: 5 },
+              { type: 'button', style: 'primary', color: '#06C755', height: 'sm', flex: 3, action: { type: 'clipboard', label: 'Copy', clipboardText: p.code } },
+            ],
+          },
+          { type: 'text', text: `MĐH ${p.orderId} · ${p.time}`, size: 'xxs', color: '#475569', wrap: true, margin: 'sm' },
+          ...(p.reused ? [{ type: 'text', text: 'Đơn này đã được cấp mã từ trước.', size: 'xxs', color: '#B45309', wrap: true }] : []),
         ],
       },
     },
   };
 }
+
+/** "khoảng 40 giây", "khoảng 2 phút" */
+export const waitText = (sec: number) => (sec < 60 ? `khoảng ${Math.max(10, Math.round(sec / 10) * 10)} giây` : `khoảng ${Math.round(sec / 60)} phút`);

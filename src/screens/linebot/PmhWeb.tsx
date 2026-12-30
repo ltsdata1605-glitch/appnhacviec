@@ -94,7 +94,7 @@ export function PmhWebScreen() {
             <Group>
               <Cell icon={st.tone === 'red' ? 'warning' : 'bolt'} iconColor={st.tone} title={st.title} sub={st.sub} />
               {d?.liffId && (
-                <ToggleCell title="Cho nhân viên lấy PMH" sub="Nhắn “pmh” cho bot trong chat riêng" checked={!!d.enabled} onChange={(v) => void run(() => savePmhWeb(sc, { enabled: v }), v ? 'Đã bật' : 'Đã tắt')} />
+                <ToggleCell title="Cho nhân viên lấy PMH" sub="Dán mã đơn hàng cho bot trong chat riêng" checked={!!d.enabled} onChange={(v) => void run(() => savePmhWeb(sc, { enabled: v }), v ? 'Đã bật' : 'Đã tắt')} />
               )}
               {d?.enabled &&
                 (d.paused ? (
@@ -171,7 +171,7 @@ export function PmhWebScreen() {
                 {!all && past.length > 20 && <Cell title={`Xem cả ${past.length} yêu cầu`} centered onClick={() => setAll(true)} />}
               </Group>
             ) : (
-              <Empty icon="tag" title="Chưa có yêu cầu nào" text="Nhân viên nhắn “pmh” cho bot trong chat riêng để lấy mã." />
+              <Empty icon="tag" title="Chưa có yêu cầu nào" text="Nhân viên dán mã đơn hàng cho bot trong chat riêng để lấy mã." />
             )}
           </Section>
         </>
