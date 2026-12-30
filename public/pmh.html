@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>Lấy PMH</title>
+<link rel="preconnect" href="https://asia-southeast1-nhac-viec-90eb7.cloudfunctions.net" crossorigin>
+<link rel="preconnect" href="https://api.line.me" crossorigin>
+<link rel="preload" as="script" href="https://static.line-scdn.net/liff/edge/2/sdk.js">
 <!-- Form LIFF lấy mã PMH (docs/BOT-LINE.md). Trang tĩnh, không dùng chung mã với app; mọi việc đi qua hàm pmhWebApi. -->
 <style>
   :root {
@@ -101,7 +104,6 @@
     </form>
   </div>
 </main>
-<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script>
 (() => {
   'use strict';
@@ -126,7 +128,8 @@
     try {
       res = await fetch(API + path, body === undefined ? {} : {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(S.ticket ? { Authorization: 'Bearer ' + S.ticket } : {}) },
+        // Chưa có vé: gửi text/plain để trình duyệt khỏi hỏi trước (CORS preflight), nhanh hơn một vòng mạng
+        headers: S.ticket ? { 'Content-Type': 'application/json', Authorization: 'Bearer ' + S.ticket } : { 'Content-Type': 'text/plain' },
         body: JSON.stringify(body),
       });
     } catch {
@@ -139,12 +142,31 @@
 
   function gate(text, retry) {
     clearTimeout(S.timer);
+    S.ticket = '';
     $('app').hidden = true;
     $('gate').hidden = false;
     $('gateText').textContent = text;
     $('gateBtn').hidden = !retry;
   }
   $('gateBtn').onclick = () => location.reload();
+
+  // Lần mở trước để lại LIFF ID và danh sách loại PMH trên máy (không có mã nào): lần sau hiện form ngay, vừa chọn vừa kết nối
+  const KEY = 'pmh-form-' + storeParam();
+  function recall() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } }
+  function remember(d) { try { localStorage.setItem(KEY, JSON.stringify({ ...recall(), ...d })); } catch { /* bộ nhớ bị chặn: mở như lần đầu */ } }
+  function forget() { try { localStorage.removeItem(KEY); } catch { /* bộ nhớ bị chặn */ } }
+  function showApp(who) {
+    $('who').textContent = who;
+    $('gate').hidden = true;
+    $('app').hidden = false;
+  }
+  const sdk = new Promise((ok, no) => {
+    const n = el('script');
+    n.src = 'https://static.line-scdn.net/liff/edge/2/sdk.js';
+    n.onload = ok;
+    n.onerror = () => no(Object.assign(new Error('Không tải được LINE. Kiểm tra mạng rồi thử lại.'), { code: 'network' }));
+    document.head.append(n);
+  });
 
   // ───── Vẽ ─────
   function renderNotice() {
@@ -197,6 +219,7 @@
     if (key === S.stockKey) return;
     S.stockKey = key;
     S.stock = d.stock || [];
+    if (S.ticket) remember({ stock: S.stock, stockAt: d.stockAt });
     renderList();
     renderPick();
   }
@@ -280,9 +303,10 @@
     const it = current();
     const can = S.online && !S.paused && S.deviceState !== 'login';
     $('send').disabled = S.busy || !can || !it || !it.ok || !ORDER.test(order());
-    $('send').textContent = S.busy ? 'Đang gửi…' : S.confirmFor && S.confirmFor === order() ? 'Vẫn gửi' : 'Gửi';
+    $('send').textContent = !S.ticket ? 'Đang kết nối…' : S.busy ? 'Đang gửi…' : S.confirmFor && S.confirmFor === order() ? 'Vẫn gửi' : 'Gửi';
   }
 
+  $('form').addEventListener('pointerdown', () => (S.touched = true));
   $('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     if ($('send').disabled) return;
@@ -361,8 +385,15 @@
     const s = storeParam();
     if (!s) return gate('Mở form từ chat với bot: nhắn "pmh".');
     try {
-      const cfg = await call('/liff/config?s=' + encodeURIComponent(s));
-      await liff.init({ liffId: cfg.liffId });
+      const old = recall();
+      if (old.who && old.stock) {
+        setStock(old);
+        checkOrder();
+        update();
+        showApp(old.who);
+      }
+      const [liffId] = await Promise.all([old.liffId || call('/liff/config?s=' + encodeURIComponent(s)).then((c) => c.liffId), sdk]);
+      await liff.init({ liffId });
       if (!liff.isLoggedIn()) return liff.login({ redirectUri: location.href });
       const idToken = liff.getIDToken();
       if (!idToken) return gate('LINE chưa cho phép đọc tài khoản. Báo quản lý bật quyền openid cho LIFF.');
@@ -382,16 +413,19 @@
       S.ticket = d.ticket;
       S.store = d.store;
       S.mine = d.mine;
-      $('who').textContent = d.me + ' · ' + (d.storeName || 'Kho ' + d.store);
+      const who = d.me + ' · ' + (d.storeName || 'Kho ' + d.store);
+      remember({ liffId, who });
       apply(d);
+      // Đang chọn dở thì để yêu cầu cũ ở dưới, không đẩy danh sách khỏi ngón tay
+      if (S.touched) $('form').after($('mineBox'));
       renderMine();
       for (const r of S.mine) if (r.fresh && r.status === 'done') void toChat(r);
       checkOrder();
       update();
-      $('gate').hidden = true;
-      $('app').hidden = false;
+      showApp(who);
       schedule();
     } catch (e) {
+      if (e.code !== 'network') forget(); // LIFF ID cũ có thể đã đổi: lần sau hỏi lại từ đầu
       gate(e.message || 'Không mở được form.', e.code !== 'not-allowed' && e.code !== 'reopen');
     }
   }

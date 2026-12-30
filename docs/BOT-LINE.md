@@ -172,28 +172,35 @@ Chép từ Bot LINE của repo `report` (màn hình “BOT LINE PMH”), **trừ
 
 ## Lấy PMH từ admintnb.com
 
-Nhân viên nhắn **`pmh`** cho bot trong chat riêng, bấm **Mở form lấy PMH**, chọn loại PMH, nhập mã đơn hàng, bấm **Gửi**. Yêu cầu vào hàng đợi của kho. Một máy đã đăng nhập sẵn `admintnb.com/pmh` chạy script Tampermonkey, lấy lần lượt từng mã rồi trả về form và chat riêng của người xin.
+**Lấy nhanh, không mở form**: trong chat riêng với bot
+1. Dán **mã đơn hàng** (`00910SO26120000001`). Muốn danh sách ngắn thì thêm chữ lọc: `00910SO26120000001 vivo`, `… máy lạnh`, `… 500k`.
+2. Bot hiện các loại PMH còn phiếu, **chạm một loại**. Loại người đó hay lấy nằm ở thẻ đầu.
+3. Mã về ngay trong chat, bấm **Copy**.
+
+Nhắn **`pmh`** thì bot nhắc cách trên, kèm nút **Hoặc mở form** (form LIFF chọn loại và nhập mã đơn trên một trang). Cả hai cách vào cùng một hàng đợi của kho. Một máy đã đăng nhập sẵn `admintnb.com/pmh` chạy script Tampermonkey, lấy lần lượt từng mã.
 
 **Quy tắc**
 - Chỉ người đã `/lienket` và đang hoạt động ở kho mới lấy được. PG mặc định không được, quản lý bật ở mục **Ai được lấy**.
 - Mỗi mã đơn chỉ một PMH: người khác gửi lại đơn đó thì bị từ chối kèm tên người đã lấy; chính người đã lấy gửi lại thì nhận lại mã cũ.
+- Chạm nhầm loại mà máy chưa lấy: chạm loại khác trên cùng thẻ là đổi. Máy đang lấy rồi thì không đổi được.
+- Mã đơn dán trong nhóm: bot im lặng. Mã đơn của kho khác: thẻ chọn nhắc kiểm tra lại.
 - Mỗi lúc chỉ lấy một mã, hai lần cách nhau ít nhất **60 giây** (chỉnh được 60, 90, 120, 180). Script giữ nhịp thêm một lớp trên máy, tính cả lần bấm tay.
 - Mỗi người tối đa 3 yêu cầu chờ, cả kho 30. Chờ quá 60 phút thì bỏ và báo người xin.
 - Trang báo chặn, mất đăng nhập, bảo trì, hoặc nhiều lần liên tiếp không lấy được: **dừng cả hàng đợi** và báo quản lý qua app. Quản lý xem lại trang rồi bấm **Chạy tiếp**. Bot không tìm cách vượt qua hệ thống chống spam của trang.
 - Có người đang dùng form trên máy thì script nhường, 60 giây sau lần chạm cuối mới làm tiếp.
 
-**Tốn tin LINE khi nào**: form còn mở thì form tự nhắn `Nhận PMH <MĐH>` vào chat, bot trả thẻ mã bằng reply, miễn phí. Form đã đóng thì bot gửi 1 tin push vào chat riêng. Hạn mức sắp hết (dưới số tin chừa lại) thì báo mã qua thông báo app. Lỗi luôn báo qua app.
+**Tốn tin LINE khi nào**: lấy trong chat, có mã trong khoảng 50 giây từ lúc chạm thì bot trả bằng reply, miễn phí (lúc chờ LINE hiện "đang soạn"). Phải chờ lâu hơn (đông người, vừa có người lấy xong) thì bot báo ngay thứ tự và thời gian chờ, có mã thì gửi 1 tin push. Lấy bằng form: form còn mở thì form tự nhắn `Nhận PMH <MĐH>` vào chat, bot trả thẻ mã bằng reply, miễn phí. Form đã đóng thì bot gửi 1 tin push vào chat riêng. Hạn mức sắp hết (dưới số tin chừa lại) thì báo mã qua thông báo app, hoặc người xin dán lại mã đơn để nhận miễn phí. Lỗi không bao giờ tốn tin: báo bằng reply khi còn kịp, không thì qua app.
 
 **Cài một lần** (quản lý, trong app: Bot LINE › PMH › **Lấy PMH từ admintnb.com**)
 1. **LIFF ID**. Vào developers.line.biz, mở đúng **Provider đang chứa bot** của kho (LINE cấp mã người dùng theo Provider, khác Provider thì bot không nhận ra nhân viên). Tạo kênh **LINE Login** loại Web app › mục LIFF › Add: Size `Full`, Endpoint URL chép từ app (`https://nhac-viec-90eb7.web.app/pmh.html?s=<mã kho>`), Scopes `openid` và `chat_message.write`. Lưu, bấm **Publish** kênh, dán LIFF ID vào app.
 2. **Máy lấy mã**. Cài tiện ích Tampermonkey cho Chrome, bật cho phép chạy script người dùng, mở `https://nhac-viec-90eb7.web.app/scripts/pmh-lay-ma.user.js` và bấm Install. Mở `admintnb.com/pmh`, đăng nhập. Trong app bấm **Ghép nối máy lấy mã**, nhập mã 8 ký tự vào bảng nhỏ góc dưới bên phải của trang.
 3. Bật **Cho nhân viên lấy PMH**.
 
-**Giữ máy chạy**: để trang PMH ở cửa sổ riêng, không thu nhỏ, tắt chế độ ngủ của máy. Mỗi kho chỉ một máy, ghép máy mới thì máy cũ mất quyền. Trang được mở lại khi rảnh mỗi 6 giờ để phiên không cũ.
+**Giữ máy chạy**: để trang PMH ở cửa sổ riêng, không thu nhỏ, tắt chế độ ngủ của máy. Từ script 1.1.0, tab nằm dưới nền vẫn lấy đúng nhịp (đếm giờ trong Worker); bản 1.0.0 thì Chrome làm chậm còn mỗi phút một lần. Mỗi kho chỉ một máy, ghép máy mới thì máy cũ mất quyền. Trang được mở lại khi rảnh mỗi 6 giờ để phiên không cũ.
 
 **Khi trang admintnb.com đổi giao diện**: script báo "Form của trang đã đổi", sau 3 lần thì hàng đợi tự dừng. Cập nhật các chỗ đọc trang trong `public/scripts/pmh-lay-ma.user.js`, tăng `@version` rồi triển khai hosting; Tampermonkey tự cập nhật.
 
-**Bảo mật**: máy chủ không giữ mật khẩu hay cookie của admintnb.com và không gọi trang đó. Khoá của máy chỉ lưu dạng băm. Form xác thực bằng ID token của LINE, vé vào form hết hạn sau 3 giờ.
+**Bảo mật**: máy chủ không giữ mật khẩu hay cookie của admintnb.com và không gọi trang đó. Khoá của máy chỉ lưu dạng băm. Form xác thực bằng ID token của LINE, vé vào form hết hạn sau 3 giờ. Form chỉ lưu trên điện thoại LIFF ID, tên và danh sách loại PMH để lần sau mở nhanh, không lưu mã.
 
 **Mã nguồn**: `functions/src/lineBot/pmhWebCore.ts` (hàng đợi, thuần), `pmhWeb.ts` (hàm `pmhWebApi`, chat, trả kết quả), `public/pmh.html` (form), `public/scripts/pmh-lay-ma.user.js` (script), `src/screens/linebot/PmhWeb.tsx` (màn quản lý). **Dữ liệu**: `linePmhWeb`, `linePmhWebReqs` (quản lý chỉ đọc, tự xoá sau 90 ngày), `linePmhWebDevices`, `linePmhWebPairings` (chỉ máy chủ).
 

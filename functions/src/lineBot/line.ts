@@ -1,6 +1,6 @@
 /**
  * Gọi LINE Messaging API.
- * Miễn phí (không tính hạn mức tin): reply, đọc hạn mức, thông tin bot / nhóm / thành viên, cài webhook.
+ * Miễn phí (không tính hạn mức tin): reply, hiện "đang soạn", đọc hạn mức, thông tin bot / nhóm / thành viên, cài webhook.
  * TÍNH hạn mức: chỉ pushGuarded() — chỉ được gọi sau khi core.pushDecision() cho phép.
  */
 import { randomUUID } from 'node:crypto';
@@ -51,6 +51,20 @@ export async function reply(token: string, replyToken: string, messages: unknown
     return [];
   }
 }
+
+/** Trả lời, cho biết có gửi được không (mã trả lời hết hạn hoặc đã dùng thì false) */
+export const replyOk = (token: string, replyToken: string, messages: unknown[]): Promise<boolean> =>
+  call(token, '/message/reply', { body: { replyToken, messages: messages.slice(0, 5) } }).then(
+    () => true,
+    (e) => {
+      logger.warn('[lineBot] reply lỗi', { message: (e as Error).message });
+      return false;
+    },
+  );
+
+/** Hiện "đang soạn…" trong chat riêng tới khi bot nhắn (miễn phí, tối đa 60 giây) */
+export const showLoading = (token: string, userId: string, seconds = 60): Promise<unknown> =>
+  call(token, '/chat/loading/start', { body: { chatId: userId, loadingSeconds: seconds } }).catch(() => undefined);
 
 /** PUSH — TÍNH HẠN MỨC. Chỉ gọi sau pushDecision(). Có mã thử lại để LINE không gửi trùng. */
 export async function pushGuarded(token: string, to: string, messages: unknown[]): Promise<void> {

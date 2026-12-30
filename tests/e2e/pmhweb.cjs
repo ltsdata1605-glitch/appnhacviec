@@ -31,7 +31,8 @@ async function until(fn, ms = 15000) {
 
 // ───── LINE giả lập ─────
 const STORE = '910', SECRET = 'test-secret', LIFF = '2001234567-AbCdEfGh';
-const replies = [], pushes = [];
+const replies = [], pushes = [], loading = [];
+const usedTokens = new Set(); // mã trả lời của LINE chỉ dùng được một lần
 let quota = { limit: 200, used: 0 };
 const realFetch = global.fetch;
 global.fetch = async (url, init = {}) => {
@@ -42,7 +43,14 @@ global.fetch = async (url, init = {}) => {
     const p = new URLSearchParams(init.body);
     return p.get('client_id') === LIFF.split('-')[0] && p.get('id_token').startsWith('idt:') ? json({ sub: p.get('id_token').slice(4) }) : json({ error: 'invalid_request' }, 400);
   }
-  if (u.endsWith('/message/reply')) { replies.push(JSON.parse(init.body).messages); return json({ sentMessages: [] }); }
+  if (u.endsWith('/message/reply')) {
+    const b = JSON.parse(init.body);
+    if (usedTokens.has(b.replyToken)) return json({ message: 'Invalid reply token' }, 400);
+    usedTokens.add(b.replyToken);
+    replies.push(b.messages);
+    return json({ sentMessages: [] });
+  }
+  if (u.endsWith('/chat/loading/start')) { loading.push(JSON.parse(init.body)); return json({}, 202); }
   if (u.endsWith('/message/push')) { pushes.push(JSON.parse(init.body)); return json({ sentMessages: [] }); }
   if (u.endsWith('/message/quota/consumption')) return json({ totalUsage: quota.used });
   if (u.endsWith('/message/quota')) return json({ type: 'limited', value: quota.limit });
@@ -54,12 +62,13 @@ const fns = require('../../functions/lib/index.js');
 const db = lib('firebase-admin/firestore').getFirestore();
 const express = lib('express');
 const app = express();
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '2mb' }), express.text({ type: 'text/*' })); // như Cloud Functions
 app.all('*', (req, res) => fns.pmhWebApi(req, res));
 
 let seq = 0;
-async function hook(source, text) {
-  const body = JSON.stringify({ destination: 'bot', events: [{ type: 'message', webhookEventId: `p${++seq}`, timestamp: Date.now(), replyToken: `rt${seq}`, mode: 'active', source, message: { type: 'text', id: String(++seq), text } }] });
+async function hook(source, text, postback) {
+  const what = postback ? { type: 'postback', postback: { data: postback } } : { type: 'message', message: { type: 'text', id: `m${seq}`, text } };
+  const body = JSON.stringify({ destination: 'bot', events: [{ ...what, webhookEventId: `p${++seq}`, timestamp: Date.now(), replyToken: `rt${seq}`, mode: 'active', source }] });
   const sig = crypto.createHmac('sha256', SECRET).update(body).digest('base64');
   const before = replies.length;
   await new Promise((resolve, reject) => {
@@ -70,6 +79,13 @@ async function hook(source, text) {
   return JSON.stringify(replies.slice(before));
 }
 const dm = (userId, text) => hook({ type: 'user', userId }, text);
+/** Chạm một loại trên thẻ chọn: thẻ là tin bot vừa trả, tên là chữ người dùng thấy */
+const tap = (userId, card, label, source = { type: 'user', userId }) => {
+  const find = (n) => (n && typeof n === 'object' ? (n.type === 'postback' && n.displayText === label ? n.data : Object.values(n).map(find).find(Boolean)) : null);
+  const data = find(JSON.parse(card));
+  if (!data) throw new Error(`không thấy "${label}" trên thẻ`);
+  return hook(source, '', data);
+};
 const gm = (userId, text) => hook({ type: 'group', groupId: 'Cg1', userId }, text);
 const admin = (data, uid = 'u_mgr') => fns.linePmhAdmin.run({ data: { storeCode: STORE, ...data }, auth: { uid, token: {} }, rawRequest: { headers: {} } });
 const state = async () => (await db.doc(`linePmhWeb/${STORE}`).get()).data();
@@ -152,7 +168,7 @@ const order = (n) => `00910SO2612${String(n).padStart(7, '0')}`;
     // ───── Chat ─────
     console.log('Chat với bot');
     r = await dm('Uhoa', 'pmh');
-    check('chat riêng: "pmh" → thẻ mở form LIFF', r.includes(`https://liff.line.me/${LIFF}?s=910`));
+    check('chat riêng: "pmh" → cách lấy nhanh và đường vào form', r.includes(`"https://liff.line.me/${LIFF}"`) && /Dán mã đơn hàng vào đây/.test(r));
     r = await dm('Uhoa', 'hdpmh');
     check('"hdpmh" vẫn là hướng dẫn', /PMH \/ COUPON/.test(r));
     r = await gm('Uhoa', 'pmh');
@@ -179,12 +195,16 @@ const order = (n) => `00910SO2612${String(n).padStart(7, '0')}`;
     const page = fsx.readFileSync(path.join(ROOT, 'public/pmh.html'), 'utf8');
     const ctxL = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
     const chat = [];
+    const asked = [];
+    let slow = null, letGo = () => {}; // giữ lại lượt kết nối để xem form lúc chưa kết nối
     await ctxL.route('**/*', async (route) => {
       const q = route.request();
       const u = q.url();
       if (u.startsWith('https://nhac-viec-90eb7.web.app/pmh.html')) return route.fulfill({ contentType: 'text/html', body: page });
       if (u.startsWith('https://static.line-scdn.net/')) return route.fulfill({ contentType: 'text/javascript', body: `window.liff={init:async()=>{},isLoggedIn:()=>true,isInClient:()=>true,getIDToken:()=>'idt:'+(sessionStorage.who||'Uhoa'),sendMessages:(m)=>window.__chat(m[0].text),login(){},logout(){}};` });
       if (u.includes('/pmhWebApi/')) {
+        asked.push(u.split('/pmhWebApi')[1].split('?')[0]);
+        if (slow && u.endsWith('/liff/start')) await slow;
         const x = await realFetch(BASE + u.split('/pmhWebApi')[1], { method: q.method(), headers: { ...q.headers(), host: '' }, body: q.postData() || undefined });
         return route.fulfill({ status: x.status, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'content-type': 'application/json' }, body: await x.text() });
       }
@@ -195,8 +215,8 @@ const order = (n) => `00910SO2612${String(n).padStart(7, '0')}`;
     ph.on('pageerror', (e) => phErrors.push(e.message));
     await ph.exposeFunction('__chat', async (text) => { chat.push([text, await dm('Uhoa', text)]); });
     const shot = async (n, p = ph) => { if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${n}.png`) }); };
-    // LINE mở form: tham số nằm trong liff.state
-    await ph.goto(`https://nhac-viec-90eb7.web.app/pmh.html?liff.state=${encodeURIComponent('?s=910')}`);
+    const FORM = 'https://nhac-viec-90eb7.web.app/pmh.html?s=910'; // Endpoint URL của LIFF
+    await ph.goto(FORM);
     await ph.getByText('Nguyễn Thị Hoa · Kho thử').waitFor();
     await shot('1-mo-form');
     check('loại hết phiếu, hết hạn không bấm được', (await ph.getByRole('button', { name: /Quạt đứng Senko/ }).isDisabled()) && (await ph.getByRole('button', { name: /Vivo Y19s/ }).isDisabled()));
@@ -222,6 +242,23 @@ const order = (n) => `00910SO2612${String(n).padStart(7, '0')}`;
     check('form trên trang được dọn sạch sau khi lấy', (await pc.locator('#tnbp-order').inputValue()) === '');
     r = await dm('Ulan', `Nhận PMH ${order(1)}`);
     check('người khác không lấy được mã của mình', !r.includes('PMH000001'));
+
+    // ───── Mở form lần sau ─────
+    slow = new Promise((r) => (letGo = r));
+    asked.length = 0;
+    const ph2 = await ctxL.newPage();
+    ph2.on('pageerror', (e) => phErrors.push(e.message));
+    await ph2.exposeFunction('__chat', async () => {});
+    await ph2.goto(FORM);
+    await ph2.getByRole('button', { name: /OPPO A6x \(hạn 28\/02\)/ }).click();
+    await ph2.getByLabel('Mã đơn hàng').fill(order(20));
+    check('mở lần sau: chưa kết nối xong đã chọn loại, nhập mã đơn được, chưa cho gửi', (await ph2.locator('#send').textContent()) === 'Đang kết nối…' && (await ph2.locator('#send').isDisabled()));
+    await shot('4-mo-lan-sau', ph2);
+    letGo();
+    await until(() => ph2.locator('#send').isEnabled());
+    check('kết nối xong: giữ nguyên phần đã nhập, không hỏi lại LIFF ID', (await ph2.getByLabel('Mã đơn hàng').inputValue()) === order(20) && (await ph2.locator('#pickedName').textContent()) === 'OPPO A6x (hạn 28/02)' && !asked.includes('/liff/config'));
+    check('máy của nhân viên không lưu mã nào', !/PMH0000/.test(await ph2.evaluate(() => JSON.stringify(localStorage))));
+    await ph2.close();
 
     // ───── Giãn cách, trùng đơn ─────
     console.log('Giãn cách, trùng đơn, giới hạn');
@@ -268,6 +305,82 @@ const order = (n) => `00910SO2612${String(n).padStart(7, '0')}`;
     await admin({ op: 'webResume' });
     check('chạy tiếp: vẫn chờ đủ một nhịp', !(await state()).paused && !(await api('/sync', { state: 'ready' }, token)).job);
 
+    // ───── Lấy mã ngay trong chat ─────
+    console.log('Lấy mã ngay trong chat');
+    const pushed = (code) => pushes.filter((x) => JSON.stringify(x).includes(code));
+    await admin({ op: 'webCancel', id: `${STORE}_${order(3)}` });
+    await openMachine();
+    await until(async () => (await state()).device?.state !== 'loading');
+    check('mã đơn trong nhóm: bot im lặng', (await gm('Uhoa', order(21))) === '[]');
+    check('người chưa liên kết dán mã đơn: hướng dẫn /lienket', /lienket/.test(await dm('Ux', order(21))));
+    check('mã đơn thiếu số: nói rõ', /thiếu 1 ký tự/.test(await dm('Uhoa', order(21).slice(0, -1))));
+    check('kho khác: nhắc trên thẻ', /không phải của kho 910/.test(await dm('Uhoa', '01602SO26120000021')));
+    let card = await dm('Uhoa', order(21));
+    check('dán mã đơn → thẻ chọn loại, chỉ loại còn phiếu', /Chạm loại PMH cần lấy/.test(card) && /Nồi cơm Kangaroo/.test(card) && !/Quạt đứng Senko|Vivo Y19s/.test(card));
+    check('loại vừa lấy lần trước nằm đầu', /Bạn vừa lấy/.test(card) || (card.match(/displayText/g) || []).length <= 6);
+    if (SHOTS) fsx.writeFileSync(path.join(SHOTS, 'the-chon.json'), card);
+    check('chạm trong nhóm: không nhận', (await tap('Uhoa', card, 'OPPO A6x (hạn 28/02)', { type: 'group', groupId: 'Cg1', userId: 'Uhoa' })) === '[]' && !(await reqDoc(order(21))));
+    await go();
+    let before = replies.length;
+    r = await tap('Uhoa', card, 'OPPO A6x (hạn 28/02)');
+    check('sắp đến lượt: bot không nhắn gì thêm, LINE hiện đang soạn', r === '[]' && loading.at(-1)?.chatId === 'Uhoa');
+    await until(() => replies.length > before, 40000);
+    const got = JSON.stringify(replies.slice(before));
+    const d21 = await reqDoc(order(21));
+    check('mã về chat bằng tin trả lời miễn phí, đúng loại đã chạm', d21.status === 'done' && got.includes(d21.code) && got.includes('clipboardText') && d21.name === 'OPPO A6x (hạn 28/02)' && (await claims()).at(-1).code === 's2');
+    await until(async () => (await reqDoc(order(21))).deliveredBy === 'chat');
+    check('không tốn tin, không giữ lại mã trả lời', !pushed(d21.code).length && !(await reqDoc(order(21))).replyToken && !(await reqDoc(order(21))).undelivered);
+    r = await dm('Uhoa', order(21));
+    check('dán lại đơn đã lấy: nhận lại mã cũ ngay', r.includes(d21.code) && (await claims()).length === 1);
+    r = await dm('Ulan', order(21));
+    check('người khác dán đơn đó: báo tên người đã lấy, không lộ mã', /Nguyễn Thị Hoa/.test(r) && !r.includes(d21.code));
+    // Còn lâu mới đến lượt: báo thứ tự ngay
+    card = await dm('Ulan', order(22));
+    await db.doc(`linePmhWeb/${STORE}`).set({ lastStartAt: Date.now() }, { merge: true });
+    r = await tap('Ulan', card, 'Nồi cơm Kangaroo 1.8L');
+    check('còn lâu mới đến lượt: báo ngay đã nhận và thời gian chờ', /Đã nhận: Nồi cơm Kangaroo 1.8L/.test(r) && /khoảng 1 phút/.test(r) && !(await reqDoc(order(22))).replyToken);
+    r = await tap('Ulan', card, 'OPPO A6x (hạn 28/02)');
+    check('chạm nhầm thì chạm loại khác, vẫn một yêu cầu', /Đã nhận: OPPO A6x/.test(r) && (await reqDoc(order(22))).name === 'OPPO A6x (hạn 28/02)');
+    r = await dm('Ulan', order(22));
+    check('dán lại đơn đang chờ: báo thứ tự', /Đã nhận/.test(r));
+    // Trang từ chối đơn: báo ngay trong chat
+    await db.doc(`linePmhWebReqs/${STORE}_${order(22)}`).delete();
+    await openMachine();
+    await pc.evaluate(() => { window.PAGE.answer = () => { throw new Error('Mã đơn hàng không tồn tại'); }; });
+    card = await dm('Ulan', order(23));
+    await go();
+    before = replies.length;
+    await tap('Ulan', card, 'Nồi cơm Kangaroo 1.8L');
+    await until(() => replies.length > before, 40000);
+    check('trang từ chối đơn: báo nguyên văn trong chat, miễn phí', /Chưa lấy được PMH.*Mã đơn hàng không tồn tại/.test(JSON.stringify(replies.slice(before))) && (await until(async () => (await reqDoc(order(23))).deliveredBy === 'chat')));
+    // Trang chặn: người đang đợi được báo, yêu cầu còn trong hàng, hàng đợi vẫn dừng
+    await openMachine();
+    await pc.evaluate(() => { window.PAGE.answer = () => { throw new Error('Bạn thao tác quá nhanh, vui lòng thử lại sau'); }; });
+    card = await dm('Ulan', order(24));
+    await go();
+    before = replies.length;
+    await tap('Ulan', card, 'Nồi cơm Kangaroo 1.8L');
+    await until(() => replies.length > before, 40000);
+    check('trang chặn: báo người đang đợi, giữ yêu cầu, dừng hàng đợi', /tạm dừng/.test(JSON.stringify(replies.slice(before))) && (await reqDoc(order(24))).status === 'queued' && (await state()).paused);
+    r = await dm('Uhoa', order(25));
+    check('đang dừng: dán mã đơn được báo ngay, không hiện thẻ chọn', /tạm dừng/.test(r) && !/displayText/.test(r));
+    await admin({ op: 'webCancel', id: `${STORE}_${order(24)}` });
+    await admin({ op: 'webResume' });
+    // Trả lời miễn phí đã hết hạn: gửi vào chat riêng một tin
+    card = await dm('Uhoa', order(26));
+    await skipGap();
+    await db.doc(`linePmhWeb/${STORE}`).set({ device: { ...(await state()).device, at: Date.now() } }, { merge: true });
+    await pc.goto('about:blank');
+    await tap('Uhoa', card, 'Nồi cơm Kangaroo 1.8L');
+    await db.doc(`linePmhWebReqs/${STORE}_${order(26)}`).update({ replyUntil: Date.now() - 1 });
+    const j26 = (await api('/sync', { state: 'ready' }, token)).job;
+    await api('/result', { id: j26.id, ok: true, code: 'PMH000026' }, token);
+    await until(() => pushed('PMH000026').length);
+    check('quá hạn trả lời miễn phí: gửi đúng một tin vào chat riêng', pushed('PMH000026').length === 1 && pushed('PMH000026')[0].to === 'Uhoa');
+    // Trở lại như trước cho phần dưới: yêu cầu gửi từ form, form đã đóng từ lâu
+    await sendReq(lan, oppo, order(3));
+    await db.doc(`linePmhWebReqs/${STORE}_${order(3)}`).update({ viewerAt: 1 });
+
     // ───── Form đã đóng, mất mạng lúc trả kết quả ─────
     console.log('Form đã đóng');
     await ph.close();
@@ -281,14 +394,13 @@ const order = (n) => `00910SO2612${String(n).padStart(7, '0')}`;
     await openMachine();
     await until(async () => (await reqDoc(order(3))).status === 'done', 40000);
     check('có mạng lại: trả đủ kết quả, không gửi trang lần nữa', (await reqDoc(order(3))).code === 'PMH000003' && (await claims()).length === 0);
-    const pushed = (code) => pushes.filter((x) => JSON.stringify(x).includes(code));
     await until(() => pushed('PMH000003').length);
     await pc.close(); // từ đây kiểm phần máy chủ, không cần máy
     await Promise.all([api('/sync', { state: 'cooldown' }, token), api('/sync', { state: 'cooldown' }, token)]);
     check('form đã đóng: gửi thẻ mã vào chat riêng của người xin đúng một tin', pushed('PMH000003').length === 1 && pushed('PMH000003')[0].to === 'Ulan');
     check('mã đã xem trên form thì không gửi thêm tin', !pushed('PMH000001').length);
     quota.used = 180; // còn 20 tin, dưới mức chừa lại 50
-    const before = pushes.length;
+    const sentBefore = pushes.length;
     await sendReq(hoa, oppo, order(8));
     await skipGap();
     const j = (await api('/sync', { state: 'ready' }, token)).job;
@@ -298,7 +410,7 @@ const order = (n) => `00910SO2612${String(n).padStart(7, '0')}`;
     check('form vừa hỏi xong: chờ form nhận, chưa báo nơi khác', (await reqDoc(order(8))).undelivered === true);
     await db.doc(`linePmhWebReqs/${j.id}`).update({ viewerAt: 1 });
     await api('/sync', { state: 'cooldown' }, token);
-    check('sắp hết tin LINE: báo mã qua app, không tốn tin', pushes.length === before && (await notes('u_hoa')).some((x) => x.includes('PMH000008')));
+    check('sắp hết tin LINE: báo mã qua app, không tốn tin', pushes.length === sentBefore && (await notes('u_hoa')).some((x) => x.includes('PMH000008')));
     check('trả kết quả hai lần: giữ mã đầu', (await reqDoc(order(8))).code === 'PMH000008');
 
     console.log('Máy tắt, đổi máy');

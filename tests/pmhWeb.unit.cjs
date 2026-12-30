@@ -77,7 +77,62 @@ t('bảng tồn: bỏ dòng rỗng, cắt dài, số lạ thành null', () =>
   eq(C.cleanStock([{ name: ' Gia  dụng ', items: [{ name: 'Nồi', stock: '12', expiry: '31/12', ok: true }, { name: '' }, { name: 'Quạt', stock: 'x', ok: 'có' }] }, { name: 'Rỗng', items: [] }]), [
     { name: 'Gia dụng', items: [{ name: 'Nồi', stock: 12, expiry: '31/12', ok: true, note: '' }, { name: 'Quạt', stock: null, expiry: '', ok: false, note: '' }] },
   ]));
-t('thẻ mở form kèm mã kho', () => JSON.stringify(C.openFormFlex('2001234567-AbCdEfGh', '910')).includes('https://liff.line.me/2001234567-AbCdEfGh?s=910'));
+t('thẻ "pmh": đường dẫn form không kèm tham số (kèm thì LINE tải trang hai lần)', () => JSON.stringify(C.openFormFlex('2001234567-AbCdEfGh')).includes('"uri":"https://liff.line.me/2001234567-AbCdEfGh"'));
+
+console.log('Lấy mã ngay trong chat');
+const O = '00910SO26120200001';
+t('dán mã đơn, kèm chữ lọc trước hoặc sau', () =>
+  eq([O, O.toLowerCase(), ` ${O} vivo`, `pmh ${O}`, `PMH vivo ${O}`, `MĐH: ${O}`, `đơn hàng ${O} máy lạnh`, `lấy pmh ${O}`].map((x) => C.parseOrderText(x)).map((r) => r && [r.orderId, r.words]), [
+    [O, ''], [O, ''], [O, 'vivo'], [O, ''], [O, 'vivo'], [O, ''], [O, 'máy lạnh'], [O, ''],
+  ]));
+t('câu khác có mã đơn, form xin mã, mã dài dư: bỏ qua', () =>
+  eq([`huy ${O}`, `duyệt ${O}`, `Nhận PMH ${O}`, `khách đơn ${O} hỏi bảo hành`, `📝 FORM MẪU LẤY PMH\nLoại PMH: A\nMĐH: ${O}`, `${O}9`, 'pmh', 'xin chào'].map((x) => C.parseOrderText(x)), Array(8).fill(null)));
+t('mã đơn gõ thiếu, dư: nói rõ mấy ký tự; mã phiếu và chat thường thì không', () =>
+  eq([/thiếu 1 ký tự/.test(C.orderTypo(O.slice(0, -1))), /dư 2 ký tự/.test(C.orderTypo(O + '12')), C.orderTypo(O), C.orderTypo('123SO4567'), C.orderTypo('alo')], [true, true, null, null, null]));
+const it = (name, stock = 500, ok = true) => ({ name, stock, expiry: '31/12', ok, note: ok ? '' : 'Hết Phiếu' });
+const SHOP = [
+  { name: 'Xiaomi', items: [it('PMH 1.500.000Đ Mua Xiaomi 18 Pro 5G'), it('PMH 500.000Đ Mua Redmi 17', 12), it('PMH 300.000Đ Mua Redmi 15', 0, false)] },
+  { name: 'Vivo', items: [it('PMH 200.000Đ Mua Vivo Y19s')] },
+  { name: 'Gia Dụng', items: Array.from({ length: 8 }, (_, i) => it(`PMH ${i + 1}00.000Đ Mua Nồi cơm ${i}`)) },
+  { name: 'Máy Lạnh', items: [it('Máy lạnh hết', 0, false)] },
+];
+const pick = (extra = {}) => C.pickFlex({ storeCode: '910', orderId: O, stock: SHOP, ...extra });
+const cardsOf = (f) => (f.contents.type === 'carousel' ? f.contents.contents : [f.contents]);
+const taps = (f) => cardsOf(f).map((b) => JSON.stringify(b).match(/"displayText":"[^"]+"/g).map((x) => x.slice(15, -1)));
+t('tên rút gọn: số tiền trước, tên máy sau', () => eq(['PMH 1.500.000Đ Mua Xiaomi 18 Pro 5G', 'PMH 500.000đ Mua Redmi 17', 'Nồi cơm Kangaroo'].map(C.shortLabel), ['1,5 triệu · Xiaomi 18 Pro 5G', '500K · Redmi 17', 'Nồi cơm Kangaroo']));
+t('chỉ hiện loại còn phiếu, nhóm nhỏ ghép chung một thẻ, tối đa 6 dòng một thẻ', () => {
+  const x = taps(pick());
+  eq(x.map((y) => y.length), [3, 6, 2]);
+  return !JSON.stringify(x).includes('Redmi 15') && !JSON.stringify(pick()).includes('Máy Lạnh');
+});
+t('nút chọn mang mã đơn và đúng loại, không quá 300 ký tự', () => {
+  const data = JSON.stringify(pick()).match(/"data":"((?:[^"\\]|\\.)*)"/g).map((x) => JSON.parse(`{${x}}`).data);
+  if (data.some((d) => d.length > 300)) throw new Error('dài quá');
+  const p = C.parsePick(data[0]);
+  eq([p.orderId, C.findByKey(SHOP, p.key), C.findByKey(SHOP, 'khongcodau')], [O, { group: 'Xiaomi', name: SHOP[0].items[0].name }, null]);
+});
+t('nút lạ, mã đơn bị sửa: không nhận', () => eq(['{"a":"wp","o":"1","k":"abcdefghij"}', '{"a":"pc","c":"x","p":"y"}', 'x', `{"a":"wp","o":"${O}","k":"a"}`].map(C.parsePick), [null, null, null, null]));
+t('gõ kèm tên hãng thì lọc, không dấu cũng được; lọc trượt thì hiện hết kèm ghi chú', () => {
+  eq([taps(pick({ words: 'redmi' })), taps(pick({ words: 'noi com 700' }))], [[['500K · Redmi 17']], [['700K · Nồi cơm 6']]]);
+  const miss = pick({ words: 'nokia' });
+  return taps(miss).flat().length === 11 && JSON.stringify(miss).includes('Không có loại nào khớp “nokia”');
+});
+t('loại hay lấy lên thẻ đầu, loại đã hết thì không', () => eq(taps(pick({ recent: [C.itemKey('Vivo', SHOP[1].items[0].name), C.itemKey('Xiaomi', SHOP[0].items[2].name)] }))[0], ['200K · Vivo Y19s', '1,5 triệu · Xiaomi 18 Pro 5G', '500K · Redmi 17', '200K · Vivo Y19s']));
+t('đơn của kho khác: nhắc kiểm tra trước khi chọn', () => eq([JSON.stringify(C.pickFlex({ storeCode: '910', orderId: '01602SO26120200001', stock: SHOP })).includes('không phải của kho 910'), JSON.stringify(pick()).includes('không phải của kho')], [true, false]));
+t('hết sạch phiếu hoặc chưa có bảng tồn: không có thẻ', () => eq([C.pickFlex({ storeCode: '910', orderId: O, stock: [SHOP[3]] }), C.pickFlex({ storeCode: '910', orderId: O, stock: null })], [null, null]));
+t('bảng tồn rất dài: vẫn trong giới hạn của LINE (12 thẻ, 50 KB), có nhắc cách lọc', () => {
+  const big = Array.from({ length: 20 }, (_, g) => ({ name: `Nhóm hàng số ${g}`, items: Array.from({ length: 9 }, (_, i) => it(`PMH ${i + 1}.500.000Đ Mua Smartphone + Tablet ${g}-${i} ${'phiên bản đặc biệt '.repeat(6)}`.slice(0, 200), 5)) }));
+  const f = C.pickFlex({ storeCode: '910', orderId: O, stock: big, recent: [] });
+  const size = Buffer.byteLength(JSON.stringify(f.contents));
+  if (size > 50000) throw new Error(`${size} byte`);
+  if (cardsOf(f).some((b) => Buffer.byteLength(JSON.stringify(b)) > 30000)) throw new Error('một thẻ quá 30 KB');
+  return cardsOf(f).length <= 12 && JSON.stringify(f).includes('thêm tên hãng sau mã đơn');
+});
+t('thẻ mã: có nút Copy, thông báo hiện sẵn mã', () => {
+  const f = C.codeFlex({ name: SHOP[0].items[1].name, code: 'AB12CD34', orderId: O, time: '20:39' });
+  return f.altText === 'Mã PMH: AB12CD34 · 500K · Redmi 17' && JSON.stringify(f).includes('"clipboardText":"AB12CD34"');
+});
+t('có người vừa dán mã đơn: máy hỏi việc dày hơn, sau 90 giây trở lại bình thường', () => eq([C.pollMs(NOW, 0, NOW - 1000), C.pollMs(NOW, 1, NOW - 91000)], [3000, 5000]));
 
 console.log(`\n${pass} đạt, ${fail} lỗi`);
 process.exit(fail ? 1 : 0);
