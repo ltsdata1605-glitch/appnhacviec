@@ -14,6 +14,7 @@ import { nudgeTask, saveErrorText, type Actor } from '../../lib/actions';
 import { useActor } from '../shared';
 import { contactSwipe } from '../profile/contactActions';
 import { SwipeTaskRow } from './taskSwipe';
+import { StatsButton } from '../stats/StatsButton';
 import { TaskDetailScreen } from './TaskDetail';
 import { TaskEditor } from './TaskEditor';
 import type { Role, UserProfile } from '../../lib/types';
@@ -55,6 +56,7 @@ export function WorkloadScreen() {
     <Page
       title="Việc theo nhân viên"
       large={false}
+      right={<StatsButton feature="tasks" />}
       headerExtra={
         <div className="header-pills">
           <Segmented

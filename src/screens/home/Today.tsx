@@ -6,7 +6,7 @@ import { Cell, Empty, Group, Section, SkeletonList, SwipeRow } from '../../ui/co
 import { Icon } from '../../ui/Icon';
 import { dueLabel, greeting, longDate, vnDate, now } from '../../lib/time';
 import { forMe, isOpen, sortTasks, hiddenFor } from '../../lib/tasks';
-import { visibleTo } from '../library/Library';
+import { visibleTo } from '../../lib/posts';
 import { areaOwners, areasOfKind, isDoneToday, leftFor, todayBoard } from '../../lib/reports';
 import { isInventoryDone, isInventoryPending, sessionBoard } from '../../lib/inventory';
 import { shortName } from '../../lib/text';
@@ -149,7 +149,7 @@ export function MyDaySections(_props: { goTab?: (k: string) => void }) {
 
       <Section title="Báo cáo 8NTTT" action={myAreas.length ? undefined : 'Xem'} onAction={() => nav.push(<ReportsScreen kind="8nttt" />)}>
         {myAreas.length ? (
-          <div style={{ display: 'grid', gap: 12 }}>
+          <div className="cards">
             {myAreas.map((x) => (
               <AreaCard key={x.area.id} item={x} store={s.store!} onOpenReport={(id) => nav.push(<ReportDetailScreen id={id} />)} />
             ))}
@@ -162,7 +162,7 @@ export function MyDaySections(_props: { goTab?: (k: string) => void }) {
       {(myPriceAreas.length > 0 || hasPriceAreas) && (
         <Section title="Báo cáo Thay giá" action={myPriceAreas.length ? undefined : 'Xem'} onAction={() => nav.push(<ReportsScreen kind="price" />)}>
           {myPriceAreas.length ? (
-            <div style={{ display: 'grid', gap: 12 }}>
+            <div className="cards">
               {myPriceAreas.map((x) => (
                 <AreaCard key={x.area.id} item={x} store={s.store!} onOpenReport={(id) => nav.push(<ReportDetailScreen id={id} />)} />
               ))}
@@ -175,7 +175,7 @@ export function MyDaySections(_props: { goTab?: (k: string) => void }) {
 
       {myInvGroups.map(({ ses, rows }) => (
         <Section key={ses.id} title={`Kiểm kê · ${ses.title}`} action="Xem đợt" onAction={() => nav.push(<InventorySessionScreen id={ses.id} />)}>
-          <div style={{ display: 'grid', gap: 12 }}>
+          <div className="cards">
             {rows.map((x) => (
               <InventoryAreaCard key={x.area.id} session={ses} row={x} />
             ))}

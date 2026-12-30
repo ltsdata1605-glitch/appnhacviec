@@ -1,4 +1,5 @@
 // Kiểm kê theo từng đợt: 4 kỳ kiểm kê mẫu định kỳ (Tuần 1..4), danh sách đợt, khu vực của tôi, KPI tiến độ/dư/thiếu, nhắc nhở chưa hoàn tất.
+import { StatsButton } from '../stats/StatsButton';
 import { useMemo, useState } from 'react';
 import { useDoc, useSession, useStoreData, useWatch } from '../../state/session';
 import { useNav } from '../../ui/Nav';
@@ -75,6 +76,7 @@ export function InventoryHomeScreen() {
       right={
         s.isManager ? (
           <>
+            <StatsButton feature="inventory" />
             <button className="glass-btn icon" aria-label="Khu vực Kiểm kê" onClick={() => nav.push(<InventoryAreasScreen />)}>
               <Icon name="sliders" size={20} />
             </button>
@@ -393,7 +395,7 @@ function MyInventory() {
           onAction={() => nav.push(<InventorySessionScreen id={ses.id} />)}
           footer={[ses.startAt ? `Bắt đầu: ${vnTime(ses.startAt)} ${dm(ses.startAt)}` : '', ses.dueAt ? `Hạn: ${dueLabel(ses.dueAt)}` : ''].filter(Boolean).join(' · ') || undefined}
         >
-          <div style={{ display: 'grid', gap: 12 }}>
+          <div className="cards">
             {rows.map((x) => (
               <InventoryAreaCard key={x.area.id} session={ses} row={x} />
             ))}
@@ -451,7 +453,7 @@ export function InventoryAreaCard({ session, row }: { session: InventorySession;
           onClick={() => nav.push(<InventoryReportFormScreen session={session} area={area} existing={report} />)}
         >
           <Icon name={report ? 'pencil' : 'photo'} size={19} />
-          {!report ? 'Báo cáo kiểm kê (chọn từ bộ sưu tập)' : state === 'fail' ? 'Kiểm tra & cập nhật lại' : state === 'incomplete' ? 'Cập nhật & Hoàn tất' : 'Chỉnh sửa báo cáo'}
+          {!report ? 'Báo cáo kiểm kê' : state === 'fail' ? 'Kiểm tra & cập nhật lại' : state === 'incomplete' ? 'Cập nhật & Hoàn tất' : 'Chỉnh sửa báo cáo'}
         </button>
       )}
     </div>

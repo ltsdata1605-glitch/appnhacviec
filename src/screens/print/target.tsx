@@ -11,6 +11,7 @@ import { dropJob, isOnline, jobText, PICKUP_WAIT_MS, printerState, sendDoc } fro
 import { saveErrorText } from '../../lib/actions';
 import { api } from '../../lib/backend';
 import { vnTime } from '../../lib/time';
+import { trackUsage } from '../../lib/usage';
 import type { PrintKind } from '../../lib/printDocs';
 import type { Printer, PrintJob } from '../../lib/types';
 import { PrintersScreen } from './Printers';
@@ -250,6 +251,7 @@ export function PrintProgress({ printer, osName, send, close, onPrinted, doneTex
     if (job.status === 'done') {
       doneRef.current = true;
       latest.current.onPrinted();
+      trackUsage(`print_${job.kind}`);
       void dropJob(job.id);
       latest.current.ui.toast({ text: doneText, icon: 'check', color: 'green' });
       setFinished(true);

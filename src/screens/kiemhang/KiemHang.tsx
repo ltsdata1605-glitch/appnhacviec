@@ -1,6 +1,8 @@
 // Kiểm hàng nhận (bản điện thoại của chức năng Kiểm hàng trong app Tools): đối chiếu hàng nhận thực tế với file Excel phiếu chuyển
 // kho. Quét bằng camera điện thoại (QR, mã vạch), súng quét Bluetooth (gõ như bàn phím) hoặc gõ tay. Logic quét, ghép hoá đơn,
 // báo cáo và file Excel dùng chung mã của Tools (src/lib/kiemhang) nên kết quả giống hệt bản laptop. Dữ liệu lưu trên máy này.
+import { StatsButton } from '../stats/StatsButton';
+import { trackUsage } from '../../lib/usage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
@@ -316,7 +318,10 @@ export function KiemHangScreen() {
   const finish = () => {
     const current = sessionRef.current;
     if (!current) return;
-    const done = { ...current, finishedAt: Date.now() };
+    const got = Object.values(current.received).reduce((a, n) => a + n, 0);
+    if (current.counted === undefined && current.lines.length) trackUsage('check_sessions');
+    trackUsage('check_qty', got - (current.counted ?? 0));
+    const done = { ...current, finishedAt: Date.now(), counted: Math.max(got, current.counted ?? 0) };
     commitHistory([done, ...historyRef.current.filter((item) => item.id !== done.id)]);
     commit(null);
     resetView();
@@ -472,7 +477,9 @@ export function KiemHangScreen() {
               <Icon name="camera" size={20} stroke={2.2} />
             </button>
           </>
-        ) : undefined
+        ) : (
+          <StatsButton feature="check" />
+        )
       }
     >
       <input
