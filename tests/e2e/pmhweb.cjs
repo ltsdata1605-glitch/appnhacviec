@@ -168,15 +168,15 @@ const order = (n) => `00910SO2612${String(n).padStart(7, '0')}`;
     // ───── Chat ─────
     console.log('Chat với bot');
     r = await dm('Uhoa', 'pmh');
-    check('chat riêng: "pmh" → cách lấy nhanh và đường vào form', r.includes(`"https://liff.line.me/${LIFF}"`) && /Dán mã đơn hàng vào đây/.test(r));
+    check('chat riêng: "pmh" → bảng phiếu của trang, cả loại đã hết, kèm nút mở trang', /Nồi cơm Kangaroo/.test(r) && /Quạt đứng Senko/.test(r) && /3\/5 loại còn phiếu/.test(r) && r.includes('"https://admintnb.com/pmh"') && !r.includes('postback'));
     r = await dm('Uhoa', 'hdpmh');
     check('"hdpmh" vẫn là hướng dẫn', /PMH \/ COUPON/.test(r));
     r = await gm('Uhoa', 'pmh');
-    check('trong nhóm: chỉ nhắc chat riêng, không có form', /chat riêng/.test(r) && r.includes('oaMessage/%40bot910') && !r.includes('liff.line.me'));
+    check('trong nhóm: chỉ nhắc chat riêng, không gửi bảng', /chat riêng/.test(r) && r.includes('oaMessage/%40bot910') && !r.includes('PHIẾU MUA HÀNG'));
     r = await dm('Ux', 'pmh');
-    check('người chưa liên kết: hướng dẫn /lienket', /lienket/.test(r) && !r.includes('liff.line.me'));
+    check('người chưa liên kết: hướng dẫn /lienket', /lienket/.test(r) && !r.includes('PHIẾU MUA HÀNG'));
     r = await dm('Upg', 'pmh');
-    check('PG chưa được mở', /PG/.test(r) && !r.includes('liff.line.me'));
+    check('PG chưa được mở', /PG/.test(r) && !r.includes('PHIẾU MUA HÀNG'));
 
     // ───── Quyền trên form ─────
     const login = (key) => api('/liff/start', { s: STORE, idToken: `idt:${key}` });
@@ -316,7 +316,7 @@ const order = (n) => `00910SO2612${String(n).padStart(7, '0')}`;
     check('mã đơn thiếu số: nói rõ', /thiếu 1 ký tự/.test(await dm('Uhoa', order(21).slice(0, -1))));
     check('kho khác: nhắc trên thẻ', /không phải của kho 910/.test(await dm('Uhoa', '01602SO26120000021')));
     let card = await dm('Uhoa', order(21));
-    check('dán mã đơn → thẻ chọn loại, chỉ loại còn phiếu', /Chạm loại PMH cần lấy/.test(card) && /Nồi cơm Kangaroo/.test(card) && !/Quạt đứng Senko|Vivo Y19s/.test(card));
+    check('dán mã đơn → thẻ chọn loại, chỉ loại còn phiếu', /CHỌN LOẠI PMH/.test(card) && /Nồi cơm Kangaroo/.test(card) && !/Quạt đứng Senko|Vivo Y19s/.test(card));
     check('loại vừa lấy lần trước nằm đầu', /Bạn vừa lấy/.test(card) || (card.match(/displayText/g) || []).length <= 6);
     if (SHOTS) fsx.writeFileSync(path.join(SHOTS, 'the-chon.json'), card);
     check('chạm trong nhóm: không nhận', (await tap('Uhoa', card, 'OPPO A6x (hạn 28/02)', { type: 'group', groupId: 'Cg1', userId: 'Uhoa' })) === '[]' && !(await reqDoc(order(21))));
@@ -417,7 +417,7 @@ const order = (n) => `00910SO2612${String(n).padStart(7, '0')}`;
     await db.doc(`linePmhWeb/${STORE}`).set({ device: { ...(await state()).device, at: Date.now() - 240000 } }, { merge: true });
     check('máy tắt: không nhận yêu cầu', /đang tắt/.test((await sendReq(hoa, oppo, order(9))).error));
     r = await dm('Uhoa', 'pmh');
-    check('máy tắt: thẻ mở form có ghi chú', /Máy lấy mã đang tắt/.test(r));
+    check('máy tắt: bảng phiếu có ghi chú', /Máy lấy mã đang tắt/.test(r));
     const p2 = await admin({ op: 'webPair' });
     const m2 = await api('/pair', { code: p2.code, device: 'Máy 2' });
     check('ghép máy mới: máy cũ mất quyền', m2.status === 200 && (await api('/sync', { state: 'ready' }, token)).status === 401 && (await api('/sync', { state: 'login' }, m2.token)).status === 200);

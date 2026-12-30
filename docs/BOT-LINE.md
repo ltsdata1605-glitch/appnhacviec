@@ -172,12 +172,14 @@ Chép từ Bot LINE của repo `report` (màn hình “BOT LINE PMH”), **trừ
 
 ## Lấy PMH từ admintnb.com
 
-**Lấy nhanh, không mở form**: trong chat riêng với bot
-1. Dán **mã đơn hàng** (`00910SO26120000001`). Muốn danh sách ngắn thì thêm chữ lọc: `00910SO26120000001 vivo`, `… máy lạnh`, `… 500k`.
-2. Bot hiện các loại PMH còn phiếu, **chạm một loại**. Loại người đó hay lấy nằm ở thẻ đầu.
+Trong **chat riêng** với bot
+1. Gửi **mã đơn hàng** (`00910SO26120000001`). Muốn danh sách ngắn thì thêm chữ lọc: `00910SO26120000001 vivo`, `… máy lạnh`, `… 500k`.
+2. Bot hiện bảng các loại PMH còn phiếu, cùng kiểu với thẻ Coupon PMH (số tiền, loại, số phiếu, hạn). **Chạm một loại**. Loại người đó hay lấy nằm trên đầu.
 3. Mã về ngay trong chat, bấm **Copy**.
 
-Nhắn **`pmh`** thì bot nhắc cách trên, kèm nút **Hoặc mở form** (form LIFF chọn loại và nhập mã đơn trên một trang). Cả hai cách vào cùng một hàng đợi của kho. Một máy đã đăng nhập sẵn `admintnb.com/pmh` chạy script Tampermonkey, lấy lần lượt từng mã.
+Nhắn **`pmh`** thì bot gửi bảng phiếu như trên trang (cả loại đã hết, có giờ số liệu) và nút **Xem trang PMH** mở `admintnb.com/pmh`; xem bảng trên trang không cần đăng nhập. Bảng lấy từ số liệu máy lấy mã gửi về, bot không tự gọi trang. Trang ngừng tự làm mới khi tab nằm dưới nền, nên muốn số liệu mới thì để trang hiện trên màn hình.
+
+Form LIFF (chọn loại và nhập mã đơn trên một trang) vẫn chạy nhưng bot không gửi ra nữa. Hai cách vào cùng một hàng đợi của kho. Một máy đã đăng nhập sẵn `admintnb.com/pmh` chạy script Tampermonkey, lấy lần lượt từng mã.
 
 **Quy tắc**
 - Chỉ người đã `/lienket` và đang hoạt động ở kho mới lấy được. PG mặc định không được, quản lý bật ở mục **Ai được lấy**.

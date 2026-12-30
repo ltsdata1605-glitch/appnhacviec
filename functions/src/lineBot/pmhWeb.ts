@@ -31,6 +31,7 @@ import {
   QUIET_ETA_SEC,
   REPLY_MS,
   VIEW_GRACE_MS,
+  boardFlex,
   clampGap,
   cleanOrder,
   cleanResult,
@@ -42,7 +43,6 @@ import {
   isWaiting,
   itemKey,
   liffChannel,
-  openFormFlex,
   orderTypo,
   outcomeOf,
   parseClaimText,
@@ -167,7 +167,7 @@ function blocked(s: WebState, now: number): ApiError | null {
 }
 
 /**
- * Tin chữ: mã đơn (chọn loại ngay trong chat), "pmh" (hướng dẫn + form), "Nhận PMH <MĐH>" (form tự gửi khi có mã).
+ * Tin chữ: mã đơn (chọn loại ngay trong chat), "pmh" (bảng phiếu của trang), "Nhận PMH <MĐH>" (form tự gửi khi có mã).
  * Trả null khi không phải các tin này, hoặc kho chưa bật tính năng (khi đó "pmh" vẫn là hướng dẫn PMH như cũ).
  */
 export async function webChat(ctx: ChatCtx, inGroup: boolean, me: ChatSender, raw: string): Promise<unknown[] | null> {
@@ -205,7 +205,10 @@ export async function webChat(ctx: ChatCtx, inGroup: boolean, me: ChatSender, ra
     out.push(r.status === 'done' ? cardOf(r, ctx.now) : failText(r));
     await d.ref.update({ undelivered: false, deliveredBy: 'chat' });
   }
-  return [openFormFlex(state.liffId, blocked(state, ctx.now)?.message), ...out].slice(0, 5);
+  // Trang ngừng tự làm mới khi tab nằm dưới nền: lúc đó số liệu chỉ chắc tới lần đổi gần nhất
+  const d = state.device;
+  const asOf = Math.max(state.stockAt || 0, d && !d.hidden && d.state !== 'login' && d.state !== 'loading' ? d.at : 0);
+  return [boardFlex({ stock: state.stock, asOf: vnTime(asOf, ctx.now), note: blocked(state, ctx.now)?.message }), ...out].slice(0, 5);
 }
 
 /** Vừa dán mã đơn: đơn đã có yêu cầu thì trả lời theo yêu cầu đó, chưa có thì hiện các loại PMH để chạm */
@@ -610,7 +613,7 @@ async function liffStart(req: Req) {
   const key = await verifyIdToken(str(b.idToken, 4000), liffChannel(s.liffId));
   const member = (await fs().doc(`lineMembers/${memberDocId(sc, key)}`).get()).data() as MemberDoc | undefined;
   // Khác Provider thì LINE cấp mã người dùng khác, bot không nhận ra ai: nói rõ để quản lý kiểm tra đúng chỗ
-  if (!member) throw new ApiError(403, 'Bot chưa nhận ra tài khoản LINE này. Nhắn "pmh" cho bot rồi mở form từ đó. Vẫn gặp thông báo này thì báo quản lý: kênh LINE Login phải cùng Provider với bot.', 'not-allowed');
+  if (!member) throw new ApiError(403, 'Bot chưa nhận ra tài khoản LINE này. Dán mã đơn hàng cho bot trong chat riêng để lấy PMH, hoặc báo quản lý: kênh LINE Login phải cùng Provider với bot.', 'not-allowed');
   const [a, mine] = await Promise.all([
     allowedUser(sc, member, s),
     fs().collection('linePmhWebReqs').where('storeCode', '==', sc).where('requesterKey', '==', key).where('createdAt', '>', now - 86400000).orderBy('createdAt', 'desc').limit(15).get(),

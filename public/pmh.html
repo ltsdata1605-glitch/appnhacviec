@@ -383,7 +383,7 @@
 
   async function start() {
     const s = storeParam();
-    if (!s) return gate('Mở form từ chat với bot: nhắn "pmh".');
+    if (!s) return gate('Dán mã đơn hàng cho bot trong chat riêng để lấy PMH.');
     try {
       const old = recall();
       if (old.who && old.stock) {

@@ -70,14 +70,13 @@ t('lỗi liên tiếp thì tự dừng', () => eq([C.streakStop('retry', 2), C.s
 console.log('Mã đơn, lệnh chat, bảng tồn');
 t('mã đơn đúng quy tắc của trang', () => eq(['00910SO26120200001', '910SO26120200001', '00910SO261202000011', '00910XX26120200001'].map((x) => C.ORDER_RE.test(x)), [true, false, false, false]));
 t('dán mã có dấu cách, chữ thường vẫn nhận', () => eq(C.cleanOrder(' 00910so 2612-0200001 '), '00910SO26120200001'));
-t('"pmh" mở form, câu dài thì không', () => eq(['pmh', 'PMH', '/pmh', 'lấy pmh', 'pmh ở đâu', 'hdpmh'].map(C.isPmhOpen), [true, true, true, true, false, false]));
+t('"pmh" xem bảng phiếu, câu dài thì không', () => eq(['pmh', 'PMH', '/pmh', 'lấy pmh', 'pmh ở đâu', 'hdpmh'].map(C.isPmhOpen), [true, true, true, true, false, false]));
 t('tin form tự gửi đọc lại đúng mã đơn', () => eq([C.parseClaimText(C.claimText('00910SO26120200001')), C.parseClaimText('nhận pmh'), C.parseClaimText('Nhận PMH 123')], ['00910SO26120200001', null, null]));
 t('LIFF ID → số kênh', () => eq([C.LIFF_RE.test('2001234567-AbCdEfGh'), C.LIFF_RE.test('abc'), C.liffChannel('2001234567-AbCdEfGh')], [true, false, '2001234567']));
 t('bảng tồn: bỏ dòng rỗng, cắt dài, số lạ thành null', () =>
   eq(C.cleanStock([{ name: ' Gia  dụng ', items: [{ name: 'Nồi', stock: '12', expiry: '31/12', ok: true }, { name: '' }, { name: 'Quạt', stock: 'x', ok: 'có' }] }, { name: 'Rỗng', items: [] }]), [
     { name: 'Gia dụng', items: [{ name: 'Nồi', stock: 12, expiry: '31/12', ok: true, note: '' }, { name: 'Quạt', stock: null, expiry: '', ok: false, note: '' }] },
   ]));
-t('thẻ "pmh": đường dẫn form không kèm tham số (kèm thì LINE tải trang hai lần)', () => JSON.stringify(C.openFormFlex('2001234567-AbCdEfGh')).includes('"uri":"https://liff.line.me/2001234567-AbCdEfGh"'));
 
 console.log('Lấy mã ngay trong chat');
 const O = '00910SO26120200001';
@@ -100,9 +99,9 @@ const pick = (extra = {}) => C.pickFlex({ storeCode: '910', orderId: O, stock: S
 const cardsOf = (f) => (f.contents.type === 'carousel' ? f.contents.contents : [f.contents]);
 const taps = (f) => cardsOf(f).map((b) => JSON.stringify(b).match(/"displayText":"[^"]+"/g).map((x) => x.slice(15, -1)));
 t('tên rút gọn: số tiền trước, tên máy sau', () => eq(['PMH 1.500.000Đ Mua Xiaomi 18 Pro 5G', 'PMH 500.000đ Mua Redmi 17', 'Nồi cơm Kangaroo'].map(C.shortLabel), ['1,5 triệu · Xiaomi 18 Pro 5G', '500K · Redmi 17', 'Nồi cơm Kangaroo']));
-t('chỉ hiện loại còn phiếu, nhóm nhỏ ghép chung một thẻ, tối đa 6 dòng một thẻ', () => {
+t('chỉ hiện loại còn phiếu, nhóm nhỏ ghép chung một thẻ, tối đa 8 dòng một thẻ', () => {
   const x = taps(pick());
-  eq(x.map((y) => y.length), [3, 6, 2]);
+  eq(x.map((y) => y.length), [3, 8]);
   return !JSON.stringify(x).includes('Redmi 15') && !JSON.stringify(pick()).includes('Máy Lạnh');
 });
 t('nút chọn mang mã đơn và đúng loại, không quá 300 ký tự', () => {
@@ -119,14 +118,19 @@ t('gõ kèm tên hãng thì lọc, không dấu cũng được; lọc trượt t
 });
 t('loại hay lấy lên thẻ đầu, loại đã hết thì không', () => eq(taps(pick({ recent: [C.itemKey('Vivo', SHOP[1].items[0].name), C.itemKey('Xiaomi', SHOP[0].items[2].name)] }))[0], ['200K · Vivo Y19s', '1,5 triệu · Xiaomi 18 Pro 5G', '500K · Redmi 17', '200K · Vivo Y19s']));
 t('đơn của kho khác: nhắc kiểm tra trước khi chọn', () => eq([JSON.stringify(C.pickFlex({ storeCode: '910', orderId: '01602SO26120200001', stock: SHOP })).includes('không phải của kho 910'), JSON.stringify(pick()).includes('không phải của kho')], [true, false]));
+t('"pmh": bảng đủ các loại kể cả đã hết, giờ số liệu, nút mở trang, không có nút lấy mã', () => {
+  const j = JSON.stringify(C.boardFlex({ stock: SHOP, asOf: '20:39', note: 'Máy lấy mã đang tắt.' }));
+  eq([j.includes('Số liệu lúc 20:39 · 11/13 loại còn phiếu'), j.includes('Redmi 15'), (j.match(/"HẾT"/g) || []).length, j.includes('"uri":"https://admintnb.com/pmh"'), j.includes('Máy lấy mã đang tắt.'), j.includes('postback')], [true, true, 2, true, true, false]);
+});
+t('"pmh" khi chưa có bảng: vẫn có nút mở trang', () => JSON.stringify(C.boardFlex({ stock: null, asOf: '' })).includes('https://admintnb.com/pmh'));
 t('hết sạch phiếu hoặc chưa có bảng tồn: không có thẻ', () => eq([C.pickFlex({ storeCode: '910', orderId: O, stock: [SHOP[3]] }), C.pickFlex({ storeCode: '910', orderId: O, stock: null })], [null, null]));
-t('bảng tồn rất dài: vẫn trong giới hạn của LINE (12 thẻ, 50 KB), có nhắc cách lọc', () => {
+t('bảng tồn rất dài: vẫn trong giới hạn của LINE (12 thẻ, 50 KB), có nhắc cách xem đủ', () => {
   const big = Array.from({ length: 20 }, (_, g) => ({ name: `Nhóm hàng số ${g}`, items: Array.from({ length: 9 }, (_, i) => it(`PMH ${i + 1}.500.000Đ Mua Smartphone + Tablet ${g}-${i} ${'phiên bản đặc biệt '.repeat(6)}`.slice(0, 200), 5)) }));
   const f = C.pickFlex({ storeCode: '910', orderId: O, stock: big, recent: [] });
-  const size = Buffer.byteLength(JSON.stringify(f.contents));
-  if (size > 50000) throw new Error(`${size} byte`);
+  const board = C.boardFlex({ stock: big, asOf: '20:39' });
+  for (const x of [f, board]) if (Buffer.byteLength(JSON.stringify(x.contents)) > 50000 || cardsOf(x).length > 12) throw new Error('quá giới hạn');
   if (cardsOf(f).some((b) => Buffer.byteLength(JSON.stringify(b)) > 30000)) throw new Error('một thẻ quá 30 KB');
-  return cardsOf(f).length <= 12 && JSON.stringify(f).includes('thêm tên hãng sau mã đơn');
+  return JSON.stringify(f).includes('thêm tên hãng sau mã đơn') && JSON.stringify(board).includes('xem đủ trên trang');
 });
 t('thẻ mã: có nút Copy, thông báo hiện sẵn mã', () => {
   const f = C.codeFlex({ name: SHOP[0].items[1].name, code: 'AB12CD34', orderId: O, time: '20:39' });
