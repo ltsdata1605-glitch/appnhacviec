@@ -1,0 +1,682 @@
+/**
+ * Lấy mã PMH từ admintnb.com qua bot LINE (lõi thuần ở pmhWebCore.ts, hướng dẫn ở docs/BOT-LINE.md).
+ *
+ *  linePmhWeb/{kho}            cấu hình + tình trạng máy + bảng tồn mới nhất (quản lý đọc)
+ *  linePmhWebReqs/{kho_MĐH}    mỗi mã đơn một yêu cầu: chống lấy trùng, có tên người xin (quản lý đọc)
+ *  linePmhWebDevices/{băm}     máy đã ghép nối, chỉ lưu dạng băm của khoá (chỉ máy chủ)
+ *  linePmhWebPairings/{mã}     mã ghép nối 10 phút, dùng một lần (chỉ máy chủ)
+ *
+ * Hai bên gọi pmhWebApi:
+ *  - Form LIFF của nhân viên (/liff/*): xác thực bằng ID token của LINE, chỉ người đã /lienket và đang hoạt động ở kho.
+ *  - Script trên máy đã đăng nhập admintnb.com (/pair, /sync, /result): xác thực bằng khoá riêng của máy.
+ * Máy chủ không bao giờ gọi admintnb.com và không giữ mật khẩu hay cookie của trang đó.
+ */
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { FieldValue, type Transaction } from 'firebase-admin/firestore';
+import { HttpsError, onRequest } from 'firebase-functions/v2/https';
+import { logger } from 'firebase-functions/v2';
+import { lineText, pushDecision } from './core';
+import { getQuota, pushGuarded } from './line';
+import { copyCard } from './pmh';
+import {
+  GAP_DEFAULT,
+  LEASE_MS,
+  LIFF_RE,
+  MAX_ATTEMPTS,
+  MAX_WAIT_PER_USER,
+  MAX_WAIT_STORE,
+  OFFLINE_MS,
+  ORDER_RE,
+  VIEW_GRACE_MS,
+  clampGap,
+  cleanOrder,
+  cleanResult,
+  cleanStock,
+  findItem,
+  isPmhOpen,
+  isWaiting,
+  liffChannel,
+  openFormFlex,
+  outcomeOf,
+  parseClaimText,
+  planQueue,
+  pollMs,
+  queuePlace,
+  streakStop,
+  webReqId,
+  type WebGroup,
+  type WebStatus,
+} from './pmhWebCore';
+import { REGION, STORE_RE, fs, isManagerUser, loadBot, loadSecrets, loadStore, loadUser, memberDocId, notifyApp, type AppUser, type MemberDoc } from './store';
+
+type Data = Record<string, unknown>;
+type Upd = FirebaseFirestore.UpdateData<FirebaseFirestore.DocumentData>;
+const str = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
+const sha256 = (t: string) => createHash('sha256').update(t).digest('hex');
+const DEVICE_LINK = 'linebot:pmhweb';
+
+export interface WebDevice {
+  id: string;
+  name: string;
+  at: number;
+  /** ready = form đang mở và đã đăng nhập; login, loading, busy (có người đang dùng form), cooldown, off (đã tạm tắt trên máy) */
+  state: string;
+  hidden?: boolean;
+  version?: string;
+}
+export interface WebState {
+  storeCode: string;
+  enabled?: boolean;
+  liffId?: string;
+  gapSec?: number;
+  allowPg?: boolean;
+  paused?: boolean;
+  pauseReason?: string;
+  pausedAt?: number;
+  failStreak?: number;
+  lastStartAt?: number;
+  device?: WebDevice | null;
+  stock?: WebGroup[];
+  stockAt?: number;
+}
+export interface WebReq {
+  storeCode: string;
+  orderId: string;
+  group: string;
+  name: string;
+  requesterKey: string;
+  requesterUid: string;
+  requesterName: string;
+  status: WebStatus;
+  createdAt: number;
+  updatedAt: number;
+  startedAt?: number;
+  leaseUntil?: number;
+  attempts?: number;
+  doneAt?: number;
+  code?: string;
+  reused?: boolean;
+  error?: string;
+  /** Lần gần nhất form của người xin còn mở */
+  viewerAt?: number;
+  /** Kết quả chưa đến tay người xin */
+  undelivered?: boolean;
+  deliveredBy?: 'form' | 'chat' | 'push' | 'app';
+  /** Các lần lấy hỏng trước của cùng mã đơn */
+  tries?: { at: number; by: string; name: string; error: string }[];
+}
+
+const stateRef = (sc: string) => fs().doc(`linePmhWeb/${sc}`);
+const reqRef = (id: string) => fs().doc(`linePmhWebReqs/${id}`);
+const waitingQuery = (sc: string) => fs().collection('linePmhWebReqs').where('storeCode', '==', sc).where('status', 'in', ['queued', 'running']);
+const loadState = async (sc: string) => ((await stateRef(sc).get()).data() as WebState | undefined) || null;
+const isOnline = (s: WebState | null, now: number) => !!s?.device && now - s.device.at < OFFLINE_MS;
+const isOpen = (s: WebState | null): s is WebState & { liffId: string } => !!s?.enabled && LIFF_RE.test(s.liffId || '');
+
+async function managerUids(sc: string): Promise<string[]> {
+  const snap = await fs().collection('users').where('storeCode', '==', sc).where('status', '==', 'active').limit(300).get();
+  return snap.docs.filter((d) => isManagerUser({ uid: d.id, ...(d.data() as object) } as AppUser, sc)).map((d) => d.id);
+}
+
+class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly code = '',
+  ) {
+    super(message);
+  }
+}
+
+// ═════════════════════════ Trong chat LINE ═════════════════════════
+interface ChatCtx {
+  storeCode: string;
+  now: number;
+}
+interface ChatSender {
+  key: string;
+  name: string;
+  member: MemberDoc;
+}
+const cardOf = (r: WebReq, now: number) =>
+  copyCard({ name: r.requesterName, productName: r.name, category: 'PMH', code: r.code || '', orderId: r.orderId, usedAt: r.doneAt || now, now, note: r.reused ? 'đơn này đã được cấp trước đó' : undefined });
+
+/**
+ * "pmh" (mở form) và "Nhận PMH <MĐH>" (form tự gửi khi có mã). Trả null khi không phải lệnh này,
+ * hoặc kho chưa bật tính năng (khi đó "pmh" vẫn là hướng dẫn PMH như cũ).
+ */
+export async function webChat(ctx: ChatCtx, inGroup: boolean, me: ChatSender, raw: string): Promise<unknown[] | null> {
+  const order = parseClaimText(raw);
+  if (!order && !isPmhOpen(raw)) return null;
+  const state = await loadState(ctx.storeCode);
+  if (!isOpen(state)) return null;
+  if (inGroup) {
+    const bot = await loadBot(ctx.storeCode).catch(() => null);
+    const link = bot?.basicId ? `\n👉 https://line.me/R/oaMessage/${encodeURIComponent(bot.basicId)}/?pmh` : '';
+    return [lineText(`@${me.name}\nLấy PMH trong chat riêng với ${bot?.botName || 'bot'}: nhắn "pmh" để mở form.${link}`)];
+  }
+  if (order) {
+    const ref = reqRef(webReqId(ctx.storeCode, order));
+    const r = (await ref.get()).data() as WebReq | undefined;
+    if (!r || r.requesterKey !== me.key) return [lineText('Không tìm thấy mã đơn này trong các yêu cầu của bạn. Gõ "pmh" để mở form.')];
+    if (r.status !== 'done') return [lineText(isWaiting(r.status) ? '⏳ Đơn này đang chờ lấy mã.' : `❌ Chưa lấy được PMH cho đơn ${order}: ${r.error || 'yêu cầu đã huỷ'}.`)];
+    await ref.update({ undelivered: false, deliveredBy: 'chat' });
+    return [cardOf(r, ctx.now)];
+  }
+  const allowed = await allowedUser(ctx.storeCode, me.member, state);
+  if (!allowed.user) return [lineText(allowed.reason)];
+  // Kết quả đã có mà người xin chưa nhận (đóng form sớm): đưa ngay trong lần trả lời này, miễn phí
+  const pending = await fs().collection('linePmhWebReqs').where('storeCode', '==', ctx.storeCode).where('requesterKey', '==', me.key).where('undelivered', '==', true).limit(4).get();
+  const out: unknown[] = [];
+  for (const d of pending.docs) {
+    const r = d.data() as WebReq;
+    out.push(r.status === 'done' ? cardOf(r, ctx.now) : lineText(`❌ Chưa lấy được PMH cho đơn ${r.orderId}: ${r.error || 'lỗi không rõ'}.`));
+    await d.ref.update({ undelivered: false, deliveredBy: 'chat' });
+  }
+  const note = state.paused ? 'Đang tạm dừng lấy mã. Quản lý đã được báo.' : !isOnline(state, ctx.now) ? 'Máy lấy mã đang tắt, chưa gửi yêu cầu được.' : undefined;
+  return [openFormFlex(state.liffId, ctx.storeCode, note), ...out].slice(0, 5);
+}
+
+/** Người được lấy mã: đã liên kết app, đang hoạt động ở đúng kho (PG chỉ khi quản lý cho phép) */
+async function allowedUser(sc: string, member: Pick<MemberDoc, 'uid'> | null | undefined, state: WebState): Promise<{ user: AppUser | null; reason: string }> {
+  const link = '🔗 Cần liên kết tài khoản app trước khi lấy PMH. Trong app Nhắc việc: Cá nhân › Liên kết LINE › Lấy mã, rồi nhắn /lienket <mã> cho bot.';
+  if (!member?.uid) return { user: null, reason: link };
+  const u = await loadUser(member.uid);
+  if (!u || u.status !== 'active' || u.storeCode !== sc) return { user: null, reason: '⛔ Tài khoản app của bạn không hoạt động ở kho này.' };
+  if (u.role === 'pg' && !state.allowPg) return { user: null, reason: '⛔ Kho chưa mở lấy PMH cho PG. Nhờ quản lý bật trong app.' };
+  return { user: u, reason: '' };
+}
+
+// ═════════════════════════ Trả kết quả ═════════════════════════
+/** Báo kết quả cho người đã đóng form: mã thì gửi vào chat riêng (1 tin), lỗi hoặc hết hạn mức thì báo qua app (miễn phí) */
+async function deliver(id: string, now: number): Promise<void> {
+  const ref = reqRef(id);
+  // Đánh dấu trước khi gửi: hai lượt chạy cùng lúc không gửi trùng
+  const r = await fs().runTransaction(async (tx) => {
+    const d = (await tx.get(ref)).data() as WebReq | undefined;
+    if (!d?.undelivered) return null;
+    tx.update(ref, { undelivered: false, deliveredBy: d.status === 'done' ? 'push' : 'app' });
+    return d;
+  });
+  if (!r) return;
+  let sent = false;
+  if (r.status === 'done') {
+    const [sec, bot] = await Promise.all([loadSecrets(r.storeCode), loadBot(r.storeCode)]);
+    if (sec) {
+      const quota = await getQuota(sec.token);
+      const ok = pushDecision({ botEnabled: true, groupEnabled: true, requestEnabled: true, quiet: false, quota, recipients: 1, reserve: bot?.quotaReserve ?? 50 });
+      if (ok.ok)
+        sent = await pushGuarded(sec.token, r.requesterKey, [cardOf(r, now)])
+          .then(() => true)
+          .catch((e) => {
+            logger.warn('[pmhWeb] gửi mã vào chat lỗi', { storeCode: r.storeCode, message: (e as Error).message });
+            return false;
+          });
+    }
+  }
+  if (sent) return;
+  if (r.status === 'done') await ref.update({ deliveredBy: 'app' });
+  await notifyApp([r.requesterUid], r.storeCode, {
+    title: r.status === 'done' ? `🎁 Mã PMH: ${r.code}` : '❌ Chưa lấy được PMH',
+    body: r.status === 'done' ? `${r.name} · MĐH ${r.orderId}` : `MĐH ${r.orderId}: ${r.error || 'yêu cầu quá hạn'}`,
+    level: 'high',
+  });
+}
+
+/** Các kết quả mà form của người xin không còn mở để nhận */
+export async function deliverLate(sc: string, now: number): Promise<void> {
+  const snap = await fs().collection('linePmhWebReqs').where('storeCode', '==', sc).where('undelivered', '==', true).limit(20).get();
+  for (const d of snap.docs) {
+    const r = d.data() as WebReq;
+    if (now - (r.doneAt || 0) < VIEW_GRACE_MS && now - (r.viewerAt || 0) < VIEW_GRACE_MS) continue;
+    await deliver(d.id, now).catch((e) => logger.warn('[pmhWeb] báo kết quả lỗi', { id: d.id, message: (e as Error).message }));
+  }
+}
+
+async function pauseNotice(sc: string, reason: string) {
+  await notifyApp(await managerUids(sc), sc, { title: '⏸ Đã dừng lấy mã PMH', body: `${reason} Kiểm tra trang admintnb.com trên máy rồi bấm Chạy tiếp trong app.`, link: DEVICE_LINK, level: 'high' });
+}
+
+/** Lịch 5 phút: máy tắt thì vẫn báo kết quả, bỏ yêu cầu chờ quá lâu; dọn dữ liệu cũ */
+export async function webTick(now: number): Promise<void> {
+  const open = await fs().collection('linePmhWeb').where('enabled', '==', true).limit(1000).get();
+  for (const d of open.docs) {
+    const sc = d.id;
+    const rows = await waitingQuery(sc).get();
+    if (rows.size) await advance(sc, now, false);
+    await deliverLate(sc, now);
+  }
+  const [codes, old] = await Promise.all([
+    fs().collection('linePmhWebPairings').where('expiresAt', '<', now).limit(200).get(),
+    fs().collection('linePmhWebReqs').where('updatedAt', '<', now - 90 * 86400000).limit(300).get(),
+  ]);
+  if (codes.size + old.size) {
+    const b = fs().batch();
+    [...codes.docs, ...old.docs].forEach((x) => b.delete(x.ref));
+    await b.commit();
+  }
+}
+
+// ═════════════════════════ Hàng đợi ═════════════════════════
+interface Job {
+  id: string;
+  group: string;
+  name: string;
+  orderId: string;
+  store: string;
+}
+/** Xét hàng đợi một lượt; canRun = máy đang sẵn sàng nhận việc. Giao dịch: không bao giờ giao hai việc cùng lúc. */
+async function advance(sc: string, now: number, canRun: boolean): Promise<{ job: Job | null; waiting: number; state: WebState }> {
+  return fs().runTransaction(async (tx) => {
+    const state = ((await tx.get(stateRef(sc))).data() as WebState | undefined) || { storeCode: sc };
+    const snap = await tx.get(waitingQuery(sc));
+    const rows = snap.docs.map((d) => ({ ...(d.data() as WebReq), id: d.id }));
+    const gapSec = clampGap(state.gapSec);
+    const plan = planQueue(rows, { now, gapSec, lastStartAt: state.lastStartAt, canRun: canRun && !!state.enabled && !state.paused });
+    for (const id of plan.expire) tx.update(reqRef(id), { status: 'expired', error: 'Chờ quá 60 phút, yêu cầu đã bỏ', doneAt: now, updatedAt: now, undelivered: true });
+    for (const id of plan.fail) tx.update(reqRef(id), { status: 'error', error: 'Máy lấy mã không phản hồi', doneAt: now, updatedAt: now, undelivered: true });
+    for (const id of plan.requeue) tx.update(reqRef(id), { status: 'queued', updatedAt: now });
+    let job: Job | null = null;
+    if (plan.next) {
+      const r = rows.find((x) => x.id === plan.next)!;
+      tx.update(reqRef(r.id), { status: 'running', startedAt: now, leaseUntil: now + LEASE_MS, attempts: (r.attempts || 0) + 1, updatedAt: now });
+      tx.set(stateRef(sc), { lastStartAt: now }, { merge: true });
+      job = { id: r.id, group: r.group, name: r.name, orderId: r.orderId, store: sc };
+    }
+    return { job, waiting: rows.length - plan.expire.length - plan.fail.length, state };
+  });
+}
+
+// ═════════════════════════ Máy lấy mã (script Tampermonkey) ═════════════════════════
+const PAIR_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const PAIR_RE = new RegExp(`^[${PAIR_ALPHABET}]{8}$`);
+const PAIR_TTL_MS = 10 * 60000;
+const TOKEN_RE = /^[A-Za-z0-9_-]{30,80}$/;
+
+interface Req {
+  method: string;
+  path: string;
+  query?: Data;
+  body?: unknown;
+  get(name: string): string | undefined;
+}
+const bodyOf = (req: Req) => (req.body && typeof req.body === 'object' ? (req.body as Data) : {});
+const bearer = (req: Req) => {
+  const h = req.get('authorization') || '';
+  return h.startsWith('Bearer ') ? h.slice(7).trim() : '';
+};
+
+async function deviceStore(req: Req): Promise<{ id: string; sc: string }> {
+  const token = bearer(req);
+  if (!TOKEN_RE.test(token)) throw new ApiError(401, 'Máy chưa ghép nối', 'unpaired');
+  const id = sha256(token);
+  const s = await fs().doc(`linePmhWebDevices/${id}`).get();
+  if (!s.exists) throw new ApiError(401, 'Máy đã bị thu hồi, ghép nối lại', 'unpaired');
+  return { id, sc: String(s.get('storeCode')) };
+}
+
+async function pair(req: Req) {
+  const b = bodyOf(req);
+  const code = String(b.code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!PAIR_RE.test(code)) throw new ApiError(400, 'Mã ghép nối gồm 8 ký tự');
+  const token = randomBytes(32).toString('base64url');
+  const id = sha256(token);
+  const ref = fs().doc(`linePmhWebPairings/${code}`);
+  const now = Date.now();
+  const sc = await fs().runTransaction(async (tx) => {
+    const p = await tx.get(ref);
+    if (!p.exists || Number(p.get('expiresAt')) < now) throw new ApiError(404, 'Mã ghép nối không đúng hoặc đã hết hạn. Tạo mã mới trong app Nhắc việc.');
+    const kho = String(p.get('storeCode'));
+    // Mỗi kho một máy: hai máy cùng lấy sẽ gửi vào trang dày gấp đôi
+    const old = ((await tx.get(stateRef(kho))).data() as WebState | undefined)?.device?.id;
+    tx.delete(ref);
+    if (old) tx.delete(fs().doc(`linePmhWebDevices/${old}`));
+    const name = str(b.device, 80) || 'Máy lấy mã';
+    tx.set(fs().doc(`linePmhWebDevices/${id}`), { storeCode: kho, name, createdAt: now, pairedByName: str(p.get('createdByName'), 80) });
+    tx.set(stateRef(kho), { storeCode: kho, device: { id, name, at: now, state: 'loading' } }, { merge: true });
+    return kho;
+  });
+  return { token, store: sc, storeName: (await loadStore(sc))?.name || '' };
+}
+
+const DEVICE_STATES = ['ready', 'login', 'loading', 'busy', 'cooldown', 'off'];
+/** Máy hỏi việc: báo tình trạng, gửi bảng tồn khi có đổi, nhận tối đa một yêu cầu */
+async function sync(req: Req) {
+  const { id, sc } = await deviceStore(req);
+  const now = Date.now();
+  const b = bodyOf(req);
+  const st = DEVICE_STATES.includes(String(b.state)) ? String(b.state) : 'loading';
+  const stock = cleanStock(b.stock);
+  const { job, waiting, state } = await advance(sc, now, st === 'ready');
+  const d = state.device;
+  const next: WebDevice = { id, name: d?.name || 'Máy lấy mã', at: now, state: st, hidden: b.hidden === true, version: str(b.version, 20) };
+  // Chỉ ghi khi có gì đổi hoặc mỗi 45 giây (máy hỏi rất thường xuyên)
+  if (stock || !d || d.id !== id || d.state !== st || !!d.hidden !== next.hidden || d.version !== next.version || now - d.at > 45000)
+    await stateRef(sc).set({ storeCode: sc, device: next, ...(stock ? { stock, stockAt: now } : {}) }, { merge: true });
+  // Máy vừa mất đăng nhập: báo quản lý một lần
+  if (st === 'login' && d?.state !== 'login' && state.enabled)
+    await notifyApp(await managerUids(sc), sc, { title: '🔑 Máy lấy mã PMH chưa đăng nhập', body: 'Trang admintnb.com trên máy đang yêu cầu đăng nhập. Đăng nhập lại để tiếp tục lấy mã.', link: DEVICE_LINK, level: 'high' });
+  await deliverLate(sc, now);
+  return {
+    job,
+    waiting,
+    enabled: !!state.enabled,
+    paused: !!state.paused,
+    pauseReason: state.pauseReason || '',
+    gapSec: clampGap(state.gapSec),
+    needStock: !stock && !state.stock,
+    pollMs: pollMs(now, waiting),
+  };
+}
+
+/** Máy trả kết quả một yêu cầu. Gửi lại nhiều lần cũng chỉ ghi một lần. */
+async function result(req: Req) {
+  const { sc } = await deviceStore(req);
+  const b = bodyOf(req);
+  const id = str(b.id, 80);
+  if (!/^[A-Za-z0-9_-]{3,80}$/.test(id)) throw new ApiError(400, 'Thiếu mã yêu cầu');
+  const now = Date.now();
+  const r = cleanResult(b);
+  const kind = outcomeOf(r);
+  const pause = await fs().runTransaction(async (tx) => {
+    const [cur, st] = [await tx.get(reqRef(id)), await tx.get(stateRef(sc))];
+    const q = cur.data() as WebReq | undefined;
+    if (!q || q.storeCode !== sc) throw new ApiError(404, 'Không có yêu cầu này');
+    if (q.status === 'done') return null;
+    const state = (st.data() as WebState | undefined) || { storeCode: sc };
+    if (kind === 'done') {
+      // Nhận cả khi yêu cầu đã bị coi là hỏng hay quá hạn: mã đã cấp thì phải đến tay người xin
+      tx.update(cur.ref, { status: 'done', code: r.code, reused: r.reused, error: '', doneAt: now, updatedAt: now, undelivered: true });
+      tx.set(stateRef(sc), { failStreak: 0 }, { merge: true });
+      return null;
+    }
+    if (q.status !== 'running') return null;
+    const streak = (state.failStreak || 0) + 1;
+    let reason = '';
+    if (kind === 'stop') {
+      reason = `Trang báo: “${r.message}”.`;
+      // Chưa phải lỗi của đơn: trả về hàng, không tính lượt thử
+      tx.update(cur.ref, { status: 'queued', attempts: Math.max(0, (q.attempts || 1) - 1), updatedAt: now });
+    } else {
+      if (kind === 'retry' && (q.attempts || 0) < MAX_ATTEMPTS) tx.update(cur.ref, { status: 'queued', updatedAt: now });
+      else tx.update(cur.ref, { status: 'error', error: r.message, doneAt: now, updatedAt: now, undelivered: true });
+      if (streakStop(kind as 'retry' | 'order', streak)) reason = `${streak} lần lấy mã liên tiếp không thành công (lần cuối: “${r.message}”).`;
+    }
+    tx.set(stateRef(sc), { failStreak: reason ? 0 : streak, ...(reason ? { paused: true, pauseReason: reason, pausedAt: now } : {}) }, { merge: true });
+    return reason || null;
+  });
+  if (pause) await pauseNotice(sc, pause);
+  return { ok: true };
+}
+
+// ═════════════════════════ Form LIFF của nhân viên ═════════════════════════
+const TICKET_MS = 3 * 3600000;
+const sign = (secret: string, payload: string) => createHmac('sha256', secret).update(`pmh-form:${payload}`).digest('base64url');
+const makeTicket = (secret: string, sc: string, key: string, now: number) => {
+  const p = Buffer.from(JSON.stringify({ s: sc, u: key, e: now + TICKET_MS })).toString('base64url');
+  return `${p}.${sign(secret, p)}`;
+};
+const REOPEN = 'Phiên đã hết hạn. Đóng form rồi mở lại từ chat với bot.';
+async function viewer(req: Req, now: number): Promise<{ sc: string; key: string }> {
+  const [p, sig] = bearer(req).split('.');
+  if (!p || !sig) throw new ApiError(401, REOPEN, 'reopen');
+  let d: { s?: string; u?: string; e?: number };
+  try {
+    d = JSON.parse(Buffer.from(p, 'base64url').toString('utf8'));
+  } catch {
+    throw new ApiError(401, REOPEN, 'reopen');
+  }
+  if (!d.s || !STORE_RE.test(d.s) || !d.u || !(Number(d.e) > now)) throw new ApiError(401, REOPEN, 'reopen');
+  const sec = await loadSecrets(d.s);
+  const want = Buffer.from(sec ? sign(sec.secret, p) : '');
+  const got = Buffer.from(sig);
+  if (!sec || want.length !== got.length || !timingSafeEqual(want, got)) throw new ApiError(401, REOPEN, 'reopen');
+  return { sc: d.s, key: d.u };
+}
+
+/** Hỏi LINE xem ID token có thật và cấp cho đúng kênh của kho không; trả LINE userId */
+async function verifyIdToken(idToken: string, channelId: string): Promise<string> {
+  const res = await fetch('https://api.line.me/oauth2/v2.1/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ id_token: idToken, client_id: channelId }).toString(),
+    signal: AbortSignal.timeout(10000),
+  });
+  const d = (await res.json().catch(() => ({}))) as { sub?: string };
+  if (!res.ok || !d.sub) throw new ApiError(401, REOPEN, 'reopen');
+  return d.sub;
+}
+
+const rowOut = (id: string, r: WebReq) => ({
+  id,
+  orderId: r.orderId,
+  name: r.name,
+  status: r.status,
+  code: r.status === 'done' ? r.code : '',
+  reused: !!r.reused,
+  error: r.status === 'done' ? '' : r.error || '',
+  createdAt: r.createdAt,
+  doneAt: r.doneAt || 0,
+});
+const stateOut = (s: WebState, now: number) => ({
+  online: isOnline(s, now),
+  paused: !!s.paused,
+  deviceState: s.device?.state || '',
+  gapSec: clampGap(s.gapSec),
+  stock: s.stock || [],
+  stockAt: s.stockAt || 0,
+});
+
+/** Thông tin công khai để form khởi động LIFF (LIFF ID không phải bí mật) */
+async function liffConfig(req: Req) {
+  const sc = str(req.query?.s, 20);
+  const s = STORE_RE.test(sc) ? await loadState(sc) : null;
+  if (!isOpen(s)) throw new ApiError(404, 'Kho chưa bật lấy PMH qua bot.');
+  return { liffId: s.liffId };
+}
+
+async function liffStart(req: Req) {
+  const b = bodyOf(req);
+  const sc = str(b.s, 20);
+  const now = Date.now();
+  const s = STORE_RE.test(sc) ? await loadState(sc) : null;
+  const sec = s ? await loadSecrets(sc) : null;
+  if (!isOpen(s) || !sec) throw new ApiError(404, 'Kho chưa bật lấy PMH qua bot.');
+  const key = await verifyIdToken(str(b.idToken, 4000), liffChannel(s.liffId));
+  const member = (await fs().doc(`lineMembers/${memberDocId(sc, key)}`).get()).data() as MemberDoc | undefined;
+  // Khác Provider thì LINE cấp mã người dùng khác, bot không nhận ra ai: nói rõ để quản lý kiểm tra đúng chỗ
+  if (!member) throw new ApiError(403, 'Bot chưa nhận ra tài khoản LINE này. Nhắn "pmh" cho bot rồi mở form từ đó. Vẫn gặp thông báo này thì báo quản lý: kênh LINE Login phải cùng Provider với bot.', 'not-allowed');
+  const a = await allowedUser(sc, member, s);
+  if (!a.user) throw new ApiError(403, a.reason, 'not-allowed');
+  const mine = await fs().collection('linePmhWebReqs').where('storeCode', '==', sc).where('requesterKey', '==', key).where('createdAt', '>', now - 86400000).orderBy('createdAt', 'desc').limit(15).get();
+  // Kết quả có lúc form đang đóng: hiện ngay trên form, không gửi thêm tin
+  for (const d of mine.docs) if (d.get('undelivered')) await d.ref.update({ undelivered: false, deliveredBy: 'form', viewerAt: now });
+  return {
+    ticket: makeTicket(sec.secret, sc, key, now),
+    me: a.user.fullName || member?.lineName || 'Bạn',
+    store: sc,
+    storeName: (await loadStore(sc))?.name || '',
+    mine: mine.docs.map((d) => ({ ...rowOut(d.id, d.data() as WebReq), fresh: !!d.get('undelivered') })),
+    ...stateOut(s, now),
+  };
+}
+
+async function liffSend(req: Req) {
+  const now = Date.now();
+  const v = await viewer(req, now);
+  const b = bodyOf(req);
+  const orderId = cleanOrder(b.orderId);
+  if (!ORDER_RE.test(orderId)) throw new ApiError(400, 'Mã đơn hàng phải có 5 số + SO + 11 số.', 'order');
+  const s = await loadState(v.sc);
+  if (!isOpen(s)) throw new ApiError(409, 'Kho đang tắt lấy PMH qua bot.');
+  if (s.paused) throw new ApiError(409, 'Đang tạm dừng lấy mã. Quản lý đã được báo.', 'paused');
+  if (!isOnline(s, now)) throw new ApiError(409, 'Máy lấy mã đang tắt. Báo quản lý mở máy rồi gửi lại.', 'offline');
+  if (s.device?.state === 'login') throw new ApiError(409, 'Máy lấy mã chưa đăng nhập admintnb.com. Quản lý đã được báo.', 'offline');
+  const group = str(b.group, 80);
+  const name = str(b.name, 200);
+  const item = findItem(s.stock, group, name);
+  if (!item) throw new ApiError(400, 'Loại PMH này không còn trên trang. Chọn lại.', 'item');
+  if (!item.ok) throw new ApiError(400, `Loại PMH này không lấy được: ${item.note || 'hết phiếu'}.`, 'item');
+  const member = (await fs().doc(`lineMembers/${memberDocId(v.sc, v.key)}`).get()).data() as MemberDoc | undefined;
+  const a = await allowedUser(v.sc, member, s);
+  if (!a.user) throw new ApiError(403, a.reason, 'not-allowed');
+  const user = a.user;
+  const id = webReqId(v.sc, orderId);
+
+  const row = await fs().runTransaction(async (tx: Transaction) => {
+    const cur = (await tx.get(reqRef(id))).data() as WebReq | undefined;
+    const line = (await tx.get(waitingQuery(v.sc))).docs.map((d) => d.data() as WebReq);
+    if (cur && (isWaiting(cur.status) || cur.status === 'done')) {
+      // Mỗi mã đơn chỉ một PMH: đúng quy định của trang
+      if (cur.requesterKey === v.key) return cur;
+      throw new ApiError(409, cur.status === 'done' ? `Đơn này đã lấy PMH rồi (${cur.requesterName}).` : `${cur.requesterName} đang lấy PMH cho đơn này.`, 'duplicate');
+    }
+    if (line.length >= MAX_WAIT_STORE) throw new ApiError(429, 'Hàng đợi đang đầy. Chờ vài phút rồi gửi lại.', 'full');
+    if (line.filter((r) => r.requesterKey === v.key).length >= MAX_WAIT_PER_USER) throw new ApiError(429, `Bạn đang có ${MAX_WAIT_PER_USER} yêu cầu chờ. Đợi xong rồi gửi tiếp.`, 'full');
+    const next: WebReq = {
+      storeCode: v.sc,
+      orderId,
+      group,
+      name,
+      requesterKey: v.key,
+      requesterUid: user.uid,
+      requesterName: user.fullName || member?.lineName || 'Nhân viên',
+      status: 'queued',
+      createdAt: now,
+      updatedAt: now,
+      attempts: 0,
+      viewerAt: now,
+      undelivered: false,
+      tries: [...(cur?.tries || []), ...(cur ? [{ at: cur.updatedAt, by: cur.requesterName, name: cur.name, error: cur.error || cur.status }] : [])].slice(-5),
+    };
+    tx.set(reqRef(id), next);
+    return next;
+  });
+  return { req: rowOut(id, row), already: row.createdAt !== now };
+}
+
+/** Form hỏi tiến độ các yêu cầu đang chờ của mình */
+async function liffState(req: Req) {
+  const now = Date.now();
+  const v = await viewer(req, now);
+  const b = bodyOf(req);
+  const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).filter((x) => x.startsWith(`${v.sc}_`) && /^[A-Za-z0-9_-]{3,80}$/.test(x)).slice(0, 5);
+  const s = await loadState(v.sc);
+  if (!isOpen(s)) throw new ApiError(409, 'Kho đang tắt lấy PMH qua bot.');
+  const docs = ids.length ? await fs().getAll(...ids.map(reqRef)) : [];
+  const mine = docs.filter((d) => d.exists && d.get('requesterKey') === v.key).map((d) => ({ id: d.id, ref: d.ref, r: d.data() as WebReq }));
+  const rows = mine.some((m) => isWaiting(m.r.status)) ? (await waitingQuery(v.sc).get()).docs.map((d) => ({ ...(d.data() as WebReq), id: d.id })) : [];
+  for (const m of mine) {
+    if (m.r.undelivered) await m.ref.update({ undelivered: false, deliveredBy: 'form', viewerAt: now });
+    else if (isWaiting(m.r.status) && now - (m.r.viewerAt || 0) > 10000) await m.ref.update({ viewerAt: now });
+  }
+  return {
+    // fresh = lần đầu form thấy kết quả này: form nhắn một tin vào chat để bot trả thẻ mã (miễn phí)
+    reqs: mine.map((m) => ({ ...rowOut(m.id, m.r), fresh: !!m.r.undelivered, ...(queuePlace(rows, m.id, { now, gapSec: clampGap(s.gapSec), lastStartAt: s.lastStartAt }) || {}) })),
+    ...stateOut(s, now),
+  };
+}
+
+async function cancelReq(id: string, by: string, allow: (r: WebReq) => boolean) {
+  await fs().runTransaction(async (tx) => {
+    const d = await tx.get(reqRef(id));
+    const r = d.data() as WebReq | undefined;
+    if (!r || !allow(r)) throw new ApiError(404, 'Không có yêu cầu này');
+    if (r.status !== 'queued') throw new ApiError(409, r.status === 'running' ? 'Máy đang lấy mã này, không huỷ được nữa.' : 'Yêu cầu đã xong.');
+    const now = Date.now();
+    tx.update(d.ref, { status: 'cancelled', error: `Đã huỷ bởi ${by}`, doneAt: now, updatedAt: now });
+  });
+}
+async function liffCancel(req: Req) {
+  const v = await viewer(req, Date.now());
+  await cancelReq(str(bodyOf(req).id, 80), 'người xin', (r) => r.storeCode === v.sc && r.requesterKey === v.key);
+  return { ok: true };
+}
+
+const ROUTES: Record<string, (req: Req) => Promise<unknown>> = {
+  'POST /pair': pair,
+  'POST /sync': sync,
+  'POST /result': result,
+  'GET /liff/config': liffConfig,
+  'POST /liff/start': liffStart,
+  'POST /liff/send': liffSend,
+  'POST /liff/state': liffState,
+  'POST /liff/cancel': liffCancel,
+};
+
+// cors: form nằm ở tên miền của app, hàm ở cloudfunctions.net. Không dùng cookie nên mở được cho mọi nguồn.
+export const pmhWebApi = onRequest({ ...REGION, cors: true, maxInstances: 20 }, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const r = req as unknown as Req;
+  const route = ROUTES[`${r.method} ${r.path.replace(/\/+$/, '')}`];
+  try {
+    if (!route) throw new ApiError(404, 'Không có đường dẫn này');
+    res.json(await route(r));
+  } catch (e) {
+    if (e instanceof ApiError) return void res.status(e.status).json({ error: e.message, code: e.code });
+    logger.error('[pmhWeb] lỗi', { path: r.path, message: (e as Error).message });
+    res.status(500).json({ error: 'Máy chủ lỗi, thử lại sau.' });
+  }
+});
+
+// ═════════════════════════ Quản lý (gọi từ app, qua linePmhAdmin) ═════════════════════════
+/** Trả null nếu không phải thao tác của phần này */
+export async function webAdmin(op: string, data: Data, me: { storeCode: string; name: string; uid: string }, now: number): Promise<Data | null> {
+  const sc = me.storeCode;
+  switch (op) {
+    case 'webSave': {
+      const cur = await loadState(sc);
+      const patch: Data = { storeCode: sc, updatedAt: now, updatedByName: me.name };
+      if (typeof data.liffId === 'string') {
+        // Dán cả đường dẫn liff.line.me/… cũng được
+        const id = data.liffId.trim().replace(/^https?:\/\/(?:mini)?liff\.line\.me\//i, '').replace(/[/?#].*$/, '');
+        if (id && !LIFF_RE.test(id)) throw new HttpsError('invalid-argument', 'LIFF ID có dạng 1234567890-AbCdEfGh');
+        patch.liffId = id;
+      }
+      if (data.gapSec !== undefined) patch.gapSec = clampGap(data.gapSec);
+      if (typeof data.allowPg === 'boolean') patch.allowPg = data.allowPg;
+      if (typeof data.enabled === 'boolean') {
+        if (data.enabled && !LIFF_RE.test(String(patch.liffId ?? cur?.liffId ?? ''))) throw new HttpsError('failed-precondition', 'Nhập LIFF ID trước khi bật');
+        patch.enabled = data.enabled;
+      }
+      if (!cur) patch.gapSec = patch.gapSec ?? GAP_DEFAULT;
+      await stateRef(sc).set(patch, { merge: true });
+      return { ok: true };
+    }
+    case 'webPair': {
+      let raw = '';
+      for (const byte of randomBytes(8)) raw += PAIR_ALPHABET[byte % PAIR_ALPHABET.length];
+      const expiresAt = now + PAIR_TTL_MS;
+      await fs().doc(`linePmhWebPairings/${raw}`).set({ storeCode: sc, createdBy: me.uid, createdByName: me.name, createdAt: now, expiresAt });
+      return { code: `${raw.slice(0, 4)}-${raw.slice(4)}`, expiresAt };
+    }
+    case 'webRevoke': {
+      const id = (await loadState(sc))?.device?.id;
+      const b = fs().batch();
+      if (id) b.delete(fs().doc(`linePmhWebDevices/${id}`));
+      b.set(stateRef(sc), { storeCode: sc, device: null }, { merge: true });
+      await b.commit();
+      return { ok: true };
+    }
+    case 'webPause': {
+      await stateRef(sc).set({ paused: true, pauseReason: `${me.name} tạm dừng.`, pausedAt: now }, { merge: true });
+      return { ok: true };
+    }
+    case 'webResume': {
+      // Chờ đủ một nhịp rồi mới lấy tiếp, kể cả khi vừa bị trang chặn
+      await stateRef(sc).set({ paused: false, pauseReason: FieldValue.delete(), pausedAt: FieldValue.delete(), failStreak: 0, lastStartAt: now } as Upd, { merge: true });
+      return { ok: true };
+    }
+    case 'webCancel': {
+      try {
+        await cancelReq(str(data.id, 80), me.name, (r) => r.storeCode === sc);
+      } catch (e) {
+        if (e instanceof ApiError) throw new HttpsError('failed-precondition', e.message);
+        throw e;
+      }
+      await reqRef(str(data.id, 80)).update({ undelivered: true });
+      return { ok: true };
+    }
+  }
+  return null;
+}

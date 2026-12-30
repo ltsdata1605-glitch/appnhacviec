@@ -16,6 +16,7 @@ import { shareImage } from '../../lib/cashExport';
 import { autoNames, sameProduct } from '../../lib/couponName';
 import { pmhStaffImage, pmhStockImage, type PmhStockRow } from '../../lib/pmhExport';
 import { errText, memberName, type LineBotDoc, type LineGroup, type LineMember } from '../../lib/lineBot';
+import { PmhWebCell } from './PmhWeb';
 import {
   PMH_DEFAULTS,
   REPEAT_LABEL,
@@ -290,6 +291,7 @@ export function CouponsScreen() {
       {/* Mục dùng nhanh: đặt trên cùng để khỏi cuộn qua danh sách lần nạp */}
       <Section>
         <Group>
+          <PmhWebCell />
           <Cell icon="chart" iconColor="purple" title="Thống kê nhận mã" sub="Ai đã nhận mã, sản phẩm nào dùng nhiều" chevron onClick={() => nav.push(<StatsScreen />)} />
           <Cell icon="sliders" iconColor="gray" title="Cú pháp & duyệt cấp mã" sub={`${config.groupClaim ? 'Lấy mã cả trong nhóm' : 'Lấy mã: chỉ chat riêng'} · ${config.autoApprove ? 'Tự động duyệt' : `Duyệt thủ công: “${config.approveCommand}”`}${config.autoRevokeMin ? ` · tự trả về kho sau ${config.autoRevokeMin} phút` : ''}`} chevron onClick={() => ui.sheet((close) => <PmhConfigSheet close={close} config={config} />)} />
         </Group>

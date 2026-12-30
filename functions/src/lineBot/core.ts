@@ -765,6 +765,7 @@ export const HELP_TEXT = [
   'Trong nhóm: tag @bot để hỏi, nhờ việc hay báo doanh thu (bot chỉ trò chuyện khi được tag) 🎉',
   '',
   '🎁 PMH / Coupon',
+  'pmh — mở form lấy PMH từ admintnb.com (chat riêng, khi kho đã bật) · hdpmh — hướng dẫn PMH',
   'tk — tồn kho, chạm sản phẩm để nhận mã · cp — cú pháp xin mã',
   'Form: “📝 FORM MẪU LẤY PMH / Loại PMH: … / MĐH Áp dụng: …”',
   'huy <mã|MĐH> — trả mã · dán 1 mã — tra đã dùng chưa',
