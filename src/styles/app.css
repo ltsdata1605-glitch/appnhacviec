@@ -3383,14 +3383,33 @@ html.kb-fit .scroll.fixed-body {
   font-weight: 700;
   letter-spacing: -0.3px;
 }
-.leave-stat-head input[type='month'] {
+.leave-month {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill-3);
+  color: var(--tint);
   font: inherit;
   font-size: 15px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  border: 1px solid var(--separator);
-  background: var(--fill);
-  color: var(--label);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.leave-month:active {
+  opacity: 0.6;
+}
+.leave-sub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 20px 0;
+  font-size: 14px;
 }
 .leave-kind-totals {
   display: flex;

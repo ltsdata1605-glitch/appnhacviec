@@ -1832,6 +1832,25 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await A.waitForTimeout(600);
     await back(A);
 
+    // Lịch nghỉ gọn: mục lớn, chọn tháng trong danh sách, tìm nhân viên rồi xem từng ngày nghỉ
+    check('Thêm: không còn mục Nhật ký hoạt động', (await vis(A, '.pp-menu button', 'Nhật ký').count()) === 0);
+    await menu(A, 'Lịch nghỉ');
+    check('Lịch nghỉ: chỉ có các mục lớn, không bày sẵn danh sách nhân viên', (await has(A, 'Theo cá nhân')) && (await has(A, 'Cần nghỉ ngơi')) && (await vis(A, '.cell .avatar').count()) === 0);
+    await tap(A, '.leave-month');
+    const months = await A.locator('.action-btn', { hasText: 'Tháng' }).allInnerTexts();
+    await A.locator('.action-btn', { hasText: 'Tháng' }).nth(1).click();
+    await A.waitForTimeout(800);
+    check('Lịch nghỉ: bấm để chọn tháng, không có ô phải gõ', months.length === 6 && (await vis(A, 'input[type="month"]').count()) === 0 && (await vis(A, '.leave-month').innerText()).trim() === months[1].trim(), months.join(', '));
+    await vis(A, 'input[placeholder="Tìm nhân viên"]').fill('pham thu');
+    await cell(A, 'Phạm Thu Hà');
+    check('Lịch nghỉ: tìm không dấu ra đúng người, xem được ngày nghỉ sắp tới', await has(A, `${dayAt(1).slice(8)}/${dayAt(1).slice(5, 7)}`));
+    await back(A);
+    await vis(A, 'input[placeholder="Tìm nhân viên"]').fill('');
+    await cell(A, 'Hôm nay và sắp tới');
+    check('Lịch nghỉ: mục Hôm nay và sắp tới đủ các đơn đã duyệt', (await vis(A, '.cell', 'Nguyễn Thị Hoa').count()) >= 3 && (await vis(A, '.cell', 'Phạm Thu Hà').count()) === 1);
+    await back(A);
+    await back(A);
+
     // Quản lý kho khác (chưa có trên hệ thống) đăng ký: Admin bấm thông báo là duyệt được
     await fsPut('users/e2e-mgr922', { uid: 'e2e-mgr922', email: 'mgr922@test.vn', fullName: 'Võ Quản Lý', role: 'manager', userCode: 'QLv', status: 'pending', storeCode: '922', storeName: 'ĐMX Thử 922', chain: 'DMX', createdAt: Date.now() });
     check('Chờ duyệt ở Thêm có quản lý của kho mới', await has(A, 'Kho 922 (mới)'));

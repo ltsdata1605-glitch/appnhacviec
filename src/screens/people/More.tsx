@@ -20,8 +20,7 @@ import { InventoryAreasScreen } from '../inventory/InventoryAreas';
 import { StoreSettingsScreen } from './StoreSettings';
 import { PrintersScreen } from '../print/Printers';
 import { LeaveWeekScreen } from './LeaveWeek';
-import { LeavesScreen } from './Leaves';
-import { AuditScreen } from './Audit';
+import { LeavesScreen } from './LeavesHome';
 import { AdminScreen } from '../admin/Admin';
 import { LineLinkSheet } from '../linebot/LineBot';
 import type { LineBotDoc } from '../../lib/lineBot';
@@ -108,7 +107,6 @@ export function MoreScreen() {
     { label: 'Cài đặt siêu thị', icon: 'store', color: 'blue', to: () => <StoreSettingsScreen /> },
     { label: 'Máy in phiếu', icon: 'printer', color: 'gray', to: () => <PrintersScreen /> },
     ...(canLinkLine ? [{ label: 'Liên kết LINE', icon: 'message' as const, color: 'green', open: () => ui.sheet((c) => <LineLinkSheet close={c} />) }] : []),
-    { label: 'Nhật ký hoạt động', icon: 'list', color: 'gray', to: () => <AuditScreen /> },
     ...(s.isAdmin ? [{ label: 'Quản trị hệ thống', icon: 'shieldCheck' as const, color: 'indigo', to: () => <AdminScreen /> }] : []),
   ];
 
