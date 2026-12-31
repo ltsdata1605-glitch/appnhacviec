@@ -22,5 +22,5 @@ export function StatsCell({ feature }: { feature: Feature }) {
   const s = useSession();
   const nav = useNav();
   if (!s.isManager) return null;
-  return <Cell icon="chart" iconColor="green" title="Thống kê nhân viên" sub="Ngày, tuần, tháng · xuất ảnh" chevron onClick={() => nav.push(<StaffStatsScreen feature={feature} />)} />;
+  return <Cell icon="chart" iconColor="green" title="Thống kê nhân viên" sub="Ngày, tuần, tháng, chọn ngày · xuất ảnh" chevron onClick={() => nav.push(<StaffStatsScreen feature={feature} />)} />;
 }

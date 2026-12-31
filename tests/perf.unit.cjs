@@ -6,7 +6,7 @@ const path = require('path');
 const out = buildSync({ entryPoints: [path.join(__dirname, 'perf.unit.entry.ts')], bundle: true, write: false, platform: 'node', format: 'cjs', logLevel: 'silent', define: { 'import.meta.env': '{}' } });
 const m = { exports: {} };
 new Function('module', 'exports', 'require', out.outputFiles[0].text)(m, m.exports, require);
-const { collect, columnsOf, perfRows, groupRows, sortRows, sumNums, cellText, cellTone, FEATURES, FEATURE_NOTE, periodOf, shiftPeriod, periodTitle, periodName } = m.exports;
+const { collect, columnsOf, perfRows, groupRows, sortRows, sumNums, cellText, cellTone, FEATURES, FEATURE_NOTE, periodOf, shiftPeriod, periodTitle, periodName, fixRange, rangeName, missRateOf, perfItems, perfText } = m.exports;
 
 let pass = 0, fail = 0;
 const eq = (name, got, want) => {
@@ -35,6 +35,10 @@ eq('tháng trước của tháng 1 là tháng 12 năm trước', periodOf('month
 eq('tuần trước', periodOf('week', shiftPeriod('week', D, -1)), { from: '2026-11-30', to: '2026-12-06' });
 eq('tiêu đề', [periodTitle('week', '2026-12-07', '2026-12-13', D), periodTitle('month', '2026-12-01', '2026-12-31', D)], ['Tuần này · 07/12 – 13/12', 'Tháng 12/2026']);
 eq('tên kỳ trong ảnh', periodName('week', '2026-12-28', '2027-01-03'), 'Tuần 28/12 – 03/01/2027');
+
+eq('khoảng ngày tự chọn: đúng thứ tự, không quá hôm nay', [fixRange({ from: '2026-12-20', to: '2026-12-05' }, 'to', D), fixRange({ from: '2026-12-08', to: '2026-12-05' }, 'from', D)], [{ from: '2026-12-05', to: '2026-12-05' }, { from: '2026-12-08', to: '2026-12-08' }]);
+eq('khoảng ngày tự chọn: dài nhất 92 ngày', fixRange({ from: '2026-01-01', to: '2026-12-09' }, 'to', D), { from: '2026-09-09', to: '2026-12-09' });
+eq('tên khoảng ngày', [rangeName({ from: '2026-12-01', to: '2026-12-09' }), rangeName({ from: '2025-12-30', to: '2026-01-02' })], ['01/12 – 09/12/2026', '30/12/2025 – 02/01/2026']);
 
 console.log('Công việc');
 eq('đích danh: đúng hạn, trễ, quá hạn, đang làm, bị trả lại', run('tasks', {
@@ -99,6 +103,30 @@ console.log('Bảng, sắp xếp');
   eq('tổng nhóm tính trên tổng số lượt', rate.get(sumNums(rows.map((r) => r.nums))), 33);
   eq('sắp xếp hai chiều, người không có số liệu luôn cuối', [sortRows(rows, cols, { key: 'rate', dir: -1 }).map((r) => r.id), sortRows(rows, cols, { key: 'rate', dir: 1 }).map((r) => r.id)], [['an', 'binh', 'pg', 'ql'], ['binh', 'an', 'pg', 'ql']]);
   eq('màu theo mức', [95, 75, 40, null].map((v) => cellTone(rate, v)), ['good', 'warn', 'bad', 'none']);
+}
+console.log('Tỉ lệ không làm, từng lượt, báo cáo chữ');
+eq('tỉ lệ không làm = không làm / đã có kết quả, chưa tới hạn và nghỉ không tính', [missRateOf({ ok: 2, late: 1, miss: 1, open: 5, leave: 2 }), missRateOf({ open: 3 }), missRateOf({ ok: 1 })], [25, null, 0]);
+{
+  const rc = (id, o) => ({ id, storeCode: '910', title: id, audience: { type: 'all' }, items: [{ id: 'i1', label: '1' }], createdAt: at(D, '08:00'), dueAt: at(D, '12:00'), ...o });
+  const d = {
+    ...base(),
+    rollcalls: [rc('mo', { dueAt: at(D, '20:00') }), rc('lo')],
+    tasks: [task('xong', { assigneeUid: 'an', status: 'done', completedAt: at(D, '11:00') }), task('tre', { assigneeUid: 'an', status: 'done', completedAt: at(D, '13:00') }), task('lo', { assigneeUid: 'an' }), task('khac', { assigneeUid: 'binh' })],
+    quizzes: [{ id: 'q', title: 'q', status: 'closed', assignees: ['an', 'binh'], passPct: 80, attemptsAllowed: 1, createdAt: at(D, '08:00'), dueAt: at(D, '12:00') }],
+    quizResults: [{ quizId: 'q', uid: 'an', bestPct: 60, attempts: 1, passed: false }],
+  };
+  const an = people[1];
+  eq('từng lượt: không làm lên đầu, chỉ của người đó', perfItems('tasks', d, an, D, D).map((x) => [x.id, x.state]), [['lo', 'miss'], ['tre', 'late'], ['xong', 'ok']]);
+  eq('điểm danh: từng lượt', perfItems('rollcall', d, an, D, D).map((x) => [x.id, x.state]), [['lo', 'miss'], ['mo', 'open']]);
+  eq('bài test: kèm điểm', perfItems('quiz', d, an, D, D).map((x) => [x.state, x.score]), [['late', 60]]);
+  for (const f of ['tasks', 'rollcall', 'quiz']) {
+    const n = collect(f, d, [an], D, D).get('an');
+    const list = perfItems(f, d, an, D, D);
+    eq(`${f}: số lượt khớp với bảng`, ['ok', 'late', 'miss', 'open'].map((k) => list.filter((x) => x.state === k).length), ['ok', 'late', 'miss', 'open'].map((k) => n[k] || 0));
+  }
+  const groups = groupRows(perfRows('tasks', d, people, D, D));
+  const text = perfText({ title: 'THỐNG KÊ CÔNG VIỆC', period: 'Ngày 09/12/2026', storeName: '910', scope: 'Tất cả', head: 'Nhân viên', cols: columnsOf('tasks', d), groups, total: sumNums(groups.map((g) => g.total)), note: '', by: 'QL', at: NOW });
+  eq('báo cáo chữ: có dòng từng người và tỉ lệ không làm', text.split('\n').find((x) => x.includes(' An:')), '1. An: Đúng hạn 33% · Tỉ lệ không làm 33% · Việc 3 · Xong đúng hạn 1 · Xong trễ 1 · Quá hạn chưa xong 1');
 }
 eq('không có bảng gộp chung, mỗi tính năng một bảng', [FEATURES.length, FEATURES.some((f) => f.key === 'all'), new Set(FEATURES.map((f) => f.label)).size], [16, false, 16]);
 eq('mọi mục đều có cột, ghi chú và chạy được khi chưa có dữ liệu', FEATURES.filter((f) => !columnsOf(f.key, base()).length || !FEATURE_NOTE[f.key] || collect(f.key, base(), people, D, D).size).map((f) => f.key), []);

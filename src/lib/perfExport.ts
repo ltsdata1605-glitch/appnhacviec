@@ -153,3 +153,30 @@ export async function perfImage(r: PerfReport): Promise<Blob> {
 
   return await new Promise((resolve, reject) => cv.toBlob((b) => (b ? resolve(b) : reject(new Error('Không tạo được ảnh'))), 'image/png'));
 }
+
+/** Nội dung chữ để dán vào nhóm: chỉ ghi các số khác 0, riêng tỉ lệ và cột đầu luôn ghi */
+export function perfText(r: PerfReport): string {
+  const line = (n: Nums) =>
+    r.cols
+      .map((c, i) => ({ c, i, v: c.get(n) }))
+      .filter(({ c, i, v }) => v !== null && (v !== 0 || i === 0 || c.key === 'missRate'))
+      .map(({ c, v }) => `${c.label.replace(/^% /, 'Tỉ lệ ')} ${cellText(c, v)}`)
+      .join(' · ');
+  const L = [r.title, `${r.period} · ${r.storeName}`, r.scope];
+  const many = r.groups.length > 1;
+  L.push('', `${r.head === 'Ngày' ? 'CẢ KỲ' : 'TỔNG'}: ${line(r.total)}`);
+  for (const g of r.groups) {
+    L.push('');
+    if (many) L.push(`${g.label.toUpperCase()} (${g.rows.length} người): ${line(g.total)}`);
+    const has = g.rows.filter((x) => Object.keys(x.nums).length);
+    has.forEach((x, i) => L.push(`${r.head === 'Ngày' ? '•' : `${i + 1}.`} ${x.name}: ${line(x.nums)}`));
+    if (r.head !== 'Ngày' && has.length < g.rows.length) L.push(`(${g.rows.length - has.length} người không có số liệu)`);
+  }
+  L.push('', `(${r.by} · ${stamp(r.at).slice(0, 16)})`);
+  return L.join('\n');
+}
+
+/** Máy tính: chép ảnh để dán (Ctrl+V / ⌘V) thẳng vào khung chat LINE, Zalo */
+export const canCopyImage = () => typeof ClipboardItem !== 'undefined' && !!navigator.clipboard?.write && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+/** Truyền ảnh dạng Promise: Safari chỉ cho chép khi gọi ngay trong lúc bấm */
+export const copyImage = (blob: Promise<Blob>) => navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);

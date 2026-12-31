@@ -2622,6 +2622,19 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     const sum = ['Xong đúng hạn', 'Xong trễ', 'Quá hạn chưa xong', 'Đang làm'].reduce((n, k) => n + Number(t1?.[k]), 0);
     check('Công việc theo tháng: tổng số việc bằng tổng các cột', Number(t1?.['Việc']) > 0 && sum === Number(t1?.['Việc']), JSON.stringify(t1));
 
+    check('Công việc: có tỉ lệ không làm', /^(\d+%|–)$/.test(t1?.['% không làm'] || ''), t1?.['% không làm']);
+    await vis(A, '.ps .btn', 'Gửi chữ').click();
+    await A.waitForTimeout(500);
+    const said = await A.evaluate(() => navigator.clipboard.readText().catch(() => ''));
+    check('Gửi chữ: báo cáo có tên bảng, tổng và từng người', said.startsWith('THỐNG KÊ CÔNG VIỆC') && said.includes('TỔNG:') && said.includes('Nguyễn Thị Hoa:'), said.slice(0, 200));
+    await vis(A, '.ps-body button', 'Nguyễn Thị Hoa').first().click();
+    await A.waitForTimeout(700);
+    const listed = Number((await vis(A, '.section-head', 'Từng lượt').first().innerText().catch(() => '')).match(/\((\d+)\)/)?.[1]);
+    check('Chạm tên: có danh sách từng lượt, đủ số việc của bảng', listed === Number(t1?.['Việc']), `${listed} / ${t1?.['Việc']}`);
+    await back(A);
+    await kind('Chọn ngày');
+    check('Chọn ngày: có ô từ ngày, đến ngày', (await vis(A, '.st-range input').count()) === 2 && !!(await row('Nguyễn Thị Hoa')));
+
     await feature('In phiếu');
     await kind('Tháng');
     const uid = (await fsQuery('users', 'email', 'hoa@test.vn'))[0].name.split('/').pop();
