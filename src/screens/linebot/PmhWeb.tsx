@@ -11,6 +11,7 @@ import { errText } from '../../lib/lineBot';
 import { PmhWebStatsScreen } from './PmhWebStats';
 import {
   GAPS,
+  GAP_DEFAULT,
   cancelPmhWeb,
   endpointUrl,
   pairPmhWeb,
@@ -146,8 +147,8 @@ export function PmhWebScreen() {
             </Group>
           </Section>
 
-          <Section title="Khoảng nghỉ giữa hai lần lấy mã" footer="Yêu cầu dồn cùng lúc sẽ xếp hàng, mỗi lần chỉ lấy một mã. Trang báo chặn hoặc lỗi liên tiếp thì bot tự dừng và báo quản lý.">
-            <Segmented fill value={String(d?.gapSec || 60)} onChange={(v) => void run(() => savePmhWeb(sc, { gapSec: Number(v) }), 'Đã lưu')} options={[...new Set([...GAPS, d?.gapSec || 60])].sort((a, b) => a - b).map((g) => ({ value: String(g), label: `${g} giây` }))} />
+          <Section title="Nghỉ giữa hai lần lấy mã (giây)" footer="Mặc định 30. Yêu cầu dồn cùng lúc sẽ xếp hàng, mỗi lần chỉ lấy một mã. Trang báo chặn hoặc lỗi liên tiếp thì bot tự dừng và báo quản lý.">
+            <Segmented fill value={String(d?.gapSec || GAP_DEFAULT)} onChange={(v) => void run(() => savePmhWeb(sc, { gapSec: Number(v) }), 'Đã lưu')} options={[...new Set([...GAPS, d?.gapSec || GAP_DEFAULT])].sort((a, b) => a - b).map((g) => ({ value: String(g), label: String(g) }))} />
           </Section>
 
           <Section title="Ai được lấy" footer="Người lấy mã phải liên kết LINE với tài khoản app của kho.">

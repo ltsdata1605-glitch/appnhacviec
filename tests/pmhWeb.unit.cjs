@@ -56,7 +56,26 @@ t('thứ tự và thời gian chờ', () => {
   const o = { now: NOW, gapSec: 60, lastStartAt: NOW - 20000 };
   eq([C.queuePlace(rows, 'a', o), C.queuePlace(rows, 'b', o), C.queuePlace(rows, 'c', o), C.queuePlace(rows, 'x', o)], [{ place: 1, etaSec: 10 }, { place: 2, etaSec: 50 }, { place: 3, etaSec: 110 }, null]);
 });
-t('khoảng nghỉ: mặc định 60, không cho dưới 30 giây', () => eq([C.clampGap(undefined), C.clampGap(5), C.clampGap(90), C.clampGap(9999), C.clampGap('abc')], [60, 30, 90, 600, 60]));
+t('khoảng nghỉ: mặc định 30, không cho dưới 30 giây', () => eq([C.clampGap(undefined), C.clampGap(5), C.clampGap(60), C.clampGap(9999), C.clampGap('abc')], [30, 30, 60, 600, 30]));
+t('nhịp 30 giây: 6 người gửi cùng lúc vẫn từng người một, không dày hơn 30 giây', () => {
+  const rows = ['a', 'b', 'c', 'd', 'e', 'f'].map((k, i) => q(k, 1000 - i));
+  let last = 0;
+  const starts = [];
+  for (let now = NOW; now < NOW + 5 * 60000; now += 1000) {
+    const p = C.planQueue(rows, { now, gapSec: C.clampGap(undefined), lastStartAt: last, canRun: true });
+    if (p.next) {
+      starts.push(now);
+      last = now;
+      rows.find((r) => r.id === p.next).status = 'done';
+    }
+  }
+  return starts.length === 6 && starts.every((x, i) => !i || x - starts[i - 1] >= 30000);
+});
+t('nhịp 30 giây: người thứ hai chờ im lặng để nhận mã miễn phí, người thứ ba được báo thứ tự', () => {
+  const o = { now: NOW, gapSec: 30, lastStartAt: NOW };
+  const rows = [q('b', 2000), q('c', 1000)];
+  return C.queuePlace(rows, 'b', o).etaSec <= C.QUIET_ETA_SEC && C.queuePlace(rows, 'c', o).etaSec > C.QUIET_ETA_SEC && C.QUIET_ETA_SEC * 1000 < C.REPLY_MS;
+});
 
 console.log('Kết quả từ trang');
 const o = (message, kind = 'site') => C.outcomeOf(C.cleanResult({ ok: false, message, kind }));
@@ -167,6 +186,27 @@ t('thẻ chọn: phiếu chưa sử dụng nằm đầu, không lặp lại ở 
   return x.flat().filter((v) => v === '200K · Vivo Y19s').length === 1 && JSON.stringify(pick({ held })).includes('Phiếu chưa sử dụng, có mã ngay');
 });
 t('máy đang tắt: vẫn chọn được phiếu chưa sử dụng', () => eq(taps(C.pickFlex({ storeCode: '910', orderId: O, stock: null, held, note: 'Máy đang tắt.' })).flat().length, 2));
+
+// ───── Hướng dẫn ─────
+t('"hd": đủ cách gõ, không nhầm câu khác', () =>
+  eq(['hd', 'HD', 'Hướng dẫn', 'huong dan', '/help', 'hdpmh', 'hd pmh', 'hướng dẫn lấy pmh', 'hd oppo', 'hướng dẫn trả góp', 'pmh', ''].map(C.parseGuide), ['guide', 'guide', 'guide', 'guide', 'guide', 'all', 'all', 'all', null, null, null, null]));
+const G = (extra = {}) => C.guideFlex({ storeCode: '910', now: NOW, gapSec: 30, linked: true, ...extra });
+const allText = (n) => (n && typeof n === 'object' ? (n.type === 'text' ? [n.text] : Object.values(n).flatMap(allText)) : []);
+t('hướng dẫn: ba thẻ, đủ lấy mã, huỷ, csd, điều cấm', () => {
+  const x = allText(G()).join('\n');
+  return G().contents.contents.length === 3 && ['Gửi mã đơn hàng', 'Chạm loại PMH', 'bấm Copy', '30 giây', 'huy 00910SO', 'csd', 'NGHIÊM CẤM'].every((w) => x.includes(w));
+});
+t('mã đơn mẫu không gửi nhầm thành đơn thật được', () => {
+  const samples = allText(G()).filter((x) => /SO\d/.test(x));
+  return samples.length === 3 && samples.every((x) => C.parseOrderText(x) === null && C.parseCancelOrder(x) === null && C.orderTypo(x) === null);
+});
+t('chưa liên kết: thêm bước liên kết lên đầu; đã liên kết thì không có', () => eq([allText(G({ linked: false })).join().includes('/lienket 123456'), allText(G()).join().includes('/lienket')], [true, false]));
+t('nút trên thẻ gửi đúng lệnh bot hiểu', () => {
+  const sent = G().contents.contents.map((b) => b.footer.contents[0].action);
+  eq(sent.map((a) => a.text), ['pmh', 'csd', '/hd']);
+  return sent.every((a) => a.type === 'message' && a.label.length <= 20);
+});
+t('thẻ hướng dẫn nằm trong giới hạn 50 KB của LINE', () => Buffer.byteLength(JSON.stringify(G({ linked: false }))) < 50000);
 
 t('có người vừa dán mã đơn: máy hỏi việc dày hơn, sau 90 giây trở lại bình thường', () => eq([C.pollMs(NOW, 0, NOW - 1000), C.pollMs(NOW, 1, NOW - 91000)], [3000, 5000]));
 

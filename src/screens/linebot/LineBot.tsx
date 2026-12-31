@@ -1136,7 +1136,7 @@ function NotesScreen() {
 function CommandsSheet({ close }: { close: () => void }) {
   const groups: [string, [string, string][]][] = [
     [
-      'Mã PMH',
+      'Coupon PMH của kho',
       [
         ['tk · tk event · tk gv', 'Xem tồn kho, chạm sản phẩm để giữ mã 15 phút, rồi “Nhận mã” (hoặc “Không lấy”).'],
         ['📝 FORM MẪU LẤY PMH', 'Dòng “Loại PMH: <sản phẩm>” và “MĐH Áp dụng: <mã đơn>”: bot cấp mã (hoặc chờ duyệt).'],
@@ -1145,6 +1145,16 @@ function CommandsSheet({ close }: { close: () => void }) {
         ['DUYỆT · DUYỆT <MĐH>', 'Người duyệt cấp mã (khi tắt tự động duyệt).'],
         ['cp', 'Cú pháp xin mã của từng sản phẩm.'],
         ['(chuyển tiếp tin gộp) · csd · /tenloc', 'Chat riêng: lọc mã đứng tên bạn; csd = mã chưa dùng tháng này; /tenloc = thêm tên lọc.'],
+      ],
+    ],
+    [
+      'PMH từ admintnb.com (chat riêng)',
+      [
+        ['hd', 'Hướng dẫn lấy PMH từng bước.'],
+        ['<mã đơn hàng>', 'Hiện các loại PMH, chạm một loại là có mã. Thêm tên hãng sau mã đơn để lọc.'],
+        ['huy <mã đơn hàng>', 'Lấy sai loại: huỷ rồi chọn lại.'],
+        ['csd', 'Các phiếu đã huỷ, chưa sử dụng.'],
+        ['pmh', 'Bảng loại PMH và số phiếu còn.'],
       ],
     ],
     [
@@ -1163,7 +1173,7 @@ function CommandsSheet({ close }: { close: () => void }) {
         ['/ghi <nội dung> · /ghi ds', 'Ghi nhanh, xem 10 ghi chú gần nhất.'],
         ['@tên-nhóm nội dung · /nhom vao | ra | ds', 'Gọi cả nhóm vai trò · vào / ra / xem nhóm.'],
         ['dsbc · tukhoa', 'Lệnh ảnh báo cáo / từ khoá của Chat BOT.'],
-        ['/lienket <mã> · /thamgia · /id · /hd', 'Liên kết app · báo bot biết bạn · mã nhóm · hướng dẫn.'],
+        ['/lienket <mã> · /thamgia · /id · /hd', 'Liên kết app · báo bot biết bạn · mã nhóm · mọi lệnh.'],
       ],
     ],
   ];
