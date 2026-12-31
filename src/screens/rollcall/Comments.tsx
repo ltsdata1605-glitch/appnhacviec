@@ -1,30 +1,32 @@
-// Gợi ý bình luận cho link TikTok, Facebook trong điểm danh: máy chủ (Claude) viết sẵn cho mỗi người một câu ở từng link.
-// Nhân viên chép câu của mình rồi dán; người giao điểm danh xem được mọi câu, viết thêm hoặc viết lại.
-import { useState } from 'react';
+// Bình luận có sẵn cho link TikTok, Facebook trong điểm danh: người tạo dán danh sách câu, máy chủ chia ngẫu nhiên mỗi người một câu.
+// Nhân viên chép câu của mình rồi dán; người được giao việc xem được ai giữ câu nào.
+import { useMemo, useState } from 'react';
 import { useDoc, useStoreData, useWatch } from '../../state/session';
 import { SheetHead, useUI } from '../../ui/Overlay';
 import { Cell, Loading, Section } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { askRollcallComments, saveErrorText } from '../../lib/actions';
 import { copyNow, copyText } from '../../lib/clipboard';
-import { clipLinkOf, inAudience } from '../../lib/rollcall';
-import type { Rollcall, RollcallCommentJob, RollcallComments } from '../../lib/types';
+import { inAudience, parseComments } from '../../lib/rollcall';
+import type { Rollcall, RollcallComments, RollcallPool } from '../../lib/types';
 
-/** Lượt viết quá chừng này chưa xong là đã hỏng giữa chừng: cho bấm viết lại */
-const STUCK_MS = 10 * 60000;
-const writing = (r: Rollcall, job: RollcallCommentJob | null) =>
-  job ? (job.state === 'queued' || job.state === 'running') && Date.now() - job.at < STUCK_MS : Date.now() - r.updatedAt < STUCK_MS;
-
-export interface MyComments {
-  text: (itemId: string) => string | undefined;
-  busy: boolean;
-}
-/** Câu của tôi ở từng việc. off: điểm danh không bật gợi ý hoặc tôi không phải điểm danh */
-export function useMyComments(r: Rollcall | null, uid: string, off: boolean): MyComments {
+/** Câu của tôi ở từng việc. off: tôi không phải điểm danh hoặc điểm danh đã đóng */
+export function useMyComments(r: Rollcall | null, uid: string, off: boolean): (itemId: string) => string | undefined {
   const on = !!r?.comments && !off;
   const mine = useDoc<RollcallComments>('rollcallComments', on ? `${r!.id}_${uid}` : null);
-  const job = useDoc<RollcallCommentJob>('rollcallCommentJobs', on ? r!.id : null);
-  return { text: (id) => (on ? mine.data?.items[id] : undefined), busy: on && !job.loading && !mine.loading && writing(r!, job.data) };
+  return (id) => (on ? mine.data?.items[id] : undefined);
+}
+
+/** Ô dán danh sách bình luận dưới link clip khi soạn điểm danh. need: số người được giao */
+export function TipsBox({ value, onChange, need, n }: { value: string; onChange: (v: string) => void; need: number; n: number }) {
+  const count = useMemo(() => parseComments(value).length, [value]);
+  const short = count > 0 && count < need;
+  return (
+    <div className="rc-edit-tips">
+      <textarea rows={value ? 4 : 2} value={value} onChange={(e) => onChange(e.target.value)} placeholder="Dán các câu bình luận, mỗi dòng một câu (không bắt buộc)" aria-label={`Bình luận cho clip việc ${n}`} />
+      {count > 0 && <span className={`t-cap ${short ? 'warn' : 'c2'}`}>{short ? `${count} câu, còn thiếu ${need - count} câu cho ${need} người` : `${count} câu, đủ cho ${need} người`}</span>}
+    </div>
+  );
 }
 
 /** Ô câu bình luận trong một việc: chạm chữ hoặc nút để chép, nút chính chép xong mở luôn clip */
@@ -38,7 +40,7 @@ export function CommentTip({ text, link, n }: { text: string; link: string; n: n
   return (
     <div className="rc-tip">
       <button type="button" className="rc-tip-text" onClick={async () => done(await copyText(text))} aria-label={`Chép bình luận việc ${n}`}>
-        <span className="t-cap c2">Bình luận gợi ý cho bạn</span>
+        <span className="t-cap c2">Bình luận của bạn</span>
         <span>{text}</span>
       </button>
       <a
@@ -59,23 +61,31 @@ export function CommentTip({ text, link, n }: { text: string; link: string; n: n
   );
 }
 
-const listText = (ns: number[]) => (ns.length > 6 ? `${ns.slice(0, 6).join(', ')}…` : ns.join(', '));
+type Dealt = { r: Rollcall; manage: boolean };
+function useDealt(r: Rollcall) {
+  const d = useStoreData();
+  const { data: all, loading } = useWatch<RollcallComments>('rollcallComments', [['storeCode', '==', r.storeCode], ['rollcallId', '==', r.id]]);
+  const { data: pool } = useDoc<RollcallPool>('rollcallPools', r.id);
+  const clips = r.items.map((it, i) => ({ it, n: i + 1, lines: pool?.items[it.id]?.length || 0 })).filter((x) => x.lines);
+  const byUid = new Map(all.map((x) => [x.uid, x.items]));
+  // Người mới vào nhóm sau khi chia xong cũng chưa có câu
+  const people = d.active.filter((m) => inAudience(r.audience, m));
+  const lacking = people.filter((m) => clips.some(({ it }) => !byUid.get(m.uid)?.[it.id]));
+  return { clips, byUid, people, lacking, loading: loading || !pool };
+}
 
-/** Dòng tóm tắt cho người giao điểm danh; chạm để xem mọi câu */
-export function CommentsCell({ r, manage }: { r: Rollcall; manage: boolean }) {
+/** Dòng tóm tắt cho người được giao việc; chạm để xem ai giữ câu nào */
+export function CommentsCell({ r, manage }: Dealt) {
   const ui = useUI();
-  const { data: job, loading } = useDoc<RollcallCommentJob>('rollcallCommentJobs', r.id);
+  const { people, lacking, loading } = useDealt(r);
   if (loading) return null;
-  const busy = writing(r, job);
-  const sub = busy ? 'Claude đang viết, thường xong trong một phút' : !job || job.state === 'queued' || job.state === 'running' ? 'Chưa viết xong, chạm để viết lại' : job.error ? `${job.error}${job.made ? ` · đã có ${job.made} câu` : ''}` : `Đã viết ${job.made || 0} câu${job.missing ? `, còn thiếu ${job.missing}` : ''}`;
   return (
     <div className="group mt12">
       <Cell
-        icon="sparkles"
+        icon="copy"
         iconColor="purple"
-        title="Gợi ý bình luận"
-        sub={sub}
-        trailing={busy ? <span className="spinner" /> : undefined}
+        title="Bình luận đã chia"
+        sub={lacking.length ? `${lacking.length} người chưa đủ câu` : `${people.length} người đều có câu riêng`}
         chevron
         onClick={() => ui.sheet((c) => <CommentsSheet r={r} manage={manage} close={c} />)}
       />
@@ -83,63 +93,40 @@ export function CommentsCell({ r, manage }: { r: Rollcall; manage: boolean }) {
   );
 }
 
-function CommentsSheet({ r, manage, close }: { r: Rollcall; manage: boolean; close: () => void }) {
-  const d = useStoreData();
+function CommentsSheet({ r, manage, close }: Dealt & { close: () => void }) {
   const ui = useUI();
-  const { data: job } = useDoc<RollcallCommentJob>('rollcallCommentJobs', r.id);
-  const { data: all, loading } = useWatch<RollcallComments>('rollcallComments', [['storeCode', '==', r.storeCode], ['rollcallId', '==', r.id]]);
+  const { clips, byUid, people, lacking, loading } = useDealt(r);
   const [open, setOpen] = useState<string | null>(null);
-  const [asked, setAsked] = useState(false);
-  const clips = r.items.map((it, i) => ({ it, n: i + 1 })).filter((x) => clipLinkOf(x.it));
-  const byUid = new Map(all.map((x) => [x.uid, x.items]));
-  // Người mới vào nhóm sau khi viết xong cũng chưa có câu
-  const people = d.active.filter((m) => inAudience(r.audience, m));
-  const lacking = people.filter((m) => clips.some(({ it }) => !byUid.get(m.uid)?.[it.id]));
-  const busy = writing(r, job) || asked;
-  const vague = clips.filter(({ it }) => job?.vague?.includes(it.id)).map((x) => x.n);
   const cur = open ?? clips[0]?.it.id;
-
-  const ask = async (fresh: boolean) => {
-    if (fresh && !(await ui.confirm('Viết lại tất cả?', 'Mọi người nhận câu mới ở những việc chưa tích. Việc đã tích giữ nguyên câu cũ.', 'Viết lại'))) return;
+  const more = async () => {
     try {
-      await askRollcallComments(r, fresh);
-      // Máy chủ nhận yêu cầu sau một, hai giây
-      setAsked(true);
-      setTimeout(() => setAsked(false), 5000);
+      await askRollcallComments(r);
+      ui.toast({ text: 'Đang chia cho người chưa có câu', icon: 'check', color: 'green' });
     } catch (e) {
-      ui.alert({ title: 'Chưa gửi được yêu cầu', message: saveErrorText(e) });
+      ui.alert({ title: 'Chưa chia được', message: saveErrorText(e) });
     }
   };
-
   return (
     <>
-      <SheetHead title="Gợi ý bình luận" onCancel={close} />
+      <SheetHead title="Bình luận đã chia" onCancel={close} />
       <div className="sheet-body">
-        <Section footer="Câu viết theo giọng nhân viên siêu thị, không đóng vai khách mua hàng. Mỗi người chỉ thấy câu của mình.">
-          <div className="group">
-            {busy ? (
-              <Cell icon="sparkles" iconColor="purple" title="Claude đang viết…" sub="Thường xong trong một phút" trailing={<span className="spinner" />} />
-            ) : (
-              <>
-                {job?.error && <Cell icon="warning" iconColor="red" title="Chưa viết xong" sub={job.error} />}
-                {lacking.length > 0 && <Cell icon="people" iconColor="orange" title={`${lacking.length} người chưa đủ câu`} sub={manage ? 'Chạm để viết thêm, câu đã có giữ nguyên' : undefined} chevron={manage} onClick={manage ? () => ask(false) : undefined} />}
-                {vague.length > 0 && <Cell icon="info" iconColor="blue" title={`Việc ${listText(vague)} chưa có mô tả clip`} sub="Câu chỉ mời hỏi chung. Sửa điểm danh, ghi clip nói về gì để có câu sát hơn." />}
-                {manage && all.length > 0 && <Cell icon="repeat" iconColor="purple" title="Viết lại tất cả" onClick={() => ask(true)} />}
-                {!job?.error && !lacking.length && !vague.length && !manage && <Cell icon="check" iconColor="green" title="Mọi người đã có câu" />}
-              </>
-            )}
-          </div>
-        </Section>
+        {lacking.length > 0 && (
+          <Section footer="Vẫn còn thiếu sau khi chia là đã hết câu: sửa điểm danh, dán thêm câu vào ô của clip.">
+            <div className="group">
+              <Cell icon="people" iconColor="orange" title={`${lacking.length} người chưa đủ câu`} sub={manage ? 'Chạm để chia, câu đã giao giữ nguyên' : undefined} chevron={manage} onClick={manage ? more : undefined} />
+            </div>
+          </Section>
+        )}
         {loading ? (
           <Loading />
         ) : (
-          <Section title="Câu của từng người" small>
+          <Section title="Câu của từng người" small footer="Mỗi nhân viên chỉ thấy câu của mình.">
             <div className="group">
-              {clips.map(({ it, n }) => {
+              {clips.map(({ it, n, lines }) => {
                 const list = people.filter((m) => byUid.get(m.uid)?.[it.id]);
                 return (
                   <div key={it.id}>
-                    <Cell title={`${n}. ${it.text}`} sub={`${list.length} câu`} trailing={<Icon name={cur === it.id ? 'chevronUp' : 'chevronDown'} size={16} className="c3" />} onClick={() => setOpen(cur === it.id ? '' : it.id)} />
+                    <Cell title={`${n}. ${it.text}`} sub={`Đã chia ${list.length} trong ${lines} câu`} trailing={<Icon name={cur === it.id ? 'chevronUp' : 'chevronDown'} size={16} className="c3" />} onClick={() => setOpen(cur === it.id ? '' : it.id)} />
                     {cur === it.id &&
                       list.map((m) => (
                         <div key={m.uid} className="rc-tip-row">

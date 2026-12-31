@@ -259,8 +259,6 @@ Gom tin triển khai từ LINE thành nháp **Thông báo** hoặc **Việc** đ
 
 Khoá này cũng được dùng cho **Tự kiểm tra ảnh** của Điểm danh (nếu người tạo bật): máy chủ tự đọc chữ trước, ảnh nào đọc không ra ngày mua hoặc tên thì mới gửi đến Anthropic để chép lại chữ. Chi phí cộng chung vào chi phí AI của kho.
 
-**Gợi ý bình luận** của Điểm danh cũng dùng khoá này (nếu người tạo bật): máy chủ gửi tên việc, mô tả clip người tạo ghi và mô tả công khai của clip TikTok đến Anthropic để viết câu; không gửi tên nhân viên, không gửi hay xem video. Chi phí theo số câu, cộng vào chi phí AI của kho.
-
 Không cài khoá AI thì bot vẫn gom tin thành nháp thô (nguyên văn) để bạn tự soạn.
 
 ## Giới hạn đã biết

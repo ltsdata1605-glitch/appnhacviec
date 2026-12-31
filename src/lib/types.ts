@@ -457,8 +457,6 @@ export interface RollcallItem {
   text: string;
   /** Link hướng dẫn của việc: người điểm danh bấm để mở */
   link?: string;
-  /** Clip trong link nói về gì: máy chủ dựa vào đây để viết gợi ý bình luận */
-  clip?: string;
   /** Phải gửi ảnh của chính việc này mới xác nhận được */
   requirePhoto?: boolean;
   /** Số ảnh tối thiểu khi bật requirePhoto (không có là 1) */
@@ -495,12 +493,10 @@ export interface Rollcall {
   photoCheck?: Partial<Record<PhotoCheckKind, boolean>>;
   /** Số ảnh tối thiểu của cả điểm danh khi bật requirePhoto (không có là 1) */
   minPhotos?: number | null;
-  /** Gợi ý bình luận: Claude viết sẵn cho mỗi người một câu ở từng link TikTok, Facebook */
+  /** Có danh sách bình luận (rollcallPools) để máy chủ chia cho mỗi người một câu ở từng clip */
   comments?: boolean;
-  /** Đổi mốc này: máy chủ viết thêm cho người còn thiếu */
+  /** Đổi mốc này: máy chủ chia cho người còn thiếu */
   commentsAsk?: number | null;
-  /** Đổi mốc này: máy chủ viết lại tất cả, trừ việc đã tích */
-  commentsFresh?: number | null;
   /** Kiểu cũ: tiến độ của mọi người nằm chung trong điểm danh. Bản mới lưu mỗi người một bản ghi rollcallProgress. */
   progress?: Record<string, { items: Record<string, number>; doneAt?: number | null; name: string }>;
   /** Ai đã hoàn tất, lúc nào: máy chủ cộng từ rollcallProgress (app không tự ghi) */
@@ -540,7 +536,16 @@ export interface PhotoCheck {
   error?: boolean;
 }
 
-/** Câu bình luận gợi ý của một người: rollcallComments/{rollcallId}_{uid} (máy chủ viết) */
+/** Câu người tạo điểm danh dán vào, theo từng việc: rollcallPools/{rollcallId} */
+export interface RollcallPool {
+  id: string;
+  storeCode: string;
+  /** id việc → các câu */
+  items: Record<string, string[]>;
+  updatedAt: number;
+}
+
+/** Câu của một người: rollcallComments/{rollcallId}_{uid} (máy chủ chia) */
 export interface RollcallComments {
   id: string;
   rollcallId: string;
@@ -549,19 +554,6 @@ export interface RollcallComments {
   /** id việc → câu bình luận */
   items: Record<string, string>;
   updatedAt: number;
-}
-
-/** Lượt viết gợi ý bình luận: rollcallCommentJobs/{rollcallId} */
-export interface RollcallCommentJob {
-  id: string;
-  storeCode: string;
-  state: 'queued' | 'running' | 'done' | 'error';
-  at: number;
-  made?: number;
-  missing?: number;
-  /** Việc chưa có mô tả clip nên câu chỉ nói chung chung */
-  vague?: string[];
-  error?: string | null;
 }
 
 /** Tiến độ điểm danh của một người: rollcallProgress/{rollcallId}_{uid} */

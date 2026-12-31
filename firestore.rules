@@ -472,14 +472,20 @@ service cloud.firestore {
       allow delete: if can(resource.data.storeCode, 'assign');
     }
 
-    // Gợi ý bình luận cho link TikTok, Facebook: máy chủ viết. Mỗi người chỉ thấy câu của mình, người được giao việc xem được tất cả
+    // Bình luận có sẵn cho clip: người tạo dán danh sách câu, máy chủ chia. Mỗi người chỉ thấy câu của mình
+    match /rollcallPools/{id} {
+      function validPool(d) {
+        return d.keys().hasOnly(['id', 'storeCode', 'items', 'updatedAt'])
+          && d.id == id && d.items is map && d.items.size() <= 100 && d.updatedAt is int;
+      }
+      allow read: if can(resource.data.storeCode, 'assign');
+      allow get: if signedIn() && resource == null;
+      allow create: if can(request.resource.data.storeCode, 'assign') && validPool(request.resource.data);
+      allow update: if can(resource.data.storeCode, 'assign') && request.resource.data.storeCode == resource.data.storeCode && validPool(request.resource.data);
+      allow delete: if false;
+    }
     match /rollcallComments/{pid} {
       allow read: if inStore(resource.data.storeCode) && (resource.data.uid == request.auth.uid || can(resource.data.storeCode, 'assign'));
-      allow get: if signedIn() && resource == null;
-      allow write: if false;
-    }
-    match /rollcallCommentJobs/{id} {
-      allow read: if inStore(resource.data.storeCode);
       allow get: if signedIn() && resource == null;
       allow write: if false;
     }

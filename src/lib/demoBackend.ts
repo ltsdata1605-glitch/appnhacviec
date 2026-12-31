@@ -1,7 +1,7 @@
 // Backend dữ liệu mẫu chạy hoàn toàn trên trình duyệt — dùng để xem thử giao diện khi chưa cấu hình Firebase.
 import { isFieldOp, type Backend, type Where } from './backend';
-import type { AuthUser, Rollcall, RollcallProgress, UserProfile } from './types';
-import { clipLinkOf, completeNow, inAudience, itemsOf } from './rollcall';
+import type { AuthUser, Rollcall, RollcallComments, RollcallPool, RollcallProgress, UserProfile } from './types';
+import { completeNow, inAudience, itemsOf } from './rollcall';
 import { checksOn, photoKey, photoState } from './photoCheck';
 import { uid as randomId } from './text';
 
@@ -171,23 +171,30 @@ export async function createDemoBackend(): Promise<Backend> {
     }, 1500);
   };
 
-  // Giả lập gợi ý bình luận: dùng thử không gọi Claude, mỗi người lấy một câu mẫu khác nhau
-  const writeComments = (id: string) => {
+  // Giả lập máy chủ chia bình luận: mỗi người một câu khác nhau ở từng việc
+  const dealComments = (id: string) => {
     const rc = colOf('rollcalls')[id] as unknown as Rollcall | undefined;
-    const clips = (rc?.items || []).filter(clipLinkOf);
-    if (!rc?.comments || !clips.length) return;
-    const base = { id, storeCode: rc.storeCode };
-    doSet('rollcallCommentJobs', id, { ...base, state: 'running', at: Date.now() });
-    setTimeout(async () => {
-      const { demoComment } = await import('./demoSeed');
+    if (!rc?.comments) return;
+    const pool = ((colOf('rollcallPools')[id] || {}) as unknown as Partial<RollcallPool>).items || {};
+    setTimeout(() => {
       const people = (Object.values(colOf('users')) as unknown as UserProfile[]).filter((u) => u.storeCode === rc.storeCode && inAudience(rc.audience, u));
-      people.forEach((u, i) =>
-        doSet('rollcallComments', `${id}_${u.uid}`, { id: `${id}_${u.uid}`, rollcallId: id, storeCode: rc.storeCode, uid: u.uid, updatedAt: Date.now(), items: Object.fromEntries(clips.map((it, k) => [it.id, demoComment(i, k)])) }),
-      );
-      doSet('rollcallCommentJobs', id, { ...base, state: 'done', at: Date.now(), made: people.length * clips.length, missing: 0, vague: [], error: null });
+      const was = (u: string) => ((colOf('rollcallComments')[`${id}_${u}`] || {}) as unknown as Partial<RollcallComments>).items || {};
+      const used = new Set(people.flatMap((u) => Object.values(was(u.uid))));
+      for (const u of people) {
+        const items: Record<string, string> = {};
+        for (const it of rc.items) {
+          const lines = pool[it.id] || [];
+          const old = was(u.uid)[it.id];
+          const left = lines.filter((t) => !used.has(t));
+          const t = old && lines.includes(old) ? old : left[Math.floor(Math.random() * left.length)];
+          if (!t) continue;
+          items[it.id] = t;
+          used.add(t);
+        }
+        doSet('rollcallComments', `${id}_${u.uid}`, { id: `${id}_${u.uid}`, rollcallId: id, storeCode: rc.storeCode, uid: u.uid, updatedAt: Date.now(), items });
+      }
       emit('rollcallComments');
-      emit('rollcallCommentJobs');
-    }, 1500);
+    }, 400);
   };
 
   const backend: Backend = {
@@ -232,7 +239,7 @@ export async function createDemoBackend(): Promise<Backend> {
       doSet(col, id, data, merge);
       emit(col);
       if (col === 'rollcallProgress') aggregateProgress(id);
-      if (col === 'rollcalls') writeComments(id);
+      if (col === 'rollcalls') dealComments(id);
       // Giả lập app Cầu nối: nhận lệnh, in, xoá nội dung đã mã hoá
       if (col === 'printJobs' && data.status === 'queued') {
         const step = (patch: Record<string, unknown>, ms: number) =>
@@ -249,7 +256,7 @@ export async function createDemoBackend(): Promise<Backend> {
       doUpdate(col, id, patch);
       emit(col);
       if (col === 'rollcallProgress') aggregateProgress(id);
-      if (col === 'rollcalls' && ('items' in patch || 'commentsAsk' in patch || 'commentsFresh' in patch)) writeComments(id);
+      if (col === 'rollcalls' && ('items' in patch || 'commentsAsk' in patch)) dealComments(id);
     },
     async remove(col, id) {
       delete colOf(col)[id];

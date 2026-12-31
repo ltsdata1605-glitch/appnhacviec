@@ -188,7 +188,7 @@ export function itemLinks(it: RollcallItem): string[] {
 }
 
 const CLIP_HOSTS = /(^|\.)(tiktok\.com|facebook\.com|fb\.com|fb\.watch)$/;
-/** Link TikTok, Facebook: có gợi ý bình luận (máy chủ nhận cùng các tên miền này) */
+/** Link TikTok, Facebook: có ô dán bình luận */
 export function isClipLink(url: string): boolean {
   try {
     return CLIP_HOSTS.test(new URL(url).hostname.toLowerCase());
@@ -196,7 +196,25 @@ export function isClipLink(url: string): boolean {
     return false;
   }
 }
-export const isTiktok = (url: string) => isClipLink(url) && /tiktok\.com$/i.test(new URL(url).hostname);
+/** Danh sách bình luận dán vào: mỗi dòng một câu; bỏ số thứ tự, gạch đầu dòng, ngoặc kép bao quanh, câu trùng */
+export function parseComments(text: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const t = line
+      .trim()
+      .replace(/^(?:[-•*]|\d{1,3}[.)])\s+/, '')
+      .replace(/^["“”]+|["“”]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!t || t.startsWith('```') || t.length > 500) continue;
+    const key = t.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') || t;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(t);
+  }
+  return out;
+}
 /** Link clip của một việc để mở khi bình luận */
 export const clipLinkOf = (it: RollcallItem): string | null => itemLinks(it).find(isClipLink) || null;
 

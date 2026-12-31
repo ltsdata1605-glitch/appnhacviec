@@ -756,27 +756,9 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await ctx.close();
   }
 
-  // ---------- Gợi ý bình luận clip (chạy riêng: ONLY=comments) ----------
+  // ---------- Bình luận có sẵn cho clip (chạy riêng: ONLY=comments) ----------
   async function commentSection() {
-    sec('21. Gợi ý bình luận: mỗi người một câu ở từng clip, chép và mở clip');
-    // Claude và mô tả TikTok giả lập; tests/e2e/run.sh trỏ máy chủ vào cổng này
-    const words = 'giá góp cỡ điện nước ồn bền gọn màu ngăn đá giặt sấy nấu lắp giao đổi bảo hành kệ bếp phòng khách ngủ trẻ già mẫu mới rộng hẹp cao thấp nhẹ êm mát ấm khô sạch nhanh dễ'.split(' ');
-    let seed = 7;
-    const word = () => words[(seed = (seed * 1103515245 + 12345) % 2147483648) % words.length];
-    const fake = require('http')
-      .createServer((req, res) => {
-        let body = '';
-        req.on('data', (c) => (body += c));
-        req.on('end', () => {
-          res.writeHead(200, { 'content-type': 'application/json' });
-          if (req.url.startsWith('/oembed')) return res.end(JSON.stringify({ title: 'Tủ lạnh xả kho cuối năm' }));
-          const q = JSON.parse(body);
-          const n = Number(/Viết (\d+) bình luận/.exec(q.messages[0].content)[1]);
-          const comments = Array.from({ length: n }, () => `Hỏi em ${Array.from({ length: 6 }, word).join(' ')} nha`);
-          res.end(JSON.stringify({ id: 'm', type: 'message', role: 'assistant', model: q.model, stop_reason: 'end_turn', stop_sequence: null, content: [{ type: 'text', text: JSON.stringify({ comments }) }], usage: { input_tokens: 900, output_tokens: 900 } }));
-        });
-      })
-      .listen(9096);
+    sec('21. Bình luận có sẵn: dán danh sách, mỗi người một câu, chép và mở clip');
     const t0 = Date.now();
     await fsPut('stores/942', { code: '942', name: 'ĐMX Thử 942', chain: 'DMX', deadline: '21:00', reminderTimes: [], digestTime: '07:30', quietStart: '23:59', quietEnd: '00:00', retentionDays: 60 });
     const U = {};
@@ -792,23 +774,26 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     const s = sheet(CM);
     await s.locator('input[placeholder^="Tiêu đề"]').fill('TRUYỀN THÔNG ONLINE 942');
     await s.locator('input[placeholder="Việc 1"]').fill('Clip 1');
-    check('Chưa có link TikTok, Facebook: không hiện mục Gợi ý bình luận', (await s.getByText('Claude viết sẵn bình luận').count()) === 0);
+    check('Chưa có link TikTok, Facebook: không hiện ô dán bình luận', (await s.locator('.rc-edit-tips').count()) === 0);
     await s.locator('input[aria-label="Link việc 1"]').fill('https://www.tiktok.com/@st/video/7300000000000000942');
     await s.locator('input[placeholder="Việc 2"]').fill('Clip 2');
     await s.locator('input[aria-label="Link việc 2"]').fill('https://www.facebook.com/reel/942');
-    await CM.keyboard.press('Enter');
-    await s.locator('[aria-label="Gợi ý bình luận"]').click();
-    await CM.waitForTimeout(500);
-    check('Kho chưa cài khoá Claude: báo rõ, không bật', (await CM.locator('.alert').count()) === 1 && (await s.locator('.rc-edit-clip').count()) === 0);
-    await CM.locator('.alert button').last().click();
-    await fsPut('lineBotSecrets/942', { aiKey: 'khoa-gia-lap' });
-    await fsPut('lineBots/942', { storeCode: '942', connected: true, ai: { enabled: true, keyHint: '…lap' } });
-    await CM.waitForTimeout(1500);
-    await s.locator('[aria-label="Gợi ý bình luận"]').click();
-    await s.locator('textarea[aria-label="Clip việc 2 nói về gì"]').fill('Máy giặt 9 ký');
+    const box = (n) => s.locator(`textarea[aria-label="Bình luận cho clip việc ${n}"]`);
+    await box(1).fill('1. Câu A một\n2. Câu A hai\n\n3. câu a HAI!\n4. Câu A ba 😄\n5. Câu A bốn');
+    await box(2).fill('- Câu B một\n- Câu B hai');
+    check('Đếm câu, bỏ số thứ tự và câu trùng; báo khi thiếu', (await s.getByText('4 câu, đủ cho 3 người').count()) === 1 && (await s.getByText('2 câu, còn thiếu 1 câu cho 3 người').count()) === 1);
+    await shot(CM, 'binh-luan-soan');
     await sheetDone(CM, 'Tạo');
     await tap(CM, '.cell', 'TRUYỀN THÔNG ONLINE 942');
-    check('Quản lý: viết xong 6 câu cho 3 người', await has(CM, 'Đã viết 6 câu', 25000));
+    check('Quản lý: báo 1 người chưa đủ câu', await has(CM, '1 người chưa đủ câu', 20000));
+    await tap(CM, '.glass-btn[aria-label="Tuỳ chọn"], .glass-btn[aria-label="Thao tác"], .glass-btn[aria-label="Thêm"]');
+    await action(CM, 'Sửa');
+    await box(2).waitFor({ timeout: 8000 }).catch(() => {});
+    await CM.waitForTimeout(800);
+    check('Mở sửa: các câu đã dán còn nguyên', (await box(2).inputValue()) === 'Câu B một\nCâu B hai');
+    await box(2).fill('Câu B một\nCâu B hai\nCâu B ba');
+    await sheetDone(CM, 'Lưu');
+    check('Dán thêm câu: đủ cho mọi người', await has(CM, '3 người đều có câu riêng', 20000));
     const read = async (key, email, name) => {
       const P = await login(key, email, name);
       await P.locator('nav.tabbar').waitFor({ timeout: 15000 }).catch(() => {});
@@ -820,8 +805,8 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     };
     const a = await read('NV An 942', 'an942@test.vn', 'Trần Văn An');
     const b = await read('NV Bình 942', 'binh942@test.vn', 'Lê Thị Bình');
-    check('Mỗi nhân viên thấy 2 câu của mình, không trùng câu người khác', a.tips.length === 2 && b.tips.length === 2 && new Set([...a.tips, ...b.tips]).size === 4, JSON.stringify([a.tips, b.tips]));
-    check('Nhân viên không thấy bảng câu của mọi người', (await vis(a.P, '.cell', 'Gợi ý bình luận').count()) === 0);
+    check('Mỗi nhân viên thấy 2 câu của mình, không trùng câu người khác', a.tips.length === 2 && b.tips.length === 2 && [a, b].every((x) => x.tips[0].startsWith('Câu A') && x.tips[1].startsWith('Câu B')) && new Set([...a.tips, ...b.tips]).size === 4, JSON.stringify([a.tips, b.tips]));
+    check('Nhân viên không thấy bảng câu của mọi người', (await vis(a.P, '.cell', 'Bình luận đã chia').count()) === 0);
     await a.P.context().route(/tiktok\.com/, (r) => r.fulfill({ body: 'clip' }));
     const [clip] = await Promise.all([a.P.context().waitForEvent('page', { timeout: 8000 }).catch(() => null), a.P.locator('.rc-tip-go').first().click()]);
     const url = clip?.url();
@@ -829,16 +814,11 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await a.P.bringToFront();
     check('Chép và mở clip: đúng câu trong bộ nhớ tạm, mở đúng link', (await a.P.evaluate(() => navigator.clipboard.readText()).catch(() => '')) === a.tips[0] && url === 'https://www.tiktok.com/@st/video/7300000000000000942', url);
     await shot(a.P, 'binh-luan');
-    await tap(CM, '.cell', 'Gợi ý bình luận');
+    await tap(CM, '.cell', 'Bình luận đã chia');
     await CM.locator('.rc-tip-row').first().waitFor({ timeout: 8000 }).catch(() => {});
     const rows = await CM.locator('.rc-tip-row').allInnerTexts();
     check('Quản lý xem được câu của từng người', rows.length === 3 && rows.some((r) => r.includes('Trần Văn An') && r.includes(a.tips[0])));
-    await sheet(CM).locator('.cell', { hasText: 'Viết lại tất cả' }).click();
-    await alertBtn(CM, 'Viết lại');
-    const changed = await a.P.waitForFunction((old) => { const t = [...document.querySelectorAll('.rc-tip-text span:last-child')].map((x) => x.textContent); return t.length === 2 && t.every((x) => !old.includes(x)); }, a.tips, { timeout: 25000 }).then(() => true, () => false);
-    check('Viết lại tất cả: màn của nhân viên tự đổi sang câu mới', changed);
     for (const p of [CM, a.P, b.P]) await p.context().close();
-    fake.close();
   }
 
   async function finish() {

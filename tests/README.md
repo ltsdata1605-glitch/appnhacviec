@@ -67,19 +67,13 @@ Trọn luồng thật: tải ảnh hoá đơn lên, máy chủ đọc chữ, b�
 ANTHROPIC_BASE_URL=http://127.0.0.1:9095 npx firebase emulators:exec --only firestore,functions,storage --project demo-nhacviec "node tests/photoCheck.emu.cjs"
 ```
 
-## Điểm danh: gợi ý bình luận clip
+## Điểm danh: bình luận có sẵn cho clip
 
-Bộ lọc câu (đóng vai khách, bịa giá hay số không có trong mô tả, chèn link, câu gần giống nhau), logic thuần:
+Trọn luồng máy chủ: chia ngẫu nhiên mỗi người một câu ở từng clip, không trùng, thiếu câu, dán thêm, người mới, người rời nhóm, việc đã tích, hai lần lưu liền nhau, xoá điểm danh:
 
 ```bash
 npm --prefix functions run build
-node tests/comments.unit.cjs
-```
-
-Trọn luồng máy chủ: mỗi người một câu ở từng link, không trùng, không gửi tên nhân viên, chỉ viết lại phần đổi, người mới, người đã tích, hai lần lưu liền nhau, khoá hỏng, xoá điểm danh. Claude và mô tả TikTok được giả lập, không gọi mạng thật:
-
-```bash
-ANTHROPIC_BASE_URL=http://127.0.0.1:9096 TIKTOK_OEMBED=http://127.0.0.1:9096/oembed npx firebase emulators:exec --only firestore,functions --project demo-nhacviec "node tests/comments.emu.cjs"
+npx firebase emulators:exec --only firestore,functions --project demo-nhacviec "node tests/comments.emu.cjs"
 ```
 
 ## Thống kê nhân viên (logic thuần, không cần emulator)

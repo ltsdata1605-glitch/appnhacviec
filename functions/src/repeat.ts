@@ -85,6 +85,9 @@ export async function repeatTick(now: number) {
     try {
       const id = `${doc.id}_${today}`;
       const { repeat: _r, repeatDate: _d, ...rest } = src;
+      // Danh sách bình luận nằm riêng: chép trước, tạo điểm danh xong máy chủ chia ngay
+      const pool = src.comments ? (await db().doc(`rollcallPools/${doc.id}`).get()).data() : null;
+      if (pool) await db().doc(`rollcallPools/${id}`).set({ ...pool, id });
       const created = await createOnce(db().doc(`rollcalls/${id}`), {
         ...rest,
         id,

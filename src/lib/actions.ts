@@ -894,7 +894,7 @@ export async function submitHandover(storeCode: string, by: Actor, shift: string
 export { inAudience, rollcallDone } from './rollcall';
 
 /** Phần quản lý được sửa; tiến độ (doneBy, progress) không bao giờ ghi đè từ máy người sửa */
-const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'showAt', 'remindBefore', 'reminded', 'owners', 'repeatMinutes', 'repeatNextAt', 'repeat', 'repeatDate', 'requirePhoto', 'minPhotos', 'photoCheck', 'comments'] as const;
+const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'showAt', 'remindBefore', 'reminded', 'owners', 'repeatMinutes', 'repeatNextAt', 'repeat', 'repeatDate', 'requirePhoto', 'minPhotos', 'photoCheck', 'comments', 'commentsAsk'] as const;
 
 /**
  * Tạo / sửa điểm danh. Người phụ trách mới được báo riêng; người điểm danh được báo khi tạo.
@@ -1090,8 +1090,11 @@ export async function nudgeRollcall(rc: Rollcall, by: Actor, uids: string[]) {
   markNudged(rc.id, uids);
 }
 
-/** Gợi ý bình luận: viết thêm cho người còn thiếu, hoặc viết lại tất cả (việc đã tích thì giữ câu cũ) */
-export const askRollcallComments = (rc: Rollcall, fresh: boolean) => api().update('rollcalls', rc.id, { [fresh ? 'commentsFresh' : 'commentsAsk']: now(), updatedAt: now() });
+/** Lưu danh sách bình luận. Gọi trước khi lưu điểm danh: máy chủ chia câu ngay khi điểm danh được lưu */
+export const saveRollcallPool = (id: string, storeCode: string, items: Record<string, string[]>) =>
+  api().set('rollcallPools', id, { id, storeCode, items, updatedAt: now() });
+/** Chia câu cho người còn thiếu (người mới vào nhóm); câu đã giao giữ nguyên */
+export const askRollcallComments = (rc: Rollcall) => api().update('rollcalls', rc.id, { commentsAsk: now(), updatedAt: now() });
 
 /** Đóng / mở lại: quản lý, người tạo hoặc người phụ trách. Mở lại thì nhắc lại tiếp (nếu có bật). */
 export async function closeRollcall(rc: Rollcall, closed: boolean, by?: Actor) {

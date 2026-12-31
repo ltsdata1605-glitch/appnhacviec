@@ -197,19 +197,22 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
     await setDoc(doc(db, 'rollcalls/rcOwn'), { storeCode: '1234', title: 'D', items: [{ id: 'i1', text: 'x' }], audience: { type: 'all' }, owners: ['thungan'], repeatMinutes: 30, repeatNextAt: now, createdBy: 'mgr', createdAt: now, doneBy: {} });
   });
   const prog = (rc, uid, o = {}) => ({ id: `${rc}_${uid}`, rollcallId: rc, storeCode: '1234', uid, name: uid, items: { i1: now }, doneAt: null, rcCreatedAt: now, updatedAt: now, ...o });
-  // Gợi ý bình luận: máy chủ viết, mỗi người chỉ xem câu của mình
+  // Bình luận có sẵn: người được giao việc dán danh sách, máy chủ chia, mỗi người chỉ xem câu của mình
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     for (const uid of ['kho', 'thungan']) await setDoc(doc(db, `rollcallComments/rc1_${uid}`), { id: `rc1_${uid}`, rollcallId: 'rc1', storeCode: '1234', uid, items: { i1: 'x' }, updatedAt: now });
-    await setDoc(doc(db, 'rollcallCommentJobs/rc1'), { id: 'rc1', storeCode: '1234', state: 'done', at: now });
   });
   const tipsOf = (db, sc = '1234') => getDocs(query(collection(db, 'rollcallComments'), where('storeCode', '==', sc), where('rollcallId', '==', 'rc1')));
   await t('NV xem câu bình luận của mình', assertSucceeds(getDoc(doc(kho, 'rollcallComments/rc1_kho'))));
   await t('NV không xem câu của người khác, không xem cả danh sách', Promise.all([assertFails(getDoc(doc(kho, 'rollcallComments/rc1_thungan'))), assertFails(tipsOf(kho))]));
   await t('Quản lý và người được giao việc xem mọi câu', Promise.all([assertSucceeds(tipsOf(mgr)), assertSucceeds(tipsOf(lead))]));
-  await t('Kho khác không xem được câu, không xem được lượt viết', Promise.all([assertFails(tipsOf(mgr2)), assertFails(getDoc(doc(mgr2, 'rollcallCommentJobs/rc1')))]));
-  await t('Theo dõi câu và lượt viết khi chưa có', Promise.all([assertSucceeds(getDoc(doc(kho, 'rollcallComments/rc9_kho'))), assertSucceeds(getDoc(doc(kho, 'rollcallCommentJobs/rc9')))]));
-  await t('Không ai tự ghi câu hay lượt viết', Promise.all([assertFails(setDoc(doc(mgr, 'rollcallComments/rc1_mgr'), { uid: 'mgr', storeCode: '1234', items: {} })), assertFails(updateDoc(doc(kho, 'rollcallComments/rc1_kho'), { 'items.i1': 'y' })), assertFails(setDoc(doc(mgr, 'rollcallCommentJobs/rc1'), { storeCode: '1234', state: 'queued' }))]));
+  await t('Kho khác không xem được câu', assertFails(tipsOf(mgr2)));
+  await t('Theo dõi câu khi chưa có', Promise.all([assertSucceeds(getDoc(doc(kho, 'rollcallComments/rc9_kho'))), assertSucceeds(getDoc(doc(mgr, 'rollcallPools/rc9')))]));
+  await t('Không ai tự ghi câu đã chia', Promise.all([assertFails(setDoc(doc(mgr, 'rollcallComments/rc1_mgr'), { uid: 'mgr', storeCode: '1234', items: {} })), assertFails(updateDoc(doc(kho, 'rollcallComments/rc1_kho'), { 'items.i1': 'y' }))]));
+  const poolDoc = (id, extra = {}) => ({ id, storeCode: '1234', items: { i1: ['câu một', 'câu hai'] }, updatedAt: now, ...extra });
+  await t('Người được giao việc dán danh sách câu, sửa được', assertSucceeds(setDoc(doc(lead, 'rollcallPools/rc1'), poolDoc('rc1')).then(() => setDoc(doc(mgr, 'rollcallPools/rc1'), poolDoc('rc1', { items: { i1: ['câu ba'] } })))));
+  await t('NV thường không dán, không đọc được cả danh sách', Promise.all([assertFails(setDoc(doc(kho, 'rollcallPools/rc2'), poolDoc('rc2'))), assertFails(setDoc(doc(kho, 'rollcallPools/rc1'), poolDoc('rc1'))), assertFails(getDoc(doc(kho, 'rollcallPools/rc1')))]));
+  await t('Kho khác không đọc, không ghi danh sách; không chuyển sang kho khác', Promise.all([assertFails(getDoc(doc(mgr2, 'rollcallPools/rc1'))), assertFails(setDoc(doc(mgr2, 'rollcallPools/rc1'), poolDoc('rc1'))), assertFails(updateDoc(doc(mgr, 'rollcallPools/rc1'), { storeCode: '5678' }))]));
   await t('NV ghi tiến độ của mình', assertSucceeds(setDoc(doc(kho, 'rollcallProgress/rc1_kho'), prog('rc1', 'kho'))));
   await t('NV tích thêm việc (chỉ sửa một việc)', assertSucceeds(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { 'items.i2': now, doneAt: now, updatedAt: now })));
   await t('Không ghi tiến độ hộ người khác', assertFails(setDoc(doc(kho, 'rollcallProgress/rc1_thungan'), prog('rc1', 'thungan'))));

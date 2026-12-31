@@ -45,7 +45,7 @@ const DEMO_COMMENTS = [
   'Xem clip xong còn lăn tăn chỗ nào hỏi em nha cả nhà',
 ];
 /** Câu mẫu cho người thứ i, link thứ k */
-export const demoComment = (i: number, k: number) => DEMO_COMMENTS[(i + k * 10) % DEMO_COMMENTS.length];
+const demoComment = (i: number, k: number) => DEMO_COMMENTS[(i + k * 10) % DEMO_COMMENTS.length];
 
 export function seedDemo(): Record<string, Record<string, Doc>> {
   const t = now();
@@ -453,10 +453,10 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
 
   // Điểm danh bình luận clip: mỗi người có sẵn một câu ở từng link
   put('rollcalls', {
-    id: 'rc4', storeCode: STORE, title: `Bình luận clip của siêu thị ${today.slice(8)}/${today.slice(5, 7)}`, body: 'Mở từng clip, dán câu gợi ý vào ô bình luận rồi xác nhận.', media: [],
+    id: 'rc4', storeCode: STORE, title: `Bình luận clip của siêu thị ${today.slice(8)}/${today.slice(5, 7)}`, body: 'Mở từng clip, dán câu có sẵn vào ô bình luận rồi xác nhận.', media: [],
     items: [
-      { id: 'i1', text: 'Clip 1', link: 'https://www.tiktok.com/@sieuthi.demo/video/7300000000000000001', clip: 'Tủ lạnh 2 cánh cho nhà 3 đến 4 người, hỗ trợ trả góp' },
-      { id: 'i2', text: 'Clip 2', link: 'https://www.facebook.com/watch/?v=100000000000001', clip: 'Máy giặt cửa trước, giao lắp tận nhà' },
+      { id: 'i1', text: 'Clip 1', link: 'https://www.tiktok.com/@sieuthi.demo/video/7300000000000000001' },
+      { id: 'i2', text: 'Clip 2', link: 'https://www.facebook.com/watch/?v=100000000000001' },
     ],
     comments: true, audience: { type: 'all' }, dueAt: vnAt(today, '21:30'), remindBefore: 60,
     createdBy: 'u-quan', createdByName: 'Trần Minh Quân', createdAt: t - 2 * 3600000, updatedAt: t - 2 * 3600000, reminded: {},
@@ -464,7 +464,7 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
   people.forEach(([uid], i) =>
     put('rollcallComments', { id: `rc4_${uid}`, rollcallId: 'rc4', storeCode: STORE, uid, items: { i1: demoComment(i, 0), i2: demoComment(i, 1) }, updatedAt: t - 2 * 3600000 }),
   );
-  put('rollcallCommentJobs', { id: 'rc4', storeCode: STORE, state: 'done', at: t - 2 * 3600000, made: people.length * 2, missing: 0, vague: [], error: null });
+  put('rollcallPools', { id: 'rc4', storeCode: STORE, items: { i1: DEMO_COMMENTS, i2: DEMO_COMMENTS }, updatedAt: t - 2 * 3600000 });
 
   // Kiểm quỹ
   put('cashCounts', {
