@@ -102,7 +102,7 @@ export function dropStamps(text: string): string[] {
 }
 
 // ───────────────────────── Ngày mua ─────────────────────────
-/** buy: có nhãn mua / đặt / thanh toán… · plain: không nhãn · ship: ngày giao, nhận hàng, ngày in (hoá đơn cũ in lại hôm nay) */
+/** buy: có nhãn mua / đặt / thanh toán… · plain: không nhãn · ship: việc sau khi mua (giao, nhận hàng, hoàn thành, cập nhật), ngày in (hoá đơn cũ in lại hôm nay) */
 export interface DateHit {
   date: string;
   kind: 'buy' | 'plain' | 'ship';
@@ -123,7 +123,8 @@ const MON = `(${MONTHS.join('|')})[a-z]*\\.?`;
 const YEAR = '(20\\d{2})(?=\\D|$|\\d{2}:)';
 /** Ngày không bao giờ là ngày mua: hạn dùng, bảo hành, ngày sinh, thời gian khuyến mãi */
 const NEVER = /het han|han (su dung|dung|thanh toan|doi)|\bhsd\b|\bnsx\b|bao hanh|\bbh\b|sinh|hieu luc|ap dung|doi tra|\b(den|toi)( het)?( ngay)?\s*:?\s*$|\bexp|valid|until|birth/;
-const SHIP = /giao(?! dich)|nhan hang|ngay nhan|du kien|deliver|ship|(ngay|gio|thoi gian) in\b|\bin (lai|luc|ngay)|\bin\s*:|print/;
+const SHIP =
+  /giao(?! dich)|nhan hang|ngay nhan|da nhan|lay hang|du kien|deliver|ship|hoan (thanh|tat)|cap nhat|danh gia|xac nhan|complet|receiv|updat|(ngay|gio|thoi gian) in\b|\bin (lai|luc|ngay)|\bin\s*:|print/;
 const BUY = /mua|dat|thanh toan|giao dich|ban hang|ngay ban|xuat|lap|hoa don|phieu|bill|order|purchas|paid|payment|date|time|ngay|thoi gian|luc|\btao\b/;
 
 export function findDates(lines: string[], today: string): DateHit[] {
@@ -187,6 +188,87 @@ export function checkDate(lines: string[], day: string): Pick<PhotoCheck, 'date'
   if (tier.some((d) => d.date === day)) return { date: 'ok' };
   const past = tier.filter((d) => d.date < day).sort((a, b) => b.date.localeCompare(a.date));
   return { date: 'wrong', seen: (past[0] || tier[0]).date };
+}
+
+// ───────────────────────── Vùng chữ và chiều của chữ ─────────────────────────
+/**
+ * Điểm thuộc nét chữ, từ ảnh xám đã san đều ánh sáng (nền sáng, chữ tối). Nét chữ mảnh: hai bên, hoặc trên dưới, đều sáng trong vài điểm.
+ * Viền giấy, bóng đổ, mảng tối trong hình thì rộng, không tính.
+ */
+export function inkMask(g: Uint8Array, w: number, h: number): Uint8Array {
+  const out = new Uint8Array(w * h);
+  const R = Math.max(4, Math.round(w / 130));
+  const lit = (i: number, step: number, room: number) => {
+    for (let k = 1; k <= Math.min(R, room); k++) if (g[i + step * k] > 210) return true;
+    return false;
+  };
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (g[i] >= 185) continue;
+      if ((lit(i, -1, x) && lit(i, 1, w - 1 - x)) || (lit(i, -w, y) && lit(i, w, h - 1 - y))) out[i] = 1;
+    }
+  return out;
+}
+
+/**
+ * Chữ nghiêng bao nhiêu độ (theo chiều kim đồng hồ) và có nằm ngang (ảnh xoay 90°) không.
+ * Chiếu các điểm chữ theo từng góc: đúng góc thì các dòng chữ tách hẳn khỏi khoảng trống giữa dòng.
+ */
+export function textTilt(mask: Uint8Array, w: number, h: number): { angle: number; side: boolean } {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (let i = 0; i < mask.length; i++)
+    if (mask[i]) {
+      xs.push(i % w);
+      ys.push(Math.floor(i / w));
+    }
+  if (xs.length < 200) return { angle: 0, side: false };
+  const step = Math.max(1, Math.floor(xs.length / 40000));
+  const size = Math.ceil(Math.hypot(w, h)) * 2 + 4;
+  const bins = new Float64Array(size);
+  const score = (deg: number, side: boolean) => {
+    const a = (deg * Math.PI) / 180;
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    bins.fill(0);
+    for (let i = 0; i < xs.length; i += step) bins[Math.round((side ? xs[i] * c + ys[i] * s : ys[i] * c - xs[i] * s) + size / 2)]++;
+    let sum = 0;
+    for (let i = 1; i < size; i++) sum += (bins[i] - bins[i - 1]) ** 2;
+    return sum;
+  };
+  const best = (side: boolean) => {
+    let top = { deg: 0, v: score(0, side) };
+    const test = (deg: number) => {
+      const v = score(deg, side);
+      if (v > top.v) top = { deg, v };
+    };
+    for (let d = -20; d <= 20; d++) test(d);
+    const near = top.deg;
+    for (const d of [-0.75, -0.5, -0.25, 0.25, 0.5, 0.75]) test(near + d);
+    return top;
+  };
+  const [flat, side] = [best(false), best(true)];
+  return side.v > flat.v * 1.15 ? { angle: side.deg, side: true } : { angle: flat.deg, side: false };
+}
+
+/** Khung bao vùng có chữ (chừa lề), theo tỉ lệ 0–1 của ảnh; không thấy chữ thì cả ảnh */
+export function textBox(mask: Uint8Array, w: number, h: number): { x: number; y: number; w: number; h: number } {
+  const cell = Math.max(6, Math.round(w / 60));
+  const [cols, rows] = [Math.ceil(w / cell), Math.ceil(h / cell)];
+  const n = new Uint32Array(cols * rows);
+  for (let i = 0; i < mask.length; i++) if (mask[i]) n[Math.floor(Math.floor(i / w) / cell) * cols + Math.floor((i % w) / cell)]++;
+  let [x0, y0, x1, y1] = [cols, rows, -1, -1];
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++)
+      if (n[r * cols + c] > cell * cell * 0.06) {
+        x0 = Math.min(x0, c);
+        x1 = Math.max(x1, c);
+        y0 = Math.min(y0, r);
+        y1 = Math.max(y1, r);
+      }
+  if (x1 < 0) return { x: 0, y: 0, w: 1, h: 1 };
+  const [l, t] = [Math.max(0, ((x0 - 1.5) * cell) / w), Math.max(0, ((y0 - 1.5) * cell) / h)];
+  return { x: l, y: t, w: Math.min(1, ((x1 + 2.5) * cell) / w) - l, h: Math.min(1, ((y1 + 2.5) * cell) / h) - t };
 }
 
 // ───────────────────────── Tên người gửi ─────────────────────────

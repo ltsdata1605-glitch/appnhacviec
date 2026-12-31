@@ -1793,6 +1793,11 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     const vn = (x) => x.split('-').reverse().join('/');
     const put = (id, uid, userName, i) => fsPut(`leaves/${id}`, { storeCode: '910', uid, userName, date: dayAt(i), kind: 'phep', reason: 'OFF Phép tuần', status: 'pending', createdBy: uid, createdAt: Date.now() });
     const st = async (id) => (await fsGet(`leaves/${id}`))?.fields.status.stringValue;
+    // App đổi nhãn ngay khi bấm, trước khi máy chủ ghi xong: chờ đơn được xử lý rồi mới đọc kết quả
+    const decided = async (id) => {
+      for (let i = 0; i < 50 && (await st(id)) === 'pending'; i++) await A.waitForTimeout(100);
+      return st(id);
+    };
     await put('e2e-lv1', hoaUid, 'Nguyễn Thị Hoa', 0);
     await put('e2e-lv2', hoaUid, 'Nguyễn Thị Hoa', 1);
     await put('e2e-lv3', haUid, 'Phạm Thu Hà', 1);
@@ -1800,18 +1805,18 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await fsPut('notifications/e2e-lvn1', { uid: adminUid, storeCode: '910', fromUid: hoaUid, fromName: 'Nguyễn Thị Hoa', title: 'Xin nghỉ', body: `Nguyễn Thị Hoa xin nghỉ ngày ${vn(dayAt(0))} · OFF Phép tuần`, link: `user:${hoaUid}`, read: false, createdAt: Date.now() });
     check('Nhân sự: có nút duyệt tất cả đơn nghỉ đang chờ', await has(A, 'Duyệt tất cả 4 đơn nghỉ'));
     await vis(A, '.swipe', 'Phạm Thu Hà xin nghỉ').first().locator('.swipe-actions button', { hasText: 'Duyệt' }).dispatchEvent('click');
-    check('Vuốt thẻ xin nghỉ → Duyệt: chỉ đơn đó được duyệt', (await has(A, 'Duyệt tất cả 3 đơn nghỉ')) && (await st('e2e-lv3')) === 'approved' && (await st('e2e-lv2')) === 'pending');
+    check('Vuốt thẻ xin nghỉ → Duyệt: chỉ đơn đó được duyệt', (await has(A, 'Duyệt tất cả 3 đơn nghỉ')) && (await decided('e2e-lv3')) === 'approved' && (await st('e2e-lv2')) === 'pending');
 
     await tap(A, '.glass-btn[aria-label="Thông báo"]');
     const note = sheet(A).locator('.swipe-content', { hasText: `Nguyễn Thị Hoa xin nghỉ ngày ${vn(dayAt(0))}` });
     await note.locator('.nreq .btn', { hasText: 'Duyệt' }).click();
-    check('Duyệt đơn nghỉ ngay trong thông báo: đúng ngày ghi trong thông báo', (await note.locator('.nreq-done', { hasText: 'Đã duyệt' }).waitFor({ timeout: 6000 }).then(() => true).catch(() => false)) && (await st('e2e-lv1')) === 'approved' && (await st('e2e-lv2')) === 'pending');
+    check('Duyệt đơn nghỉ ngay trong thông báo: đúng ngày ghi trong thông báo', (await note.locator('.nreq-done', { hasText: 'Đã duyệt' }).waitFor({ timeout: 6000 }).then(() => true).catch(() => false)) && (await decided('e2e-lv1')) === 'approved' && (await st('e2e-lv2')) === 'pending');
     await sheet(A).locator('.glass-btn[aria-label="Đóng"]').click();
     await A.waitForTimeout(600);
 
     await tap(A, '.section-head button', 'Duyệt tất cả 2 đơn nghỉ');
     await alertBtn(A, 'Duyệt tất cả');
-    check('Duyệt tất cả đơn nghỉ một lần', (await hasNot(A, 'Hoa xin nghỉ')) && (await st('e2e-lv2')) === 'approved' && (await st('e2e-lv4')) === 'approved');
+    check('Duyệt tất cả đơn nghỉ một lần', (await hasNot(A, 'Hoa xin nghỉ')) && (await decided('e2e-lv2')) === 'approved' && (await decided('e2e-lv4')) === 'approved');
 
     await menu(A, 'Thống kê nghỉ');
     await vis(A, '.lw-pick input[type="date"]').fill(dayAt(3));
@@ -2918,6 +2923,42 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     );
     await resume(3000);
     check('Đóng bảng rồi quay lại app: tự tải lại lên bản mới', await loaded);
+
+    // App để mở suốt, không rời đi lần nào: giữ lại nhịp kiểm tra 1 phút để gọi tay, đẩy đồng hồ tới
+    await U.addInitScript(() => {
+      window.__ticks = [];
+      const real = window.setInterval.bind(window);
+      window.setInterval = (fn, ms, ...a) => (ms === 60000 && window.__ticks.push(fn), real(fn, ms, ...a));
+    });
+    await U.reload();
+    await U.locator('nav.tabbar').waitFor({ timeout: 10000 }).catch(() => {});
+    await U.waitForTimeout(1500);
+    const tick = (ahead, touch) =>
+      U.evaluate(
+        ([ms, tap]) => {
+          const real = Date.now.bind(Date);
+          Date.now = () => real() + ms;
+          if (tap) document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+          for (const fn of window.__ticks) fn();
+          Date.now = real;
+        },
+        [ahead, touch],
+      );
+    asked = 0;
+    await U.evaluate(() => (window.__nvOld = 1));
+    await tick(5 * 60000, false);
+    await U.waitForTimeout(800);
+    check('App mở suốt, chưa đủ 10 phút: không hỏi bản mới', asked === 0);
+    // Vừa chạm vào máy (ở giờ đã đẩy tới) thì chưa tải lại
+    await tick(11 * 60000, true);
+    await U.waitForTimeout(1200);
+    check('App mở suốt, có bản mới nhưng đang dùng máy: chưa tải lại', asked === 1 && (await U.evaluate(() => window.__nvOld === 1)));
+    const again = U.waitForEvent('load', { timeout: 10000 }).then(
+      () => true,
+      () => false,
+    );
+    await tick(13 * 60000, false);
+    check('Không ai chạm vào máy 1 phút: tự tải lại lên bản mới', await again);
     await U.context().close();
   }
 
