@@ -9,8 +9,6 @@ import { useActor } from '../shared';
 import { saveErrorText } from '../../lib/actions';
 import { keyFingerprint } from '../../lib/printCrypto';
 import {
-  BRIDGE_DOWNLOAD,
-  BRIDGE_RELEASES,
   cancelPairing,
   createPairing,
   createPrinter,
@@ -18,6 +16,7 @@ import {
   printerState,
   removePrinter,
   renamePrinter,
+  TOOLS_RELEASES,
   unpairPrinter,
 } from '../../lib/printing';
 import { stamp } from '../../lib/time';
@@ -102,7 +101,7 @@ export function PrintersScreen() {
         <Empty
           icon="printer"
           title="Chưa có máy in"
-          text="Máy in nhiệt (Epson TM-T82…) cắm vào laptop ở quầy. Cài app Cầu nối in trên laptop đó rồi ghép nối với kho."
+          text="Máy in nhiệt (Epson TM-T82…) cắm vào laptop ở quầy. Trên laptop đó mở app Tools, vào Trạm in › Phiếu rồi ghép nối với kho."
           action={
             <button className="btn" onClick={add}>
               Thêm máy in
@@ -136,15 +135,15 @@ export function PrintersScreen() {
         </Section>
       )}
 
-      <Section title="App Cầu nối in cho laptop" small>
+      <Section title="App Tools trên laptop" small>
         <Group>
-          <Cell icon="download" iconColor="blue" title="Windows" sub="Windows 10, 11 · tải bộ cài .exe" chevron onClick={() => window.open(BRIDGE_DOWNLOAD.windows, '_blank')} />
-          <Cell icon="download" iconColor="gray" title="macOS · chip Apple" sub="MacBook M1 trở lên" chevron onClick={() => window.open(BRIDGE_DOWNLOAD.macArm, '_blank')} />
-          <Cell icon="download" iconColor="gray" title="macOS · chip Intel" sub="MacBook đời 2020 trở về trước" chevron onClick={() => window.open(BRIDGE_DOWNLOAD.macIntel, '_blank')} />
-          <Cell icon="info" iconColor="indigo" title="Ghi chú phát hành" chevron onClick={() => window.open(BRIDGE_RELEASES, '_blank')} />
+          <Cell icon="download" iconColor="blue" title="Tải Tools" sub="Windows 10, 11 và macOS · laptop đã có thì bỏ qua" chevron onClick={() => window.open(TOOLS_RELEASES, '_blank')} />
         </Group>
         <div className="field-hint" style={{ padding: '8px 20px 0' }}>
-          Mở link này trên laptop nối máy in. Cài máy in Epson trên laptop như bình thường, sau đó mở app Cầu nối in và nhập mã ghép nối.
+          Mở trang tải trên laptop nối máy in rồi chọn tệp có đuôi: <b>win-x64.exe</b> cho Windows, <b>mac-arm64.zip</b> cho Mac chip Apple, <b>mac-x64.zip</b> cho Mac chip Intel.
+        </div>
+        <div className="field-hint" style={{ padding: '8px 20px 0' }}>
+          <b>Laptop đang dùng app Cầu nối in cũ</b> vẫn in bình thường. Muốn chuyển sang Tools: chạm máy in ở trên, chọn Ghép nối laptop khác, nhập mã mới vào Tools, rồi gỡ app cũ.
         </div>
       </Section>
       <div style={{ height: 24 }} />
@@ -199,7 +198,7 @@ function PairSheet({ printerId, printerName, code, expiresAt, close }: { printer
             Ghép nối {printerName}
           </div>
           <ol className="pair-steps">
-            <li>Trên laptop nối máy in, mở app <b>Nhắc việc – Cầu nối in</b>.</li>
+            <li>Trên laptop nối máy in, mở app <b>Tools</b>, vào <b>Trạm in</b> › <b>Phiếu</b>.</li>
             <li>Nhập mã dưới đây rồi bấm Kết nối.</li>
           </ol>
           <button

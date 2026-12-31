@@ -1,4 +1,5 @@
-// In phiếu thông tin tài khoản qua máy in nhiệt nối với laptop (app "Nhắc việc – Cầu nối in").
+// In phiếu thông tin tài khoản qua máy in nhiệt nối với laptop chạy app Tools (Trạm in › Phiếu).
+// Laptop chưa chuyển vẫn dùng được app "Nhắc việc – Cầu nối in" cũ (bridge/), cùng cách nhận lệnh.
 // iPhone mã hoá nội dung bằng khoá công khai của máy in rồi đặt lệnh in lên Firestore;
 // app Cầu nối nhận lệnh, giải mã, in, rồi xoá nội dung. Không lưu mật khẩu ở đâu cả.
 import { api, F } from './backend';
@@ -13,12 +14,8 @@ export const PAIR_TTL_MS = 15 * 60_000;
 /** Không có laptop nhận lệnh sau chừng này thì báo cho người in */
 export const PICKUP_WAIT_MS = 20_000;
 
-export const BRIDGE_RELEASES = 'https://github.com/ltsdata1605-glitch/appnhacviec/releases/latest';
-export const BRIDGE_DOWNLOAD = {
-  windows: `${BRIDGE_RELEASES}/download/Cau-noi-in-Windows.exe`,
-  macArm: `${BRIDGE_RELEASES}/download/Cau-noi-in-Mac-arm64.zip`,
-  macIntel: `${BRIDGE_RELEASES}/download/Cau-noi-in-Mac-x64.zip`,
-};
+/** Trang tải Tools bản mới nhất. Tên tệp có số phiên bản nên không dẫn thẳng tới từng tệp được */
+export const TOOLS_RELEASES = 'https://github.com/ltsdata1605-glitch/insticker-offline-releases/releases/latest';
 
 export const isOnline = (p: Printer, at = Date.now()) => !!p.paired && !!p.lastSeen && at - p.lastSeen < ONLINE_MS;
 

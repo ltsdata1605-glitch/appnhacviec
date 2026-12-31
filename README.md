@@ -4,7 +4,7 @@
 
 - **Địa chỉ app:** <https://nhac-viec-90eb7.firebaseapp.com> — mở bằng Safari trên iPhone, chọn Chia sẻ › Thêm vào MH chính.
 - **Hướng dẫn cài đặt từng bước:** [`docs/HUONG-DAN-CAI-DAT.md`](docs/HUONG-DAN-CAI-DAT.md)
-- **In phiếu tài khoản ra máy in nhiệt (app Cầu nối in cho laptop):** [`docs/CAU-NOI-IN.md`](docs/CAU-NOI-IN.md)
+- **In phiếu tài khoản ra máy in nhiệt (app Tools trên laptop, Trạm in › Phiếu):** [`docs/CAU-NOI-IN.md`](docs/CAU-NOI-IN.md)
 - **Xem thử với dữ liệu mẫu:** chạy app khi chưa có file `.env`, hoặc thêm `?demo=1` vào đường link.
 
 ## Tính năng
@@ -18,7 +18,7 @@
 | Chấm ảnh | Quản lý (hoặc người được cấp quyền) xem ảnh toàn màn hình, so với ảnh chuẩn, chấm Đạt/Không đạt theo tiêu chí. Khi Không đạt, nhân viên nhận thông báo chụp lại. |
 | Thư viện | Nội quy, Triển khai – CTKM, Chính sách, Quy trình, Biểu mẫu, Thông báo, Tiêu chí 8NTTT. Đính kèm ảnh/PDF, chọn đối tượng đọc, ghim, ngày hiệu lực, **xác nhận đã đọc** và nhắc người chưa đọc, đánh số phiên bản khi cập nhật. |
 | Nhân sự | Danh sách theo bộ phận, sửa bộ phận/hãng/chức vụ/chức danh, **quyền bổ sung** (giao việc, chấm ảnh, đăng thư viện, duyệt nhân viên), vô hiệu hoá/xoá, lịch nghỉ, cài đặt siêu thị, nhật ký hoạt động. |
-| In phiếu tài khoản | Nhập Gmail, mật khẩu (Facebook, Zalo không bắt buộc) trên iPhone, bấm In: laptop ở quầy in phiếu 80mm ra máy in nhiệt Epson TM-T82 qua app **Cầu nối in** (Windows, macOS). Mã hoá đầu-cuối, không lưu thông tin khách. Xem [`docs/CAU-NOI-IN.md`](docs/CAU-NOI-IN.md). |
+| In phiếu tài khoản | Nhập Gmail, mật khẩu (Facebook, Zalo không bắt buộc) trên iPhone, bấm In: laptop ở quầy in phiếu 80mm ra máy in nhiệt Epson TM-T82 qua app **Tools** (Trạm in › Phiếu; Windows, macOS). Mã hoá đầu-cuối, không lưu thông tin khách. Xem [`docs/CAU-NOI-IN.md`](docs/CAU-NOI-IN.md). |
 | Tạo - Quét QR | Quét mã bằng camera hoặc nhập tay vào danh sách (cộng dồn số lượng), tạo mã QR / Barcode từ một hoặc nhiều mã. Quét hoặc tạo xong là **tự lưu thành file** trên tài khoản, và tự đồng bộ sang mục **Danh sách** trên app Tools của kho (máy đã ghép nối), kèm tên người lưu. File lưu trước khi có tính năng này sang Tools sau lần sửa kế tiếp. |
 | Thông báo | Việc mới, sắp đến hạn, đến hạn, quá hạn (báo quản lý), nhắc báo cáo 8NTTT theo giờ, tổng hợp quá giờ lúc 21:00, tóm tắt đầu ngày. Giờ yên lặng 22:00–06:00 (trừ việc khẩn). |
 
@@ -35,7 +35,7 @@ src/
   ui/         hệ thống giao diện iOS (Icon, Page, Nav, Overlay, controls)
   screens/    auth, home, tasks, reports, library, people, admin, profile
 functions/    Cloud Functions: thông báo đẩy, nhắc việc theo giờ, việc lặp lại, dọn ảnh, ghép nối máy in
-bridge/       app Cầu nối in cho laptop (Electron, Windows + macOS)
+bridge/       app Cầu nối in cũ cho laptop (Electron, Windows + macOS), nay thay bằng Tools
 public/       biểu tượng app, màn hình khởi động iPhone, service worker
 ```
 
