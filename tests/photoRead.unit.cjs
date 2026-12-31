@@ -27,12 +27,43 @@ eq('hình cũ năm trước', date('Ngày mua 30/12/2025'), { date: 'wrong', see
 eq('mua hôm qua, giao hôm nay: vẫn là hình cũ', date('Ngày đặt: 29/12/2026\nGiao dự kiến: 30/12/2026'), { date: 'wrong', seen: '2026-12-29' });
 eq('hoá đơn cũ in lại hôm nay: xét ngày bán', date('Ngày bán: 28/12/2026\nNgày in: 30/12/2026 09:00'), { date: 'wrong', seen: '2026-12-28' });
 eq('mua hôm nay, giao ngày mai', date('Đặt lúc 30/12/2026 07:10\nNhận hàng: 31/12/2026'), { date: 'ok' });
+eq('đơn cũ hoàn thành hôm nay: vẫn là hình cũ', date('Thời gian đặt hàng 21-12-2026 14:20\nThời gian hoàn thành 30-12-2026 09:00'), { date: 'wrong', seen: '2026-12-21' });
+eq('đơn cũ nhận hàng, cập nhật hôm nay', date('Ngày đặt: 25/12/2026\nĐã nhận hàng: 30/12/2026\nCập nhật lúc 30/12/2026'), { date: 'wrong', seen: '2026-12-25' });
+eq('chỉ có ngày hoàn thành', date('Giao dịch hoàn tất\n30/12/2026 14:20'), { date: 'ok' });
 eq('bảo hành, hạn dùng không phải ngày mua', date('Bảo hành đến 30/12/2026\nHSD: 30/12/2026'), { date: 'none' });
 eq('chương trình áp dụng tới ngày', date('Khuyến mãi áp dụng đến 30/12/2026\nNgày mua: 12/12/2026'), { date: 'wrong', seen: '2026-12-12' });
 eq('không có ngày', date('Tủ lạnh Samsung 300L\nGiá 7.990.000đ'), { date: 'none' });
 eq('1/2, 24/7, số điện thoại, tiền không phải ngày', date('Giảm 1/2 giá\nHỗ trợ 24/7\n1900 232 461\n12.300.000'), { date: 'none' });
 eq('ngày không có thật', date('Ngày 31/02/2026'), { date: 'none' });
 eq('ngày/tháng của năm trước khi qua năm mới', date('14:20 31/12', '2027-01-01'), { date: 'wrong', seen: '2026-12-31' });
+
+console.log('Chiều của chữ, vùng chữ');
+{
+  // Trang chữ giả: 12 dòng nét mảnh trong tờ giấy, nghiêng deg độ theo chiều kim đồng hồ; quanh tờ giấy là viền tối rộng
+  const page = (deg, side) => {
+    const [w, h] = [400, 400];
+    const g = new Uint8Array(w * h).fill(235);
+    const a = (deg * Math.PI) / 180;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const [dx, dy] = [x - 200, y - 200];
+        let u = dx * Math.cos(a) + dy * Math.sin(a);
+        let v = dy * Math.cos(a) - dx * Math.sin(a);
+        if (side) [u, v] = [v, -u];
+        const edge = Math.max(Math.abs(u), Math.abs(v));
+        if (edge > 130 && edge < 155) g[y * w + x] = 60;
+        else if (Math.abs(u) < 90 && Math.abs(v) < 96 && ((v % 16) + 16) % 16 < 3 && ((Math.floor(u) % 7) + 7) % 7 < 5) g[y * w + x] = 40;
+      }
+    return [R.inkMask(g, w, h), w, h];
+  };
+  const near = (t, deg, side) => t.side === side && Math.abs(t.angle - deg) <= 1;
+  eq('chữ thẳng, nghiêng hai phía', [0, 7, -12].map((d) => near(R.textTilt(...page(d, false)), d, false)), [true, true, true]);
+  eq('ảnh chụp ngang', [0, 5, -8].map((d) => near(R.textTilt(...page(d, true)), d, true)), [true, true, true]);
+  const b = R.textBox(...page(0, false));
+  eq('khung ôm vùng chữ, bỏ viền giấy', [b.x > 0.17 && b.x < 0.29, b.x + b.w > 0.71 && b.x + b.w < 0.83, b.h < 0.62], [true, true, true]);
+  const blank = [new Uint8Array(10000), 100, 100];
+  eq('ảnh không có chữ: để nguyên', [R.textTilt(...blank), R.textBox(...blank)], [{ angle: 0, side: false }, { x: 0, y: 0, w: 1, h: 1 }]);
+}
 
 console.log('Tên người gửi');
 eq('đúng tên', name('Khách hàng: Nguyễn Thị Lan', 'Nguyễn Thị Lan'), { name: 'ok' });

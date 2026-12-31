@@ -30,11 +30,14 @@ import {
   digitsOf,
   dropStamps,
   findCodes,
+  inkMask,
   levenshtein,
   looksAlike,
   needsCheck,
   photoKey,
   photoState,
+  textBox,
+  textTilt,
   worstCell,
   type CheckConfig,
   type CheckedPhoto,
@@ -110,16 +113,73 @@ async function isSamePicture(a: Content, b: Content): Promise<boolean> {
   return worstCell(await greyOf(a, CMP_W, h, 0.8), await greyOf(b, CMP_W, h, 0.8), CMP_W, h) <= SAME_MAX;
 }
 
-/** Ảnh làm rõ chữ cho lượt đọc thứ hai: xám, nền sáng chữ tối, phóng chữ nhỏ, kéo tương phản */
-async function sharpen(c: Content): Promise<Buffer> {
+/**
+ * San đều ánh sáng: chia từng điểm cho độ sáng chung quanh, bóng đổ và giấy tối thành trắng, chữ vẫn đậm.
+ * Nền đen chữ trắng (chế độ tối) thì đảo màu trước; bill chụp thiếu sáng cũng tối nhưng chữ vẫn tối hơn giấy, không đảo.
+ */
+async function evenLight(grey: Buffer, w: number, h: number, dark: boolean): Promise<Buffer> {
+  const around = await sharp(grey, { raw: { width: w, height: h, channels: 1 } }).blur(Math.max(3, w / 45)).extractChannel(0).raw().toBuffer();
+  let flip = false;
+  if (dark) {
+    let [light, ink] = [0, 0];
+    for (let i = 0; i < grey.length; i++) {
+      if (grey[i] > around[i] * 1.4 + 12) light++;
+      else if (grey[i] * 1.4 + 12 < around[i]) ink++;
+    }
+    flip = light > ink;
+  }
+  const out = Buffer.allocUnsafe(grey.length);
+  for (let i = 0; i < grey.length; i++) {
+    const [v, a] = flip ? [255 - grey[i], 255 - around[i]] : [grey[i], around[i]];
+    out[i] = Math.min(255, Math.round((v * 235) / Math.max(8, a)));
+  }
+  return out;
+}
+
+/** Các điểm thuộc nét chữ, trên bản thu nhỏ của ảnh */
+async function inkOf(img: Buffer, raw: { width: number; height: number; channels: 1 }) {
+  const w = Math.min(1000, raw.width);
+  const h = Math.round((raw.height * w) / raw.width);
+  return { mask: inkMask(await sharp(img, { raw }).resize(w, h, { fit: 'fill' }).extractChannel(0).raw().toBuffer(), w, h), w, h };
+}
+
+/** Bề rộng vùng chữ khi đem đọc: chữ bill chụp xa được phóng to, tối đa 2,5 lần */
+const READ_W = 1600;
+
+/**
+ * Ảnh làm rõ chữ cho các lượt đọc sau: nền sáng chữ tối, san đều ánh sáng, xoay cho dòng chữ nằm thẳng, cắt sát vùng chữ rồi phóng to.
+ * side: chữ nằm ngang (ảnh xoay 90°) · turned(độ): chính ảnh đó xoay thêm, cho bill chụp ngang hoặc ngược đầu.
+ */
+async function sharpen(c: Content): Promise<{ side: boolean; turned: (deg: 0 | 90 | 180 | 270) => Promise<Buffer> }> {
   const dark = (await sharp(await greyOf(c, 32, 32), { raw: { width: 32, height: 32, channels: 1 } }).stats()).channels[0].mean < 100;
-  let s = sharp(c.img).greyscale();
-  if (dark) s = s.negate({ alpha: false });
-  return s
-    .resize({ width: Math.round(c.w * Math.min(2, Math.max(1, 1600 / c.w))), kernel: 'lanczos3' })
-    .normalise({ lower: 1, upper: 99 })
-    .png()
-    .toBuffer();
+  const even = await evenLight(await greyOf(c, c.w, c.h), c.w, c.h, dark);
+  const raw = { width: c.w, height: c.h, channels: 1 as const };
+  const ink = await inkOf(even, raw);
+  const tilt = textTilt(ink.mask, ink.w, ink.h);
+  let cut: { data: Buffer; info: { width: number; height: number } } | null = null;
+  const straight = async () => {
+    const r = await sharp(even, { raw }).rotate(-tilt.angle, { background: '#fff' }).extractChannel(0).raw().toBuffer({ resolveWithObject: true });
+    const at = { width: r.info.width, height: r.info.height, channels: 1 as const };
+    const m = await inkOf(r.data, at);
+    const b = textBox(m.mask, m.w, m.h);
+    const box = { left: Math.floor(b.x * at.width), top: Math.floor(b.y * at.height), width: 0, height: 0 };
+    box.width = Math.min(at.width - box.left, Math.ceil(b.w * at.width));
+    box.height = Math.min(at.height - box.top, Math.ceil(b.h * at.height));
+    return sharp(r.data, { raw: at }).extract(box).extractChannel(0).raw().toBuffer({ resolveWithObject: true });
+  };
+  const turned = async (deg: 0 | 90 | 180 | 270) => {
+    cut ||= await straight();
+    const { width, height } = cut.info;
+    const k = Math.min(2.5, Math.max(1, READ_W / (deg % 180 ? height : width)));
+    // Xoay trước, phóng sau là hai bước riêng: sharp luôn phóng rồi mới xoay trong cùng một lượt
+    const img = await sharp(cut.data, { raw: { width, height, channels: 1 } }).rotate(deg).png().toBuffer();
+    return sharp(img)
+      .resize({ width: Math.round((deg % 180 ? height : width) * k), kernel: 'lanczos3' })
+      .withMetadata({ density: 300 })
+      .png()
+      .toBuffer();
+  };
+  return { side: tilt.side, turned };
 }
 
 async function download(path: string): Promise<Buffer> {
@@ -203,7 +263,13 @@ async function readPhoto(job: Job, c: Content, day: string): Promise<{ lines: st
   };
   const enough = () => (!cfg?.date || res.date === 'ok') && (!cfg?.name || res.name === 'ok');
   await judge(await readImageText(c.img));
-  if (!enough()) await judge(await readImageText(await sharpen(c)));
+  if (!enough()) {
+    const clear = await sharpen(c);
+    if (!clear.side) await judge(await readImageText(await clear.turned(0)));
+    // Chưa thấy cả ngày lẫn tên: có thể bill chụp ngang hoặc ngược đầu
+    const blank = () => (!res.date || res.date === 'none') && (!res.name || res.name === 'none');
+    for (const deg of clear.side ? ([90, 270] as const) : ([180] as const)) if (!enough() && blank()) await judge(await readImageText(await clear.turned(deg)));
+  }
   if (!enough()) {
     const t = await transcribe(job.storeCode, c);
     if (t) await judge(t);
