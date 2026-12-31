@@ -2333,10 +2333,10 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   check('Nhân viên thấy liên kết với tên đã sửa', await has(C, 'Bài FB tháng 12'));
   check('Nhân viên thấy nút mở link của việc 1', (await top(C).locator('.rc-row').nth(0).locator('.rc-link').getAttribute('href')) === 'https://youtube.com/watch?v=posm12' && (await top(C).locator('.rc-link').count()) === 1);
   check('Nhân viên cũng thấy tiến độ chung của cả kho', (await has(C, 'Tiến độ chung')) && (await has(C, 'Hoàn tất 0/2')));
-  await top(C).locator('.rc-item').nth(0).click();
+  await top(C).locator('.rc-item', { hasText: 'Gỡ POSM cũ' }).click();
   await C.waitForTimeout(700);
   check('Tích 1/2 việc chưa tính hoàn tất', !(await has(C, 'Bạn đã điểm danh hoàn tất', 800)));
-  await top(C).locator('.rc-item').nth(1).click();
+  await top(C).locator('.rc-item', { hasText: 'Dán POSM mới' }).click();
   await C.waitForTimeout(1000);
   check('Tích đủ 2 việc thì hoàn tất điểm danh', await has(C, 'Bạn đã điểm danh hoàn tất'));
   check('Việc đã xong thu gọn vào một dòng', (await has(C, 'Đã xong 2/2 việc')) && (await top(C).locator('.rc-item').first().waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false)));
@@ -2365,7 +2365,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
 
   // Bỏ tích (mở nhóm việc đã xong): hết hoàn tất, mọi người thấy ngay
   await top(C).locator('.rc-fold').click();
-  await top(C).locator('.rc-item').nth(1).click();
+  await top(C).locator('.rc-item', { hasText: 'Dán POSM mới' }).click();
   check('Bỏ tích một việc: hết hoàn tất', await has(A, 'Hoàn tất 0/2', 8000));
   for (let i = 0; i < 20 && (await doneByOf())[hoaUid]; i++) await C.waitForTimeout(500);
   check('Máy chủ bỏ người đó khỏi danh sách đã xong', !(await doneByOf())[hoaUid]);
