@@ -3251,6 +3251,8 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     const ph1 = await phProg();
     check('Việc cần ảnh: xác nhận chung bỏ qua việc 2, chưa hoàn tất', !!ph1.items?.mapValue?.fields?.i1 && !ph1.items?.mapValue?.fields?.i2 && !(await phDone()), JSON.stringify(ph1.items));
     const sendOne = async () => {
+      // Chữ "1/2 ảnh" hiện ngay khi máy ghi tạm, sớm hơn lúc gửi xong; bấm lúc đó app chỉ báo "Đang gửi ảnh"
+      await rcTop.locator('.btn .spinner').first().waitFor({ state: 'detached', timeout: 15000 });
       const phFc = H.waitForEvent('filechooser');
       await rcTop.locator('.rc-item').nth(1).click();
       await H.waitForTimeout(400);
