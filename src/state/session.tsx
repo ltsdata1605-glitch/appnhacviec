@@ -1,5 +1,5 @@
 import { setUsageActor } from '../lib/usage';
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type Where } from '../lib/backend';
 import { addDays, now, syncServerTime, vnDate } from '../lib/time';
 import { isPending, nextPendingAt } from '../lib/schedule';
@@ -96,6 +96,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const [retry, setRetry] = useState(0);
+  /** uid của tài khoản đã từng nhận được hồ sơ */
+  const hadProfile = useRef<string | null>(null);
   useEffect(() => {
     if (!auth) {
       setIsAdmin(false);
@@ -106,32 +108,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       .isAdmin(auth)
       .then((v) => alive && setIsAdmin(v));
     let timer = 0;
+    const listenAgain = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => alive && setRetry((n) => n + 1), 3000);
+    };
     let heard = false;
-    let held = !!profile; // đang có hồ sơ (kể cả bản lưu tạm trên máy)
-    let checkNo = 0;
-    let checkTimer = 0;
-    const apply = (p: UserProfile | null) => {
-      held = !!p;
-      setProfile(p);
-      setProfileLoaded(true);
-      setProfileFresh(true);
-    };
-    // Đang có hồ sơ mà kênh dữ liệu báo "không tồn tại": hỏi thẳng máy chủ rồi mới đưa về màn Đăng ký.
-    // Vừa tạo hồ sơ xong, kênh có thể gửi mốc thời gian mới hơn lượt ghi nhưng chưa kèm hồ sơ (gặp trên Emulator);
-    // thư viện Firestore khi đó tự coi là đã xoá, rồi bỏ qua bản thật đến sau vì "cũ hơn" nên không tự sửa lại.
-    const confirmGone = () => {
-      const no = ++checkNo;
-      api()
-        .fetchDoc!<UserProfile>('users', auth.uid)
-        .then((p) => {
-          if (alive && no === checkNo) apply(p ? { ...p, uid: p.uid || auth.uid } : null);
-        })
-        .catch((e) => {
-          console.warn('confirm profile', e);
-          // Chưa hỏi được: giữ hồ sơ đang có, 3 giây sau hỏi lại
-          if (alive && no === checkNo) checkTimer = window.setTimeout(confirmGone, 3000);
-        });
-    };
+    let news = 0;
     // Dự phòng: 5 giây kênh dữ liệu chưa trả hồ sơ (mạng giữ kết nối bị treo) thì đọc thẳng qua HTTPS,
     // để mở app / vừa được duyệt không phải chờ mãi. Kênh dữ liệu về sau vẫn tự cập nhật.
     const fallback = window.setTimeout(() => {
@@ -140,7 +122,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         .fetchDoc!<UserProfile>('users', auth.uid)
         .then((p) => {
           if (!alive || heard) return;
-          apply(p ? { ...p, uid: p.uid || auth.uid } : null);
+          setProfile(p ? { ...p, uid: p.uid || auth.uid } : null);
+          setProfileLoaded(true);
+          setProfileFresh(true);
         })
         .catch((e) => console.warn('fetch profile', e));
     }, 5000);
@@ -149,21 +133,37 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       auth.uid,
       (p) => {
         heard = true;
-        checkNo++; // có tin mới từ kênh: bỏ lượt hỏi đang chờ
-        clearTimeout(checkTimer);
-        if (!p && held && api().fetchDoc) confirmGone();
-        else apply(p);
+        // Vừa lưu hồ sơ xong, kênh dữ liệu đôi khi gửi thêm một tin cũ "không có hồ sơ" rồi im: tin ngay thì người vừa
+        // đăng ký bị đưa về trang Đăng ký. Đang có hồ sơ mà nghe báo mất thì hỏi thẳng máy chủ, đúng là mất mới bỏ.
+        const turn = ++news;
+        if (!p && hadProfile.current === auth.uid && api().fetchDoc) {
+          api()
+            .fetchDoc!<UserProfile>('users', auth.uid)
+            .then((real) => {
+              if (!alive || turn !== news) return;
+              if (!real) {
+                hadProfile.current = null;
+                setProfile(null);
+                return;
+              }
+              setProfile({ ...real, uid: real.uid || auth.uid });
+              listenAgain();
+            })
+            .catch(() => alive && turn === news && listenAgain());
+          return;
+        }
+        if (p) hadProfile.current = auth.uid;
+        setProfile(p);
+        setProfileLoaded(true);
+        setProfileFresh(true);
       },
       // Lỗi tạm thời (mất mạng, máy chủ bận): giữ nguyên hồ sơ đang có và thử lại sau 3 giây,
       // tránh đưa người dùng đã duyệt quay về màn hình đăng ký.
-      () => {
-        timer = window.setTimeout(() => alive && setRetry((n) => n + 1), 3000);
-      },
+      listenAgain,
     );
     return () => {
       alive = false;
       clearTimeout(timer);
-      clearTimeout(checkTimer);
       clearTimeout(fallback);
       off();
     };
