@@ -11,6 +11,7 @@ import { dropJob, isOnline, jobText, PICKUP_WAIT_MS, printerState, sendDoc } fro
 import { saveErrorText } from '../../lib/actions';
 import { api } from '../../lib/backend';
 import { vnTime } from '../../lib/time';
+import { trackUsage } from '../../lib/usage';
 import type { PrintKind } from '../../lib/printDocs';
 import type { Printer, PrintJob } from '../../lib/types';
 import { PrintersScreen } from './Printers';
@@ -71,7 +72,7 @@ export function usePrintTarget(openSettings?: () => void) {
       if (s.isManager) settings?.();
       return;
     }
-    const v = await ui.actions(items, printer && !printer.osPrinters?.length ? 'Cập nhật app Cầu nối trên laptop để chọn từng máy in' : 'Chọn máy in');
+    const v = await ui.actions(items, printer && !printer.osPrinters?.length ? 'Chuyển laptop sang app Tools để chọn từng máy in' : 'Chọn máy in');
     if (!v) return;
     if (v === '__settings') return settings?.();
     const next = JSON.parse(v) as { pid: string; os: string };
@@ -89,7 +90,7 @@ export function usePrintTarget(openSettings?: () => void) {
     if (state?.ready) return true;
     return ui.confirm(
       state?.label || 'Máy in chưa sẵn sàng',
-      'Lệnh in sẽ chờ tối đa 10 phút. Hãy kiểm tra laptop ở quầy đã bật và đang mở app Nhắc việc – Cầu nối in.',
+      'Lệnh in sẽ chờ tối đa 10 phút. Hãy kiểm tra laptop ở quầy đã bật và đang mở app Tools (hoặc app Cầu nối in cũ).',
       'Vẫn gửi lệnh',
     );
   };
@@ -118,7 +119,7 @@ export function PrinterRow({ t }: { t: PrintTarget }) {
   );
 }
 
-/** Xem trước đúng như bản in (cùng HTML với app Cầu nối), khổ 80mm */
+/** Xem trước đúng như bản in (cùng HTML với bản in trên laptop), khổ 80mm */
 export function HtmlPreview({ html }: { html: string }) {
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => ensureSlipFonts(), []);
@@ -250,6 +251,7 @@ export function PrintProgress({ printer, osName, send, close, onPrinted, doneTex
     if (job.status === 'done') {
       doneRef.current = true;
       latest.current.onPrinted();
+      trackUsage(`print_${job.kind}`);
       void dropJob(job.id);
       latest.current.ui.toast({ text: doneText, icon: 'check', color: 'green' });
       setFinished(true);
@@ -285,7 +287,7 @@ export function PrintProgress({ printer, osName, send, close, onPrinted, doneTex
         {phase.k === 'error'
           ? phase.text
           : late && waiting
-            ? `Laptop chưa nhận lệnh. Kiểm tra laptop ở quầy đã bật, có mạng và đang mở app Cầu nối in. Lệnh tự huỷ sau 10 phút.`
+            ? `Laptop chưa nhận lệnh. Kiểm tra laptop ở quầy đã bật, có mạng và đang mở app Tools (hoặc app Cầu nối in cũ). Lệnh tự huỷ sau 10 phút.`
             : `${printer.name}${osName ? ` · ${osName}` : ''}${job?.printedAt ? ` · ${vnTime(job.printedAt)}` : ''}`}
       </div>
       <div className="row gap8" style={{ marginTop: 22, width: '100%' }}>

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<title>Trang PMH giả lập</title>
+<!-- Trang tự viết để kiểm thử public/scripts/pmh-lay-ma.user.js: chỉ có các phần tử mà script dùng tới, không gọi mạng.
+     window.PAGE đổi được lúc chạy: guest, answer(order, code) → { pmh, reused } hoặc ném lỗi. window.claims ghi mọi lần gửi. -->
+<div class="tnbp tnbp-initial">
+  <table><tbody data-rows></tbody></table>
+  <section class="tnbp-formpanel" data-guest="0" data-claim-locked="0">
+    <form class="tnbp-form">
+      <input data-mst-input><select id="tnbp-mst" name="mst"><option value="">Chọn Siêu Thị</option><option value="910">910 - Kho thử</option></select>
+      <button type="button" data-choose>Chọn Loại PMH</button>
+      <div id="tnbp-options" data-options hidden></div>
+      <input type="hidden" name="code">
+      <input id="tnbp-order" name="order" required pattern="[0-9]{5}SO[0-9]{11}">
+      <button class="tnbp-submit" type="submit" disabled>XÁC NHẬN THÔNG TIN</button>
+      <div class="tnbp-message" data-message></div>
+      <div data-result hidden><span data-result-label></span><input data-code readonly></div>
+    </form>
+  </section>
+</div>
+<script>
+  const GROUPS = [
+    { name: 'Gia Dụng', items: [['g1', 'Nồi cơm Kangaroo 1.8L', 1234, '31/12', ''], ['g2', 'Quạt đứng Senko', 0, '31/12', 'Hết Phiếu']] },
+    { name: 'Smartphone', items: [['s1', 'OPPO A6x', 56, '15/01', ''], ['s2', 'OPPO A6x', 7, '28/02', ''], ['s3', 'Vivo Y19s', 9, '01/12', 'Hết hạn']] },
+  ];
+  window.claims = [];
+  window.PAGE = { answer: (order) => ({ pmh: 'PMH' + order.slice(-6), reused: false }) };
+  const $ = (s) => document.querySelector(s);
+  const f = $('.tnbp-form');
+  const msg = (t, bad) => { $('[data-message]').textContent = t; $('[data-message]').classList.toggle('tnbp-error', !!bad); };
+  const can = () => { $('.tnbp-submit').disabled = !f.elements.mst.value || !f.elements.code.value || !/^\d{5}SO\d{11}$/.test(f.elements.order.value); };
+  const wipe = () => { $('[data-result]').hidden = true; msg(''); can(); };
+  for (const g of GROUPS) {
+    const h = document.createElement('div');
+    h.className = 'tnbp-option-group';
+    h.innerHTML = '<span class="tnbp-option-icon">🎁</span><span></span>';
+    h.lastChild.textContent = g.name;
+    $('[data-options]').append(h);
+    for (const [code, name, stock, exp, note] of g.items) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tnbp-option';
+      b.title = b.textContent = name + (note ? ' · ' + note : '');
+      b.disabled = !!note;
+      b.onclick = () => { f.elements.code.value = code; wipe(); };
+      $('[data-options]').append(b);
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td class="tnbp-detail"></td><td class="tnbp-exp"></td><td class="tnbp-num"></td>';
+      tr.children[0].title = tr.children[0].textContent = name;
+      tr.children[1].textContent = exp;
+      tr.children[2].textContent = stock.toLocaleString('en-US');
+      $('[data-rows]').append(tr);
+    }
+  }
+  f.addEventListener('change', wipe);
+  f.elements.order.addEventListener('input', wipe);
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const sent = { mst: f.elements.mst.value, order: f.elements.order.value, code: f.elements.code.value, at: Date.now() };
+    window.claims.push(sent);
+    msg('Đang Xác Nhận Thông Tin ...');
+    $('.tnbp-submit').disabled = true;
+    await new Promise((r) => setTimeout(r, 200));
+    try {
+      const r = window.PAGE.answer(sent.order, sent.code);
+      $('[data-code]').value = r.pmh;
+      $('[data-result-label]').textContent = r.reused ? 'PMH Đã Cấp Trước Đó :' : 'Phiếu Mua Hàng Của Bạn Là :';
+      $('[data-result]').hidden = false;
+      msg('Mã Đơn Hàng: ' + sent.order);
+    } catch (err) {
+      msg(err.message, true);
+    }
+    can();
+  };
+  $('.tnbp').classList.remove('tnbp-initial');
+</script>
+</html>

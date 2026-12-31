@@ -105,6 +105,7 @@ export interface Photo {
   mime?: string;
   dur?: number; // số giây
   device?: boolean; // chụp/quay bằng máy ảnh của điện thoại
+  item?: string; // điểm danh: ảnh xác nhận của việc nào (id việc); không có là ảnh chung
 }
 
 // Chỉ lưu khoảng cách tới siêu thị và sai số, không lưu toạ độ (gửi ngoài siêu thị không lộ nơi ở của nhân viên).
@@ -451,13 +452,24 @@ export interface RollcallAudience {
   uids?: string[];
 }
 
+export interface RollcallItem {
+  id: string;
+  text: string;
+  /** Link hướng dẫn của việc: người điểm danh bấm để mở */
+  link?: string;
+  /** Phải gửi ảnh của chính việc này mới xác nhận được */
+  requirePhoto?: boolean;
+  /** Số ảnh tối thiểu khi bật requirePhoto (không có là 1) */
+  minPhotos?: number | null;
+}
+
 export interface Rollcall {
   id: string;
   storeCode: string;
   title: string;
   body: string;
   media: Media[];
-  items: { id: string; text: string }[];
+  items: RollcallItem[];
   audience: RollcallAudience;
   dueAt: number | null;
   /** Hẹn giờ gửi: đến lúc này mới hiện và báo người nhận (máy chủ báo xong thì xoá mốc này) */
@@ -475,8 +487,12 @@ export interface Rollcall {
   repeatNextAt?: number | null;
   /** Người phụ trách: theo dõi, nhắc, đóng điểm danh; nhận báo cáo khi hết hạn và khi mọi người xong */
   owners?: string[];
-  /** Bắt buộc gửi ít nhất 1 ảnh xác nhận mới được tính hoàn tất */
+  /** Bắt buộc gửi ảnh xác nhận mới được tính hoàn tất (tính cả ảnh của từng việc) */
   requirePhoto?: boolean;
+  /** Tự kiểm tra ảnh đã gửi: mục nào bật thì ảnh phải đạt mục đó mới được tính */
+  photoCheck?: Partial<Record<PhotoCheckKind, boolean>>;
+  /** Số ảnh tối thiểu của cả điểm danh khi bật requirePhoto (không có là 1) */
+  minPhotos?: number | null;
   /** Kiểu cũ: tiến độ của mọi người nằm chung trong điểm danh. Bản mới lưu mỗi người một bản ghi rollcallProgress. */
   progress?: Record<string, { items: Record<string, number>; doneAt?: number | null; name: string }>;
   /** Ai đã hoàn tất, lúc nào: máy chủ cộng từ rollcallProgress (app không tự ghi) */
@@ -492,6 +508,30 @@ export interface Rollcall {
   reminded?: { before?: boolean; due?: boolean; allDone?: boolean };
 }
 
+/** date: đúng ngày mua · dup: không trùng ảnh · name: đúng tên người gửi */
+export type PhotoCheckKind = 'date' | 'dup' | 'name';
+
+/** Kết quả máy chủ kiểm tra một ảnh điểm danh (chỉ máy chủ ghi) */
+export interface PhotoCheck {
+  /** Đang kiểm tra (lúc bắt đầu) */
+  run?: number;
+  at?: number;
+  /** wrong: ngày mua trong ảnh (seen) khác ngày gửi · none: không thấy ngày mua */
+  date?: 'ok' | 'wrong' | 'none';
+  seen?: string;
+  /** other: trong ảnh là tên đồng nghiệp (who) · none: không thấy tên người gửi */
+  name?: 'ok' | 'other' | 'none';
+  who?: string;
+  /** dup: trùng ảnh dupName đã gửi lúc dupAt ở điểm danh dupTitle */
+  dup?: 'ok' | 'dup';
+  dupUid?: string;
+  dupName?: string;
+  dupAt?: number;
+  dupTitle?: string;
+  /** Không mở được ảnh */
+  error?: boolean;
+}
+
 /** Tiến độ điểm danh của một người: rollcallProgress/{rollcallId}_{uid} */
 export interface RollcallProgress {
   id: string;
@@ -500,10 +540,14 @@ export interface RollcallProgress {
   uid: string;
   name: string;
   items: Record<string, number>; // id việc → lúc xác nhận
-  /** Ảnh xác nhận hoàn tất (tối đa RC_MAX_PHOTOS) */
+  /** Ảnh xác nhận: ảnh chung và ảnh của từng việc (Photo.item); số ảnh tối đa xem photoRoom */
   photos?: Photo[];
   /** Máy chủ đã dọn ảnh theo thời hạn lưu (danh sách ảnh giữ lại để vẫn tính đã gửi ảnh) */
   photosPurged?: boolean;
+  /** Kết quả tự kiểm tra từng ảnh, theo photoKey */
+  checks?: Record<string, PhotoCheck>;
+  /** Ảnh chưa đạt nhưng được quản lý / người phụ trách chấp nhận, theo photoKey */
+  accepted?: Record<string, { uid: string; name: string; at: number }>;
   doneAt: number | null;
   rcCreatedAt: number; // để lọc theo thời gian cùng điểm danh
   updatedAt: number;

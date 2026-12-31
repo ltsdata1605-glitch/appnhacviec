@@ -175,6 +175,47 @@ export function Switch({ checked, onChange, label }: { checked: boolean; onChang
   );
 }
 
+// ---------- Ô nhập số nhỏ gọn: [−] 3 ảnh [+], chạm vào số để gõ ----------
+export function NumberStepper({ value, min = 1, max, unit, label, onChange }: { value: number; min?: number; max: number; unit?: string; label: string; onChange: (n: number) => void }) {
+  // Đang gõ: giữ nguyên chữ người dùng gõ, rời ô mới hiện lại số đã nhận
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? String(value);
+  const set = (n: number) => onChange(Math.min(max, Math.max(min, n)));
+  return (
+    <span className="num-stepper" role="group" aria-label={label}>
+      <button type="button" aria-label={`Giảm ${label}`} disabled={value <= min} onClick={() => set(value - 1)}>
+        <Icon name="minus" size={15} stroke={2.6} />
+      </button>
+      <label>
+        <input
+          inputMode="numeric"
+          aria-label={label}
+          value={shown}
+          style={{ width: `${Math.max(1, shown.length) + 0.6}ch` }}
+          onFocus={(e) => {
+            setDraft(String(value));
+            const el = e.currentTarget;
+            requestAnimationFrame(() => el.select());
+          }}
+          onChange={(e) => {
+            const t = e.target.value.replace(/\D/g, '').slice(0, 2);
+            setDraft(t);
+            if (t) set(Number(t));
+          }}
+          onBlur={() => setDraft(null)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
+        />
+        {unit}
+      </label>
+      <button type="button" aria-label={`Tăng ${label}`} disabled={value >= max} onClick={() => set(value + 1)}>
+        <Icon name="plus" size={15} stroke={2.6} />
+      </button>
+    </span>
+  );
+}
+
 // ---------- Check circle ----------
 export function Check({
   on,
@@ -335,13 +376,24 @@ export interface SwipeAction {
   label: string;
   icon: IconName;
   color: string; // css var name, vd 'green'
-  onClick: () => void;
+  /** Trả false (hoặc Promise false) khi người dùng bỏ ngang hay lưu lỗi */
+  onClick: () => unknown;
 }
+
+// Mỗi lúc chỉ một thẻ mở nút vuốt: vuốt thẻ khác thì thẻ đang mở tự đóng lại
+let closeOpened: (() => void) | null = null;
 
 export function SwipeRow({ actions, children }: { actions: SwipeAction[]; children: ReactNode }) {
   const [x, setX] = useState(0);
+  const close = useRef(() => setX(0)).current;
+  useEffect(
+    () => () => {
+      if (closeOpened === close) closeOpened = null;
+    },
+    [close],
+  );
   const [drag, setDrag] = useState(false);
-  const st = useRef<{ sx: number; sy: number; base: number; lock: boolean | null } | null>(null);
+  const st = useRef<{ sx: number; sy: number; base: number; x: number; lock: boolean | null } | null>(null);
   const width = actions.length * 78;
 
   if (!actions.length) return <>{children}</>;
@@ -367,7 +419,7 @@ export function SwipeRow({ actions, children }: { actions: SwipeAction[]; childr
         className={`swipe-content${drag ? ' dragging' : ''}`}
         style={{ transform: `translateX(${x}px)` }}
         onTouchStart={(e) => {
-          st.current = { sx: e.touches[0].clientX, sy: e.touches[0].clientY, base: x, lock: null };
+          st.current = { sx: e.touches[0].clientX, sy: e.touches[0].clientY, base: x, x, lock: null };
         }}
         onTouchMove={(e) => {
           const s = st.current;
@@ -380,14 +432,20 @@ export function SwipeRow({ actions, children }: { actions: SwipeAction[]; childr
           }
           if (!s.lock) return;
           setDrag(true);
-          setX(Math.min(0, Math.max(-width - 40, s.base + dx)));
+          s.x = Math.min(0, Math.max(-width - 40, s.base + dx));
+          setX(s.x);
         }}
         onTouchEnd={() => {
           const s = st.current;
           st.current = null;
           setDrag(false);
           if (!s?.lock) return;
-          setX((cur) => (cur < -width / 2 ? -width : 0));
+          const opened = s.x < -width / 2;
+          setX(opened ? -width : 0);
+          if (opened && closeOpened !== close) {
+            closeOpened?.();
+            closeOpened = close;
+          }
         }}
         onClickCapture={(e) => {
           if (x !== 0) {

@@ -363,7 +363,8 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
     { uid: 'u-nam', title: 'Việc mới từ Trần Minh Quân', body: 'Thay bảng giá CTKM Black Friday line Tivi · Hạn 10:30', link: 'task:t1', at: t - 3600000, read: true },
     { uid: 'u-nam', title: 'Sắp hết hạn', body: 'Kiểm tra máy demo bàn trải nghiệm · còn 15 phút', link: 'task:t3', at: t - 35 * 60000, read: false },
     { uid: 'u-nam', title: 'Bài mới cần xác nhận', body: 'Chính sách đổi trả 12/2026', link: 'post:p1', at: t - 9000000, read: false },
-    { uid: 'u-quan', title: 'Có người đăng ký mới', body: 'Đỗ Kim Ngân (PG Panasonic) đang chờ duyệt', link: 'people', at: t - 3600000, read: false },
+    { uid: 'u-quan', title: 'Có người đăng ký mới', body: 'Đỗ Kim Ngân (PG Panasonic) đang chờ duyệt', link: 'user:u-pending1', at: t - 3600000, read: false },
+    { uid: 'u-quan', title: 'Có người đăng ký mới', body: 'Cao Minh Tuấn (Quản lý) xin vào kho 9012', link: 'user:u-mgr2', at: t - 5400000, read: false },
     { uid: 'u-quan', title: 'Chờ duyệt hoàn tất', body: 'Phạm Văn Hùng đã hoàn tất: Sắp xếp lại kệ kho theo bảng định vị mới', link: 'task:t8', at: t - 2.5 * 3600000, read: false },
   ];
   notes.forEach((n, i) =>
@@ -389,54 +390,41 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
     id: 'rc1', storeCode: STORE, title: 'Triển khai trưng bày Black Friday',
     body: 'Mỗi bạn xem video hướng dẫn, đọc tài liệu và xác nhận đã thực hiện đủ 3 việc tại khu vực mình phụ trách.\nTài liệu: https://example.com/black-friday',
     media: [{ type: 'link', url: 'https://example.com/black-friday', name: 'Tài liệu triển khai Black Friday' }],
-    items: [{ id: 'i1', text: 'Thay toàn bộ bảng giá CTKM mới' }, { id: 'i2', text: 'Dán decal Black Friday ô kính' }, { id: 'i3', text: 'Mở video CTKM trên tivi trưng bày' }],
+    items: [{ id: 'i1', text: 'Thay toàn bộ bảng giá CTKM mới' }, { id: 'i2', text: 'Dán decal Black Friday ô kính' }, { id: 'i3', text: 'Mở video CTKM trên tivi trưng bày', link: 'https://example.com/video-ctkm-black-friday' }],
     audience: { type: 'all' }, dueAt: vnAt(today, '20:00'), remindBefore: 60,
     progress: { 'u-lan': { items: { i1: t - 7000000, i2: t - 6900000, i3: t - 6800000 }, doneAt: t - 6800000, name: 'Nguyễn Thị Lan' }, 'u-nam': { items: { i1: t - 3600000 }, doneAt: null, name: 'Lê Hoàng Nam' } },
     createdBy: 'u-quan', createdByName: 'Trần Minh Quân', createdAt: t - 8 * 3600000, updatedAt: t - 8 * 3600000, reminded: {},
   });
 
-  // Điểm danh đã qua hạn mà chưa đóng (nằm ở tab Quá hạn), bắt buộc ảnh xác nhận
+  // Điểm danh đã qua hạn mà chưa đóng (nằm ở tab Quá hạn), có việc bắt buộc ảnh xác nhận, có việc kèm link
   put('rollcalls', {
     id: 'rc2', storeCode: STORE, title: 'Chụp ảnh khu trưng bày máy lạnh sau khi sắp xếp',
     body: 'Sắp xếp lại khu máy lạnh theo sơ đồ mới, chụp ảnh gửi kèm để xác nhận.',
-    media: [], items: [{ id: 'i1', text: 'Sắp xếp máy lạnh theo sơ đồ' }, { id: 'i2', text: 'Gắn bảng giá đầy đủ' }],
-    audience: { type: 'all' }, dueAt: vnAt(addDays(today, -1), '18:00'), remindBefore: 60, requirePhoto: true,
+    media: [], items: [{ id: 'i1', text: 'Sắp xếp máy lạnh theo sơ đồ', link: 'https://example.com/so-do-may-lanh', requirePhoto: true }, { id: 'i2', text: 'Gắn bảng giá đầy đủ' }],
+    audience: { type: 'all' }, dueAt: vnAt(addDays(today, -1), '18:00'), remindBefore: 60,
     createdBy: 'u-quan', createdByName: 'Trần Minh Quân', createdAt: t - 30 * 3600000, updatedAt: t - 30 * 3600000, reminded: {},
   });
 
-  // Điểm danh, bài test của những ngày trước (để xem Thống kê theo nhân viên, nhóm): có người đúng hẹn, trễ, không hoàn tất
-  const crew = ['u-quan', 'u-lan', 'u-hung', 'u-nam', 'u-mai', 'u-bao', 'u-khoa', 'u-tram', 'u-tu', 'u-vy'];
-  for (let back = 1; back <= 6; back++) {
-    const day = addDays(today, -back);
-    const due = vnAt(day, '10:00');
-    const doneBy: Record<string, number> = {};
-    crew.forEach((uid, i) => {
-      const k = (i * 3 + back * 5) % 11;
-      if (k < 7) doneBy[uid] = due - (k + 1) * 600000;
-      else if (k < 9) doneBy[uid] = due + k * 600000;
-    });
-    put('rollcalls', {
-      id: `rc-h${back}`, storeCode: STORE, title: `Họp đầu ca ${day.slice(8)}/${day.slice(5, 7)}`, body: '', media: [], items: [{ id: 'i1', text: 'Đã đọc nội dung họp ca' }],
-      audience: { type: 'all' }, dueAt: due, remindBefore: null, doneBy, closed: true, closedAt: due + 6 * 3600000, closedByName: 'Trần Minh Quân',
-      createdBy: 'u-quan', createdByName: 'Trần Minh Quân', createdAt: due - 3 * 3600000, updatedAt: due + 6 * 3600000, reminded: {},
-    });
-  }
-  ['CTKM Tivi Tết', 'CTKM Máy lạnh', 'Trả chậm 0%'].forEach((title, n) => {
-    const day = addDays(today, -1 - n * 2);
-    const due = vnAt(day, '21:00');
-    const assignees = crew.filter((u) => u !== 'u-quan');
-    put('quizzes', {
-      id: `qz${n}`, storeCode: STORE, title, promo: '', images: [], status: 'closed', audience: { all: true, groups: [], uids: [] }, assignees, passPct: 80, attemptsAllowed: 0, timeLimitMin: 0,
-      shuffleQuestions: false, shuffleOptions: false, openAt: null, dueAt: due, questionCount: 5, totalPoints: 5, createdBy: 'u-quan', createdByName: 'Trần Minh Quân',
-      createdAt: due - 12 * 3600000, updatedAt: due, publishedAt: due - 12 * 3600000, closedAt: due, closedBy: 'u-quan', reminded: {},
-    });
-    assignees.forEach((uid, i) => {
-      const k = (i * 2 + n * 3) % 7;
-      if (k === 6) return;
-      const pct = [100, 80, 60, 100, 80, 40][k];
-      put('quizResults', { id: `qz${n}_${uid}`, quizId: `qz${n}`, storeCode: STORE, uid, attempts: 1, bestPct: pct, lastPct: pct, firstAt: due - 5 * 3600000, lastAt: due - 5 * 3600000, bestDurationMs: 95000 });
-    });
+  // Điểm danh kèm ảnh hoá đơn, bật tự kiểm tra ảnh: một người đạt, hai người chưa đạt
+  put('rollcalls', {
+    id: 'rc3', storeCode: STORE, title: 'Gửi ảnh đơn mua qua app hôm nay',
+    body: 'Mỗi bạn mua một đơn qua app, chụp màn hình chi tiết đơn (thấy rõ ngày mua và họ tên) rồi gửi vào đây.',
+    media: [], items: [{ id: 'i1', text: 'Gửi ảnh chi tiết đơn hàng', requirePhoto: true }], photoCheck: { date: true, dup: true, name: true },
+    audience: { type: 'all' }, dueAt: vnAt(today, '21:00'), remindBefore: 60, doneBy: { 'u-lan': t - 5000000 },
+    createdBy: 'u-quan', createdByName: 'Trần Minh Quân', createdAt: t - 6 * 3600000, updatedAt: t - 6 * 3600000, reminded: {},
   });
+  const receipt = (uid: string, name: string, ago: number, check: Record<string, unknown>) => {
+    const at = t - ago;
+    const shot = `demo:DMX:TU_PHONE:${today}:0:${uid}`;
+    put('rollcallProgress', {
+      id: `rc3_${uid}`, rollcallId: 'rc3', storeCode: STORE, uid, name, items: { i1: at }, doneAt: check.date === 'ok' && check.dup === 'ok' && check.name === 'ok' ? at : null,
+      photos: [{ url: shot, thumbUrl: shot, path: `rollcallProofs/${STORE}/rc3/${uid}/${at}_0.jpg`, capturedAt: at, item: 'i1' }], checks: { [`${at}_0`]: { at: at + 4000, ...check } },
+      rcCreatedAt: t - 6 * 3600000, updatedAt: at,
+    });
+  };
+  receipt('u-lan', 'Nguyễn Thị Lan', 5000000, { date: 'ok', dup: 'ok', name: 'ok' });
+  receipt('u-nam', 'Lê Hoàng Nam', 4000000, { date: 'ok', dup: 'dup', dupUid: 'u-lan', dupName: 'Nguyễn Thị Lan', dupAt: t - 5000000, name: 'other', who: 'Nguyễn Thị Lan' });
+  receipt('u-mai', 'Võ Thị Mai', 3000000, { date: 'wrong', seen: addDays(today, -3), dup: 'ok', name: 'ok' });
 
   // Kiểm quỹ
   put('cashCounts', {
@@ -651,6 +639,26 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
       } as unknown as Doc);
     }
   }
+  // Lấy PMH từ admintnb.com: máy đang chạy, một yêu cầu đang lấy, một đang chờ, vài yêu cầu đã xong
+  put('linePmhWeb', {
+    id: STORE, storeCode: STORE, enabled: true, liffId: '2001234567-AbCdEfGh', gapSec: 30, lastStartAt: t - 4000,
+    device: { id: 'demo', name: 'Chrome trên Windows', at: t + 365 * 86400000, state: 'ready' },
+  });
+  const pmhReq = (n: number, status: string, requesterName: string, name: string, ago: number, extra: Record<string, unknown> = {}) =>
+    put('linePmhWebReqs', { id: `${STORE}_0${STORE}SO2612000${1000 + n}`, storeCode: STORE, orderId: `0${STORE}SO2612000${1000 + n}`, group: 'Gia dụng', name, requesterName, status, createdAt: t - ago * 60000, ...(status === 'queued' || status === 'running' ? {} : { doneAt: t - ago * 60000 + 70000 }), ...extra });
+  pmhReq(4, 'running', 'Phạm Văn Hùng', 'Nồi cơm Kangaroo 1.8L', 1);
+  pmhReq(5, 'queued', 'Lê Hoài Nam', 'Quạt đứng Senko', 0.5);
+  pmhReq(1, 'done', 'Nguyễn Thị Lan', 'Nồi chiên Philips 4.1L', 140, { code: 'TNB4K8Q2M7' });
+  pmhReq(2, 'done', 'Lê Hoài Nam', 'OPPO A6x', 95, { code: 'TNB9X3C5V1', reused: true });
+  pmhReq(3, 'error', 'Phạm Văn Hùng', 'Tivi Samsung 55"', 40, { error: 'Mã đơn hàng không tồn tại' });
+  pmhReq(6, 'done', 'Lê Hoài Nam', 'PMH 200.000Đ Mua Vivo Y19s', 60, { group: 'Vivo', code: 'TNB2V7Y1K9' });
+  pmhReq(7, 'done', 'Nguyễn Thị Lan', 'PMH 500.000Đ Mua SMF + Tablet Trên 30 Triệu', 50, { group: 'Smartphone', code: 'TNB6R4T8W3' });
+  // Lấy sai rồi huỷ: một phiếu đang chưa sử dụng, một phiếu hết hạn, một phiếu đã gửi admin
+  const pmhBack = (n: number, status: string, requesterName: string, group: string, name: string, days: number, extra: Record<string, unknown> = {}) =>
+    put('linePmhWebReturns', { id: `${STORE}_b${n}`, storeCode: STORE, code: `TNB0H${n}Q7Z${n}`, group, name, expiry: '', expiresAt: t + days * 86400000, status, orderId: `0${STORE}SO2612000${2000 + n}`, siteOrderId: `0${STORE}SO2612000${2000 + n}`, requesterUid: '', requesterName, takenAt: t - 65 * 60000, cancelledAt: t - 61 * 60000, cancelledByName: requesterName, updatedAt: t, ...extra });
+  pmhBack(1, 'unused', 'Lê Hoài Nam', 'Samsung', 'PMH 1.000.000Đ Mua SMF Samsung Từ 20 Triệu', 3, { expiry: '03/01' });
+  pmhBack(2, 'unused', 'Phạm Văn Hùng', 'Vivo', 'PMH 200.000Đ Mua Vivo Y19s', -1);
+  pmhBack(3, 'returned', 'Nguyễn Thị Lan', 'Xiaomi', 'PMH 500.000Đ Mua Xiaomi Redmi Note 17 Pro 5G (8+256G)', 5, { returnedAt: t - 30 * 60000, returnedByName: 'Trần Minh Quân' });
   put('lineGroups', { id: `${STORE}_Cvung`, storeCode: STORE, groupId: 'Cvung', chatType: 'group', name: 'Triển khai Vùng 7', active: true, features: { capture: true }, memberCount: 38, lastEventAt: t - 20 * 60000 });
   const slide = (title: string, line: string) =>
     `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect width="600" height="600" fill="#fff3cd"/><text x="40" y="120" font-size="48" font-family="sans-serif" font-weight="700" fill="#b45309">${title}</text><text x="40" y="220" font-size="34" font-family="sans-serif" fill="#1f2937">${line}</text></svg>`)}`;
@@ -704,32 +712,6 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
     const cur = planOf(ws) as Record<string, Record<string, string>>;
     put('shiftSwaps', { id: 'sw-1', storeCode: STORE, uid: 'u-nam', userName: 'Lê Hoàng Nam', date: swapDay, weekStart: ws, fromKey: cur['u-nam'][swapDay], toKey: cur['u-nam'][swapDay] === 'S' ? 'C' : 'S', withUid: null, withName: null, reason: 'Có việc gia đình', status: 'pending', createdAt: t - 2 * 3600000 } as unknown as Doc);
   }
-
-  // ---- Ghi chú bán hàng theo mã sản phẩm ----
-  const productSeed: [string, string, string, string, boolean][] = [
-    ['QA55Q60D', 'Tivi Samsung QLED 55" Q60D', 'Màu Quantum Dot 100% dải màu, Tizen 7 năm cập nhật, chơi game 60Hz mượt. Chốt: “Xem bóng đá màu thật như sân”.', 'Giảm 3 triệu + tặng loa thanh đến 31/12', true],
-    ['SM-A556', 'Galaxy A55 5G 8/128', 'Khung kim loại, IP67, pin 2 ngày, 4 đời Android. So với đối thủ cùng giá: camera chống rung OIS.', 'Thu cũ đổi mới trợ giá 1 triệu', false],
-    ['8935244812345', 'Nồi chiên không dầu 6L', 'Lòng nồi chống dính, hẹn giờ 60 phút, dễ vệ sinh. Bán kèm giấy lót.', 'Mua kèm giấy lót giảm 50%', false],
-  ];
-  productSeed.forEach(([code, name, pitch, gift, pinned], i) =>
-    put('productNotes', {
-      id: `${STORE}_${code}`,
-      storeCode: STORE,
-      code,
-      name,
-      pitch,
-      gift,
-      stock: i === 0 ? 'Còn 2 máy trưng bày, hàng về thứ 6' : '',
-      display: i === 0 ? 'Kệ đầu dãy A, chạy video HDR' : '',
-      faq: i === 1 ? 'Có sạc nhanh 25W, không kèm củ sạc.' : '',
-      pinned,
-      createdAt: t - (i + 2) * 86400000,
-      createdBy: 'u-quan',
-      updatedAt: t - (i + 1) * 3600000,
-      updatedBy: i === 1 ? 'u-mai' : 'u-quan',
-      updatedByName: i === 1 ? 'Võ Thị Mai' : 'Trần Minh Quân',
-    } as unknown as Doc),
-  );
 
   return db;
 }

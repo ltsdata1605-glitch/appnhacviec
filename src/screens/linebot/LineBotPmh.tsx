@@ -1,5 +1,6 @@
 // Bot LINE — PMH / Coupon, Coupon lọc, Chat BOT từ khoá, Admin bot, Lịch gửi, Nhóm vai trò (docs/BOT-LINE.md).
 // Chuyển từ Bot LINE PMH của Dashboard YCX; không có phần gọi AI. Chỉ quản lý / phó quản lý của kho dùng.
+import { StatsButton } from '../stats/StatsButton';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDoc, useSession, useStoreData, useWatch } from '../../state/session';
 import { Page } from '../../ui/Page';
@@ -15,12 +16,14 @@ import { shareImage } from '../../lib/cashExport';
 import { autoNames, sameProduct } from '../../lib/couponName';
 import { pmhStaffImage, pmhStockImage, type PmhStockRow } from '../../lib/pmhExport';
 import { errText, memberName, type LineBotDoc, type LineGroup, type LineMember } from '../../lib/lineBot';
+import { PmhWebCell } from './PmhWeb';
 import {
   PMH_DEFAULTS,
   REPEAT_LABEL,
   ROLE_LABEL,
   catRank,
   categoryName,
+  couponStaff,
   decideCouponReqs,
   deleteBotAdmin,
   deleteCoupons,
@@ -288,6 +291,7 @@ export function CouponsScreen() {
       {/* Mục dùng nhanh: đặt trên cùng để khỏi cuộn qua danh sách lần nạp */}
       <Section>
         <Group>
+          <PmhWebCell />
           <Cell icon="chart" iconColor="purple" title="Thống kê nhận mã" sub="Ai đã nhận mã, sản phẩm nào dùng nhiều" chevron onClick={() => nav.push(<StatsScreen />)} />
           <Cell icon="sliders" iconColor="gray" title="Cú pháp & duyệt cấp mã" sub={`${config.groupClaim ? 'Lấy mã cả trong nhóm' : 'Lấy mã: chỉ chat riêng'} · ${config.autoApprove ? 'Tự động duyệt' : `Duyệt thủ công: “${config.approveCommand}”`}${config.autoRevokeMin ? ` · tự trả về kho sau ${config.autoRevokeMin} phút` : ''}`} chevron onClick={() => ui.sheet((close) => <PmhConfigSheet close={close} config={config} />)} />
         </Group>
@@ -495,33 +499,7 @@ function StatsScreen() {
   const inCat = (c: LineCoupon) => !cat || categoryName(c) === cat;
   const used = useMemo(() => inPeriod.filter(inCat), [inPeriod, cat]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Người nhận → Nhân viên AIO trong app. Ưu tiên User lấy từ tên LINE "Mã kho_Tên_User" hoặc "Mã kho-Tên-User"
-  // (vd 910_DUY_140138, 910-DUY-140138, CTH_910_SƠN_21707: phần sau dấu _ hoặc - cuối) khớp User nội bộ trong hồ sơ app; không đọc được User thì dùng tài khoản LINE đã liên kết.
-  const staffOf = useMemo(() => {
-    const norm = (v: string) => {
-      const x = v.normalize('NFC').trim().toLowerCase();
-      return /^\d+$/.test(x) ? x.replace(/^0+(?=\d)/, '') : x;
-    };
-    const byCode = new Map(d.members.filter((m) => m.userCode?.trim()).map((m) => [norm(m.userCode as string), m]));
-    const byUid = new Map(d.members.map((m) => [m.uid || m.id, m]));
-    const linked = new Map(lineMembers.data.filter((m) => m.uid).map((m) => [m.lineUserId, m.uid as string]));
-    const codeOf = (name?: string) => {
-      const parts = (name || '').split(/[-_‐–—]/).map((x) => x.trim()).filter(Boolean);
-      return parts.length >= 2 ? norm(parts[parts.length - 1]) : '';
-    };
-    return (c: LineCoupon) => {
-      let u: (typeof d.members)[number] | undefined;
-      for (const name of [c.recipient, c.usedBy]) {
-        const code = codeOf(name);
-        if (code && (u = byCode.get(code))) break;
-      }
-      if (!u) {
-        const uid = c.recipientUid || (c.recipientKey ? linked.get(c.recipientKey) : undefined);
-        u = uid ? byUid.get(uid) : undefined;
-      }
-      return u?.role === 'staff' ? u : undefined;
-    };
-  }, [d.members, lineMembers.data]);
+  const staffOf = useMemo(() => couponStaff(d.members, lineMembers.data), [d.members, lineMembers.data]);
 
   const staffRows = useMemo(() => {
     const m = new Map<string, StaffRow>();
@@ -626,9 +604,12 @@ function StatsScreen() {
     <Page
       title="Thống kê nhận mã"
       right={
-        <button className="glass-btn icon" aria-label={by === 'staff' ? 'Xuất ảnh theo nhân viên' : 'Xuất ảnh theo sản phẩm'} disabled={busy || loading} onClick={exportImage}>
-          <Icon name="photo" size={20} />
-        </button>
+        <>
+          <StatsButton feature="pmh" />
+          <button className="glass-btn icon" aria-label={by === 'staff' ? 'Xuất ảnh theo nhân viên' : 'Xuất ảnh theo sản phẩm'} disabled={busy || loading} onClick={exportImage}>
+            <Icon name="photo" size={20} />
+          </button>
+        </>
       }
       headerExtra={
         <div style={{ margin: '0 16px 8px' }}>

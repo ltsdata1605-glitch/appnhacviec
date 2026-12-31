@@ -1,16 +1,19 @@
 import { useState, type CSSProperties } from 'react';
 import { useSession, useStoreData } from '../../state/session';
+import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI, SheetHead } from '../../ui/Overlay';
 import { Avatar, Cell, Empty, Group, Pill, Section, SwipeRow } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { celebrate } from '../../ui/Celebration';
 import { addDays, dm, longDate, vnAt, vnDate } from '../../lib/time';
-import { addLeave, decideLeave, notify, removeLeave } from '../../lib/actions';
+import { addLeave, notify, removeLeave } from '../../lib/actions';
 import { LEAVE_KINDS, kindInfo, leaveKindOf, leaveStats, needsRest, NO_DEPT, pickWish } from '../../lib/leaves';
 import { REST_REMINDER_TITLE, pickRestReminder } from '../../lib/restReminders';
 import { shortName } from '../../lib/text';
 import { PersonPicker, useActor } from '../shared';
+import { useDecide } from './decide';
+import { LeaveWeekScreen } from './LeaveWeek';
 import type { Leave, LeaveKind, UserProfile } from '../../lib/types';
 
 /** Nhãn Off nổi bật theo loại nghỉ */
@@ -147,6 +150,7 @@ const monthOf = (date: string) => date.slice(0, 7);
 export function LeavesScreen() {
   const s = useSession();
   const d = useStoreData();
+  const nav = useNav();
   const ui = useUI();
   const actor = useActor();
   const [sending, setSending] = useState(false);
@@ -181,8 +185,20 @@ export function LeavesScreen() {
     }
   };
 
+  const { leave: decide } = useDecide();
   const row = (l: Leave) => (
-    <SwipeRow key={l.id} actions={[{ label: 'Xoá', icon: 'trash', color: 'red', onClick: () => removeLeave(l) }]}>
+    <SwipeRow
+      key={l.id}
+      actions={[
+        ...(l.status === 'pending'
+          ? [
+              { label: 'Duyệt', icon: 'check' as const, color: 'green', onClick: () => void decide(l, true) },
+              { label: 'Từ chối', icon: 'xmark' as const, color: 'orange', onClick: () => void decide(l, false) },
+            ]
+          : []),
+        { label: 'Xoá', icon: 'trash', color: 'red', onClick: () => removeLeave(l) },
+      ]}
+    >
       <Cell
         leading={<Avatar name={l.userName} src={d.byUid(l.uid)?.photoURL} size={36} />}
         sepInset={64}
@@ -199,7 +215,7 @@ export function LeavesScreen() {
                   ],
                   `${l.userName} · ${dm(l.date)}`,
                 );
-                if (v) await decideLeave(l, actor, v === 'ok');
+                if (v) await decide(l, v === 'ok');
               }
             : undefined
         }
@@ -232,6 +248,7 @@ export function LeavesScreen() {
               </span>
             ))}
           </div>
+          <Cell icon="grid" iconColor="orange" title="Bảng nghỉ theo tuần" sub="Danh sách nhân viên, xuất ảnh" chevron onClick={() => nav.push(<LeaveWeekScreen />)} />
         </Group>
       </Section>
       <Section title="Theo bộ phận" small>

@@ -5,6 +5,7 @@
  * - 0h05 hằng ngày: tạo việc lặp lại, xoá ảnh báo cáo quá hạn lưu trữ
  * - Khi có đăng ký mới / xin chuyển kho: báo cho người duyệt
  * - Khi có báo cáo 8NTTT: gắn cảnh báo nghi vấn (vị trí xa, ảnh trùng ảnh cũ)
+ * - Ảnh điểm danh: tự kiểm tra ngày mua, ảnh trùng, tên người gửi (photoCheck.ts)
  */
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue, type Firestore } from 'firebase-admin/firestore';
@@ -20,8 +21,11 @@ import { pastCounts, responsibleUidsFor, type StatReport } from './reportStats';
 export * from './toolsLink';
 export * from './lineBot';
 export { quizStart, quizSubmit, quizReview, onQuizWritten } from './quiz';
+export { checkRollcallPhotos } from './photoCheck';
 import { quizTick } from './quiz';
 import { repeatTick } from './repeat';
+import { dropPrints, onProofPhotos, purgePrints, queueCheck } from './photoCheck';
+import { checksOn, photoState, type CheckConfig, type CheckedPhoto, type CheckedProgress } from './photoRead';
 
 initializeApp();
 // 1000 kho, hơn 2000 người: 5 máy chạy cùng lúc là nút cổ chai lúc cao điểm (07:30, 21:00). Chỉ tính tiền khi máy thật sự chạy.
@@ -689,7 +693,8 @@ export const onTaskWritten = onDocumentWritten('tasks/{id}', async (event) => {
 interface RollcallDoc {
   storeCode: string;
   title: string;
-  items: { id: string; text: string }[];
+  /** requirePhoto: việc phải có ảnh của chính việc đó mới tính đã xong; minPhotos: số ảnh tối thiểu (không có là 1) */
+  items: { id: string; text: string; link?: string; requirePhoto?: boolean; minPhotos?: number | null }[];
   audience: { type: string; value?: string | null; uids?: string[] };
   dueAt: number | null;
   /** Hẹn giờ gửi: đến lúc này mới báo người điểm danh */
@@ -706,20 +711,24 @@ interface RollcallDoc {
   createdAt?: number;
   /** Người phụ trách (không chọn thì người tạo phụ trách) */
   owners?: string[];
-  /** Bắt buộc ảnh xác nhận mới tính hoàn tất */
+  /** Bắt buộc ảnh xác nhận mới tính hoàn tất; minPhotos: số ảnh tối thiểu của cả điểm danh (không có là 1) */
   requirePhoto?: boolean;
+  minPhotos?: number | null;
+  /** Tự kiểm tra ảnh: chỉ ảnh đạt (hoặc được chấp nhận) mới tính */
+  photoCheck?: CheckConfig;
   repeatMinutes?: number | null;
   repeatNextAt?: number | null;
   closed?: boolean;
   reminded?: { before?: boolean; due?: boolean; allDone?: boolean; repeats?: number };
 }
 
-interface RollcallProgressDoc {
+interface RollcallProgressDoc extends CheckedProgress {
   rollcallId: string;
   storeCode: string;
   uid: string;
   items?: Record<string, number>;
-  photos?: unknown[];
+  /** item: ảnh của việc nào (không có là ảnh chung) */
+  photos?: CheckedPhoto[];
   /** Ảnh đã bị dọn theo thời hạn lưu: vẫn tính là đã gửi ảnh */
   photosPurged?: boolean;
   doneAt?: number | null;
@@ -776,14 +785,25 @@ async function checkAllDone(rref: FirebaseFirestore.DocumentReference) {
   });
 }
 
-/** Hoàn tất khi đã xác nhận đủ mọi việc hiện có của điểm danh */
-/** Đủ việc (và có ảnh nếu điểm danh bắt buộc ảnh) mới tính hoàn tất */
-function completeAt(r: Pick<RollcallDoc, 'items' | 'requirePhoto'>, p: Pick<RollcallProgressDoc, 'items' | 'photos' | 'photosPurged'>, claimed?: number | null): number | null {
+/** Số ảnh tối thiểu của một việc hoặc của cả điểm danh; 0 là không bắt buộc ảnh */
+const minPhotosOf = (x: { requirePhoto?: boolean; minPhotos?: number | null }) => (x.requirePhoto ? Math.max(1, x.minPhotos || 1) : 0);
+
+/** Hoàn tất khi đã xác nhận đủ mọi việc hiện có, việc bắt buộc ảnh có đủ ảnh của việc đó, và đủ ảnh nếu cả điểm danh bắt buộc ảnh */
+function completeAt(r: Pick<RollcallDoc, 'items' | 'requirePhoto' | 'minPhotos' | 'photoCheck'>, p: Pick<RollcallProgressDoc, 'items' | keyof CheckedProgress>, claimed?: number | null): number | null {
   const items = r.items || [];
   const got = p.items;
   if (!items.length || !got || !items.every((i) => got[i.id])) return null;
-  if (r.requirePhoto && !(p.photos || []).length && !p.photosPurged) return null;
-  return claimed || Math.max(...items.map((i) => got[i.id]));
+  const checked = checksOn(r.photoCheck).length > 0;
+  const all = p.photos || [];
+  // Tự kiểm tra ảnh: chỉ đếm ảnh đạt. Ảnh đã dọn theo thời hạn lưu được coi là đủ, trừ khi trong đó có ảnh chưa đạt.
+  const photos = checked ? all.filter((x) => photoState(r.photoCheck, p, x) === 'ok') : all;
+  const purged = !!p.photosPurged && photos.length === all.length;
+  if (!purged && (photos.length < minPhotosOf(r) || items.some((i) => photos.filter((x) => x.item === i.id).length < minPhotosOf(i)))) return null;
+  const ticked = Math.max(...items.map((i) => got[i.id]));
+  if (!checked) return claimed || ticked;
+  // Giờ hoàn tất là lúc gửi đủ số ảnh đạt, không phải lúc máy kiểm tra xong hay người phụ trách chấp nhận
+  const enoughAt = (sent: CheckedPhoto[], min: number) => (min ? sent.map((x) => x.capturedAt || 0).sort((a, b) => a - b)[min - 1] || 0 : 0);
+  return Math.max(ticked, enoughAt(photos, minPhotosOf(r)), ...items.map((i) => enoughAt(photos.filter((x) => x.item === i.id), minPhotosOf(i))));
 }
 
 /**
@@ -793,7 +813,7 @@ function completeAt(r: Pick<RollcallDoc, 'items' | 'requirePhoto'>, p: Pick<Roll
 export const onRollcallProgressWritten = onDocumentWritten('rollcallProgress/{pid}', async (event) => {
   const after = event.data?.after;
   const before = event.data?.before;
-  const d = after?.exists ? (after.data() as RollcallProgressDoc) : null;
+  let d = after?.exists ? (after.data() as RollcallProgressDoc) : null;
   const b = before?.exists ? (before.data() as RollcallProgressDoc) : null;
   const ref0 = d || b;
   if (!ref0) return;
@@ -804,6 +824,9 @@ export const onRollcallProgressWritten = onDocumentWritten('rollcallProgress/{pi
     return;
   }
   const r = rc.data() as RollcallDoc;
+  await onProofPhotos(event.params.pid, r.photoCheck, b, d);
+  // Tự kiểm tra ảnh ghi nhiều lần liên tiếp, sự kiện có thể tới lộn thứ tự: tính theo bản mới nhất
+  if (d && checksOn(r.photoCheck).length) d = ((await after!.ref.get()).data() as RollcallProgressDoc | undefined) || null;
   const doneAt = d ? completeAt(r, d, d.doneAt) : null;
   if (d && (d.doneAt ?? null) !== doneAt) await after!.ref.update({ doneAt });
   const cur = r.doneBy?.[ref0.uid] ?? null;
@@ -811,7 +834,7 @@ export const onRollcallProgressWritten = onDocumentWritten('rollcallProgress/{pi
   if (doneAt && !cur) await checkAllDone(rref);
 });
 
-/** Sửa danh sách việc thì tính lại ai đã xong; xoá điểm danh thì xoá tiến độ đi kèm */
+/** Sửa danh sách việc, bật / tắt bắt buộc ảnh, đổi số ảnh tối thiểu thì tính lại ai đã xong; xoá điểm danh thì xoá tiến độ đi kèm */
 export const onRollcallWritten = onDocumentWritten('rollcalls/{id}', async (event) => {
   const id = event.params.id;
   const after = event.data?.after;
@@ -824,11 +847,12 @@ export const onRollcallWritten = onDocumentWritten('rollcalls/{id}', async (even
       await deletePhotoFiles((doc.get('photos') || []) as ProofPhoto[]);
       await doc.ref.delete();
     }
+    await dropPrints(id);
     return;
   }
   const a = after.data() as RollcallDoc;
   const b = before?.exists ? (before.data() as RollcallDoc) : null;
-  const ids = (r: RollcallDoc | null) => (r?.items || []).map((i) => i.id).join('|') + (r?.requirePhoto ? '|photo' : '');
+  const ids = (r: RollcallDoc | null) => (r?.items || []).map((i) => `${i.id}#${minPhotosOf(i)}`).join('|') + `|${r ? minPhotosOf(r) : 0}` + checksOn(r?.photoCheck).map((k) => `|${k}`).join('');
   if (!b || ids(a) === ids(b)) return;
   const snap = await progress();
   const doneBy: Record<string, number> = {};
@@ -837,6 +861,7 @@ export const onRollcallWritten = onDocumentWritten('rollcalls/{id}', async (even
     const doneAt = completeAt(a, p, null);
     if ((p.doneAt ?? null) !== doneAt) await doc.ref.update({ doneAt });
     if (doneAt) doneBy[p.uid] = doneAt;
+    await queueCheck(doc.id, a.photoCheck, p); // vừa bật thêm mục kiểm tra: kiểm tra luôn ảnh đã gửi
   }
   await after.ref.update({ doneBy });
 });
@@ -1451,6 +1476,7 @@ async function purgeOldPhotos(today: string) {
     used[sd.id] = days; // kho lỗi giữa chừng thì không ghi, lần sau quét lại đủ 60 ngày
   });
   await stateRef.set({ retention: used, at: Date.now() });
+  await purgePrints();
 }
 
 type ProofPhoto = { path?: string; thumbPath?: string; capturedAt?: number };

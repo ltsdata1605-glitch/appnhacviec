@@ -4,14 +4,43 @@ import { useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI, SheetHead } from '../../ui/Overlay';
-import { Avatar, Cell, Check, Empty, Group, Pill, SearchBar, Section, Switch } from '../../ui/controls';
+import { Avatar, Cell, Check, Empty, Group, Pill, SearchBar, Section, SwipeRow, Switch, type SwipeAction } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { matches } from '../../lib/text';
 import { areasOfKind } from '../../lib/reports';
 import { DEFAULT_INVENTORY_AREAS, DEFAULT_INVENTORY_TEMPLATES } from '../../lib/inventory';
-import { deleteInventoryArea, saveInventoryArea } from '../../lib/actions';
+import { deleteInventoryArea, saveErrorText, saveInventoryArea } from '../../lib/actions';
 import { PersonPicker } from '../shared';
-import type { InventoryArea } from '../../lib/types';
+import type { InventoryArea, UserProfile } from '../../lib/types';
+
+type UIApi = ReturnType<typeof useUI>;
+
+/** Chọn nhóm người phụ trách một khu vực kiểm kê */
+function pickInvOwners(ui: UIApi, people: UserProfile[], a: InventoryArea) {
+  ui.sheet((c) => (
+    <PersonPicker
+      title="Người phụ trách (chọn nhiều)"
+      people={people}
+      selected={a.ownerUids}
+      multi
+      allowNone
+      close={c}
+      onDone={(uids) => void saveInventoryArea({ id: a.id, storeCode: a.storeCode, ownerUids: uids }).catch((e) => ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) }))}
+    />
+  ));
+}
+
+/** Xoá khu vực kiểm kê (hỏi trước). Trả true nếu đã xoá. */
+async function confirmDeleteInvArea(ui: UIApi, a: InventoryArea): Promise<boolean> {
+  if (!(await ui.confirm(`Xoá khu vực “${a.name}”?`, 'Các đợt kiểm kê đã mở trước đây không bị ảnh hưởng.', 'Xoá', true))) return false;
+  try {
+    await deleteInventoryArea(a.id);
+    return true;
+  } catch (e) {
+    ui.alert({ title: 'Chưa xoá được', message: saveErrorText(e) });
+    return false;
+  }
+}
 
 export function InventoryAreasScreen() {
   const s = useSession();
@@ -49,6 +78,21 @@ export function InventoryAreasScreen() {
 
   const unassigned = areas.filter((a) => a.active && !a.ownerUids.length).length;
 
+  const toggle = async (a: InventoryArea) => {
+    try {
+      await saveInventoryArea({ id: a.id, storeCode: a.storeCode, active: !a.active });
+      ui.toast({ text: a.active ? `Đã tạm dừng ${a.name}` : `Đã bật lại ${a.name}`, icon: 'check', color: a.active ? 'orange' : 'green' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });
+    }
+  };
+  // Vuốt trái: phân công, tạm dừng / bật lại, xoá
+  const swipe = (a: InventoryArea): SwipeAction[] => [
+    { label: 'Giao', icon: 'people', color: 'blue', onClick: () => pickInvOwners(ui, d.active, a) },
+    { label: a.active ? 'Tạm dừng' : 'Bật lại', icon: a.active ? 'lock' : 'check', color: a.active ? 'orange' : 'green', onClick: () => void toggle(a) },
+    { label: 'Xoá', icon: 'trash', color: 'red', onClick: () => void confirmDeleteInvArea(ui, a) },
+  ];
+
   return (
     <Page
       title="Khu vực Kiểm kê"
@@ -81,24 +125,25 @@ export function InventoryAreasScreen() {
         <Section footer={unassigned ? `${unassigned} khu vực chưa có người phụ trách.` : 'Mỗi khu vực kiểm kê có thể chọn nhiều người phụ trách làm chung.'}>
           <Group>
             {shown.map((a) => (
-              <Cell
-                key={a.id}
-                leading={
-                  a.ownerUids.length ? (
-                    <Avatar name={d.nameOf(a.ownerUids[0])} src={d.byUid(a.ownerUids[0])?.photoURL} size={38} />
-                  ) : (
-                    <span className="avatar" style={{ width: 38, height: 38, background: 'var(--fill-3)', color: 'var(--label-3)' }}>
-                      <Icon name="people" size={20} />
-                    </span>
-                  )
-                }
-                sepInset={66}
-                title={<span className={a.active ? '' : 'c2'}>{a.name}</span>}
-                sub={a.ownerUids.length ? `${a.ownerUids.length} người · ${namesOf(a.ownerUids)}` : 'Chưa phân công'}
-                trailing={!a.active ? <Pill sm>Tạm dừng</Pill> : !a.ownerUids.length ? <Pill sm color="red">Trống</Pill> : undefined}
-                chevron
-                onClick={() => nav.push(<InventoryAreaEditScreen id={a.id} />)}
-              />
+              <SwipeRow key={a.id} actions={swipe(a)}>
+                <Cell
+                  leading={
+                    a.ownerUids.length ? (
+                      <Avatar name={d.nameOf(a.ownerUids[0])} src={d.byUid(a.ownerUids[0])?.photoURL} size={38} />
+                    ) : (
+                      <span className="avatar" style={{ width: 38, height: 38, background: 'var(--fill-3)', color: 'var(--label-3)' }}>
+                        <Icon name="people" size={20} />
+                      </span>
+                    )
+                  }
+                  sepInset={66}
+                  title={<span className={a.active ? '' : 'c2'}>{a.name}</span>}
+                  sub={a.ownerUids.length ? `${a.ownerUids.length} người · ${namesOf(a.ownerUids)}` : 'Chưa phân công'}
+                  trailing={!a.active ? <Pill sm>Tạm dừng</Pill> : !a.ownerUids.length ? <Pill sm color="red">Trống</Pill> : undefined}
+                  chevron
+                  onClick={() => nav.push(<InventoryAreaEditScreen id={a.id} />)}
+                />
+              </SwipeRow>
             ))}
             {!shown.length && <div className="cell t-sub c2">Không có khu vực nào khớp “{q.trim()}”.</div>}
           </Group>
@@ -332,18 +377,7 @@ export function InventoryAreaEditScreen({ id }: { id: string }) {
   if (!a) return <Page title="Khu vực" large={false}><Empty icon="box" title="Không tìm thấy" /></Page>;
   const patch = (p: Partial<InventoryArea>) => saveInventoryArea({ id: a.id, storeCode: a.storeCode, ...p });
 
-  const pickOwners = () =>
-    ui.sheet((c) => (
-      <PersonPicker
-        title="Người phụ trách (chọn nhiều)"
-        people={d.active}
-        selected={a.ownerUids}
-        multi
-        allowNone
-        close={c}
-        onDone={(uids) => void patch({ ownerUids: uids })}
-      />
-    ));
+  const pickOwners = () => pickInvOwners(ui, d.active, a);
 
   return (
     <Page title={a.name} large={false}>
@@ -403,10 +437,7 @@ export function InventoryAreaEditScreen({ id }: { id: string }) {
             centered
             title="Xoá khu vực"
             onClick={async () => {
-              if (await ui.confirm('Xoá khu vực kiểm kê?', 'Các đợt kiểm kê đã mở trước đây không bị ảnh hưởng.', 'Xoá', true)) {
-                await deleteInventoryArea(a.id);
-                nav.pop();
-              }
+              if (await confirmDeleteInvArea(ui, a)) nav.pop();
             }}
           />
         </Group>

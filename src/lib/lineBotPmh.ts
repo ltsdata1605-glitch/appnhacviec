@@ -2,6 +2,7 @@
 // Mọi thao tác ghi đi qua hàm máy chủ linePmhAdmin (quản lý / phó quản lý của kho).
 import { api } from './backend';
 import { cleanProduct } from './couponName';
+import type { UserProfile } from './types';
 
 export type CouponStatus = 'UNUSED' | 'SENT' | 'USED';
 export interface LineCoupon {
@@ -267,7 +268,7 @@ export function findByCode<T extends Pick<LineCoupon, 'code'>>(list: T[], query:
 }
 
 // ───────── Gọi máy chủ ─────────
-const call = <T = { ok: boolean }>(storeCode: string, op: string, data: Record<string, unknown> = {}) => api().call<T>('linePmhAdmin', { storeCode, op, ...data });
+export const call = <T = { ok: boolean }>(storeCode: string, op: string, data: Record<string, unknown> = {}) => api().call<T>('linePmhAdmin', { storeCode, op, ...data });
 export const importCoupons = (sc: string, items: ImportItem[]) => call<{ ok: boolean; added: number; skipped: number }>(sc, 'couponsImport', { items });
 export const updateCoupons = (sc: string, ids: string[], patch: Partial<Pick<LineCoupon, 'type' | 'productName' | 'syntax' | 'expiryDate' | 'status'>>) => call<{ ok: boolean; count?: number }>(sc, 'couponsUpdate', { ids, patch });
 export const deleteCoupons = (sc: string, ids: string[]) => call(sc, 'couponsDelete', { ids });
@@ -282,3 +283,34 @@ export const saveSchedule = (sc: string, s: Partial<LineSchedule>) => call<{ ok:
 export const deleteSchedule = (sc: string, id: string) => call(sc, 'scheduleDelete', { id });
 export const deleteTagGroup = (sc: string, slug: string) => call(sc, 'tagGroupDelete', { slug });
 export const uploadLineImage = (sc: string, blob: Blob) => api().upload(`lineMedia/${sc}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`, blob, 'image/jpeg');
+
+/**
+ * Người nhận mã → Nhân viên AIO trong app. Ưu tiên User lấy từ tên LINE "Mã kho_Tên_User" hoặc "Mã kho-Tên-User"
+ * (vd 910_DUY_140138, 910-DUY-140138, CTH_910_SƠN_21707: phần sau dấu _ hoặc - cuối) khớp User nội bộ trong hồ sơ app;
+ * không đọc được User thì dùng tài khoản LINE đã liên kết.
+ */
+export function couponStaff(members: UserProfile[], lineMembers: { lineUserId: string; uid?: string | null }[]): (c: LineCoupon) => UserProfile | undefined {
+  const norm = (v: string) => {
+    const x = v.normalize('NFC').trim().toLowerCase();
+    return /^\d+$/.test(x) ? x.replace(/^0+(?=\d)/, '') : x;
+  };
+  const byCode = new Map(members.filter((m) => m.userCode?.trim()).map((m) => [norm(m.userCode as string), m]));
+  const byUid = new Map(members.map((m) => [m.uid || m.id, m]));
+  const linked = new Map(lineMembers.filter((m) => m.uid).map((m) => [m.lineUserId, m.uid as string]));
+  const codeOf = (name?: string) => {
+    const parts = (name || '').split(/[-_‐–—]/).map((x) => x.trim()).filter(Boolean);
+    return parts.length >= 2 ? norm(parts[parts.length - 1]) : '';
+  };
+  return (c) => {
+    let u: UserProfile | undefined;
+    for (const name of [c.recipient, c.usedBy]) {
+      const code = codeOf(name);
+      if (code && (u = byCode.get(code))) break;
+    }
+    if (!u) {
+      const uid = c.recipientUid || (c.recipientKey ? linked.get(c.recipientKey) : undefined);
+      u = uid ? byUid.get(uid) : undefined;
+    }
+    return u?.role === 'staff' ? u : undefined;
+  };
+}

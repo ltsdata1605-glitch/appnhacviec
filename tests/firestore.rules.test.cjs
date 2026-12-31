@@ -1,6 +1,6 @@
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
 const fs = require('fs');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, collection, query, where, getDocs } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, collection, query, where, getDocs, writeBatch, increment } = require('firebase/firestore');
 
 const VN = 7 * 3600000;
 const vnDate = (ms) => { const d = new Date(ms + VN); return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`; };
@@ -206,7 +206,8 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('Không thêm trường lạ', assertFails(setDoc(doc(thungan, 'rollcallProgress/rc1_thungan'), prog('rc1', 'thungan', { doneBy: { x: 1 } }))));
   const pic = { url: 'https://x/a.jpg', thumbUrl: 'https://x/a_t.jpg', capturedAt: now };
   await t('NV gửi ảnh xác nhận điểm danh', assertSucceeds(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { photos: [pic, pic], updatedAt: now })));
-  await t('Không gửi quá 6 ảnh xác nhận', assertFails(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { photos: Array(7).fill(pic), updatedAt: now })));
+  await t('NV gửi ảnh riêng cho từng việc (hơn 6 ảnh)', assertSucceeds(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { photos: Array.from({ length: 9 }, (_, i) => ({ ...pic, item: `i${i % 3}` })), updatedAt: now })));
+  await t('Không gửi quá 100 ảnh xác nhận', assertFails(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { photos: Array(101).fill(pic), updatedAt: now })));
   await t('NV xem tiến độ của mình', assertSucceeds(getDocs(query(collection(kho, 'rollcallProgress'), where('storeCode', '==', '1234'), where('uid', '==', 'kho'), where('rcCreatedAt', '>=', 0)))));
   await t('NV cùng kho xem ai đã xong, ai chưa', assertSucceeds(getDoc(doc(thungan, 'rollcallProgress/rc1_kho'))));
   await t('NV xem tiến độ chung theo điểm danh', assertSucceeds(getDocs(query(collection(thungan, 'rollcallProgress'), where('storeCode', '==', '1234'), where('rollcallId', '==', 'rc1')))));
@@ -214,6 +215,26 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('QL xem tiến độ cả kho theo điểm danh', assertSucceeds(getDocs(query(collection(mgr, 'rollcallProgress'), where('storeCode', '==', '1234'), where('rollcallId', '==', 'rc1')))));
   await t('QL kho khác không xem', assertFails(getDoc(doc(mgr2, 'rollcallProgress/rc1_kho'))));
   await t('NV không tự ghi ai đã xong vào điểm danh', assertFails(updateDoc(doc(kho, 'rollcalls/rc1'), { 'doneBy.kho': now })));
+  // Tự kiểm tra ảnh: kết quả do máy chủ ghi, người điểm danh không tự sửa
+  const mark = { uid: 'mgr', name: 'QL', at: now };
+  await t('NV không tự chấm ảnh của mình đạt', assertFails(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { 'checks.a1': { date: 'ok', dup: 'ok', name: 'ok' }, updatedAt: now })));
+  await t('NV không tự chấp nhận ảnh của mình', assertFails(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { 'accepted.a1': mark, updatedAt: now })));
+  await t('NV không tự đánh dấu ảnh đã dọn', assertFails(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { photosPurged: true, updatedAt: now })));
+  await t('NV không tạo tiến độ kèm sẵn kết quả kiểm tra', assertFails(setDoc(doc(thungan, 'rollcallProgress/rc1_thungan'), prog('rc1', 'thungan', { checks: { a1: { date: 'ok' } } }))));
+  await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'rollcallProgress/rc1_kho'), { 'checks.a1': { date: 'wrong', seen: '2026-01-01' }, 'checks.a2': { dup: 'dup' } }));
+  await t('NV vẫn tích việc, gửi ảnh khi đã có kết quả kiểm tra', assertSucceeds(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { 'items.i1': now, photos: [pic, pic], updatedAt: now })));
+  await t('NV không xoá kết quả kiểm tra', assertFails(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { checks: {}, updatedAt: now })));
+  await t('Đồng nghiệp không chấp nhận ảnh hộ', assertFails(updateDoc(doc(thungan, 'rollcallProgress/rc1_kho'), { 'accepted.a1': mark, updatedAt: now })));
+  await t('QL chấp nhận ảnh chưa đạt', assertSucceeds(updateDoc(doc(mgr, 'rollcallProgress/rc1_kho'), { 'accepted.a1': mark, updatedAt: now })));
+  await t('QL bỏ chấp nhận', assertSucceeds(updateDoc(doc(mgr, 'rollcallProgress/rc1_kho'), { 'accepted.a1': deleteField(), updatedAt: now })));
+  await t('QL không sửa việc đã xác nhận của NV', assertFails(updateDoc(doc(mgr, 'rollcallProgress/rc1_kho'), { 'accepted.a1': mark, 'items.i9': now, updatedAt: now })));
+  await t('QL không sửa kết quả kiểm tra', assertFails(updateDoc(doc(mgr, 'rollcallProgress/rc1_kho'), { 'checks.a1': { date: 'ok' }, updatedAt: now })));
+  await t('QL kho khác không chấp nhận', assertFails(updateDoc(doc(mgr2, 'rollcallProgress/rc1_kho'), { 'accepted.a1': mark, updatedAt: now })));
+  await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'rollcalls/rc1'), { owners: ['thungan', 'kho'] }));
+  await t('Người phụ trách chấp nhận ảnh của người khác', assertSucceeds(updateDoc(doc(thungan, 'rollcallProgress/rc1_kho'), { 'accepted.a1': mark, updatedAt: now })));
+  await t('Người phụ trách không tự chấp nhận ảnh của mình', assertFails(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { 'accepted.a2': mark, updatedAt: now })));
+  await t('App không đọc dấu ảnh của máy chủ', assertFails(getDoc(doc(mgr, 'rollcallPrints/rc1'))));
+  await t('App không tự xếp việc kiểm tra ảnh', assertFails(setDoc(doc(mgr, 'photoJobs/rc1_kho'), { at: now })));
   await t('NV không xoá tiến độ', assertFails(deleteDoc(doc(kho, 'rollcallProgress/rc1_kho'))));
   await t('QL xoá tiến độ', assertSucceeds(deleteDoc(doc(mgr, 'rollcallProgress/rc1_kho'))));
   // Người phụ trách: chỉ đóng / mở lại
@@ -413,25 +434,32 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
     await t('Người duyệt nghỉ không chuyển đơn sang kho khác', assertFails(updateDoc(doc(lead, 'leaves/lv9'), { storeCode: '5678' })));
     await t('Người duyệt nghỉ không đổi người nghỉ', assertFails(updateDoc(doc(lead, 'leaves/lv9'), { uid: 'kho' })));
     await t('Người duyệt nghỉ duyệt đơn', assertSucceeds(updateDoc(doc(lead, 'leaves/lv9'), { status: 'approved' })));
+    // Duyệt tất cả: 45 đơn của 45 người và 45 thông báo trong một lượt lưu (không vượt giới hạn số lần đọc của luật)
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const b = writeBatch(ctx.firestore());
+      for (let i = 0; i < 45; i++) b.set(doc(ctx.firestore(), `leaves/many${i}`), { storeCode: '1234', uid: `many-${i}`, userName: `NV ${i}`, date: today, status: 'pending', createdBy: `many-${i}`, createdAt: now });
+      await b.commit();
+    });
+    const approveAll = (db, uid, extra = {}) => {
+      const b = writeBatch(db);
+      for (let i = 0; i < 45; i++) {
+        b.update(doc(db, `leaves/many${i}`), { status: 'approved', ...extra });
+        b.set(doc(db, `notifications/many-${uid}-${i}`), { uid: `many-${i}`, storeCode: '1234', fromUid: uid, fromName: uid, title: 'Đã duyệt nghỉ', body: 'Ngày 28/12/2026, 30/12/2026', link: null, level: 'normal', urgent: false, read: false, createdAt: now });
+      }
+      return b.commit();
+    };
+    await t('Nhân viên không có quyền duyệt không duyệt nghỉ hàng loạt', assertFails(approveAll(kho, 'kho')));
+    await t('Người duyệt nghỉ duyệt 45 đơn và báo 45 người trong một lượt', assertSucceeds(approveAll(lead, 'lead')));
+    await t('Chủ thông báo xoá thông báo của mình', assertSucceeds(deleteDoc(doc(as('many-0'), 'notifications/many-lead-0'))));
+    await t('Người khác không xoá được thông báo', assertFails(deleteDoc(doc(kho, 'notifications/many-lead-1'))));
     await t('Người đã chuyển kho không xoá việc ở kho cũ', assertFails(deleteDoc(doc(as('gone'), 'tasks/old1'))));
   }
 
-  console.log('Ghi chú sản phẩm');
+  console.log('Ghi chú sản phẩm (đã bỏ)');
   {
-    const note = (o = {}) => ({ id: '1234_SM-A556', storeCode: '1234', code: 'SM-A556', name: 'Galaxy A55', pitch: 'Pin trâu', gift: '', stock: '', display: '', faq: '', pinned: false, createdAt: now, createdBy: 'kho', updatedAt: now, updatedBy: 'kho', updatedByName: 'kho', ...o });
-    await t('NV tạo ghi chú sản phẩm kho mình', assertSucceeds(setDoc(doc(kho, 'productNotes/1234_SM-A556'), note())));
-    await t('Người kho khác không đọc ghi chú', assertFails(getDoc(doc(mgr2, 'productNotes/1234_SM-A556'))));
-    await t('NV cùng kho đọc và bổ sung', assertSucceeds(setDoc(doc(thungan, 'productNotes/1234_SM-A556'), note({ gift: 'Tặng ốp', updatedBy: 'thungan', updatedByName: 'thungan' }))));
-    await t('Sửa đứng tên người khác: bị chặn', assertFails(setDoc(doc(thungan, 'productNotes/1234_SM-A556'), note({ gift: 'x', updatedBy: 'kho' }))));
-    await t('Đổi người tạo: bị chặn', assertFails(setDoc(doc(thungan, 'productNotes/1234_SM-A556'), note({ createdBy: 'thungan', updatedBy: 'thungan' }))));
-    await t('NV tự ghim “đẩy bán”: bị chặn', assertFails(setDoc(doc(thungan, 'productNotes/1234_SM-A556'), note({ pinned: true, updatedBy: 'thungan' }))));
-    await t('QL ghim “đẩy bán”', assertSucceeds(setDoc(doc(mgr, 'productNotes/1234_SM-A556'), note({ pinned: true, updatedBy: 'mgr', updatedByName: 'mgr' }))));
-    await t('Mã tài liệu không khớp mã sản phẩm: bị chặn', assertFails(setDoc(doc(kho, 'productNotes/1234_KHAC'), note())));
-    await t('Ghi chú vào kho khác: bị chặn', assertFails(setDoc(doc(kho, 'productNotes/5678_SM-A556'), note({ id: '5678_SM-A556', storeCode: '5678' }))));
-    await t('Nội dung quá dài: bị chặn', assertFails(setDoc(doc(kho, 'productNotes/1234_X999'), note({ id: '1234_X999', code: 'X999', pitch: 'a'.repeat(1501) }))));
-    await t('Thêm trường lạ: bị chặn', assertFails(setDoc(doc(kho, 'productNotes/1234_X998'), note({ id: '1234_X998', code: 'X998', price: 1 }))));
-    await t('NV không xoá ghi chú', assertFails(deleteDoc(doc(kho, 'productNotes/1234_SM-A556'))));
-    await t('QL xoá ghi chú', assertSucceeds(deleteDoc(doc(mgr, 'productNotes/1234_SM-A556'))));
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'productNotes/1234_SM-A556'), { id: '1234_SM-A556', storeCode: '1234', code: 'SM-A556' }));
+    await t('Tính năng đã bỏ: quản lý cũng không đọc được', assertFails(getDoc(doc(mgr, 'productNotes/1234_SM-A556'))));
+    await t('Tính năng đã bỏ: không ghi được', assertFails(setDoc(doc(mgr, 'productNotes/1234_X999'), { id: '1234_X999', storeCode: '1234', code: 'X999' })));
   }
 
   console.log('Phân ca tuần');
@@ -462,6 +490,27 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
     await t('Máy chủ: nhật ký khen Bot LINE không ai đọc được từ app', assertFails(getDoc(doc(mgr, `linePraise/1234_${today}`))));
   }
 
+  console.log('Đếm In phiếu, Kiểm hàng, Quét mã (Thống kê nhân viên)');
+  {
+    const day = (o = {}) => ({ storeCode: '1234', date: today, uid: 'kho', ...o });
+    const id = `usageDaily/1234_${today}_kho`;
+    await t('NV ghi số của mình hôm nay', assertSucceeds(setDoc(doc(kho, id), day({ print_contact: increment(2), qr_scan: increment(30) }), { merge: true })));
+    await t('NV cộng thêm trong ngày', assertSucceeds(setDoc(doc(kho, id), day({ print_contact: increment(1), check_qty: increment(120), check_sessions: increment(1) }), { merge: true })));
+    await t('NV bớt số đã ghi: bị chặn', assertFails(setDoc(doc(kho, id), day({ print_contact: 0 }), { merge: true })));
+    await t('NV cộng quá lớn một lần: bị chặn', assertFails(setDoc(doc(kho, id), day({ qr_scan: increment(5001) }), { merge: true })));
+    await t('NV ghi mục lạ: bị chặn', assertFails(setDoc(doc(kho, id), day({ ghichu: 'x' }), { merge: true })));
+    await t('NV ghi chữ vào ô số: bị chặn', assertFails(setDoc(doc(kho, id), day({ qr_gen: '9' }), { merge: true })));
+    await t('NV ghi số hộ người khác: bị chặn', assertFails(setDoc(doc(kho, `usageDaily/1234_${today}_thungan`), day({ uid: 'thungan', qr_scan: 1 }))));
+    await t('NV ghi số vào kho khác: bị chặn', assertFails(setDoc(doc(kho, `usageDaily/5678_${today}_kho`), day({ storeCode: '5678', qr_scan: 1 }))));
+    await t('Số còn tồn của hôm qua gửi được', assertSucceeds(setDoc(doc(kho, `usageDaily/1234_${yesterday}_kho`), day({ date: yesterday, qr_scan: 1 }))));
+    const old = vnDate(now - 2 * 86400000);
+    await t('Số của hai ngày trước: bị chặn', assertFails(setDoc(doc(kho, `usageDaily/1234_${old}_kho`), day({ date: old, qr_scan: 1 }))));
+    await t('QL đọc số của kho mình', assertSucceeds(getDocs(query(collection(mgr, 'usageDaily'), where('storeCode', '==', '1234'), where('date', '>=', yesterday), where('date', '<=', today)))));
+    await t('QL kho khác không đọc', assertFails(getDoc(doc(mgr2, id))));
+    await t('NV không đọc bảng số của kho', assertFails(getDoc(doc(thungan, id))));
+    await t('Không ai xoá số đã ghi', assertFails(deleteDoc(doc(mgr, id))));
+  }
+
   console.log('Bot LINE: PMH / Coupon, Chat BOT, Admin, lịch, nhóm vai trò (app chỉ đọc, ghi qua máy chủ)');
   {
     const COLS = ['lineCoupons', 'lineCouponReqs', 'lineFiltered', 'lineKeywords', 'lineBotAdmins', 'lineSchedules', 'lineTagGroups'];
@@ -483,6 +532,32 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
     await t('NV không đọc cấu hình PMH', assertFails(getDoc(doc(kho, 'lineBotConfig/1234'))));
     await t('QL không sửa cấu hình PMH trực tiếp', assertFails(setDoc(doc(mgr, 'lineBotConfig/1234'), { autoApprove: false })));
     await t('Bộ đếm số thẻ PMH: không ai đọc từ app', assertFails(getDoc(doc(mgr, 'lineBotCounters/1234_EVENT_2026-12'))));
+  }
+
+  console.log('Lấy PMH từ admintnb.com');
+  {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'linePmhWeb/1234'), { storeCode: '1234', enabled: true });
+      await setDoc(doc(db, 'linePmhWebReqs/1234_a'), { storeCode: '1234', orderId: 'a', code: 'X', createdAt: now });
+      await setDoc(doc(db, 'linePmhWebReqs/9999_a'), { storeCode: '9999', orderId: 'a', code: 'X', createdAt: now });
+      await setDoc(doc(db, 'linePmhWebReturns/1234_r'), { storeCode: '1234', code: 'X', status: 'unused' });
+      await setDoc(doc(db, 'linePmhWebReturns/9999_r'), { storeCode: '9999', code: 'X', status: 'unused' });
+      await setDoc(doc(db, 'linePmhWebDevices/h'), { storeCode: '1234' });
+      await setDoc(doc(db, 'linePmhWebPairings/ABCD2345'), { storeCode: '1234', expiresAt: now + 60000 });
+    });
+    await t('QL đọc cấu hình và hàng đợi kho mình', assertSucceeds(Promise.all([getDoc(doc(mgr, 'linePmhWeb/1234')), getDocs(query(collection(mgr, 'linePmhWebReqs'), where('storeCode', '==', '1234'), where('createdAt', '>=', now - 1000)))])));
+    await t('QL không đọc hàng đợi kho khác', assertFails(getDoc(doc(mgr, 'linePmhWebReqs/9999_a'))));
+    await t('NV không đọc cấu hình', assertFails(getDoc(doc(kho, 'linePmhWeb/1234'))));
+    await t('NV không đọc mã của người khác', assertFails(getDoc(doc(kho, 'linePmhWebReqs/1234_a'))));
+    await t('QL không ghi trực tiếp cấu hình', assertFails(setDoc(doc(mgr, 'linePmhWeb/1234'), { storeCode: '1234', gapSec: 1 })));
+    await t('QL không ghi trực tiếp hàng đợi', assertFails(setDoc(doc(mgr, 'linePmhWebReqs/1234_b'), { storeCode: '1234' })));
+    await t('QL đọc phiếu chưa sử dụng của kho mình', assertSucceeds(getDocs(query(collection(mgr, 'linePmhWebReturns'), where('storeCode', '==', '1234')))));
+    await t('QL không đọc phiếu chưa sử dụng của kho khác', assertFails(getDoc(doc(mgr, 'linePmhWebReturns/9999_r'))));
+    await t('NV không đọc phiếu chưa sử dụng (có mã)', assertFails(getDoc(doc(kho, 'linePmhWebReturns/1234_r'))));
+    await t('QL không tự sửa trạng thái phiếu', assertFails(setDoc(doc(mgr, 'linePmhWebReturns/1234_r'), { storeCode: '1234', status: 'returned' })));
+    await t('Khoá máy lấy mã: không ai đọc từ app', assertFails(getDoc(doc(mgr, 'linePmhWebDevices/h'))));
+    await t('Mã ghép nối: không ai đọc từ app', assertFails(getDoc(doc(mgr, 'linePmhWebPairings/ABCD2345'))));
   }
 
   console.log(`\n${pass} đạt, ${fail} lỗi`);

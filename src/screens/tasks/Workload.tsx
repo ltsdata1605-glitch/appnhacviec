@@ -5,22 +5,39 @@ import { Icon } from '../../ui/Icon';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Avatar, Cell, Empty, Group, Pill, Section, Segmented } from '../../ui/controls';
+import { Avatar, Cell, Empty, Group, Pill, Section, Segmented, SwipeRow, type SwipeAction } from '../../ui/controls';
 import { ROLE_LABEL } from '../../lib/constants';
 import { now } from '../../lib/time';
 import { sortTasks } from '../../lib/tasks';
 import { workload, type Load } from '../../lib/workload';
-import { nudgeTask } from '../../lib/actions';
-import { TaskRow, useActor } from '../shared';
+import { nudgeTask, saveErrorText, type Actor } from '../../lib/actions';
+import { useActor } from '../shared';
+import { contactSwipe } from '../profile/contactActions';
+import { SwipeTaskRow } from './taskSwipe';
+import { StatsButton } from '../stats/StatsButton';
 import { TaskDetailScreen } from './TaskDetail';
 import { TaskEditor } from './TaskEditor';
 import type { Role, UserProfile } from '../../lib/types';
 
 const rateColor = (r: number | null) => (r === null ? 'gray' : r >= 90 ? 'green' : r >= 70 ? 'orange' : 'red');
 
+/** Nhắc một người về mọi việc đang làm (hỏi trước) */
+async function nudgePerson(ui: ReturnType<typeof useUI>, actor: Actor, p: UserProfile, l: Load) {
+  if (!l.open.length) return;
+  if (!(await ui.confirm(`Nhắc ${p.fullName}?`, `${l.open.length} việc đang làm${l.overdue ? `, ${l.overdue} việc quá hạn` : ''}.`, 'Gửi nhắc'))) return;
+  try {
+    for (const t of l.open) await nudgeTask(t, actor, [p.uid]);
+    ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
+  } catch (e) {
+    ui.alert({ title: 'Chưa nhắc được', message: saveErrorText(e) });
+  }
+}
+
 export function WorkloadScreen() {
   const d = useStoreData();
   const nav = useNav();
+  const ui = useUI();
+  const actor = useActor();
   const [group, setGroup] = useState<'all' | Role>('all');
   const loads = useMemo(() => workload(d.tasks, d.active, now()), [d.tasks, d.active]);
   const list = loads.filter((l) => group === 'all' || d.byUid(l.uid)?.role === group);
@@ -29,10 +46,17 @@ export function WorkloadScreen() {
   const done = list.reduce((a, l) => a + l.done.length, 0);
   const ontime = list.reduce((a, l) => a + l.ontime, 0);
 
+  const swipe = (l: Load, p: UserProfile): SwipeAction[] => [
+    { label: 'Giao việc', icon: 'plus', color: 'indigo', onClick: () => ui.sheet((close) => <TaskEditor close={close} presetAssignee={p.uid} />) },
+    ...(l.open.length && p.uid !== actor.uid ? [{ label: 'Nhắc', icon: 'bell' as const, color: 'orange', onClick: () => void nudgePerson(ui, actor, p, l) }] : []),
+    ...contactSwipe(p, actor.uid).slice(0, 1),
+  ];
+
   return (
     <Page
       title="Việc theo nhân viên"
       large={false}
+      right={<StatsButton feature="tasks" />}
       headerExtra={
         <div className="header-pills">
           <Segmented
@@ -74,21 +98,22 @@ export function WorkloadScreen() {
             {list.map((l) => {
               const p = d.byUid(l.uid)!;
               return (
-                <Cell
-                  key={l.uid}
-                  leading={<Avatar name={p.fullName} src={p.photoURL} size={40} />}
-                  sepInset={68}
-                  title={p.fullName}
-                  sub={
-                    <span className="wl-sub">
-                      <span>{l.open.length} đang làm</span>
-                      {l.overdue > 0 && <span className="c-red semibold">{l.overdue} quá hạn</span>}
-                      <span>{l.done.length} xong tuần này</span>
-                    </span>
-                  }
-                  trailing={<Pill sm color={rateColor(l.rate)}>{l.rate === null ? 'Chưa có' : `${l.rate}% đúng hạn`}</Pill>}
-                  onClick={() => nav.push(<PersonTasksScreen uid={l.uid} />)}
-                />
+                <SwipeRow key={l.uid} actions={swipe(l, p)}>
+                  <Cell
+                    leading={<Avatar name={p.fullName} src={p.photoURL} size={40} />}
+                    sepInset={68}
+                    title={p.fullName}
+                    sub={
+                      <span className="wl-sub">
+                        <span>{l.open.length} đang làm</span>
+                        {l.overdue > 0 && <span className="c-red semibold">{l.overdue} quá hạn</span>}
+                        <span>{l.done.length} xong tuần này</span>
+                      </span>
+                    }
+                    trailing={<Pill sm color={rateColor(l.rate)}>{l.rate === null ? 'Chưa có' : `${l.rate}% đúng hạn`}</Pill>}
+                    onClick={() => nav.push(<PersonTasksScreen uid={l.uid} />)}
+                  />
+                </SwipeRow>
               );
             })}
           </Group>
@@ -110,13 +135,6 @@ export function PersonTasksScreen({ uid }: { uid: string }) {
   const l: Load | undefined = useMemo(() => (p ? workload(d.tasks, [p], now())[0] : undefined), [d.tasks, p]);
   if (!p || !l) return <Page title="Nhân viên" large={false}><Empty icon="person" title="Không tìm thấy" /></Page>;
 
-  const nudgeAll = async () => {
-    const ok = await ui.confirm(`Nhắc ${p.fullName}?`, `${l.open.length} việc đang làm${l.overdue ? `, ${l.overdue} việc quá hạn` : ''}.`, 'Gửi nhắc');
-    if (!ok) return;
-    for (const t of l.open) await nudgeTask(t, actor, [uid]);
-    ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
-  };
-
   return (
     <Page
       title={p.fullName}
@@ -130,11 +148,11 @@ export function PersonTasksScreen({ uid }: { uid: string }) {
       <div className="t-sub c2" style={{ padding: '0 20px' }}>
         {p.role === 'pg' ? `PG ${p.brand || ''}` : ROLE_LABEL[p.role]} · {l.rate === null ? 'chưa có việc xong tuần này' : `${l.rate}% đúng hạn (7 ngày)`}
       </div>
-      <Section title={`Đang làm (${l.open.length})`} small action={l.open.length ? 'Nhắc' : undefined} onAction={nudgeAll}>
+      <Section title={`Đang làm (${l.open.length})`} small action={l.open.length ? 'Nhắc' : undefined} onAction={() => void nudgePerson(ui, actor, p, l)}>
         {l.open.length ? (
           <Group cards>
             {sortTasks(l.open).map((t) => (
-              <TaskRow key={t.id} task={t} onOpen={() => nav.push(<TaskDetailScreen id={t.id} />)} />
+              <SwipeTaskRow key={t.id} task={t} onOpen={() => nav.push(<TaskDetailScreen id={t.id} />)} />
             ))}
           </Group>
         ) : (
@@ -145,7 +163,7 @@ export function PersonTasksScreen({ uid }: { uid: string }) {
         <Section title={`Đã xong 7 ngày (${l.done.length})`} small>
           <Group cards>
             {l.done.map((t) => (
-              <TaskRow key={t.id} task={t} onOpen={() => nav.push(<TaskDetailScreen id={t.id} />)} />
+              <SwipeTaskRow key={t.id} task={t} onOpen={() => nav.push(<TaskDetailScreen id={t.id} />)} />
             ))}
           </Group>
         </Section>

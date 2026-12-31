@@ -1,40 +1,54 @@
 // Điểm danh: nội dung (chữ, ảnh, video, link) + nhiều đầu việc; từng người tích đủ mới hoàn tất.
 // Mọi người trong kho (kể cả quản lý) cùng điểm danh, cùng xem ai xong ai chưa, ai cũng nhắc được.
 // Người phụ trách theo dõi, nhắc và đóng điểm danh khi xong.
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { StatsButton } from '../stats/StatsButton';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useDoc, useSession, useStoreData, useWatch } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI, SheetHead } from '../../ui/Overlay';
-import { Avatar, Cell, Check, ClearInput, Empty, Group, Img, Loading, Pill, Ring, SearchBar, Section, Segmented, SkeletonList, Switch, SwipeRow, type SwipeAction } from '../../ui/controls';
+import { Avatar, Cell, Check, ClearInput, Empty, Group, Img, Loading, NumberStepper, Pill, Ring, SearchBar, Section, Segmented, SkeletonList, Switch, SwipeRow, type SwipeAction } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { MentionInput, MentionText } from '../../ui/Mention';
 import { api } from '../../lib/backend';
 import { compressImageFile } from '../../lib/image';
-import { type Actor, addRollcallPhotos, closeRollcall, confirmAllRollcall, deleteRollcall, nudgeRollcall, releaseRollcall, removeRollcallPhoto, saveErrorText, saveRollcall, toggleRollcallItem } from '../../lib/actions';
+import { type Actor, acceptRollcallPhoto, addRollcallPhotos, closeRollcall, confirmAllRollcall, deleteRollcall, nudgeRollcall, progressId, recheckRollcallPhotos, releaseRollcall, removeRollcallPhoto, saveErrorText, saveRollcall, toggleRollcallItem } from '../../lib/actions';
+import { PHOTO_CHECKS, checkRule, checksOn, countedOf, isStuck, photoKey, photoProblems, photoState } from '../../lib/photoCheck';
 import { uploadShots } from '../../lib/photos';
 import { shotFromImageFile, type Shot } from '../../lib/image';
 import { useProofCamera } from '../reports/Capture';
-import { DutyStatsScreen } from '../stats/DutyStats';
 import { isPending, rollForward, sendAtProblem, sendAtText } from '../../lib/schedule';
 import { ScheduledNotice, SendBadge, SendTimeSection } from '../../ui/Schedule';
 import {
   REPEAT_OPTIONS,
-  RC_MAX_PHOTOS,
+  RC_ITEM_MIN_LIMIT,
+  RC_MIN_LIMIT,
+  RC_TOTAL_PHOTOS,
   doneAtOf,
+  generalPhotoMax,
+  generalPhotos,
+  generalPhotosLeft,
   inAudience,
   involves,
   isOverdue,
   isOwner,
   isTarget,
+  itemLinks,
+  itemPhotos,
+  itemPhotosLeft,
   itemsOf,
+  minPhotosOf,
   myPendingRollcalls,
+  needsItemPhoto,
   notDoneText,
   nudgeSplit,
   ownersOf,
+  photoRoomOf,
   photosOf,
+  type PhotoAt,
   rollcallCount,
   rollcallDone,
+  rollcallPeople,
   rollcallStats,
 } from '../../lib/rollcall';
 import { shareText } from '../../lib/cashExport';
@@ -43,11 +57,14 @@ import { matches } from '../../lib/text';
 import { REMIND_OPTIONS } from '../../lib/constants';
 import { repeatText, type Repeat } from '../../lib/repeat';
 import { RepeatSection } from '../../ui/RepeatSection';
-import { addDays, dueLabel, fromInputs, friendly, now, stamp, vnDate, vnTime } from '../../lib/time';
+import { fillQuickTitle, quickTitleOf, type QuickTitle } from '../../lib/quickTask';
+import { addDays, dmy, dueLabel, fromInputs, friendly, now, stamp, vnDate, vnTime } from '../../lib/time';
 import { PersonPicker, useActor } from '../shared';
+import { QuickTitles } from '../tasks/QuickTitles';
+import { contactSwipe } from '../profile/contactActions';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { personGroup } from '../../lib/constants';
-import type { Media, Photo, Rollcall, RollcallAudience, RollcallProgress, UserProfile } from '../../lib/types';
+import type { Media, Photo, Rollcall, RollcallAudience, RollcallItem, RollcallProgress, UserProfile } from '../../lib/types';
 import { safeUrl, splitLink } from '../../lib/safeUrl';
 
 export function audienceLabel(a: RollcallAudience, nameOf: (u: string) => string): string {
@@ -128,6 +145,52 @@ async function confirmDeleteRollcall(r: Rollcall, ui: UIApi): Promise<boolean> {
   }
 }
 
+/** Nhắc người chưa xong (người vừa được nhắc thì bỏ qua một lúc). Trả true nếu có gửi. */
+async function nudgePeople(r: Rollcall, people: UserProfile[], label: string, ui: UIApi, actor: Actor): Promise<boolean> {
+  const uids = people.map((m) => m.uid).filter((u) => u !== actor.uid);
+  if (!uids.length || r.closed) return false;
+  const { ready, waitMs } = nudgeSplit(r.id, uids);
+  if (!ready.length) {
+    ui.toast({ text: `Bạn vừa nhắc ${label}. Nhắc lại sau ${waitText(waitMs)}`, icon: 'clock' });
+    return false;
+  }
+  try {
+    await nudgeRollcall(r, actor, ready);
+    const skipped = uids.length - ready.length;
+    ui.toast({ text: skipped ? `Đã nhắc ${ready.length} người · ${skipped} người vừa được nhắc` : `Đã nhắc ${label}`, icon: 'bell', color: 'orange' });
+    return true;
+  } catch (e) {
+    ui.alert({ title: 'Chưa nhắc được', message: saveErrorText(e) });
+    return false;
+  }
+}
+
+/**
+ * Thao tác vuốt trên thẻ điểm danh: Nhắc người chưa xong (ai cũng nhắc được), Đóng / Mở lại (người phụ trách, quản lý, người tạo),
+ * Xoá (quản lý, người tạo). Dùng cho danh sách điểm danh, Hôm nay và Tổng quan.
+ */
+export function useRollcallSwipe(): (r: Rollcall) => SwipeAction[] {
+  const s = useSession();
+  const d = useStoreData();
+  const ui = useUI();
+  const actor = useActor();
+  return (r) => {
+    const manage = s.isManager || r.createdBy === actor.uid;
+    const canClose = manage || isOwner(r, actor.uid);
+    const left = r.closed || isPending(r.showAt) ? [] : rollcallPeople(r, d.active, d.leaves).targets.filter((m) => m.uid !== actor.uid && !rollcallDone(r, m.uid));
+    const nudge = async () => {
+      if (await ui.confirm(`Nhắc ${left.length} người chưa xong?`, r.title, 'Gửi nhắc')) await nudgePeople(r, left, `${left.length} người`, ui, actor);
+    };
+    return [
+      ...(left.length ? [{ label: 'Nhắc', icon: 'bell' as const, color: 'indigo', onClick: () => void nudge() }] : []),
+      ...(canClose
+        ? [{ label: r.closed ? 'Mở lại' : 'Đóng', icon: 'lock' as const, color: r.closed ? 'green' : 'orange', onClick: () => void toggleRollcallClosed(r, !r.closed, ui, d, actor) }]
+        : []),
+      ...(manage ? [{ label: 'Xoá', icon: 'trash' as const, color: 'red', onClick: () => void confirmDeleteRollcall(r, ui) }] : []),
+    ];
+  };
+}
+
 export function RollcallListScreen() {
   const s = useSession();
   const d = useStoreData();
@@ -157,18 +220,7 @@ export function RollcallListScreen() {
   const sorted = [...list].sort((a, b) =>
     seg === 'overdue' ? (b.dueAt || 0) - (a.dueAt || 0) : (a.dueAt || Infinity) - (b.dueAt || Infinity) || b.createdAt - a.createdAt,
   );
-  const actor = useActor();
-  // Trượt sang trái trên từng thẻ: Đóng / Mở lại (người phụ trách, quản lý, người tạo), Xoá (quản lý, người tạo)
-  const swipeActions = (r: Rollcall): SwipeAction[] => {
-    const manage = s.isManager || r.createdBy === actor.uid;
-    const canClose = manage || isOwner(r, actor.uid);
-    return [
-      ...(canClose
-        ? [{ label: r.closed ? 'Mở lại' : 'Đóng', icon: 'lock' as const, color: r.closed ? 'green' : 'orange', onClick: () => void toggleRollcallClosed(r, !r.closed, ui, d, actor) }]
-        : []),
-      ...(manage ? [{ label: 'Xoá', icon: 'trash' as const, color: 'red', onClick: () => void confirmDeleteRollcall(r, ui) }] : []),
-    ];
-  };
+  const swipeActions = useRollcallSwipe();
   const pendingMine = myPendingRollcalls(d.rollcalls, me, d.rcMine);
   const overdueMine = pendingMine.filter((r) => isOverdue(r, t)).length;
 
@@ -177,16 +229,14 @@ export function RollcallListScreen() {
       title="Điểm danh"
       large={false}
       right={
-        canCreate ? (
-          <>
-            <button className="glass-btn icon" aria-label="Thống kê điểm danh" onClick={() => nav.push(<DutyStatsScreen kind="rollcall" />)}>
-              <Icon name="chart" size={20} />
-            </button>
+        <>
+          <StatsButton feature="rollcall" />
+          {canCreate && (
             <button className="glass-btn icon prominent" aria-label="Tạo điểm danh" onClick={() => ui.sheet((c) => <RollcallEditor close={c} />)}>
               <Icon name="plus" size={22} stroke={2.4} />
             </button>
-          </>
-        ) : undefined
+          )}
+        </>
       }
       headerExtra={
         <div className="header-pills">
@@ -285,10 +335,14 @@ export function RollcallDetailScreen({ id }: { id: string }) {
   const [viewer, setViewer] = useState<number | null>(null);
   const [proofViewer, setProofViewer] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  // Đang gửi ảnh: id việc, hoặc 'all' khi gửi ảnh chung
+  const [uploading, setUploading] = useState<string | null>(null);
   const proof = useProofCamera();
   const fileRef = useRef<HTMLInputElement>(null);
   const pickRef = useRef<((files: FileList | null) => void) | null>(null);
+  // Tiến độ mới nhất: gửi ảnh mất vài giây, trong lúc đó có thể đã tích thêm việc khác
+  const mineRef = useRef<RollcallProgress | null>(null);
+  mineRef.current = d.rcMine[id] || null;
   const me = s.profile;
   if (loading) return <Page title="Điểm danh" large={false}><Loading /></Page>;
   if (!r) return <Page title="Điểm danh" large={false}><Empty icon="hand" title="Không tìm thấy" /></Page>;
@@ -298,7 +352,16 @@ export function RollcallDetailScreen({ id }: { id: string }) {
   const myItems = itemsOf(r, actor.uid, mine);
   const myDoneAt = doneAtOf(r, actor.uid, mine);
   const iDone = !!myDoneAt;
-  const left = r.items.filter((it) => !myItems[it.id]).length;
+  // Tự kiểm tra ảnh: chỉ ảnh đạt mới tính (sure). Ảnh đang kiểm tra coi như sẽ đạt khi tính còn phải gửi mấy ảnh (hoped).
+  const checking = checksOn(r).length > 0;
+  const sure = countedOf(r, mine);
+  const hoped = countedOf(r, mine, false);
+  const itemInCheck = (it: RollcallItem) => !myItems[it.id] && needsItemPhoto(it, sure) && !needsItemPhoto(it, hoped);
+  // Việc chưa xong: tích được ngay, hoặc chưa đủ ảnh của việc đó
+  const wantPhoto = r.items.filter((it) => !mine?.photosPurged && !myItems[it.id] && needsItemPhoto(it, hoped));
+  const ready = r.items.filter((it) => !myItems[it.id] && !needsItemPhoto(it, sure));
+  const left = ready.length;
+  const hasPhotoItems = r.items.some((it) => it.requirePhoto);
   const manage = s.isManager || r.createdBy === actor.uid;
   const owner = isOwner(r, actor.uid);
   const canClose = manage || owner;
@@ -311,19 +374,33 @@ export function RollcallDetailScreen({ id }: { id: string }) {
   const myPhotos = photosOf(mine);
   // Ảnh đã được máy chủ dọn theo thời hạn lưu: không xem, không thêm / xoá được nữa
   const purged = !!mine?.photosPurged;
-  // Đã tích đủ việc nhưng điểm danh bắt buộc ảnh mà chưa gửi ảnh
-  const needPhoto = !!r.requirePhoto && myPhotos.length === 0;
+  const myGeneral = generalPhotos(r, myPhotos);
+  // Điểm danh bắt buộc ảnh: phần còn phải gửi bằng ảnh chung (ảnh của từng việc cũng được tính). Gửi đủ ảnh từng việc trước rồi mới tới ảnh chung.
+  const minAll = minPhotosOf(r);
+  const generalLeft = generalPhotosLeft(r, hoped);
+  const needPhoto = generalLeft > 0 && !wantPhoto.length && !purged;
+  const needGeneral = needsGeneral(r);
+  /** Việc bắt buộc ảnh còn thiếu gì */
+  const needText = (it: RollcallItem, sent: number) => {
+    const min = minPhotosOf(it);
+    const bad = purged ? 0 : sent - itemPhotos(photosOf(hoped), it.id).length;
+    if (bad) return min > 1 ? `${bad} ảnh chưa đạt · gửi thêm ${itemPhotosLeft(it, hoped)} ảnh để xác nhận` : 'Ảnh chưa đạt · gửi ảnh khác để xác nhận';
+    return min > 1 ? `Cần ảnh · đã gửi ${sent}/${min} ảnh` : 'Cần ảnh · gửi ảnh mới xác nhận được';
+  };
 
-  /** Chụp trong app (đóng dấu giờ) hoặc chọn ảnh có sẵn trong máy */
-  const pickShots = async (): Promise<Shot[] | null> => {
+  /** Chụp trong app (đóng dấu giờ) hoặc chọn ảnh có sẵn trong máy; cho cả điểm danh hoặc cho một việc */
+  const pickShots = async (it?: RollcallItem): Promise<Shot[] | null> => {
+    const name = it ? it.text.slice(0, 60) : r.title;
+    const lack = it ? itemPhotosLeft(it, countedOf(r, mineRef.current, false)) : generalLeft;
+    const more = lack > 1 ? ` · cần ${lack} ảnh` : '';
     const v = await ui.actions(
       [
         { label: 'Chụp ảnh', value: 'camera', icon: 'camera' as const },
         { label: 'Chọn ảnh trong máy', value: 'library', icon: 'photo' as const },
       ],
-      'Ảnh xác nhận hoàn tất',
+      (it ? `Ảnh xác nhận việc ${r.items.indexOf(it) + 1}: ${it.text}` : 'Ảnh xác nhận hoàn tất') + more,
     );
-    if (v === 'camera') return await proof.capture(r.title);
+    if (v === 'camera') return await proof.capture(name, Math.max(1, lack), checking);
     if (v !== 'library') return null;
     const files = await new Promise<FileList | null>((resolve) => {
       pickRef.current = resolve;
@@ -331,48 +408,61 @@ export function RollcallDetailScreen({ id }: { id: string }) {
       fileRef.current?.click();
     });
     if (!files?.length) return null;
-    const room = RC_MAX_PHOTOS - myPhotos.length;
+    const room = photoRoomOf(r, mineRef.current, it?.id);
     const out: Shot[] = [];
     for (const f of [...files].filter((f) => f.type.startsWith('image/')).slice(0, room)) {
       const at = now();
-      out.push({ ...(await shotFromImageFile(f, { time: stamp(at), name: actor.name, area: r.title, store: r.storeCode, tag: 'Nhắc việc · Ảnh tải lên' }, at)), device: true });
+      out.push({ ...(await shotFromImageFile(f, { time: stamp(at), name: actor.name, area: name, store: r.storeCode, tag: 'Nhắc việc · Ảnh tải lên', below: checking }, at)), device: true });
     }
     return out;
   };
 
-  const uploadProof = async (shots: Shot[]): Promise<Photo[]> =>
-    uploadShots(shots.slice(0, RC_MAX_PHOTOS - myPhotos.length), (sh, i) => `rollcallProofs/${r.storeCode}/${r.id}/${actor.uid}/${sh.capturedAt}_${i}`);
+  const uploadProof = async (shots: Shot[], it?: RollcallItem): Promise<Photo[]> =>
+    uploadShots(shots.slice(0, photoRoomOf(r, mineRef.current, it?.id)), (sh, i) => `rollcallProofs/${r.storeCode}/${r.id}/${actor.uid}/${sh.capturedAt}_${i}`);
 
-  const addPhotos = async () => {
-    if (!canTick || purged || myPhotos.length >= RC_MAX_PHOTOS) return;
+  /** Gửi ảnh chung, hoặc ảnh của một việc (gửi đủ ảnh là việc đó được xác nhận) */
+  const addPhotos = async (it?: RollcallItem) => {
+    if (!canTick || purged || uploading || saving || !photoRoomOf(r, mine, it?.id)) return;
     let shots: Shot[] | null;
     try {
-      shots = await pickShots();
+      shots = await pickShots(it);
     } catch (e) {
       ui.alert({ title: 'Không đọc được ảnh', message: (e as Error).message });
       return;
     }
     if (!shots?.length) return;
-    setUploading(true);
+    setUploading(it?.id || 'all');
     try {
-      const photos = await uploadProof(shots);
-      const done = await addRollcallPhotos(r, actor, mine, photos);
-      ui.toast(done && !iDone ? { text: 'Đã điểm danh hoàn tất', icon: 'check', color: 'green' } : { text: `Đã gửi ${photos.length} ảnh`, icon: 'photo', color: 'green' });
+      const photos = await uploadProof(shots, it);
+      const lack = Math.max(0, (it ? itemPhotosLeft(it, countedOf(r, mineRef.current, false)) : generalLeft) - photos.length);
+      const done = await addRollcallPhotos(r, actor, mineRef.current, photos, it?.id);
+      const short = lack ? ` · ${it ? `việc ${r.items.indexOf(it) + 1} ` : ''}còn thiếu ${lack} ảnh` : '';
+      const sent = checking
+        ? `Đã gửi ${photos.length} ảnh, máy đang kiểm tra${short}`
+        : !lack && it && !myItems[it.id]
+          ? `Đã xác nhận việc ${r.items.indexOf(it) + 1} kèm ${photos.length} ảnh`
+          : `Đã gửi ${photos.length} ảnh${short}`;
+      ui.toast(done && !iDone ? { text: 'Đã điểm danh hoàn tất', icon: 'check', color: 'green' } : { text: sent, icon: 'photo', color: lack ? 'orange' : 'green' });
     } catch (e) {
       ui.alert({ title: 'Chưa gửi được ảnh', message: saveErrorText(e) });
     }
-    setUploading(false);
+    setUploading(null);
   };
 
   const photoActions = async (i: number) => {
     const v = await ui.actions(
       [{ label: 'Xem ảnh', value: 'view', icon: 'photo' as const }, ...(canTick && mine ? [{ label: 'Xoá ảnh', value: 'delete', icon: 'trash' as const, destructive: true }] : [])],
-      `Ảnh ${i + 1}/${myPhotos.length}`,
+      [`Ảnh ${i + 1}/${myPhotos.length}`, ...(photoState(r, mine, myPhotos[i]) === 'bad' ? photoProblems(r, mine?.checks?.[photoKey(myPhotos[i])], actor.uid, actor.name) : [])].join(' · '),
     );
     if (v === 'view') setProofViewer(i);
     if (v === 'delete' && mine) {
-      const last = needPhotoAfterRemove(myPhotos.length);
-      if (!(await ui.confirm('Xoá ảnh này?', last ? 'Điểm danh bắt buộc ảnh: xoá hết ảnh thì bạn chưa được tính hoàn tất.' : undefined, 'Xoá', true))) return;
+      const it = r.items.find((x) => x.id === myPhotos[i].item);
+      // Đang vừa đủ số ảnh tối thiểu: xoá thêm là thành chưa xác nhận / chưa hoàn tất
+      const counts = photoState(r, mine, myPhotos[i]) === 'ok';
+      const lastOfItem = counts && !!it?.requirePhoto && !!myItems[it.id] && itemPhotos(photosOf(sure), it.id).length <= minPhotosOf(it);
+      const lastOfAll = counts && !!r.requirePhoto && photosOf(sure).length <= minAll && iDone;
+      const warn = lastOfItem ? `Việc ${r.items.indexOf(it!) + 1} cần ít nhất ${minPhotosOf(it!)} ảnh: xoá ảnh này thì việc chưa được xác nhận.` : lastOfAll ? `Điểm danh cần ít nhất ${minAll} ảnh: xoá ảnh này thì bạn chưa được tính hoàn tất.` : undefined;
+      if (!(await ui.confirm('Xoá ảnh này?', warn, 'Xoá', true))) return;
       try {
         await removeRollcallPhoto(r, actor, mine, i);
       } catch (e) {
@@ -380,15 +470,32 @@ export function RollcallDetailScreen({ id }: { id: string }) {
       }
     }
   };
-  const needPhotoAfterRemove = (n: number) => !!r.requirePhoto && n <= 1 && iDone;
 
-  const toggle = async (itemId: string) => {
+  const recheck = async () => {
+    if (!mine) return;
+    try {
+      await recheckRollcallPhotos(mine);
+      ui.toast({ text: 'Đã nhờ máy kiểm tra lại', icon: 'repeat', color: 'green' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa gửi được', message: saveErrorText(e) });
+    }
+  };
+
+  const toggle = async (it: RollcallItem) => {
     if (!canTick) return;
+    const itemId = it.id;
+    // Việc bắt buộc ảnh mà chưa đủ ảnh: mở chụp / chọn ảnh, gửi đủ mới xác nhận
+    if (!myItems[itemId] && needsItemPhoto(it, sure)) {
+      if (uploading) ui.toast({ text: 'Đang gửi ảnh, chờ một chút', icon: 'clock' });
+      else if (itemInCheck(it)) ui.toast({ text: 'Máy đang kiểm tra ảnh, đạt thì tự xác nhận', icon: 'clock' });
+      else await addPhotos(it);
+      return;
+    }
     try {
       const all = await toggleRollcallItem(r, itemId, actor, mine);
       if (all) ui.toast({ text: 'Đã điểm danh hoàn tất', icon: 'check', color: 'green' });
-      else if (needPhoto && r.items.every((it) => it.id === itemId || myItems[it.id]) && !myItems[itemId])
-        ui.toast({ text: 'Đủ việc rồi · gửi ảnh xác nhận để hoàn tất', icon: 'photo', color: 'orange' });
+      else if (needPhoto && r.items.every((x) => x.id === itemId || myItems[x.id]) && !myItems[itemId])
+        ui.toast({ text: `Đủ việc rồi · gửi ${generalLeft} ảnh xác nhận để hoàn tất`, icon: 'photo', color: 'orange' });
     } catch (e) {
       ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });
     }
@@ -396,18 +503,19 @@ export function RollcallDetailScreen({ id }: { id: string }) {
 
   const confirmAll = async () => {
     if (!canTick) return;
-    // Đã tích đủ việc, chỉ còn thiếu ảnh
+    // Chỉ còn thiếu ảnh: gửi ảnh cho việc kế tiếp, hoặc ảnh chung
     if (!left) {
-      if (needPhoto) await addPhotos();
+      if (wantPhoto.length) await addPhotos(wantPhoto[0]);
+      else if (needPhoto) await addPhotos();
       return;
     }
     const ok = await ui.confirm(
-      left === r.items.length ? `Xác nhận đã làm đủ ${left} việc?` : `Xác nhận ${left} việc còn lại?`,
-      r.items.filter((it) => !myItems[it.id]).map((it) => `• ${it.text}`).join('\n') + (needPhoto ? '\n\nĐiểm danh này cần gửi kèm ít nhất 1 ảnh xác nhận.' : ''),
+      left === r.items.length ? `Xác nhận đã làm đủ ${left} việc?` : wantPhoto.length ? `Xác nhận ${left} việc?` : `Xác nhận ${left} việc còn lại?`,
+      ready.map((it) => `• ${it.text}`).join('\n') + (needPhoto ? '\n\nĐiểm danh này cần gửi kèm ít nhất ' + generalLeft + ' ảnh xác nhận.' : wantPhoto.length ? `\n\nCòn ${wantPhoto.length} việc phải gửi ảnh riêng mới xác nhận được.` : ''),
       needPhoto ? 'Chụp / chọn ảnh' : 'Xác nhận',
     );
     if (!ok) return;
-    let photos: Photo[] = myPhotos;
+    let photos: Photo[] = [];
     if (needPhoto) {
       let shots: Shot[] | null;
       try {
@@ -419,7 +527,7 @@ export function RollcallDetailScreen({ id }: { id: string }) {
       if (!shots?.length) return;
       setSaving(true);
       try {
-        photos = [...myPhotos, ...(await uploadProof(shots))];
+        photos = await uploadProof(shots);
       } catch (e) {
         ui.alert({ title: 'Chưa gửi được ảnh', message: saveErrorText(e) });
         setSaving(false);
@@ -428,13 +536,32 @@ export function RollcallDetailScreen({ id }: { id: string }) {
     }
     setSaving(true);
     try {
-      const done = await confirmAllRollcall(r, actor, mine, photos);
-      ui.toast(done ? { text: 'Đã điểm danh hoàn tất', icon: 'check', color: 'green' } : { text: 'Đã xác nhận việc · còn thiếu ảnh', icon: 'photo', color: 'orange' });
+      const done = await confirmAllRollcall(r, actor, mineRef.current, photos);
+      const waiting = checking && !wantPhoto.length && generalLeft <= photos.length;
+      ui.toast(
+        done
+          ? { text: 'Đã điểm danh hoàn tất', icon: 'check', color: 'green' }
+          : waiting
+            ? { text: 'Đã xác nhận việc, máy đang kiểm tra ảnh', icon: 'photo', color: 'green' }
+            : { text: wantPhoto.length ? `Đã xác nhận ${left} việc · còn ${wantPhoto.length} việc cần ảnh` : `Đã xác nhận việc · còn thiếu ${Math.max(1, generalLeft - photos.length)} ảnh`, icon: 'photo', color: 'orange' },
+      );
     } catch (e) {
       ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });
     }
     setSaving(false);
   };
+
+  const withPhoto = needPhoto ? (generalLeft > 1 ? ` + ${generalLeft} ảnh` : ' + ảnh') : '';
+  const wantLeft = wantPhoto.length ? itemPhotosLeft(wantPhoto[0], hoped) : 0;
+  const footerLabel = left
+    ? wantPhoto.length
+      ? `Xác nhận ${left} việc · còn ${wantPhoto.length} việc cần ảnh`
+      : left === r.items.length
+        ? `Xác nhận tất cả ${left} việc${withPhoto}`
+        : `Xác nhận ${left} việc còn lại${withPhoto}`
+    : wantPhoto.length
+      ? `Gửi ${wantLeft > 1 ? `${wantLeft} ` : ''}ảnh việc ${r.items.indexOf(wantPhoto[0]) + 1} để xác nhận`
+      : `Gửi ${generalLeft > 1 ? `${generalLeft} ` : ''}ảnh xác nhận để hoàn tất`;
 
   const setClosed = (closed: boolean) => toggleRollcallClosed(r, closed, ui, d, actor);
 
@@ -484,10 +611,10 @@ export function RollcallDetailScreen({ id }: { id: string }) {
         ) : undefined
       }
       footer={
-        canTick && (left > 0 || needPhoto) ? (
-          <button className="btn" style={{ flex: 1 }} onClick={confirmAll} disabled={saving || uploading}>
+        canTick && (left > 0 || wantPhoto.length > 0 || needPhoto) ? (
+          <button className="btn" style={{ flex: 1 }} onClick={confirmAll} disabled={saving || !!uploading}>
             {saving || uploading ? <span className="spinner" style={{ borderTopColor: '#fff' }} /> : <Icon name={left ? 'checklist' : 'camera'} size={19} stroke={2} />}
-            {!left ? 'Gửi ảnh xác nhận để hoàn tất' : left === r.items.length ? `Xác nhận tất cả ${left} việc${needPhoto ? ' + ảnh' : ''}` : `Xác nhận ${left} việc còn lại${needPhoto ? ' + ảnh' : ''}`}
+            {footerLabel}
           </button>
         ) : undefined
       }
@@ -588,25 +715,67 @@ export function RollcallDetailScreen({ id }: { id: string }) {
         </Section>
       )}
 
+      {checking && forMe && !r.closed && !iDone && (
+        <div className="notice rc-rule">
+          <span className="notice-icon bg-teal">
+            <Icon name="shieldCheck" size={18} stroke={2.2} />
+          </span>
+          <div className="t-sub">
+            <b>Ảnh được máy tự kiểm tra.</b> {checkRule(r, actor.name)}
+          </div>
+        </div>
+      )}
+
       <Section
         title={`Việc cần xác nhận (${r.items.length})`}
         small
-        footer={forMe ? (iDone || r.closed ? undefined : `Chạm từng việc để xác nhận, hoặc bấm nút bên dưới để xác nhận tất cả một lần.${r.requirePhoto ? ' Cần gửi kèm ít nhất 1 ảnh xác nhận.' : ''}`) : owner ? 'Bạn phụ trách theo dõi, không nằm trong danh sách cần điểm danh.' : 'Bạn không nằm trong danh sách cần điểm danh.'}
+        footer={forMe ? (iDone || r.closed ? undefined : `Chạm từng việc để xác nhận, hoặc bấm nút bên dưới để xác nhận tất cả một lần.${hasPhotoItems ? ' Việc ghi “Cần ảnh” phải gửi đủ ảnh của việc đó mới xác nhận được.' : ''}${needGeneral ? ` Cả điểm danh cần ít nhất ${minAll} ảnh xác nhận.` : ''}`) : owner ? 'Bạn phụ trách theo dõi, không nằm trong danh sách cần điểm danh.' : 'Bạn không nằm trong danh sách cần điểm danh.'}
       >
         <Group>
           {r.items.map((it, i) => {
             const at = myItems[it.id];
+            const links = itemLinks(it);
+            const pics = itemPhotos(myPhotos, it.id);
+            const canAdd = canTick && !purged && !!it.requirePhoto && photoRoomOf(r, mine, it.id) > 0;
+            const busy = uploading === it.id;
             return (
-              <button key={it.id} className="cell rc-item" style={{ ['--sep-inset' as string]: '58px' }} onClick={() => toggle(it.id)} disabled={!canTick}>
-                <Check on={!!at} color="green" />
-                <div className="cell-body">
-                  <div className="cell-title" style={{ textDecoration: at ? 'line-through' : undefined, color: at ? 'var(--label-2)' : undefined }}>
-                    <span className="c2 tnum">{i + 1}. </span>
-                    {it.text}
+              <div key={it.id} className="rc-row">
+                <button className="cell rc-item" onClick={() => toggle(it)} disabled={!canTick}>
+                  <Check on={!!at} color="green" />
+                  <div className="cell-body">
+                    <div className="cell-title" style={{ textDecoration: at ? 'line-through' : undefined, color: at ? 'var(--label-2)' : undefined }}>
+                      <span className="c2 tnum">{i + 1}. </span>
+                      {it.text}
+                    </div>
+                    {at ? (
+                      <div className="cell-sub">Đã xác nhận {vnTime(at)}</div>
+                    ) : itemInCheck(it) ? (
+                      <div className="cell-sub">Đang kiểm tra ảnh, đạt thì tự xác nhận</div>
+                    ) : (
+                      it.requirePhoto && <div className="cell-sub rc-need">{needText(it, pics.length)}</div>
+                    )}
                   </div>
-                  {at && <div className="cell-sub">Đã xác nhận {vnTime(at)}</div>}
-                </div>
-              </button>
+                </button>
+                {(links.length > 0 || (forMe && (canAdd || pics.length > 0))) && (
+                  <div className="rc-extra">
+                    <ItemLinks links={links} />
+                    {forMe && purged && pics.length > 0 ? (
+                      <div className="t-foot c2">Đã gửi {pics.length} ảnh (ảnh đã tự động xoá theo chính sách lưu trữ).</div>
+                    ) : (
+                      forMe && (canAdd || pics.length > 0) && (
+                        <ItemPhotos r={r} prog={mine} name={actor.name} pics={pics} onOpen={photoActions} onRecheck={canTick ? recheck : undefined}>
+                          {canAdd && (
+                            <button className={pics.length ? 'ph add' : 'btn sm tinted rc-shoot'} onClick={() => addPhotos(it)} disabled={!!uploading || saving} aria-label={`Gửi ảnh việc ${i + 1}`}>
+                              {busy ? <span className="spinner" /> : <Icon name={pics.length ? 'plus' : 'camera'} size={pics.length ? 20 : 16} stroke={2.2} />}
+                              {!pics.length && (busy ? 'Đang gửi ảnh…' : minPhotosOf(it) > 1 ? `Chụp / tải ${minPhotosOf(it)} ảnh` : 'Chụp / tải ảnh')}
+                            </button>
+                          )}
+                        </ItemPhotos>
+                      )
+                    )}
+                  </div>
+                )}
+              </div>
             );
           })}
         </Group>
@@ -623,42 +792,46 @@ export function RollcallDetailScreen({ id }: { id: string }) {
         )}
       </Section>
 
-      {forMe && !pending && (canTick || myPhotos.length > 0) && (
+      {forMe && !pending && (canTick || myGeneral.length > 0) && (
         <Section
-          title={`Ảnh xác nhận (${myPhotos.length}/${RC_MAX_PHOTOS})`}
+          title={`${hasPhotoItems ? 'Ảnh chung' : 'Ảnh xác nhận'} (${generalPhotos(r, photosOf(hoped)).length}/${generalPhotoMax(r)})`}
           small
-          footer={r.requirePhoto ? 'Bắt buộc: gửi ít nhất 1 ảnh mới được tính hoàn tất.' : 'Không bắt buộc. Gửi ảnh để người phụ trách thấy kết quả bạn đã làm.'}
+          footer={needGeneral ? `Bắt buộc: gửi ít nhất ${minAll} ảnh${checking ? ' đạt' : ''}${hasPhotoItems ? ' (tính cả ảnh của từng việc)' : ''} mới được tính hoàn tất.${myPhotos.length > 0 && generalLeft > 0 ? ` Còn thiếu ${generalLeft} ảnh.` : ''}` : 'Không bắt buộc. Gửi ảnh để người phụ trách thấy kết quả bạn đã làm.'}
         >
           {purged ? (
             <div className="card t-sub c2">Đã gửi {myPhotos.length} ảnh. Ảnh đã được tự động xoá theo chính sách lưu trữ.</div>
-          ) : myPhotos.length > 0 && (
-            <div className="photo-grid" style={{ marginBottom: canTick && myPhotos.length < RC_MAX_PHOTOS ? 10 : 0 }}>
-              {myPhotos.map((p, i) => (
-                <button key={p.url} className="ph" onClick={() => photoActions(i)}>
-                  <Img src={p.thumbUrl} />
-                </button>
-              ))}
+          ) : myGeneral.length > 0 && (
+            <div style={{ marginBottom: canTick && photoRoomOf(r, mine) ? 10 : 0 }}>
+              <div className="photo-grid">
+                {myGeneral.map(({ p, i }) => (
+                  <button key={p.url} className="ph" onClick={() => photoActions(i)}>
+                    <Img src={p.thumbUrl} />
+                    <PhotoBadge r={r} prog={mine} photo={p} />
+                  </button>
+                ))}
+              </div>
+              <PhotoNotes r={r} prog={mine} name={actor.name} pics={myGeneral} onRecheck={canTick ? recheck : undefined} />
             </div>
           )}
-          {canTick && !purged && myPhotos.length < RC_MAX_PHOTOS && (
-            <button className={`btn ${needPhoto ? '' : 'tinted '}md block`} onClick={addPhotos} disabled={uploading || saving}>
-              {uploading ? <span className="spinner" style={needPhoto ? { borderTopColor: '#fff' } : undefined} /> : <Icon name="camera" size={18} stroke={2.2} />}
-              {uploading ? 'Đang gửi ảnh…' : myPhotos.length ? 'Thêm ảnh' : 'Chụp / tải ảnh xác nhận'}
+          {canTick && !purged && photoRoomOf(r, mine) > 0 && (
+            <button className={`btn ${needPhoto ? '' : 'tinted '}md block`} onClick={() => addPhotos()} disabled={!!uploading || saving}>
+              {uploading === 'all' ? <span className="spinner" style={needPhoto ? { borderTopColor: '#fff' } : undefined} /> : <Icon name="camera" size={18} stroke={2.2} />}
+              {uploading === 'all' ? 'Đang gửi ảnh…' : myGeneral.length ? 'Thêm ảnh' : hasPhotoItems ? 'Gửi ảnh chung' : 'Chụp / tải ảnh xác nhận'}
             </button>
           )}
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            multiple
-            hidden
-            onChange={(e) => {
-              pickRef.current?.(e.target.files);
-              pickRef.current = null;
-            }}
-          />
         </Section>
       )}
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          pickRef.current?.(e.target.files);
+          pickRef.current = null;
+        }}
+      />
 
       <ProgressPanel r={r} canClose={canClose} onClose={() => setClosed(true)} />
       {viewer !== null && <PhotoViewer photos={images.map((m) => ({ url: m.url, thumbUrl: m.thumbUrl || m.url, capturedAt: 0 }))} index={viewer} title={r.title} onClose={() => setViewer(null)} />}
@@ -669,6 +842,107 @@ export function RollcallDetailScreen({ id }: { id: string }) {
     </Page>
   );
 }
+
+/** Link của một việc: bấm là mở, không ảnh hưởng ô tích */
+function ItemLinks({ links }: { links: string[] }) {
+  return (
+    <>
+      {links.map((u) => (
+        <a key={u} className="rc-link" href={u} target="_blank" rel="noopener noreferrer">
+          <Icon name="link" size={16} stroke={2.2} />
+          <span className="semibold">Mở link</span>
+          <span className="ellipsis grow c2">{linkText(u)}</span>
+          <Icon name="arrowUpRight" size={15} />
+        </a>
+      ))}
+    </>
+  );
+}
+
+/** Dấu trên góc ảnh khi điểm danh bật tự kiểm tra: đang kiểm tra, đạt, chưa đạt */
+function PhotoBadge({ r, prog, photo }: { r: Rollcall; prog?: RollcallProgress | null; photo: Photo }) {
+  if (!checksOn(r).length || prog?.photosPurged) return null;
+  const st = photoState(r, prog, photo);
+  return (
+    <span className={`ph-badge ${st}`} role="img" aria-label={st === 'ok' ? 'Ảnh đạt' : st === 'bad' ? 'Ảnh chưa đạt' : 'Đang kiểm tra'}>
+      {st === 'checking' ? <span className="spinner" /> : <Icon name={st === 'ok' ? 'check' : 'xmark'} size={12} stroke={3} />}
+    </span>
+  );
+}
+
+interface PhotoNotesProps {
+  r: Rollcall;
+  prog?: RollcallProgress | null;
+  /** Tên người gửi ảnh */
+  name: string;
+  pics: PhotoAt[];
+  /** Có quyền chấp nhận ảnh máy chấm chưa đạt */
+  onAccept?: (p: Photo, on: boolean) => void;
+  onRecheck?: () => void;
+}
+/** Dưới hàng ảnh: ảnh nào chưa đạt vì sao, ai đã chấp nhận. Ảnh đạt thì không ghi gì. */
+function PhotoNotes({ r, prog, name, pics, onAccept, onRecheck }: PhotoNotesProps) {
+  const states = prog && checksOn(r).length && !prog.photosPurged ? pics.map((x) => ({ ...x, key: photoKey(x.p), st: photoState(r, prog, x.p) })) : [];
+  const waiting = states.some((x) => x.st === 'checking');
+  // Chờ quá lâu thì hiện nút kiểm tra lại: vẽ lại mỗi 20 giây trong lúc chờ
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(() => tick((n) => n + 1), 20000);
+    return () => clearInterval(t);
+  }, [waiting]);
+  const notes = states.filter((x) => x.st !== 'ok' || prog?.accepted?.[x.key]);
+  if (!prog || !notes.length) return null;
+  return (
+    <ul className="ph-notes">
+      {notes.map(({ p, key, st }) => {
+        const no = pics.length > 1 ? `Ảnh ${pics.findIndex((x) => x.p === p) + 1}: ` : '';
+        const by = prog.accepted?.[key];
+        const problems = photoProblems(r, prog.checks?.[key], prog.uid, name);
+        const stuck = st === 'checking' && isStuck(prog, p, now());
+        return (
+          <li key={key || p.url} className={st}>
+            <span className="grow">
+              {no}
+              {st === 'checking' ? (stuck ? 'Kiểm tra lâu hơn thường lệ' : 'Đang kiểm tra…') : by ? `${by.name} đã chấp nhận${problems.length ? ` (${problems.join('; ')})` : ''}` : problems.join('. ')}
+            </span>
+            {stuck && onRecheck && (
+              <button type="button" onClick={onRecheck}>
+                Kiểm tra lại
+              </button>
+            )}
+            {onAccept && (by || st === 'bad' || stuck) && (
+              <button type="button" onClick={() => onAccept(p, !by)}>
+                {by ? 'Bỏ chấp nhận' : 'Chấp nhận'}
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Hàng ảnh nhỏ của một việc */
+function ItemPhotos({ onOpen, children, ...x }: PhotoNotesProps & { onOpen: (i: number) => void; children?: ReactNode }) {
+  return (
+    <>
+      <div className="rc-pics">
+        {x.pics.map(({ p, i }) => (
+          <button key={p.url} className="ph" onClick={() => onOpen(i)} aria-label="Xem ảnh xác nhận">
+            <Img src={p.thumbUrl} />
+            <PhotoBadge r={x.r} prog={x.prog} photo={p} />
+          </button>
+        ))}
+        {children}
+      </div>
+      <PhotoNotes {...x} />
+    </>
+  );
+}
+
+/** Điểm danh bắt buộc nhiều ảnh hơn tổng ảnh tối thiểu của các việc: phải gửi thêm ảnh chung */
+const needsGeneral = (r: Rollcall) => minPhotosOf(r) > r.items.reduce((n, it) => n + minPhotosOf(it), 0);
 
 type PFilter = 'todo' | 'done' | 'leave';
 
@@ -715,21 +989,7 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
   const table = [...tableMap.entries()].sort((a, b) => a[1].done / a[1].total - b[1].done / b[1].total || a[0].localeCompare(b[0], 'vi'));
 
   const nudge = async (people: UserProfile[], label: string) => {
-    const uids = people.map((m) => m.uid).filter((u) => u !== actor.uid);
-    if (!uids.length || r.closed) return;
-    const { ready, waitMs } = nudgeSplit(r.id, uids);
-    if (!ready.length) {
-      ui.toast({ text: `Bạn vừa nhắc ${label}. Nhắc lại sau ${waitText(waitMs)}`, icon: 'clock' });
-      return;
-    }
-    try {
-      await nudgeRollcall(r, actor, ready);
-      setNudgeTick((x) => x + 1);
-      const skipped = uids.length - ready.length;
-      ui.toast({ text: skipped ? `Đã nhắc ${ready.length} người · ${skipped} người vừa được nhắc` : `Đã nhắc ${label}`, icon: 'bell', color: 'orange' });
-    } catch (e) {
-      ui.alert({ title: 'Chưa nhắc được', message: saveErrorText(e) });
-    }
+    if (await nudgePeople(r, people, label, ui, actor)) setNudgeTick((x) => x + 1);
   };
 
   const copyList = async () => {
@@ -737,6 +997,14 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
     const res = await shareText(text);
     if (res === 'copied') ui.toast({ text: 'Đã chép danh sách chưa xong', icon: 'copy', color: 'green' });
   };
+
+  // Ảnh máy chấm chưa đạt: người phụ trách xem lại, đúng thì chấp nhận
+  const review = canClose
+    ? progress.data
+        .filter((p) => !p.photosPurged)
+        .flatMap((p) => photosOf(p).filter((ph) => photoState(r, p, ph) === 'bad').map((ph) => ({ p, ph, name: d.members.find((m) => m.uid === p.uid)?.fullName || p.name })))
+    : [];
+  const openPerson = (uid: string, name: string) => ui.sheet((c) => <PersonProgressSheet r={r} uid={uid} name={name} first={byUid.get(uid)} canAccept={s.isManager || (canClose && uid !== actor.uid)} close={c} />);
 
   const person = async (m: UserProfile) => {
     const at = doneAtOfUser(m.uid);
@@ -749,8 +1017,7 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
       `${m.fullName} · ${at ? `xong ${vnTime(at)}` : `${Object.keys(items).length}/${r.items.length} việc`}`,
     );
     if (v === 'nudge') await nudge([m], m.fullName);
-    if (v === 'items')
-      ui.sheet((c) => <PersonProgressSheet r={r} name={m.fullName} at={at} items={items} photos={photosOf(byUid.get(m.uid))} purged={!!byUid.get(m.uid)?.photosPurged} close={c} />);
+    if (v === 'items') openPerson(m.uid, m.fullName);
   };
 
   const others = notDone.filter((m) => m.uid !== actor.uid);
@@ -817,6 +1084,28 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
         </div>
       </Section>
 
+      {review.length > 0 && (
+        <Section title={`Ảnh chưa đạt (${review.length})`} small footer="Máy có thể đọc sót chữ mờ. Chạm vào để xem ảnh, đúng thì bấm Chấp nhận.">
+          <Group>
+            {review.map(({ p, ph, name }) => (
+              <Cell
+                key={ph.url}
+                leading={
+                  <span className="thumb rc-bad">
+                    <Img src={ph.thumbUrl} />
+                  </span>
+                }
+                sepInset={70}
+                title={name}
+                sub={photoProblems(r, p.checks?.[photoKey(ph)], p.uid, name).join('. ')}
+                chevron
+                onClick={() => openPerson(p.uid, name)}
+              />
+            ))}
+          </Group>
+        </Section>
+      )}
+
       {table.length > 1 && (
         <Section title="Thống kê theo nhóm" small>
           <div className="card rc-table">
@@ -858,6 +1147,8 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
                       <span className="c2 tnum">{i + 1}. </span>
                       {it.text}
                     </span>
+                    {it.requirePhoto && <Icon name="camera" size={15} className="c3" />}
+                    {minPhotosOf(it) > 1 && <span className="t-foot c2 tnum">{minPhotosOf(it)} ảnh</span>}
                     <span className="t-sub semibold tnum">
                       {n}/{targets.length}
                     </span>
@@ -915,20 +1206,28 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
                     const at = doneAtOfUser(m.uid);
                     const n = Object.keys(itemsOfUser(m.uid)).length;
                     const late = !!at && !!r.dueAt && at > r.dueAt;
-                    const np = photosOf(byUid.get(m.uid)).length;
-                    const pics = np ? ` · ${np} ảnh` : '';
+                    const sent = photosOf(byUid.get(m.uid));
+                    const bad = sent.filter((p) => photoState(r, byUid.get(m.uid), p) === 'bad').length;
+                    const pics = sent.length ? ` · ${sent.length} ảnh${bad ? `, ${bad} chưa đạt` : ''}` : '';
                     return (
-                      <Cell
+                      <SwipeRow
                         key={m.uid}
-                        leading={<Avatar name={m.fullName} src={m.photoURL} size={32} />}
-                        sepInset={60}
-                        title={m.uid === actor.uid ? `${m.fullName} (bạn)` : m.fullName}
-                        sub={filter === 'leave' ? 'Nghỉ phép, không tính' : at ? `Xong ${vnTime(at)} · ${friendly(at)}${late ? ' · trễ hạn' : ''}${pics}` : n ? `Đã xác nhận ${n}/${r.items.length} việc${pics}` : 'Chưa xác nhận việc nào'}
-                        detail={filter === 'todo' ? `${n}/${r.items.length}` : undefined}
-                        trailing={isOwner(r, m.uid) ? <Pill sm color="purple">Phụ trách</Pill> : undefined}
-                        chevron
-                        onClick={() => person(m)}
-                      />
+                        actions={[
+                          ...(!at && !r.closed && !held && filter !== 'leave' && m.uid !== actor.uid ? [{ label: 'Nhắc', icon: 'bell' as const, color: 'orange', onClick: () => void nudge([m], m.fullName) }] : []),
+                          ...contactSwipe(m, actor.uid),
+                        ]}
+                      >
+                        <Cell
+                          leading={<Avatar name={m.fullName} src={m.photoURL} size={32} />}
+                          sepInset={60}
+                          title={m.uid === actor.uid ? `${m.fullName} (bạn)` : m.fullName}
+                          sub={filter === 'leave' ? 'Nghỉ phép, không tính' : at ? `Xong ${vnTime(at)} · ${friendly(at)}${late ? ' · trễ hạn' : ''}${pics}` : n ? `Đã xác nhận ${n}/${r.items.length} việc${pics}` : 'Chưa xác nhận việc nào'}
+                          detail={filter === 'todo' ? `${n}/${r.items.length}` : undefined}
+                          trailing={isOwner(r, m.uid) ? <Pill sm color="purple">Phụ trách</Pill> : undefined}
+                          chevron
+                          onClick={() => person(m)}
+                        />
+                      </SwipeRow>
                     );
                   })}
                 </Group>
@@ -942,31 +1241,78 @@ function ProgressPanel({ r, canClose, onClose }: { r: Rollcall; canClose: boolea
 }
 
 /** Việc và ảnh xác nhận của một người (ai trong kho cũng xem được) */
-function PersonProgressSheet({ r, name, at, items, photos, purged, close }: { r: Rollcall; name: string; at: number | null; items: Record<string, number>; photos: Photo[]; purged: boolean; close: () => void }) {
+function PersonProgressSheet({ r, uid, name, first, canAccept, close }: { r: Rollcall; uid: string; name: string; first?: RollcallProgress; canAccept: boolean; close: () => void }) {
+  const ui = useUI();
+  const actor = useActor();
+  const { data } = useDoc<RollcallProgress>('rollcallProgress', first ? progressId(r.id, uid) : null);
+  const prog = data || first;
   const [viewer, setViewer] = useState<number | null>(null);
+  const items = itemsOf(r, uid, prog);
+  const at = doneAtOf(r, uid, prog);
+  const photos = photosOf(prog);
+  const purged = !!prog?.photosPurged;
+  const accept = async (p: Photo, on: boolean) => {
+    if (!prog) return;
+    if (!(await ui.confirm(on ? 'Chấp nhận ảnh này?' : 'Bỏ chấp nhận ảnh này?', on ? `Ảnh được tính là đúng dù máy chấm chưa đạt. ${name} được báo.` : `Ảnh trở lại chưa đạt. ${name} được báo để gửi ảnh khác.`, on ? 'Chấp nhận' : 'Bỏ chấp nhận', !on))) return;
+    try {
+      await acceptRollcallPhoto(r, prog, p, actor, on);
+    } catch (e) {
+      ui.alert({ title: 'Chưa lưu được', message: saveErrorText(e) });
+    }
+  };
+  const notes = { r, prog, name, onAccept: canAccept ? accept : undefined };
+  const general = generalPhotos(r, photos);
+  const hasPhotoItems = r.items.some((it) => it.requirePhoto);
+  const needGeneral = needsGeneral(r);
+  // Bật tự kiểm tra ảnh: chỉ đếm ảnh đạt
+  const counted = photosOf(countedOf(r, prog));
+  const good = checksOn(r).length ? ' đạt' : '';
+  const lack = minPhotosOf(r) - counted.length;
   return (
     <>
       <SheetHead title={name} onCancel={close} />
       <div className="sheet-body">
         <Section small title={at ? `Hoàn tất lúc ${vnTime(at)} · ${friendly(at)}` : `Đã xác nhận ${Object.keys(items).length}/${r.items.length} việc`}>
           <Group>
-            {r.items.map((it, i) => (
-              <Cell key={it.id} leading={<Check on={!!items[it.id]} color="green" />} sepInset={58} title={`${i + 1}. ${it.text}`} sub={items[it.id] ? `Xác nhận ${vnTime(items[it.id])}` : 'Chưa xác nhận'} />
-            ))}
+            {r.items.map((it, i) => {
+              const pics = purged ? [] : itemPhotos(photos, it.id);
+              return (
+                <div key={it.id} className="rc-row">
+                  <Cell
+                    leading={<Check on={!!items[it.id]} color="green" />}
+                    title={`${i + 1}. ${it.text}`}
+                    sub={items[it.id] ? `Xác nhận ${vnTime(items[it.id])}` : it.requirePhoto && !purged && itemPhotos(counted, it.id).length < minPhotosOf(it) ? (pics.length ? `Chưa xác nhận · mới có ${itemPhotos(counted, it.id).length}/${minPhotosOf(it)} ảnh${good}` : 'Chưa xác nhận · chưa có ảnh') : 'Chưa xác nhận'}
+                  />
+                  {pics.length > 0 && (
+                    <div className="rc-extra">
+                      <ItemPhotos {...notes} pics={pics} onOpen={setViewer} />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </Group>
         </Section>
-        {(photos.length > 0 || r.requirePhoto) && (
-          <Section small title={`Ảnh xác nhận (${photos.length})`}>
+        {(purged ? photos.length > 0 : general.length > 0 || needGeneral) && (
+          <Section
+            small
+            title={`${hasPhotoItems && !purged ? 'Ảnh chung' : 'Ảnh xác nhận'} (${purged ? photos.length : general.length})`}
+            footer={needGeneral && !purged && lack > 0 ? `Cả điểm danh cần ít nhất ${minPhotosOf(r)} ảnh${good}, còn thiếu ${lack} ảnh.` : undefined}
+          >
             {purged ? (
               <div className="card t-sub c2">Ảnh đã được tự động xoá theo chính sách lưu trữ.</div>
-            ) : photos.length ? (
-              <div className="photo-grid">
-                {photos.map((p, i) => (
-                  <button key={p.url} className="ph" onClick={() => setViewer(i)}>
-                    <Img src={p.thumbUrl} />
-                  </button>
-                ))}
-              </div>
+            ) : general.length ? (
+              <>
+                <div className="photo-grid">
+                  {general.map(({ p, i }) => (
+                    <button key={p.url} className="ph" onClick={() => setViewer(i)}>
+                      <Img src={p.thumbUrl} />
+                      <PhotoBadge r={r} prog={prog} photo={p} />
+                    </button>
+                  ))}
+                </div>
+                <PhotoNotes {...notes} pics={general} />
+              </>
             ) : (
               <div className="card t-sub c2">Chưa gửi ảnh xác nhận.</div>
             )}
@@ -1009,6 +1355,18 @@ function LinkEditSheet({ media, close, onSave }: { media: Media; close: () => vo
   );
 }
 
+/** Một việc đang soạn */
+type DraftItem = { text: string; link: string; requirePhoto: boolean; minPhotos: number };
+const blankItem = (): DraftItem => ({ text: '', link: '', requirePhoto: false, minPhotos: 1 });
+const linkText = (u: string) => u.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
+
+/** Dán link thẳng vào ô nội dung việc: chuyển link sang ô link của việc (chỉ khi có đúng một link) */
+function pullLink(it: DraftItem): DraftItem {
+  if (it.link || (it.text.match(/https?:\/\//gi) || []).length !== 1) return it;
+  const l = splitLink(it.text);
+  return l ? { ...it, text: l.rest, link: l.url } : it;
+}
+
 /** `rc`: sửa điểm danh này. `copy`: nhân bản (điền sẵn nội dung, việc, người, nhắc; hạn đã qua thì dời sang hôm nay / ngày mai cùng giờ) */
 export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => void; rc?: Rollcall; copy?: Rollcall; onCreated?: () => void }) {
   const s = useSession();
@@ -1020,8 +1378,10 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
   const [title, setTitle] = useState(src?.title || '');
   const [body, setBody] = useState(src?.body || '');
   const [media, setMedia] = useState<Media[]>(src?.media || []);
-  const [items, setItems] = useState<string[]>(src ? src.items.map((i) => i.text) : ['', '']);
+  const [items, setItems] = useState<DraftItem[]>(src ? src.items.map((i) => ({ text: i.text, link: i.link || '', requirePhoto: !!i.requirePhoto, minPhotos: i.minPhotos || 1 })) : [blankItem(), blankItem()]);
   const [requirePhoto, setRequirePhoto] = useState(!!src?.requirePhoto);
+  const [minPhotos, setMinPhotos] = useState(src?.minPhotos || 1);
+  const [photoCheck, setPhotoCheck] = useState<NonNullable<Rollcall['photoCheck']>>(src?.photoCheck || {});
   const [audience, setAudience] = useState<RollcallAudience>(src?.audience || { type: 'all' });
   const [hasDue, setHasDue] = useState(src ? !!src.dueAt : true);
   const srcDue = rc?.dueAt || (copy?.dueAt ? rollForward(copy.dueAt) : null);
@@ -1041,7 +1401,22 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
   const [uploading, setUploading] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const dueMs = hasDue ? fromInputs(dueDate, dueTime) : null;
-  const valid = title.trim().length >= 3 && items.some((i) => i.trim()) && !sendAtProblem(showAt, dueMs);
+  const valid = title.trim().length >= 3 && items.some((i) => i.text.trim() || i.link) && !sendAtProblem(showAt, dueMs);
+
+  // Tiêu đề nhanh: điền tiêu đề kèm ngày và hạn chót. Điểm danh lặp lại thì không kèm ngày (mỗi kỳ sao nguyên tiêu đề)
+  const quick = quickTitleOf(title);
+  const applyQuickTitle = (q: QuickTitle) => {
+    const f = fillQuickTitle(q);
+    setTitle(series ? q.name : f.title);
+    setHasDue(true);
+    setDueDate(vnDate(f.dueAt));
+    setDueTime(vnTime(f.dueAt));
+    if (f.tomorrow) ui.toast({ text: `Đã qua ${q.due}: đặt ${series ? 'hạn' : 'ngày và hạn'} sang ngày mai`, icon: 'clock', color: 'orange' });
+  };
+  const changeSeries = (v: Repeat | null) => {
+    if (quick && !v !== !series) setTitle(v ? quick.name : `${quick.name} ${dmy(dueMs || now())}`);
+    setSeries(v);
+  };
 
   const pickAudience = async () => {
     const brands = [...new Set(d.active.filter((m) => m.role === 'pg' && m.brand).map((m) => m.brand!))];
@@ -1111,6 +1486,24 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
     setMedia((m) => [...m, { type: 'link', url: link.url, name: name?.trim() || undefined }]);
   };
 
+  const setItem = (i: number, patch: Partial<DraftItem>) => setItems((x) => x.map((v, k) => (k === i ? { ...v, ...patch } : v)));
+  // Việc giữ nguyên nội dung cũ thì không tách link: đổi nội dung là thành việc mới, mọi người phải xác nhận lại
+  const tidyItem = (it: DraftItem) => (rc?.items.some((x) => x.text === it.text.trim()) ? it : pullLink(it));
+
+  /** Thêm / sửa link của một việc; xoá trắng là bỏ link */
+  const editItemLink = async (i: number) => {
+    const v = await ui.prompt(`Link cho việc ${i + 1}`, 'Người điểm danh bấm vào là mở. Dán link YouTube, Google Drive, bài đăng…', 'https://', 'Xong', items[i].link);
+    if (v === null) return;
+    if (!v.trim()) return setItem(i, { link: '' });
+    const link = splitLink(v);
+    if (!link) {
+      ui.alert({ title: 'Chưa thấy đường link', message: 'Đoạn vừa dán chỉ có chữ. Hãy chép đường link bắt đầu bằng https://.' });
+      return;
+    }
+    // Dán cả bài đăng khi ô nội dung còn trống: phần chữ làm nội dung việc
+    setItems((x) => x.map((it, k) => (k === i ? { ...it, link: link.url, text: it.text.trim() ? it.text : link.rest.slice(0, 200) } : it)));
+  };
+
   const editLink = (i: number) => {
     const m = media[i];
     if (!m) return;
@@ -1125,10 +1518,27 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
     setMedia((x) => x.filter((y) => y !== m));
   };
 
+  // Ảnh phải gửi cho riêng từng việc
+  const itemPhotosTotal = items.reduce((n, it) => n + minPhotosOf(it), 0);
+
   const save = async () => {
+    if (itemPhotosTotal > RC_TOTAL_PHOTOS) {
+      ui.alert({ title: 'Yêu cầu quá nhiều ảnh', message: `Các việc đang yêu cầu tổng cộng ${itemPhotosTotal} ảnh, mỗi người chỉ gửi được tối đa ${RC_TOTAL_PHOTOS} ảnh cho một điểm danh. Hãy giảm số ảnh hoặc tách thành hai điểm danh.` });
+      return;
+    }
     setBusy(true);
     try {
-      const list = items.filter((i) => i.trim()).map((text, i) => ({ id: rc?.items.find((x) => x.text === text.trim())?.id || `i${i}${Date.now() % 10000}`, text: text.trim() }));
+      const used = new Set<string>();
+      const list = items
+        .map(tidyItem)
+        .filter((it) => it.text.trim() || it.link)
+        .map((it, i): RollcallItem => {
+          const text = it.text.trim() || 'Mở link và xem nội dung';
+          // Nội dung không đổi thì giữ id: ai đã xác nhận vẫn được tính
+          const id = rc?.items.find((x) => x.text === text && !used.has(x.id))?.id || `i${i}${Date.now() % 10000}`;
+          used.add(id);
+          return { id, text, ...(it.link ? { link: it.link } : {}), ...(it.requirePhoto ? { requirePhoto: true, minPhotos: it.minPhotos } : {}) };
+        });
       await saveRollcall(
         {
           ...(rc || {}),
@@ -1138,6 +1548,8 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
           media,
           items: list,
           requirePhoto,
+          minPhotos: requirePhoto ? minPhotos : null,
+          photoCheck,
           audience,
           dueAt: hasDue ? fromInputs(dueDate, dueTime) : null,
           ...(!rc || wasPending ? { showAt } : {}),
@@ -1166,6 +1578,15 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
     }
   };
 
+  const setCheck = (key: (typeof PHOTO_CHECKS)[number]['key'], on: boolean) => {
+    setPhotoCheck((x) => ({ ...x, [key]: on }));
+    // Bật kiểm tra mà chưa bắt buộc ảnh ở đâu: bắt buộc luôn, không gửi ảnh thì không có gì để kiểm tra
+    if (on && !checksOn({ photoCheck }).length && !requirePhoto && !items.some((it) => it.requirePhoto)) {
+      setRequirePhoto(true);
+      ui.toast({ text: 'Đã bật luôn “Bắt buộc ảnh xác nhận”', icon: 'camera', color: 'green' });
+    }
+  };
+
   const audienceCount = d.active.filter((m) => inAudience(audience, m)).length;
   const pickOwners = () =>
     ui.sheet((c) => <PersonPicker title="Người phụ trách" people={d.active} selected={owners} multi allowNone close={c} onDone={(u) => setOwners(u.slice(0, 20))} />);
@@ -1180,6 +1601,7 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
             <div className="hairline" style={{ marginLeft: 16 }} />
             <MentionInput multiline rows={4} className="textarea" value={body} onChange={setBody} placeholder="Mô tả chi tiết, hướng dẫn. Dán link được tự nhận. Gõ @ để gắn tên." below />
           </div>
+          {!src && <QuickTitles current={quick} onPick={applyQuickTitle} />}
         </Section>
 
         <Section title="Hình ảnh, video, liên kết" small footer="Video tối đa 100 MB; video dài nên dán link YouTube hoặc Google Drive.">
@@ -1234,26 +1656,75 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
         <Section
           title="Các việc phải xác nhận"
           small
-          footer={requirePhoto ? 'Người điểm danh phải tích đủ tất cả việc và gửi ít nhất 1 ảnh mới được tính hoàn tất.' : 'Người điểm danh phải tích đủ tất cả việc mới được tính hoàn tất. Ai cũng gửi kèm ảnh được (không bắt buộc).'}
+          footer={
+            items.some((it) => it.requirePhoto)
+              ? `Việc bật “Cần ảnh” phải gửi đủ số ảnh của chính việc đó mới xác nhận được (chạm vào số để nhập, tối đa ${RC_ITEM_MIN_LIMIT}). Thiếu một việc là chưa hoàn tất.${requirePhoto && minPhotos > itemPhotosTotal ? ` Cả điểm danh phải có ít nhất ${minPhotos} ảnh, tính cả ảnh của từng việc.` : ''}`
+              : requirePhoto
+                ? `Người điểm danh phải tích đủ tất cả việc và gửi ít nhất ${minPhotos} ảnh mới được tính hoàn tất.`
+                : 'Người điểm danh phải tích đủ tất cả việc mới được tính hoàn tất. Ai cũng gửi kèm ảnh được (không bắt buộc).'
+          }
         >
           <div className="group">
             {items.map((it, i) => (
-              <div className="field" key={i}>
-                <span className="step-num" style={{ width: 24, height: 24, fontSize: 13 }}>
-                  {i + 1}
-                </span>
-                <input value={it} placeholder={`Việc ${i + 1}`} onChange={(e) => setItems((x) => x.map((v, k) => (k === i ? e.target.value : v)))} />
-                {items.length > 1 && (
-                  <button onClick={() => setItems((x) => x.filter((_, k) => k !== i))} aria-label="Bỏ việc" className="c3">
-                    <Icon name="minus" size={20} stroke={2.4} />
-                  </button>
-                )}
+              <div className="rc-edit" key={i}>
+                <div className="field">
+                  <span className="step-num" style={{ width: 24, height: 24, fontSize: 13 }}>
+                    {i + 1}
+                  </span>
+                  <input value={it.text} placeholder={`Việc ${i + 1}`} onChange={(e) => setItem(i, { text: e.target.value })} onBlur={() => setItems((x) => x.map((v, k) => (k === i ? tidyItem(v) : v)))} />
+                  {items.length > 1 && (
+                    <button onClick={() => setItems((x) => x.filter((_, k) => k !== i))} aria-label="Bỏ việc" className="c3">
+                      <Icon name="minus" size={20} stroke={2.4} />
+                    </button>
+                  )}
+                </div>
+                <div className="rc-edit-opts">
+                  <span className={`rc-edit-link${it.link ? ' on' : ''}`}>
+                    <button type="button" onClick={() => editItemLink(i)} aria-label={it.link ? `Sửa link việc ${i + 1}` : `Thêm link việc ${i + 1}`}>
+                      <Icon name="link" size={15} stroke={2.2} />
+                      <span className="ellipsis">{it.link ? linkText(it.link) : 'Thêm link'}</span>
+                    </button>
+                    {!!it.link && (
+                      <button type="button" className="x" onClick={() => setItem(i, { link: '' })} aria-label={`Bỏ link việc ${i + 1}`}>
+                        <Icon name="xmark" size={12} stroke={2.8} />
+                      </button>
+                    )}
+                  </span>
+                  <span className="rc-edit-photo">
+                    {it.requirePhoto ? (
+                      <NumberStepper value={it.minPhotos} max={RC_ITEM_MIN_LIMIT} unit="ảnh" label={`số ảnh tối thiểu việc ${i + 1}`} onChange={(n) => setItem(i, { minPhotos: n })} />
+                    ) : (
+                      <>
+                        <Icon name="camera" size={16} stroke={2} />
+                        Cần ảnh
+                      </>
+                    )}
+                    <Switch checked={it.requirePhoto} onChange={(v) => setItem(i, { requirePhoto: v })} label={`Việc ${i + 1} cần ảnh xác nhận`} />
+                  </span>
+                </div>
               </div>
             ))}
-            <Cell icon="plus" iconColor="green" title="Thêm việc" onClick={() => setItems((x) => [...x, ''])} />
+            <Cell icon="plus" iconColor="green" title="Thêm việc" onClick={() => setItems((x) => [...x, blankItem()])} />
           </div>
           <div className="group mt12">
-            <Cell icon="camera" iconColor="teal" title="Bắt buộc ảnh xác nhận" sub="Chụp hoặc tải ảnh lên mới được tính hoàn tất" trailing={<Switch checked={requirePhoto} onChange={setRequirePhoto} label="Bắt buộc ảnh xác nhận" />} />
+            <Cell icon="camera" iconColor="teal" title="Bắt buộc ảnh xác nhận" sub={`Cả điểm danh: gửi ít nhất ${minPhotos} ảnh mới được tính hoàn tất`} trailing={<Switch checked={requirePhoto} onChange={setRequirePhoto} label="Bắt buộc ảnh xác nhận" />} />
+            {requirePhoto && <Cell icon="photo" iconColor="indigo" title="Số ảnh tối thiểu" trailing={<NumberStepper value={minPhotos} max={RC_MIN_LIMIT} unit="ảnh" label="số ảnh tối thiểu cả điểm danh" onChange={setMinPhotos} />} />}
+          </div>
+        </Section>
+
+        <Section
+          title="Tự kiểm tra ảnh"
+          small
+          footer={
+            checksOn({ photoCheck }).length
+              ? `Áp dụng cho mọi ảnh của điểm danh này. Ảnh chưa đạt không được tính, người gửi được báo lý do để gửi lại; người phụ trách chấp nhận được nếu máy đọc sót. Kho đã cài AI cho Bot LINE thì ảnh máy đọc không ra sẽ nhờ Claude đọc lại.${requirePhoto || items.some((it) => it.requirePhoto) ? '' : ' Điểm danh này chưa bắt buộc ảnh nên chỉ kiểm tra ảnh của ai tự gửi.'}`
+              : 'Dùng khi ảnh xác nhận là hoá đơn hoặc màn hình đơn hàng. Máy đọc chữ trong ảnh rồi tự chấm đạt / chưa đạt.'
+          }
+        >
+          <div className="group">
+            {PHOTO_CHECKS.map((c) => (
+              <Cell key={c.key} icon={c.icon} iconColor={c.color} title={c.label} sub={c.sub} trailing={<Switch checked={!!photoCheck[c.key]} onChange={(v) => setCheck(c.key, v)} label={c.label} />} />
+            ))}
           </div>
         </Section>
 
@@ -1308,7 +1779,7 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
         </Section>
 
         <Section>
-          <RepeatSection value={series} onChange={setSeries} time={dueTime} hasDue={hasDue} />
+          <RepeatSection value={series} onChange={changeSeries} time={dueTime} hasDue={hasDue} />
         </Section>
 
         {(!rc || wasPending) && (

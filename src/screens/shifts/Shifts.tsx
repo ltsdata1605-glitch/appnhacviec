@@ -1,20 +1,21 @@
 // Phân ca tuần.
 //  - Quản lý: lưới nhân viên × 7 ngày, chọn “cọ” ca rồi chạm ô để xếp; chép tuần trước; số người mỗi ca; lưu nháp / công bố.
 //  - Nhân viên: xem ca của mình và cả kho (lịch đã công bố), xin đổi ca (có thể đổi chéo với đồng nghiệp).
+import { StatsButton } from '../stats/StatsButton';
 import { useMemo, useState } from 'react';
 import { Page } from '../../ui/Page';
 import { SheetHead, useUI } from '../../ui/Overlay';
-import { Cell, Empty, Group, Loading, Pill, Section, Segmented, Switch } from '../../ui/controls';
+import { Cell, Empty, Group, Loading, Pill, Section, Segmented, SwipeRow, Switch } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { useDoc, useSession, useStoreData, useWatch } from '../../state/session';
-import { actorOf } from '../../lib/actions';
+import { actorOf, saveErrorText } from '../../lib/actions';
 import { addDays, dm, vnDate, WEEKDAY_SHORT, weekdayOf, weekdayName, relative } from '../../lib/time';
 import { shortName } from '../../lib/text';
 import { api } from '../../lib/backend';
 import {
   copyPlan,
   coverage,
-  decideSwap,
+  settleSwap,
   requestSwap,
   saveShiftConfig,
   saveWeek,
@@ -245,12 +246,10 @@ function ManagerShifts({ initial }: { initial?: string }) {
   };
   const decide = async (sw: ShiftSwap, ok: boolean) => {
     try {
-      const wk = await api().get<ShiftWeek>('shiftWeeks', weekId(sw.storeCode, sw.weekStart));
-      if (ok && !wk) return void ui.toast({ text: 'Tuần này chưa có lịch để đổi', icon: 'warning' });
-      await decideSwap(sw, ok, actorOf(s.profile, s.auth), wk);
+      if (!(await settleSwap(sw, ok, actorOf(s.profile, s.auth)))) return void ui.toast({ text: 'Tuần này chưa có lịch để đổi', icon: 'warning' });
       ui.toast({ text: ok ? 'Đã duyệt, lịch đã cập nhật' : 'Đã từ chối', icon: 'check', color: 'green' });
-    } catch {
-      ui.toast({ text: 'Chưa xử lý được', icon: 'xmark', color: 'red' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa xử lý được', message: saveErrorText(e) });
     }
   };
   const byKey = new Map(defs.map((x) => [x.key, x]));
@@ -260,9 +259,12 @@ function ManagerShifts({ initial }: { initial?: string }) {
     <Page
       title="Phân ca tuần"
       right={
-        <button className="glass-btn icon" aria-label="Cài đặt ca" onClick={() => ui.sheet((c) => <ConfigSheet close={c} defs={defs} />)}>
-          <Icon name="sliders" size={20} />
-        </button>
+        <>
+          <StatsButton feature="shift" />
+          <button className="glass-btn icon" aria-label="Cài đặt ca" onClick={() => ui.sheet((c) => <ConfigSheet close={c} defs={defs} />)}>
+            <Icon name="sliders" size={20} />
+          </button>
+        </>
       }
       footer={
         <div className="shift-footer">
@@ -300,23 +302,30 @@ function ManagerShifts({ initial }: { initial?: string }) {
         <Section title={`Xin đổi ca (${swaps.data.length})`}>
           <Group cards>
             {swaps.data.map((sw) => (
-              <Cell
+              <SwipeRow
                 key={sw.id}
-                icon="transfer"
-                iconColor="orange"
-                title={`${sw.userName} · ${weekdayName(sw.date)} ${dm(sw.date)}`}
-                sub={`${byKey.get(sw.fromKey)?.name || 'Chưa xếp'} → ${byKey.get(sw.toKey)?.name || sw.toKey}${sw.withName ? ` · đổi với ${sw.withName}` : ''}${sw.reason ? ` · ${sw.reason}` : ''}`}
-                trailing={
-                  <span className="shift-decide">
-                    <button className="btn sm gray" onClick={() => decide(sw, false)}>
-                      Từ chối
-                    </button>
-                    <button className="btn sm" onClick={() => decide(sw, true)}>
-                      Duyệt
-                    </button>
-                  </span>
-                }
-              />
+                actions={[
+                  { label: 'Duyệt', icon: 'check', color: 'green', onClick: () => void decide(sw, true) },
+                  { label: 'Từ chối', icon: 'xmark', color: 'red', onClick: () => void decide(sw, false) },
+                ]}
+              >
+                <Cell
+                  icon="transfer"
+                  iconColor="orange"
+                  title={`${sw.userName} · ${weekdayName(sw.date)} ${dm(sw.date)}`}
+                  sub={`${byKey.get(sw.fromKey)?.name || 'Chưa xếp'} → ${byKey.get(sw.toKey)?.name || sw.toKey}${sw.withName ? ` · đổi với ${sw.withName}` : ''}${sw.reason ? ` · ${sw.reason}` : ''}`}
+                  trailing={
+                    <span className="shift-decide">
+                      <button className="btn sm gray" onClick={() => decide(sw, false)}>
+                        Từ chối
+                      </button>
+                      <button className="btn sm" onClick={() => decide(sw, true)}>
+                        Duyệt
+                      </button>
+                    </span>
+                  }
+                />
+              </SwipeRow>
             ))}
           </Group>
         </Section>
@@ -437,6 +446,7 @@ function StaffShifts({ initial }: { initial?: string }) {
   const today = vnDate();
   const recent = mine.data.filter((x) => x.weekStart >= addDays(weekStartOf(today), -7)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 6);
 
+  const cancel = (id: string) => void api().remove('shiftSwaps', id).catch(() => ui.toast({ text: 'Chưa huỷ được', icon: 'xmark', color: 'red' }));
   const ask = () => {
     if (!week) return;
     ui.sheet((c) => <SwapSheet close={c} week={week} defs={defs} />);
@@ -499,20 +509,21 @@ function StaffShifts({ initial }: { initial?: string }) {
         <Section title="Yêu cầu đổi ca của tôi">
           <Group cards>
             {recent.map((x) => (
-              <Cell
-                key={x.id}
-                icon="transfer"
-                iconColor={x.status === 'approved' ? 'green' : x.status === 'rejected' ? 'red' : 'orange'}
-                title={`${weekdayName(x.date)} ${dm(x.date)} → ${byKey.get(x.toKey)?.name || x.toKey}`}
-                sub={`${x.withName ? `Đổi với ${x.withName} · ` : ''}${x.status === 'approved' ? 'Đã duyệt' : x.status === 'rejected' ? 'Không duyệt' : 'Chờ duyệt'}`}
-                trailing={
-                  x.status === 'pending' ? (
-                    <button className="btn sm gray" onClick={() => api().remove('shiftSwaps', x.id).catch(() => ui.toast({ text: 'Chưa huỷ được', icon: 'xmark', color: 'red' }))}>
-                      Huỷ
-                    </button>
-                  ) : undefined
-                }
-              />
+              <SwipeRow key={x.id} actions={x.status === 'pending' ? [{ label: 'Huỷ', icon: 'trash', color: 'red', onClick: () => cancel(x.id) }] : []}>
+                <Cell
+                  icon="transfer"
+                  iconColor={x.status === 'approved' ? 'green' : x.status === 'rejected' ? 'red' : 'orange'}
+                  title={`${weekdayName(x.date)} ${dm(x.date)} → ${byKey.get(x.toKey)?.name || x.toKey}`}
+                  sub={`${x.withName ? `Đổi với ${x.withName} · ` : ''}${x.status === 'approved' ? 'Đã duyệt' : x.status === 'rejected' ? 'Không duyệt' : 'Chờ duyệt'}`}
+                  trailing={
+                    x.status === 'pending' ? (
+                      <button className="btn sm gray" onClick={() => cancel(x.id)}>
+                        Huỷ
+                      </button>
+                    ) : undefined
+                  }
+                />
+              </SwipeRow>
             ))}
           </Group>
         </Section>

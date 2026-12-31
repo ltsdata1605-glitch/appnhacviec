@@ -3,10 +3,10 @@ import { useSession, useStoreData, useWatch } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Avatar, Cell, Empty, Group, Img, Pill, Ring, SearchBar, Section, Segmented, SkeletonList } from '../../ui/controls';
+import { Avatar, Cell, Empty, Group, Img, Pill, Ring, SearchBar, Section, Segmented, SkeletonList, SwipeRow } from '../../ui/controls';
 import { matches } from '../../lib/text';
 import { Icon } from '../../ui/Icon';
-import { addDays, dm, dmy, longDate, monthRange, vnAt, vnDate, vnTime, weekRange, weekdayName } from '../../lib/time';
+import { dm, dmy, longDate, monthRange, vnAt, vnDate, vnTime } from '../../lib/time';
 import {
   STATUS_META,
   REPORT_META,
@@ -38,18 +38,22 @@ import {
   type ReportMonthsMeta,
 } from '../../lib/reports';
 import { reportStatsImage, reportStatsText, type StatsReport } from '../../lib/statsExport';
+import { periodName, periodOf, periodTitle, type Period } from '../../lib/period';
+import { PeriodBar } from '../../ui/PeriodBar';
 import { shareImage, shareText } from '../../lib/cashExport';
 import { slug } from '../../lib/marks';
 import { api, type Where } from '../../lib/backend';
 import { personGroup } from '../../lib/constants';
 import { notify } from '../../lib/actions';
 import { useActor } from '../shared';
+import { StatsButton } from '../stats/StatsButton';
 import { AreaCard } from './AreaCard';
+import { useAreaSwipe, useReviewSwipe } from './areaSwipe';
 import { ReportDetailScreen } from './ReportDetail';
 import { PersonReportsScreen, PersonYearScreen, MonthCalendar } from './PersonReports';
 import { AreasScreen } from '../people/Areas';
 import type { Leave, Report, ReportKind } from '../../lib/types';
-import { contactItems, runContact } from '../profile/contactActions';
+import { contactItems, contactSwipe, runContact } from '../profile/contactActions';
 
 export function ReportsScreen({ kind = '8nttt' }: { kind?: ReportKind }) {
   const s = useSession();
@@ -96,7 +100,7 @@ function MyReports({ kind = '8nttt' }: { kind?: ReportKind }) {
     <>
       <Section title="Hôm nay">
         {mine.length ? (
-          <div style={{ display: 'grid', gap: 12 }}>
+          <div className="cards">
             {mine.map((x) => (
               <AreaCard key={x.area.id} item={x} store={store!} onOpenReport={(id) => nav.push(<ReportDetailScreen id={id} />)} />
             ))}
@@ -168,34 +172,37 @@ function ReportRow({ r, onClick, showUser }: { r: Report; onClick: () => void; s
   const kind = reportKindOf(r, d.areas);
   const late = s.store ? r.submittedAt > vnAt(r.date, deadlineOf(s.store, kind)) : false;
   const rv = r.review?.result;
+  const review = useReviewSwipe();
   return (
-    <Cell
-      leading={
-        r.photosPurged ? (
-          // Ảnh đã tự xoá theo thời hạn lưu: hiện biểu tượng thay cho ô trống
-          <div className="thumb" style={{ width: 44, height: 44, display: 'grid', placeItems: 'center', color: 'var(--label-3)' }} title="Ảnh đã xoá theo thời hạn lưu">
-            <Icon name="photo" size={20} />
-          </div>
-        ) : (
-          <div className="thumb" style={{ width: 44, height: 44 }}>
-            <Img src={r.photos[0]?.thumbUrl} />
-          </div>
-        )
-      }
-      sepInset={72}
-      title={showUser ? r.userName : r.areaName}
-      sub={`${showUser ? r.areaName + ' · ' : ''}${dm(r.date)} ${vnTime(r.submittedAt)}${late ? ' · Trễ' : ''}${!rv && (r.attempt || 1) > 1 ? ` · Đã chụp lại lần ${r.attempt}` : failCount(r) ? ` · Không đạt ${failCount(r)} lần` : ''}`}
-      trailing={
-        rv ? (
-          <Pill sm color={rv === 'pass' ? 'green' : 'red'}>{rv === 'pass' ? 'Đạt' : 'Không đạt'}</Pill>
-        ) : (r.attempt || 1) > 1 ? (
-          <Pill sm color="blue" icon="retake">Đã chụp lại</Pill>
-        ) : (
-          <Pill sm color="purple">Chờ chấm</Pill>
-        )
-      }
-      onClick={onClick}
-    />
+    <SwipeRow actions={review(r)}>
+      <Cell
+        leading={
+          r.photosPurged ? (
+            // Ảnh đã tự xoá theo thời hạn lưu: hiện biểu tượng thay cho ô trống
+            <div className="thumb" style={{ width: 44, height: 44, display: 'grid', placeItems: 'center', color: 'var(--label-3)' }} title="Ảnh đã xoá theo thời hạn lưu">
+              <Icon name="photo" size={20} />
+            </div>
+          ) : (
+            <div className="thumb" style={{ width: 44, height: 44 }}>
+              <Img src={r.photos[0]?.thumbUrl} />
+            </div>
+          )
+        }
+        sepInset={72}
+        title={showUser ? r.userName : r.areaName}
+        sub={`${showUser ? r.areaName + ' · ' : ''}${dm(r.date)} ${vnTime(r.submittedAt)}${late ? ' · Trễ' : ''}${!rv && (r.attempt || 1) > 1 ? ` · Đã chụp lại lần ${r.attempt}` : failCount(r) ? ` · Không đạt ${failCount(r)} lần` : ''}`}
+        trailing={
+          rv ? (
+            <Pill sm color={rv === 'pass' ? 'green' : 'red'}>{rv === 'pass' ? 'Đạt' : 'Không đạt'}</Pill>
+          ) : (r.attempt || 1) > 1 ? (
+            <Pill sm color="blue" icon="retake">Đã chụp lại</Pill>
+          ) : (
+            <Pill sm color="purple">Chờ chấm</Pill>
+          )
+        }
+        onClick={onClick}
+      />
+    </SwipeRow>
   );
 }
 
@@ -244,6 +251,7 @@ function ManagerReports({ kind = '8nttt' }: { kind?: ReportKind }) {
       kicker={s.store ? `${longDate()} · Hạn ${deadline}` : undefined}
       right={
         <>
+          <StatsButton feature={kind} />
           {s.isManager && (
             <button className="glass-btn icon" aria-label={meta.areasTitle} onClick={() => nav.push(<AreasScreen kind={kind} />)}>
               <Icon name="sliders" size={21} />
@@ -281,6 +289,7 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
   const [q, setQ] = useState(''); // tìm theo tên khu vực hoặc người phụ trách / người chụp
   const store = s.store;
   const deadline = deadlineOf(store, kind);
+  const { swipe, nudge, targetsOf } = useAreaSwipe(kind);
   const board = useMemo(() => (store ? todayBoard(d.areas, d.reports, store, d.leaves, kind) : []), [d, store, kind]);
   if (!store) return null;
   if (d.loading)
@@ -349,7 +358,7 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
 
   const onRow = async (x: AreaToday) => {
     if (x.report && isRedo(x)) {
-      const targets = [...new Set([x.report.uid, ...x.responsibles].filter(Boolean))];
+      const targets = targetsOf(x);
       const v = await ui.actions(
         [
           { label: 'Xem báo cáo', value: 'open', icon: 'photo' },
@@ -360,10 +369,7 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
       );
       if (v === 'open') nav.push(<ReportDetailScreen id={x.report.id} />);
       if (runContact(v, d.byUid)) return;
-      if (v === 'nudge') {
-        await notify(targets, store.code, actor, { title: `Báo cáo ${meta.name} chưa đạt`, body: `Khu vực ${x.area.name} cần chụp lại: ${failReason(x.report)}`, link: meta.link, level: 'high' });
-        ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
-      }
+      if (v === 'nudge') await nudge(x);
       return;
     }
     if (x.report) {
@@ -381,10 +387,7 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
     const label = x.responsibles.length > 1 ? `Nhắc nhóm phụ trách (${x.responsibles.length} người)` : `Nhắc ${d.nameOf(x.responsibles[0])}`;
     const v = await ui.actions([{ label, value: 'nudge', icon: 'bell' }, ...contactItems(x.responsibles, d.byUid)], `${x.area.name} · ${STATUS_META[x.status].label}`);
     if (runContact(v, d.byUid)) return;
-    if (v === 'nudge') {
-      await notify(x.responsibles, store.code, actor, { title: `Nhắc báo cáo ${meta.name}`, body: `Khu vực ${x.area.name} chưa có báo cáo ${meta.name} hôm nay. Hạn ${deadline}.`, link: meta.link, level: 'high' });
-      ui.toast({ text: 'Đã gửi nhắc', icon: 'bell', color: 'orange' });
-    }
+    if (v === 'nudge') await nudge(x);
   };
 
   return (
@@ -461,48 +464,49 @@ function TodayBoard({ kind = '8nttt' }: { kind?: ReportKind }) {
               const rv = x.report?.review?.result;
               const ret = isRetaken(x);
               return (
-                <Cell
-                  key={x.area.id}
-                  leading={
-                    x.report ? (
-                      <div className="thumb" style={{ width: 52, height: 52, position: 'relative' }}>
-                        <Img src={x.report.photos[0]?.thumbUrl} />
-                        {ret && <span className="rep-retaken-tag">Lần {x.report.attempt}</span>}
-                      </div>
-                    ) : (
-                      <div className="thumb" style={{ width: 52, height: 52, display: 'grid', placeItems: 'center', color: 'var(--label-3)' }}>
-                        <Icon name={x.status === 'leave' ? 'calendar' : 'camera'} size={22} />
-                      </div>
-                    )
-                  }
-                  sepInset={80}
-                  title={x.area.name}
-                  sub={
-                    x.report && rv === 'fail'
-                      ? `${d.nameOf(x.report.uid)} · Chụp lại: ${failReason(x.report)}`
-                      : x.report && ret
-                        ? `${d.nameOf(x.report.uid)} · Đã chụp lại lần ${x.report.attempt} · ${vnTime(x.report.submittedAt)}${x.status === 'late' ? ' · Trễ' : ''}${x.report.suspect ? ' · Cần kiểm tra' : ''}`
-                        : x.report
-                          ? `${d.nameOf(x.report.uid)} · ${vnTime(x.report.submittedAt)}${(x.report.attempt || 1) > 1 ? ` · Lần ${x.report.attempt}` : ''}${x.report.suspect ? ' · Cần kiểm tra' : ''}`
-                          : x.responsibles.length
-                            ? namesOf(x.responsibles)
-                            : x.status === 'leave'
-                              ? `${namesOf(areaOwners(x.area))} · Off Phép`
-                              : 'Chưa phân công'
-                  }
-                  trailing={
-                    rv ? (
-                      <Pill sm color={rv === 'pass' ? 'green' : 'red'}>{rv === 'pass' ? 'Đạt' : 'Chụp lại'}</Pill>
-                    ) : ret ? (
-                      <Pill sm color="blue" icon="retake">Đã chụp lại</Pill>
-                    ) : (
-                      <Pill sm color={x.report ? (x.status === 'late' ? 'orange' : 'purple') : stMeta.color}>
-                        {x.report ? (x.status === 'late' ? 'Trễ · chờ chấm' : 'Chờ chấm') : stMeta.label}
-                      </Pill>
-                    )
-                  }
-                  onClick={() => onRow(x)}
-                />
+                <SwipeRow key={x.area.id} actions={swipe(x)}>
+                  <Cell
+                    leading={
+                      x.report ? (
+                        <div className="thumb" style={{ width: 52, height: 52, position: 'relative' }}>
+                          <Img src={x.report.photos[0]?.thumbUrl} />
+                          {ret && <span className="rep-retaken-tag">Lần {x.report.attempt}</span>}
+                        </div>
+                      ) : (
+                        <div className="thumb" style={{ width: 52, height: 52, display: 'grid', placeItems: 'center', color: 'var(--label-3)' }}>
+                          <Icon name={x.status === 'leave' ? 'calendar' : 'camera'} size={22} />
+                        </div>
+                      )
+                    }
+                    sepInset={80}
+                    title={x.area.name}
+                    sub={
+                      x.report && rv === 'fail'
+                        ? `${d.nameOf(x.report.uid)} · Chụp lại: ${failReason(x.report)}`
+                        : x.report && ret
+                          ? `${d.nameOf(x.report.uid)} · Đã chụp lại lần ${x.report.attempt} · ${vnTime(x.report.submittedAt)}${x.status === 'late' ? ' · Trễ' : ''}${x.report.suspect ? ' · Cần kiểm tra' : ''}`
+                          : x.report
+                            ? `${d.nameOf(x.report.uid)} · ${vnTime(x.report.submittedAt)}${(x.report.attempt || 1) > 1 ? ` · Lần ${x.report.attempt}` : ''}${x.report.suspect ? ' · Cần kiểm tra' : ''}`
+                            : x.responsibles.length
+                              ? namesOf(x.responsibles)
+                              : x.status === 'leave'
+                                ? `${namesOf(areaOwners(x.area))} · Off Phép`
+                                : 'Chưa phân công'
+                    }
+                    trailing={
+                      rv ? (
+                        <Pill sm color={rv === 'pass' ? 'green' : 'red'}>{rv === 'pass' ? 'Đạt' : 'Chụp lại'}</Pill>
+                      ) : ret ? (
+                        <Pill sm color="blue" icon="retake">Đã chụp lại</Pill>
+                      ) : (
+                        <Pill sm color={x.report ? (x.status === 'late' ? 'orange' : 'purple') : stMeta.color}>
+                          {x.report ? (x.status === 'late' ? 'Trễ · chờ chấm' : 'Chờ chấm') : stMeta.label}
+                        </Pill>
+                      )
+                    }
+                    onClick={() => onRow(x)}
+                  />
+                </SwipeRow>
               );
             })}
           </Group>
@@ -537,36 +541,6 @@ function Mini({ label, value, color }: { label: string; value: number; color: st
       <span className="t-headline tnum">{value}</span>
     </div>
   );
-}
-
-type Period = 'day' | 'week' | 'month' | 'year';
-
-function periodOf(kind: Period, anchor: string): { from: string; to: string } {
-  if (kind === 'day') return { from: anchor, to: anchor };
-  if (kind === 'week') return weekRange(anchor);
-  if (kind === 'month') return monthRange(anchor.slice(0, 7));
-  const y = anchor.slice(0, 4);
-  return { from: `${y}-01-01`, to: `${y}-12-31` };
-}
-
-/** Tiêu đề trên màn hình */
-function periodTitle(kind: Period, from: string, to: string, today: string): string {
-  if (kind === 'day') {
-    if (from === today) return `Hôm nay · ${weekdayName(from)} ${dm(from)}`;
-    if (from === addDays(today, -1)) return `Hôm qua · ${weekdayName(from)} ${dm(from)}`;
-    return `${weekdayName(from)}, ${dmy(from)}`;
-  }
-  if (kind === 'week') return weekRange(today).from === from ? `Tuần này · ${dm(from)} – ${dm(to)}` : `Tuần ${dm(from)} – ${dm(to)}`;
-  if (kind === 'month') return `Tháng ${Number(from.slice(5, 7))}/${from.slice(0, 4)}`;
-  return `Năm ${from.slice(0, 4)}`;
-}
-
-/** Tên kỳ trong báo cáo gửi đi (đủ ngày tháng năm) */
-function periodName(kind: Period, from: string, to: string): string {
-  if (kind === 'day') return `Ngày ${dmy(from)} (${weekdayName(from)})`;
-  if (kind === 'week') return `Tuần ${dm(from)} – ${dmy(to)}`;
-  if (kind === 'month') return `Tháng ${Number(from.slice(5, 7))}/${from.slice(0, 4)}`;
-  return `Năm ${from.slice(0, 4)}`;
 }
 
 const ymList = (year: string) => Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
@@ -646,16 +620,6 @@ function StatsBoard({ kind: repKind = '8nttt' }: { kind?: ReportKind }) {
   const people = scoped.filter((x) => !q.trim() || matches(`${d.nameOf(x.uid)} ${groupOf(x.uid)}`, q)).sort(byIssues);
   const loading = reps.loading || months.loading;
 
-  const shift = (n: number) => {
-    if (kind === 'day') setAnchor(addDays(anchor, n));
-    else if (kind === 'week') setAnchor(addDays(from, n * 7));
-    else if (kind === 'year') setAnchor(`${Number(from.slice(0, 4)) + n}-01-01`);
-    else {
-      const [y, m] = from.split('-').map(Number);
-      const dt = new Date(Date.UTC(y, m - 1 + n, 1));
-      setAnchor(`${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-01`);
-    }
-  };
   const title = periodTitle(kind, from, to, today);
   const sub =
     kind === 'day'
@@ -665,9 +629,6 @@ function StatsBoard({ kind: repKind = '8nttt' }: { kind?: ReportKind }) {
       : isCurrent
         ? `Tính đến hôm nay ${dm(today)}`
         : `${dm(from)} – ${dmy(to)}`;
-  const curYear = Number(today.slice(0, 4));
-  const years = Array.from({ length: 3 }, (_, i) => String(curYear - 2 + i));
-
   const report = (): StatsReport => ({
     title: meta.reportHeader,
     storeName: s.store?.name || `Kho ${s.storeCode}`,
@@ -721,62 +682,15 @@ function StatsBoard({ kind: repKind = '8nttt' }: { kind?: ReportKind }) {
 
   return (
     <>
-      <Section>
-        <Segmented
-          fill
-          value={kind}
-          onChange={(k) => {
-            setKind(k);
-            setAnchor(today);
-          }}
-          options={[
-            { value: 'day', label: 'Ngày' },
-            { value: 'week', label: 'Tuần' },
-            { value: 'month', label: 'Tháng' },
-            { value: 'year', label: 'Năm' },
-          ]}
-        />
-        <div className="row" style={{ justifyContent: 'space-between', padding: '12px 4px 6px' }}>
-          <button className="glass-btn icon" onClick={() => shift(-1)} aria-label="Kỳ trước">
-            <Icon name="chevronLeft" size={20} stroke={2.3} />
-          </button>
-          <label className="st-title">
-            <span className="t-headline st-title-main">
-              {title}
-              <Icon name="chevronDown" size={14} stroke={2.6} className="c2" />
-            </span>
-            <span className="t-foot c2">{sub}</span>
-            {kind === 'year' ? (
-              <select className="st-pick" value={from.slice(0, 4)} onChange={(e) => setAnchor(`${e.target.value}-01-01`)} aria-label="Chọn năm">
-                {years.map((y) => (
-                  <option key={y} value={y}>
-                    Năm {y}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                className="st-pick"
-                type="date"
-                value={anchor}
-                max={today}
-                aria-label={kind === 'day' ? 'Chọn ngày' : kind === 'week' ? 'Chọn một ngày trong tuần' : 'Chọn một ngày trong tháng'}
-                onChange={(e) => e.target.value && setAnchor(e.target.value > today ? today : e.target.value)}
-                onClick={(e) => {
-                  try {
-                    (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
-                  } catch {
-                    /* trình duyệt tự mở bảng chọn ngày */
-                  }
-                }}
-              />
-            )}
-          </label>
-          <button className="glass-btn icon" onClick={() => shift(1)} disabled={isCurrent} aria-label="Kỳ sau">
-            <Icon name="chevronRight" size={20} stroke={2.3} />
-          </button>
-        </div>
-      </Section>
+      <PeriodBar
+        kind={kind}
+        anchor={anchor}
+        sub={sub}
+        onChange={(k, x) => {
+          setKind(k);
+          setAnchor(x);
+        }}
+      />
 
       <div className="chip-row st-chips">
         <button className={`chip${!group ? ' on' : ''}`} onClick={() => setGroup(null)}>
@@ -950,24 +864,27 @@ export function StatNums({ x }: { x: Pick<StatTotals, 'required' | 'ontime' | 'l
 function PersonStatRow({ x, group, onClick }: { x: PersonStats; group: string; onClick: () => void }) {
   const d = useStoreData();
   const p = d.byUid(x.uid);
+  const s = useSession();
   return (
-    <button className="cell st-row" style={{ ['--sep-inset' as string]: '66px' }} onClick={onClick}>
-      <Avatar name={p?.fullName || '?'} src={p?.photoURL} size={38} />
-      <div className="cell-body">
-        <div className="row gap8">
-          <span className="cell-title grow ellipsis">{p?.fullName || 'Không rõ'}</span>
-          {x.missing > 0 ? <Pill sm color="red">Thiếu {x.missingDays} ngày</Pill> : x.fails > 0 ? <Pill sm color="orange">Có lỗi</Pill> : <Pill sm color="green">Đủ</Pill>}
+    <SwipeRow actions={contactSwipe(p, s.auth?.uid)}>
+      <button className="cell st-row" style={{ ['--sep-inset' as string]: '66px' }} onClick={onClick}>
+        <Avatar name={p?.fullName || '?'} src={p?.photoURL} size={38} />
+        <div className="cell-body">
+          <div className="row gap8">
+            <span className="cell-title grow ellipsis">{p?.fullName || 'Không rõ'}</span>
+            {x.missing > 0 ? <Pill sm color="red">Thiếu {x.missingDays} ngày</Pill> : x.fails > 0 ? <Pill sm color="orange">Có lỗi</Pill> : <Pill sm color="green">Đủ</Pill>}
+          </div>
+          <div className="t-foot c2" style={{ marginTop: 1 }}>
+            {group}
+            {x.leave ? ` · Off Phép ${x.leave} lượt` : ''}
+            {x.streak > 1 ? ` · Đang thiếu ${x.streak} ngày liên tiếp` : ''}
+          </div>
+          <StatNums x={x} />
+          <RateBar rate={ontimeRate(x)} />
         </div>
-        <div className="t-foot c2" style={{ marginTop: 1 }}>
-          {group}
-          {x.leave ? ` · Off Phép ${x.leave} lượt` : ''}
-          {x.streak > 1 ? ` · Đang thiếu ${x.streak} ngày liên tiếp` : ''}
-        </div>
-        <StatNums x={x} />
-        <RateBar rate={ontimeRate(x)} />
-      </div>
-      <Icon name="chevronRight" size={17} stroke={2.4} className="chev" />
-    </button>
+        <Icon name="chevronRight" size={17} stroke={2.4} className="chev" />
+      </button>
+    </SwipeRow>
   );
 }
 

@@ -1,20 +1,23 @@
+import { StatsHomeScreen } from '../stats/StatsHome';
 import { useMemo } from 'react';
-import { useSession, useStoreData } from '../../state/session';
+import { useDoc, useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
-import { Avatar, Cell, Empty, Group, Section, Switch } from '../../ui/controls';
+import { Avatar, Cell, Empty, Group, Loading, Section, Switch } from '../../ui/controls';
+import { CHAIN_SHORT } from '../../lib/criteria';
 import { PERMISSION_LABEL, ROLE_LABEL } from '../../lib/constants';
 import { dm, dmy, monthRange, vnDate } from '../../lib/time';
 import { inGroup } from '../../lib/tasks';
 import { areaOwners, areasOfKind, personStats } from '../../lib/reports';
-import { addLeave, approveTransfer, approveUser, decideLeave, deleteUserForever, disableUser, enableUser, rejectTransfer, rejectUser, saveArea, updateUser } from '../../lib/actions';
+import { addLeave, deleteUserForever, disableUser, enableUser, saveArea, updateUser } from '../../lib/actions';
 import { roleLine, useActor } from '../shared';
 import { TaskEditor } from '../tasks/TaskEditor';
 import { PersonTasksScreen } from '../tasks/Workload';
 import { PersonReportsScreen } from '../reports/PersonReports';
+import { useDecide } from './decide';
 import { LeaveSheet } from './Leaves';
-import type { Permissions, ReportKind, Role } from '../../lib/types';
+import type { Permissions, ReportKind, Role, UserProfile } from '../../lib/types';
 import { Icon } from '../../ui/Icon';
 import { birthText, cleanPhone, telLink, validBirth, validPhone, zaloLink } from '../../lib/contact';
 
@@ -24,7 +27,11 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
   const nav = useNav();
   const ui = useUI();
   const actor = useActor();
-  const u = d.byUid(uid);
+  const decide = useDecide();
+  const inStore = d.byUid(uid);
+  // Admin mở được cả hồ sơ người kho khác (quản lý mới đăng ký, xin chuyển kho): đọc thẳng hồ sơ đó
+  const far = useDoc<UserProfile>('users', s.isAdmin ? uid : null);
+  const u = inStore || far.data || undefined;
   const store = s.store;
   const ym = vnDate().slice(0, 7);
   const stats = useMemo(() => {
@@ -38,10 +45,17 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
     return personStats([u], d.areas, d.reports, store, d.leaves, from, to, 'price').find((x) => x.uid === uid);
   }, [u, store, d.areas, d.reports, d.leaves, ym, uid]);
 
-  if (!u) return <Page title="Nhân viên" large={false}><Empty icon="person" title="Không tìm thấy" /></Page>;
+  if (!u)
+    return (
+      <Page title="Nhân viên" large={false}>
+        {d.loading || far.loading ? <Loading /> : <Empty icon="person" title="Không tìm thấy" text="Người này không còn trong kho hoặc đã rút đăng ký." />}
+      </Page>
+    );
 
-  const manager = s.isManager;
-  const editable = manager && (u.role !== 'manager' || s.isAdmin) && u.uid !== s.auth?.uid;
+  // Người của kho khác: chỉ xem hồ sơ và duyệt, không giao việc / phân công khu vực của kho đang mở
+  const foreign = u.storeCode !== s.storeCode;
+  const manager = s.isManager && !foreign;
+  const editable = s.isManager && (!foreign || s.isAdmin) && (u.role !== 'manager' || s.isAdmin) && u.uid !== s.auth?.uid;
   // Việc của nhóm người này, cộng việc người này đã hoàn tất thay nhóm khác
   const tasks = d.tasks.filter((t) => (inGroup(t, u) || t.completedBy === u.uid || !!t.completions?.[u.uid]) && t.createdAt >= Date.now() - 30 * 86400000);
   const tasksDone = tasks.filter((t) => t.status === 'done' || t.completions?.[u.uid]).length;
@@ -93,18 +107,12 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
   };
 
   // Quyết định chờ xử lý: đăng ký mới, xin chuyển kho, xin nghỉ
-  const canDecideReg = u.status === 'pending' && s.can('approve') && (u.role !== 'manager' || s.isAdmin);
-  const canDecideTransfer = !!u.transferTo && u.transferTo === s.storeCode && s.can('approve') && (u.role !== 'manager' || s.isAdmin);
-  const myLeaves = d.leaves.filter((l) => l.uid === u.uid && l.status === 'pending');
+  const canDecideReg = decide.canReg(u);
+  const canDecideTransfer = decide.canTransfer(u);
+  const myLeaves = d.leaves.filter((l) => l.uid === u.uid && decide.canLeave(l)).sort((a, b) => a.date.localeCompare(b.date));
   const isOffToday = d.leaves.some((l) => l.uid === u.uid && l.status === 'approved' && l.date === vnDate());
-  const approveReg = async () => {
-    await approveUser(u, actor);
-    ui.toast({ text: `Đã duyệt ${u.fullName}`, icon: 'check', color: 'green' });
-  };
-  const rejectReg = async () => {
-    const reason = await ui.prompt('Lý do từ chối', 'Người đăng ký sẽ thấy lý do này.', 'Ví dụ: Sai mã kho', 'Từ chối');
-    if (reason !== null) await rejectUser(u, actor, reason);
-  };
+  // Quản lý đăng ký kho chưa có trên hệ thống: duyệt là tạo luôn kho đó
+  const newStore = u.role === 'manager' && !!u.chain;
 
   const togglePerm = (k: keyof Permissions, v: boolean) => updateUser(u, actor, { permissions: { ...(u.permissions || {}), [k]: v } }, `${v ? 'Cấp' : 'Gỡ'} quyền ${PERMISSION_LABEL.find((p) => p.key === k)?.label.toLowerCase()}`);
 
@@ -148,13 +156,13 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
         <div className="decide-card">
           <div className="t-headline">Đăng ký mới · chờ duyệt</div>
           <div className="t-sub c2">
-            {u.role === 'pg' ? `PG ${u.brand || ''}` : `${ROLE_LABEL[u.role]} · User ${u.userCode || '—'}`} · xin vào kho {u.storeCode}
+            {u.role === 'pg' ? `PG ${u.brand || ''}` : `${ROLE_LABEL[u.role]} · User ${u.userCode || '—'}`} · {newStore ? `đăng ký kho mới ${u.storeCode}${u.storeName ? ` · ${u.storeName}` : ''} (${CHAIN_SHORT[u.chain!]})` : `xin vào kho ${u.storeCode}`}
           </div>
           <div className="row gap8 mt12">
-            <button className="btn grow" onClick={approveReg}>
-              Duyệt
+            <button className="btn grow" onClick={() => void decide.reg(u, true)}>
+              {newStore ? 'Duyệt & tạo kho' : 'Duyệt'}
             </button>
-            <button className="btn gray grow" onClick={rejectReg}>
+            <button className="btn gray grow" onClick={() => void decide.reg(u, false)}>
               Từ chối
             </button>
           </div>
@@ -168,30 +176,29 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
             Từ kho {u.storeCode} sang kho {u.transferTo}
           </div>
           <div className="row gap8 mt12">
-            <button className="btn grow" onClick={() => void approveTransfer(u, actor).then(() => ui.toast({ text: 'Đã nhận chuyển kho', icon: 'check', color: 'green' }))}>
+            <button className="btn grow" onClick={() => void decide.transfer(u, true)}>
               Nhận vào kho {u.transferTo}
             </button>
-            <button className="btn gray grow" onClick={() => void rejectTransfer(u, actor)}>
+            <button className="btn gray grow" onClick={() => void decide.transfer(u, false)}>
               Từ chối
             </button>
           </div>
         </div>
       )}
-      {manager &&
-        myLeaves.map((l) => (
-          <div className="decide-card" key={l.id}>
-            <div className="t-headline">Xin nghỉ ngày {dm(l.date)}</div>
-            {l.reason && <div className="t-sub c2">{l.reason}</div>}
-            <div className="row gap8 mt12">
-              <button className="btn grow" onClick={() => void decideLeave(l, actor, true).then(() => ui.toast({ text: 'Đã duyệt nghỉ', icon: 'check', color: 'green' }))}>
-                Duyệt nghỉ
-              </button>
-              <button className="btn gray grow" onClick={() => void decideLeave(l, actor, false)}>
-                Không duyệt
-              </button>
-            </div>
+      {myLeaves.map((l) => (
+        <div className="decide-card" key={l.id}>
+          <div className="t-headline">Xin nghỉ ngày {dm(l.date)}</div>
+          {l.reason && <div className="t-sub c2">{l.reason}</div>}
+          <div className="row gap8 mt12">
+            <button className="btn grow" onClick={() => void decide.leave(l, true)}>
+              Duyệt nghỉ
+            </button>
+            <button className="btn gray grow" onClick={() => void decide.leave(l, false)}>
+              Không duyệt
+            </button>
           </div>
-        ))}
+        </div>
+      ))}
 
       {manager && u.status === 'active' && (
         <div className="row gap8" style={{ padding: '18px 16px 0' }}>
@@ -216,27 +223,31 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
         </Group>
       </Section>
 
-      <Section title="Khu vực 8NTTT" small action={manager && u.status === 'active' ? 'Phân công' : undefined} onAction={() => assignArea('8nttt')}>
-        <Group>
-          {areas.length ? (
-            areas.map((a) => <Cell key={a.id} icon="grid" iconColor="teal" title={a.name} detail={a.ownerUid === u.uid ? 'Phụ trách' : 'Dự phòng'} />)
-          ) : (
-            <Cell title={<span className="c2">Chưa phụ trách khu vực 8NTTT nào</span>} />
-          )}
-        </Group>
-      </Section>
+      {!foreign && (
+        <>
+          <Section title="Khu vực 8NTTT" small action={manager && u.status === 'active' ? 'Phân công' : undefined} onAction={() => assignArea('8nttt')}>
+            <Group>
+              {areas.length ? (
+                areas.map((a) => <Cell key={a.id} icon="grid" iconColor="teal" title={a.name} detail={a.ownerUid === u.uid ? 'Phụ trách' : 'Dự phòng'} />)
+              ) : (
+                <Cell title={<span className="c2">Chưa phụ trách khu vực 8NTTT nào</span>} />
+              )}
+            </Group>
+          </Section>
 
-      <Section title="Khu vực Thay giá" small action={manager && u.status === 'active' ? 'Phân công' : undefined} onAction={() => assignArea('price')}>
-        <Group>
-          {priceAreas.length ? (
-            priceAreas.map((a) => <Cell key={a.id} icon="tag" iconColor="orange" title={a.name} detail={areaOwners(a).includes(u.uid) ? 'Phụ trách' : 'Dự phòng'} />)
-          ) : (
-            <Cell title={<span className="c2">Chưa phụ trách khu vực Thay giá nào</span>} />
-          )}
-        </Group>
-      </Section>
+          <Section title="Khu vực Thay giá" small action={manager && u.status === 'active' ? 'Phân công' : undefined} onAction={() => assignArea('price')}>
+            <Group>
+              {priceAreas.length ? (
+                priceAreas.map((a) => <Cell key={a.id} icon="tag" iconColor="orange" title={a.name} detail={areaOwners(a).includes(u.uid) ? 'Phụ trách' : 'Dự phòng'} />)
+              ) : (
+                <Cell title={<span className="c2">Chưa phụ trách khu vực Thay giá nào</span>} />
+              )}
+            </Group>
+          </Section>
+        </>
+      )}
 
-      {stats && (
+      {stats && !foreign && (
         <Section title="Tháng này" small>
           <Group>
             <Cell icon="camera" iconColor="green" title="8NTTT đúng giờ" detail={`${stats.ontime}/${stats.required}`} chevron onClick={() => nav.push(<PersonReportsScreen uid={u.uid} ym={ym} kind="8nttt" />)} />
@@ -248,6 +259,7 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
               </>
             )}
             <Cell icon="checklist" iconColor="blue" title="Việc hoàn tất (30 ngày)" detail={`${tasksDone}/${tasks.length}`} chevron={s.isManager} onClick={s.isManager ? () => nav.push(<PersonTasksScreen uid={u.uid} />) : undefined} />
+            {s.isManager && <Cell icon="chart" iconColor="indigo" title="Thống kê từng mục" sub="Từng ngày trong tuần, tháng · xuất ảnh" chevron onClick={() => nav.push(<StatsHomeScreen uid={u.uid} />)} />}
           </Group>
         </Section>
       )}
@@ -265,7 +277,7 @@ export function PersonDetailScreen({ uid }: { uid: string }) {
           <Group>
             {PERMISSION_LABEL.filter((p) => p.key === 'deputy' || !u.permissions?.deputy).map((p) => (
               <Cell key={p.key} title={p.label} sub={p.desc} trailing={<Switch checked={!!u.permissions?.[p.key]} onChange={(v) => togglePerm(p.key, v)} label={p.label} />} />
-            ))}
+          ))}
           </Group>
         </Section>
       )}

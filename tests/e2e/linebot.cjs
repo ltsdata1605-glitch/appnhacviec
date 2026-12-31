@@ -166,12 +166,6 @@ const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { typ
   r = await dm('Uhoa', 'mai em làm ca gì');
   check('mai: nghỉ', /Nghỉ/.test(r));
 
-  await put(`productNotes/${STORE}_SM-A556`, { storeCode: STORE, code: 'SM-A556', name: 'Galaxy A55', pitch: 'Pin 2 ngày, chống nước IP67', gift: 'Tặng ốp lưng', updatedAt: Date.now() - 3600000, updatedByName: 'Quản Lý' });
-  r = await dm('Uhoa', 'sp sm-a556');
-  check('tra ghi chú sản phẩm theo mã', /Galaxy A55/.test(r) && /IP67/.test(r) && /Tặng ốp lưng/.test(r));
-  r = await dm('Uhoa', 'sp 999999');
-  check('mã chưa có ghi chú → hướng dẫn thêm', /Chưa có ghi chú/.test(r));
-
   console.log('Trong nhóm');
   r = await gm('Ulan', 'Chào cả nhà');
   check('tin nhắn thường trong nhóm: bot im lặng', r === '');
@@ -343,18 +337,32 @@ const gimg = (userId, groupId = 'Cg1') => send([{ type: 'message', source: { typ
   // Thẻ lọc: một nút "Chạm để copy" → ai bấm thì ghi người đó đã dùng, trả mã + nút copy
   const fuBtn = postbacks(3).find((d) => d.includes('"a":"fu"') && d.includes(gf ? gf.id || '' : '')) || postbacks(3).find((d) => d.includes('"a":"fu"'));
   check('thẻ lọc nhóm: không có nút xám "Đã dùng mã này"', !!fuBtn && rawReplies.slice(-3).map((x) => JSON.stringify(x)).filter((j) => j.includes('\\"a\\":\\"fu\\"')).every((j) => !/Đã dùng mã này/.test(j)));
+  // Bấm "Báo đã dùng" là ghi ngay, không hỏi lại: cả lượt bấm chỉ sinh đúng 1 tin trong nhóm
+  const before = rawReplies.length;
   r = await pb('Uhoa', fuBtn);
-  const fkBtn = postbacks().find((d) => /"a":"fk"/.test(d));
-  check('bấm "Báo đã dùng" → popup xác nhận, chưa ghi đã dùng', !!fkBtn && /"type":"confirm"/.test(JSON.stringify(rawReplies.at(-1))) && (await query('lineFiltered', 'storeCode', STORE)).find((x) => x.code === 'RWLEAM9T0N')?.status !== 'USED');
-  r = await pb('Uhoa', fkBtn);
-  const cp = JSON.stringify(rawReplies.at(-1));
-  check('bấm "Đã dùng" trên popup → "<người bấm> đã sử dụng <PMH> <STT>"', /Hoa.*đã sử dụng PMH DGD100 · PMH \d{4}/.test(r), r + cp.slice(0, 0));
+  const fuReplies = rawReplies.slice(before);
+  check(
+    'bấm "Báo đã dùng" → đúng 1 tin "<người bấm> đã sử dụng <PMH> <STT>", không popup',
+    fuReplies.length === 1 && fuReplies[0].length === 1 && fuReplies[0][0].type === 'text' && /Hoa.*đã sử dụng PMH DGD100 · PMH \d{4} lúc /.test(r),
+    r,
+  );
   const usedDoc = (await query('lineFiltered', 'storeCode', STORE)).find((x) => x.code === 'RWLEAM9T0N');
   check('thẻ đã bấm → ghi đã dùng', usedDoc?.status === 'USED' && usedDoc.usedByKey === 'Uhoa');
   r = await pb('Ulan', fuBtn);
   check('bấm lại thẻ đã dùng → im lặng (chỉ bấm 1 lần)', r === '', r);
   r = await pb('Uhoa', fuBtn);
   check('người bấm đầu bấm lại → cũng im lặng', r === '', r);
+  // Popup xác nhận kiểu cũ còn nằm trong lịch sử chat: "Không" (fx) không ghi gì, "Đã dùng" (fk) vẫn ghi như trước
+  const oldCard = filtered.find((x) => x.code === 'AKY950Q6DX');
+  const noReply = await pb('Uhoa', JSON.stringify({ a: 'fx', id: oldCard.id }));
+  const afterNo = await get(`lineFiltered/${oldCard.id}`);
+  r = await pb('Uhoa', JSON.stringify({ a: 'fk', id: oldCard.id }));
+  const afterYes = await get(`lineFiltered/${oldCard.id}`);
+  check(
+    'popup cũ đã gửi: "Không" → im lặng, chưa ghi; "Đã dùng" → ghi đã dùng, báo tên người bấm',
+    noReply === '' && afterNo.status === 'UNUSED' && /Hoa.*đã sử dụng PMH ICT50 · PMH \d{4} lúc /.test(r) && afterYes.status === 'USED' && afterYes.usedByKey === 'Uhoa',
+    r,
+  );
   r = await dm('Ulan', 'csd');
   check('csd chỉ hiện thẻ chưa dùng', !/RWLEAM9T0N|DGD100/.test(JSON.stringify(rawReplies.at(-1))) && /chưa dùng/.test(JSON.stringify(rawReplies.at(-1))), r.slice(0, 80));
 

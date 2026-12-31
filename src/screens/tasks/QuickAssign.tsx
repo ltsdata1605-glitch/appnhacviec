@@ -5,12 +5,13 @@ import { SheetHead, useUI } from '../../ui/Overlay';
 import { Icon } from '../../ui/Icon';
 import { MentionInput } from '../../ui/Mention';
 import { ROLE_LABEL, taskLabels } from '../../lib/constants';
-import { parseQuick, dueChoices, dueText, defaultDue } from '../../lib/quickTask';
+import { parseQuick, dueChoices, dueText, defaultDue, fillQuickTitle, quickTitleOf, type QuickTitle } from '../../lib/quickTask';
 import { createTasks, saveErrorText } from '../../lib/actions';
 import { api } from '../../lib/backend';
 import { addDays, fromInputs, vnDate, vnTime } from '../../lib/time';
 import { PersonPicker, useActor } from '../shared';
 import { TaskEditor } from './TaskEditor';
+import { QuickTitles } from './QuickTitles';
 import { scheduleShowAt } from '../../lib/tasks';
 import type { Role, TaskScope } from '../../lib/types';
 
@@ -61,6 +62,20 @@ export function QuickAssign() {
             ? `${d.nameOf(assignees[0])} và ${assignees.length - 1} người`
             : assignees.map((u) => d.nameOf(u)).join(', ')
           : 'Việc của tôi';
+
+  // Tiêu đề nhanh: thay câu đang gõ bằng tiêu đề kèm ngày và giờ hạn; người nhận, nhãn đã gõ thì giữ lại
+  const applyQuickTitle = (q: QuickTitle) => {
+    const f = fillQuickTitle(q);
+    if (p && !pickWho) {
+      if (scope === 'role') setPickWho({ scope, role: role! });
+      else if (scope === 'store') setPickWho({ scope });
+      else if (assignees.length) setPickWho({ scope: 'personal', uids: assignees });
+    }
+    if (label) setPickLabel(label);
+    setPickDue(null);
+    setText(`${f.title} ${Number(q.due.slice(0, 2))}h${q.due.endsWith(':00') ? '' : q.due.slice(3)}`);
+    if (f.tomorrow) ui.toast({ text: `Đã qua ${q.due}: đặt ngày và hạn sang ngày mai`, icon: 'clock', color: 'orange' });
+  };
 
   const chooseWho = async () => {
     const count = (r: Role) => d.active.filter((m) => m.role === r).length;
@@ -184,6 +199,7 @@ export function QuickAssign() {
           {busy ? <span className="spinner" style={{ width: 16, height: 16, borderTopColor: '#fff' }} /> : <Icon name="arrowUp" size={18} stroke={2.6} />}
         </button>
       </div>
+      <QuickTitles current={p && quickTitleOf(p.title)} onPick={applyQuickTitle} />
       <div className="qa-picks" aria-live="polite">
         <button className={`qa-pick${pickWho || (p && (p.scope !== 'personal' || p.assignees.length)) ? ' set' : ''}`} onClick={chooseWho} aria-label="Chọn người nhận">
           <Icon name={scope === 'personal' ? 'person' : 'people'} size={14} stroke={2.2} />

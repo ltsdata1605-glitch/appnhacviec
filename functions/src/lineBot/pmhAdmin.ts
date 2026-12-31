@@ -7,6 +7,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { approvePending, couponDocId, PMH_DEFAULTS, type CouponDoc } from './coupons';
 import { tagSlug } from './extras';
+import { webAdmin } from './pmhWeb';
 import { REGION, fs, managerOrAdminOf, memberDocId, notifyApp } from './store';
 
 type Data = Record<string, unknown>;
@@ -36,6 +37,10 @@ export const linePmhAdmin = onCall({ ...REGION, timeoutSeconds: 120 }, async (re
   const me = await managerOrAdminOf(req.auth?.uid, req.auth?.token.email, data.storeCode);
   const sc = me.storeCode;
   const now = Date.now();
+
+  // Lấy mã từ admintnb.com (hàng đợi, máy lấy mã)
+  const web = await webAdmin(str(data.op, 40), data, me, now);
+  if (web) return web;
 
   switch (str(data.op, 40)) {
     // ───── Kho mã ─────

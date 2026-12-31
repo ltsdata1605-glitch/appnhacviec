@@ -10,7 +10,8 @@ import { extractMentions } from './mentions';
 import { areaKind, areaOwners, REPORT_META, reportId, reportKindOf } from './reports';
 import { inventoryReportId } from './inventory';
 import { contribOf, sumAggs } from './sales';
-import { RC_MAX_PHOTOS, completeNow, firstRepeatAt, isTarget, itemsOf, markNudged, photosOf } from './rollcall';
+import { completeNow, firstRepeatAt, isTarget, itemsOf, markNudged, needsItemPhoto, photoRoomOf, photosOf } from './rollcall';
+import { countedOf, photoKey } from './photoCheck';
 import { fmt } from './money';
 import type {
   Activity,
@@ -117,6 +118,11 @@ export async function sendTestNotification(storeCode: string, me: Actor, level: 
 export async function markNotificationsRead(ids: string[]) {
   if (!ids.length) return;
   await api().batch(ids.map((id) => ({ type: 'update', col: 'notifications', id, data: { read: true } })));
+}
+
+/** Người nhận xoá thông báo của mình */
+export async function removeNotification(id: string) {
+  await api().remove('notifications', id);
 }
 
 export async function audit(storeCode: string, actor: Actor, action: string, target?: UserProfile, detail?: string) {
@@ -650,24 +656,52 @@ export async function addLeave(l: Omit<Leave, 'id' | 'createdAt'>, by: Actor, ma
   const id = `${l.storeCode}_${l.uid}_${l.date}`;
   await api().set('leaves', id, { ...l, createdAt: now() });
   if (l.status === 'approved') await notifySubstitute(l, by);
-  if (l.status === 'pending') await notify(managers, l.storeCode, by, { title: 'Xin nghỉ', body: `${l.userName} xin nghỉ ngày ${l.date.split('-').reverse().join('/')}${l.reason ? ` · ${l.reason}` : ''}`, link: `user:${l.uid}` });
+  if (l.status === 'pending') await notify(managers, l.storeCode, by, { title: 'Xin nghỉ', body: `${l.userName} xin nghỉ ngày ${leaveDay(l.date)}${l.reason ? ` · ${l.reason}` : ''}`, link: `user:${l.uid}` });
 }
+
+const leaveDay = (date: string) => date.split('-').reverse().join('/');
+const leaveDays = (dates: string[]) => [...new Set(dates)].sort().map(leaveDay).join(', ');
 
 export async function decideLeave(l: Leave, by: Actor, ok: boolean) {
   await api().update('leaves', l.id, { status: ok ? 'approved' : 'rejected' });
-  await notify([l.uid], l.storeCode, by, { title: ok ? 'Đã duyệt nghỉ' : 'Không duyệt nghỉ', body: `Ngày ${l.date.split('-').reverse().join('/')}` });
+  await notify([l.uid], l.storeCode, by, { title: ok ? 'Đã duyệt nghỉ' : 'Không duyệt nghỉ', body: `Ngày ${leaveDay(l.date)}` });
   if (ok) await notifySubstitute(l, by);
 }
 
 /** Báo người được chọn làm báo cáo thay trong ngày nghỉ */
 async function notifySubstitute(l: Omit<Leave, 'id' | 'createdAt'>, by: Actor) {
-  if (!l.substituteUid || l.substituteUid === l.uid) return;
-  await notify([l.substituteUid], l.storeCode, by, {
-    title: 'Báo cáo thay trong ngày nghỉ',
-    body: `Bạn làm báo cáo thay ${l.userName} ngày ${l.date.split('-').reverse().join('/')}.`,
-    link: 'home',
-    level: 'high',
-  });
+  const ops = substituteOps([l], by);
+  if (ops.length) await batchAll(ops);
+}
+
+/** Mỗi cặp người nghỉ – người làm thay một thông báo, gộp các ngày */
+function substituteOps(list: Omit<Leave, 'id' | 'createdAt'>[], by: Actor): BatchOp[] {
+  const pairs = new Map<string, Omit<Leave, 'id' | 'createdAt'>[]>();
+  for (const l of list) {
+    if (!l.substituteUid || l.substituteUid === l.uid) continue;
+    const key = `${l.substituteUid}|${l.uid}`;
+    pairs.set(key, [...(pairs.get(key) || []), l]);
+  }
+  return [...pairs.values()].flatMap((ls) =>
+    notifyOps([ls[0].substituteUid!], ls[0].storeCode, by, {
+      title: 'Báo cáo thay trong ngày nghỉ',
+      body: `Bạn làm báo cáo thay ${ls[0].userName} ngày ${leaveDays(ls.map((l) => l.date))}.`,
+      link: 'home',
+      level: 'high',
+    }),
+  );
+}
+
+/** Duyệt nhiều đơn nghỉ một lượt. Người xin nhiều ngày chỉ nhận một thông báo ghi đủ các ngày. */
+export async function approveLeaves(list: Leave[], by: Actor) {
+  if (!list.length) return;
+  const people = new Map<string, Leave[]>();
+  for (const l of list) people.set(l.uid, [...(people.get(l.uid) || []), l]);
+  await batchAll([
+    ...list.map((l): BatchOp => ({ type: 'update', col: 'leaves', id: l.id, data: { status: 'approved' } })),
+    ...[...people.values()].flatMap((ls) => notifyOps([ls[0].uid], ls[0].storeCode, by, { title: 'Đã duyệt nghỉ', body: `Ngày ${leaveDays(ls.map((l) => l.date))}` })),
+    ...substituteOps(list, by),
+  ]);
 }
 
 export async function removeLeave(l: Leave) {
@@ -720,6 +754,11 @@ export async function releasePost(post: Post, by: Actor, recipients: string[]) {
 
 export async function ackPost(post: Post, by: Actor) {
   await api().update('posts', post.id, { [`acks.${by.uid}`]: { at: now(), v: post.version, name: by.name } });
+}
+
+/** Nhắc người chưa xác nhận đã đọc bài */
+export async function nudgePost(post: Post, uids: string[], by: Actor) {
+  await notify(uids, post.storeCode, by, { title: 'Nhắc đọc thư viện', body: `Vui lòng đọc và xác nhận: ${post.title}`, link: `post:${post.id}` });
 }
 
 export async function deletePost(post: Post) {
@@ -855,7 +894,7 @@ export async function submitHandover(storeCode: string, by: Actor, shift: string
 export { inAudience, rollcallDone } from './rollcall';
 
 /** Phần quản lý được sửa; tiến độ (doneBy, progress) không bao giờ ghi đè từ máy người sửa */
-const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'showAt', 'remindBefore', 'reminded', 'owners', 'repeatMinutes', 'repeatNextAt', 'repeat', 'repeatDate', 'requirePhoto'] as const;
+const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'showAt', 'remindBefore', 'reminded', 'owners', 'repeatMinutes', 'repeatNextAt', 'repeat', 'repeatDate', 'requirePhoto', 'minPhotos', 'photoCheck'] as const;
 
 /**
  * Tạo / sửa điểm danh. Người phụ trách mới được báo riêng; người điểm danh được báo khi tạo.
@@ -955,7 +994,7 @@ export async function toggleRollcallItem(rc: Rollcall, itemId: string, by: Actor
   const on = !items[itemId];
   if (on) items[itemId] = now();
   else delete items[itemId];
-  const allDone = completeNow(rc, items, photosOf(mine).length);
+  const allDone = completeNow(rc, items, mine);
   const doneAt = allDone ? now() : null;
   const id = progressId(rc.id, by.uid);
   if (mine) await api().update('rollcallProgress', id, { [`items.${itemId}`]: on ? items[itemId] : F.del(), doneAt, updatedAt: now() });
@@ -963,40 +1002,58 @@ export async function toggleRollcallItem(rc: Rollcall, itemId: string, by: Actor
   return allDone;
 }
 
-/** Xác nhận một lần tất cả việc còn lại (một lần lưu). Bắt buộc ảnh mà chưa có ảnh thì chưa tính hoàn tất. */
-export async function confirmAllRollcall(rc: Rollcall, by: Actor, mine?: RollcallProgress | null, photos: Photo[] = photosOf(mine)) {
+/**
+ * Xác nhận một lần các việc còn lại (một lần lưu), kèm ảnh chung vừa gửi (nếu có).
+ * Việc bắt buộc ảnh mà chưa đủ ảnh thì bỏ qua, chưa tính hoàn tất.
+ */
+export async function confirmAllRollcall(rc: Rollcall, by: Actor, mine?: RollcallProgress | null, added: Photo[] = []) {
   const t = now();
   const items = { ...itemsOf(rc, by.uid, mine) };
-  for (const i of rc.items) if (!items[i.id]) items[i.id] = t;
-  const all = photos.slice(0, RC_MAX_PHOTOS);
-  const done = completeNow(rc, items, all.length);
+  for (const i of rc.items) if (!items[i.id] && !needsItemPhoto(i, countedOf(rc, mine))) items[i.id] = t;
+  const all = [...photosOf(mine), ...added.slice(0, photoRoomOf(rc, mine))];
+  const done = completeNow(rc, items, { ...mine, photos: all });
   await writeProgress(rc, by, items, done ? t : null, all);
   return done;
 }
 
-/** Thêm ảnh xác nhận; đủ việc và đủ ảnh thì tính hoàn tất. Trả về đã hoàn tất chưa. */
-export async function addRollcallPhotos(rc: Rollcall, by: Actor, mine: RollcallProgress | null | undefined, added: Photo[]) {
-  const items = itemsOf(rc, by.uid, mine);
-  const photos = [...photosOf(mine), ...added].slice(0, RC_MAX_PHOTOS);
-  const done = completeNow(rc, items, photos.length);
+/**
+ * Thêm ảnh xác nhận: ảnh chung, hoặc ảnh của một việc (itemId): đủ số ảnh tối thiểu thì xác nhận luôn việc đó.
+ * Đủ việc và đủ ảnh thì tính hoàn tất. Trả về đã hoàn tất chưa.
+ */
+export async function addRollcallPhotos(rc: Rollcall, by: Actor, mine: RollcallProgress | null | undefined, added: Photo[], itemId?: string) {
+  const old = photosOf(mine);
+  const fit = added.slice(0, photoRoomOf(rc, mine, itemId));
+  const photos = [...old, ...(itemId ? fit.map((p) => ({ ...p, item: itemId })) : fit)];
+  const items = { ...itemsOf(rc, by.uid, mine) };
+  const it = rc.items.find((x) => x.id === itemId);
+  // Đã tích lúc gửi ảnh trước (ảnh đó đang kiểm tra hoặc chưa đạt) thì giữ giờ đó
+  if (it && !items[it.id] && !needsItemPhoto(it, { photos })) items[it.id] = mine?.items?.[it.id] || now();
+  // Tự kiểm tra ảnh: ảnh vừa gửi chưa tính, máy chủ kiểm tra xong mới ghi hoàn tất
+  const sent = { ...mine, items, photos, photosPurged: false } as RollcallProgress;
+  const done = completeNow(rc, itemsOf(rc, by.uid, sent), sent);
   const doneAt = done ? mine?.doneAt || now() : null;
-  if (mine) await api().update('rollcallProgress', progressId(rc.id, by.uid), { photos, doneAt, updatedAt: now() });
+  if (mine) await api().update('rollcallProgress', progressId(rc.id, by.uid), { photos, ...(it && items[it.id] ? { [`items.${it.id}`]: items[it.id] } : {}), doneAt, updatedAt: now() });
   else await writeProgress(rc, by, items, doneAt, photos);
   return done;
 }
 
-/** Bỏ một ảnh xác nhận (bỏ hết ảnh mà điểm danh bắt buộc ảnh thì thôi tính hoàn tất) */
+/** Bỏ một ảnh xác nhận (còn ít hơn số ảnh tối thiểu của điểm danh hoặc của một việc thì thôi tính hoàn tất) */
 export async function removeRollcallPhoto(rc: Rollcall, by: Actor, mine: RollcallProgress, index: number) {
   const old = photosOf(mine)[index];
   if (!old) return;
   const photos = photosOf(mine).filter((_, i) => i !== index);
-  const done = completeNow(rc, itemsOf(rc, by.uid, mine), photos.length);
-  await api().update('rollcallProgress', progressId(rc.id, by.uid), { photos, doneAt: done ? mine.doneAt || now() : null, updatedAt: now() });
+  const left = { ...mine, photos };
+  // Việc bắt buộc ảnh không còn đủ ảnh: bỏ tích luôn
+  const it = rc.items.find((x) => x.id === old.item);
+  const untick = it && needsItemPhoto(it, left) ? { [`items.${it.id}`]: F.del() } : {};
+  const done = completeNow(rc, itemsOf(rc, by.uid, left), left);
+  await api().update('rollcallProgress', progressId(rc.id, by.uid), { photos, ...untick, doneAt: done ? mine.doneAt || now() : null, updatedAt: now() });
   for (const p of [old.path, old.thumbPath]) if (p) void api().removeFile(p).catch(() => {});
 }
 
+/** Ghi gộp: giữ kết quả kiểm tra ảnh (checks, accepted) và việc đã tích đang chờ kiểm tra ảnh */
 function writeProgress(rc: Rollcall, by: Actor, items: Record<string, number>, doneAt: number | null, photos: Photo[]) {
-  return api().set('rollcallProgress', progressId(rc.id, by.uid), {
+  const data = {
     rollcallId: rc.id,
     storeCode: rc.storeCode,
     uid: by.uid,
@@ -1006,8 +1063,25 @@ function writeProgress(rc: Rollcall, by: Actor, items: Record<string, number>, d
     doneAt,
     rcCreatedAt: rc.createdAt,
     updatedAt: now(),
-  });
+  };
+  return api().set('rollcallProgress', progressId(rc.id, by.uid), data, true);
 }
+
+/** Quản lý, người tạo, người phụ trách xem ảnh máy chấm chưa đạt rồi chấp nhận (hoặc bỏ chấp nhận). Máy chủ tính lại hoàn tất. */
+export async function acceptRollcallPhoto(rc: Rollcall, prog: RollcallProgress, photo: Photo, by: Actor, on: boolean) {
+  const t = now();
+  await api().update('rollcallProgress', prog.id, { [`accepted.${photoKey(photo)}`]: on ? { uid: by.uid, name: by.name.slice(0, 80), at: t } : F.del(), updatedAt: t });
+  if (prog.uid !== by.uid)
+    await notify([prog.uid], rc.storeCode, by, {
+      title: `${on ? 'Ảnh được chấp nhận' : 'Ảnh không được chấp nhận'} · ${rc.title}`,
+      body: on ? `${by.name} đã xem và chấp nhận ảnh bạn gửi.` : `${by.name} đã bỏ chấp nhận ảnh bạn gửi. Hãy gửi ảnh khác.`,
+      link: `rollcall:${rc.id}`,
+      level: on ? 'normal' : 'high',
+    });
+}
+
+/** Ảnh chờ kiểm tra quá lâu (máy chủ bị ngắt giữa chừng): nhờ máy chủ kiểm tra lại */
+export const recheckRollcallPhotos = (prog: RollcallProgress) => api().update('rollcallProgress', prog.id, { updatedAt: now() });
 
 /** Ai trong kho cũng nhắc được người chưa xong; thông báo ghi rõ ai nhắc. Mỗi máy chặn nhắc dồn 10 phút/người. */
 export async function nudgeRollcall(rc: Rollcall, by: Actor, uids: string[]) {

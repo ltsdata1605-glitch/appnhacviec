@@ -13,10 +13,23 @@ import { saveFiles, toFiles } from '../../lib/download';
 import { resolveSrc } from '../../lib/image';
 import { slug } from '../../lib/marks';
 import { INV_STATE_META, inventoryStateOf } from '../../lib/inventory';
-import { reviewInventoryReport } from '../../lib/actions';
+import { reviewInventoryReport, saveErrorText, type Actor } from '../../lib/actions';
 import { useActor } from '../shared';
 import { InventoryReportFormScreen } from './InventoryReportForm';
 import type { InventoryReport, InventorySession, Photo } from '../../lib/types';
+
+/** Duyệt Đạt một báo cáo kiểm kê; báo cáo còn dở thì hỏi lại trước */
+export async function passInventoryReport(ui: ReturnType<typeof useUI>, r: InventoryReport, session: InventorySession | undefined, actor: Actor): Promise<boolean> {
+  if (!r.completed && !(await ui.confirm('Báo cáo đang ở trạng thái Chưa hoàn tất', 'Nhân viên báo khu vực này vẫn đang xử lý dở. Bạn vẫn muốn duyệt Đạt ngay?', 'Vẫn duyệt'))) return false;
+  try {
+    await reviewInventoryReport(r, session, actor, 'pass', '');
+    ui.toast({ text: 'Đã duyệt báo cáo Kiểm kê', icon: 'check', color: 'green' });
+    return true;
+  } catch (e) {
+    ui.alert({ title: 'Chưa duyệt được', message: saveErrorText(e) });
+    return false;
+  }
+}
 
 export function InventoryReportDetailScreen({ id }: { id: string }) {
   const s = useSession();
@@ -65,14 +78,7 @@ export function InventoryReportDetailScreen({ id }: { id: string }) {
     }
   };
 
-  const pass = async () => {
-    if (!r.completed) {
-      const ok = await ui.confirm('Báo cáo đang ở trạng thái Chưa hoàn tất', 'Nhân viên báo khu vực này vẫn đang xử lý dở. Bạn vẫn muốn duyệt Đạt ngay?', 'Vẫn duyệt');
-      if (!ok) return;
-    }
-    await reviewInventoryReport(r, session, actor, 'pass', '');
-    ui.toast({ text: 'Đã duyệt báo cáo Kiểm kê', icon: 'check', color: 'green' });
-  };
+  const pass = () => passInventoryReport(ui, r, session, actor);
 
   const fail = () =>
     ui.sheet((close) => (

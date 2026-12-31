@@ -1,5 +1,6 @@
 // TEST CTKM: danh sách bài test (quản lý: đang mở / nháp / đã kết thúc; nhân viên: cần làm / đã làm)
 // và màn thống kê của quản lý (đạt, không đạt, chưa làm, điểm trung bình, từng người, từng câu, nhắc nhở, chép báo cáo).
+import { StatsButton } from '../stats/StatsButton';
 import { useMemo, useState } from 'react';
 import { useDoc, useSession, useStoreData, useWatch } from '../../state/session';
 import { useNav } from '../../ui/Nav';
@@ -31,7 +32,7 @@ import {
 import { decodeItems, splitItems } from '../../../functions/src/quizGrade';
 import type { Quiz, QuizAttempt, QuizKeyDoc, QuizResult } from '../../lib/types';
 import { useActor } from '../shared';
-import { DutyStatsScreen } from '../stats/DutyStats';
+import { contactSwipe } from '../profile/contactActions';
 import { isPending } from '../../lib/schedule';
 import { ScheduledNotice, SendBadge } from '../../ui/Schedule';
 import { downloadQuizFile, QuizEditorScreen } from './QuizEditor';
@@ -124,9 +125,7 @@ export function QuizHomeScreen() {
       title="Test CTKM"
       right={
         <>
-          <button className="glass-btn icon" onClick={() => nav.push(<DutyStatsScreen kind="quiz" />)} aria-label="Thống kê Test CTKM">
-            <Icon name="chart" size={20} />
-          </button>
+          <StatsButton feature="quiz" />
           <button className="glass-btn icon prominent" onClick={() => nav.push(<QuizEditorScreen />)} aria-label="Tạo bài test">
             <Icon name="plus" size={22} stroke={2.3} />
           </button>
@@ -333,6 +332,15 @@ export function QuizDetailScreen({ id }: { id: string }) {
     }
   };
 
+  const nudgeOne = async (r: QuizPersonRow) => {
+    try {
+      await nudgeQuiz(q, [r.user.uid], actor, r.state === 'failed' ? 'failed' : 'todo');
+      ui.toast({ text: `Đã nhắc ${r.user.fullName}`, icon: 'bell', color: 'orange' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa gửi được', message: saveErrorText(e) });
+    }
+  };
+
   const copyReport = async () => {
     const r = await shareText(quizReportText(q, sum, s.store?.name, group || null));
     if (r === 'copied') ui.toast({ text: 'Đã chép báo cáo, dán vào Zalo', icon: 'copy', color: 'green' });
@@ -476,7 +484,7 @@ export function QuizDetailScreen({ id }: { id: string }) {
         />
       </div>
       {tab === 'people' ? (
-        <PeopleTab rows={sum.rows} quizId={q.id} />
+        <PeopleTab rows={sum.rows} quizId={q.id} onNudge={ended || isPending(q.openAt) ? undefined : (r) => void nudgeOne(r)} />
       ) : keyDoc.loading || attempts.loading ? (
         <Loading />
       ) : (
@@ -486,7 +494,8 @@ export function QuizDetailScreen({ id }: { id: string }) {
   );
 }
 
-function PeopleTab({ rows, quizId }: { rows: QuizPersonRow[]; quizId: string }) {
+function PeopleTab({ rows, quizId, onNudge }: { rows: QuizPersonRow[]; quizId: string; /** Bài đã kết thúc hoặc chưa đến giờ gửi thì không nhắc */ onNudge?: (r: QuizPersonRow) => void }) {
+  const s = useSession();
   const nav = useNav();
   const ranked = rows
     .filter((r) => r.state === 'passed')
@@ -503,32 +512,39 @@ function PeopleTab({ rows, quizId }: { rows: QuizPersonRow[]; quizId: string }) 
   };
   const open = (r: QuizPersonRow) => r.result?.attempts && nav.push(<QuizReviewScreen quizId={quizId} uid={r.user.uid} />);
   const row = (r: QuizPersonRow, rank?: number) => (
-    <Cell
+    <SwipeRow
       key={r.user.uid}
-      leading={
-        <div className="quiz-rank-wrap">
-          {rank != null && <span className={`quiz-rank r${rank}`}>{rank}</span>}
-          <Avatar name={r.user.fullName} src={r.user.photoURL} size={36} />
-        </div>
-      }
-      sepInset={rank != null ? 86 : 62}
-      title={r.user.fullName}
-      sub={sub(r)}
-      trailing={
-        r.result?.attempts ? (
-          <span className={`quiz-score ${r.state}`}>
-            {isExcellent(r.result.bestPct) && <Icon name="trophy" size={14} />}
-            {r.result.bestPct}%
-          </span>
-        ) : (
-          <Pill sm color={r.state === 'doing' ? 'blue' : 'orange'}>
-            {r.state === 'doing' ? 'Đang làm' : 'Chưa làm'}
-          </Pill>
-        )
-      }
-      chevron={!!r.result?.attempts}
-      onClick={r.result?.attempts ? () => open(r) : undefined}
-    />
+      actions={[
+        ...(onNudge && r.state !== 'passed' && r.user.uid !== s.auth?.uid ? [{ label: 'Nhắc', icon: 'bell' as const, color: 'orange', onClick: () => onNudge(r) }] : []),
+        ...contactSwipe(r.user, s.auth?.uid),
+      ]}
+    >
+      <Cell
+        leading={
+          <div className="quiz-rank-wrap">
+            {rank != null && <span className={`quiz-rank r${rank}`}>{rank}</span>}
+            <Avatar name={r.user.fullName} src={r.user.photoURL} size={36} />
+          </div>
+        }
+        sepInset={rank != null ? 86 : 62}
+        title={r.user.fullName}
+        sub={sub(r)}
+        trailing={
+          r.result?.attempts ? (
+            <span className={`quiz-score ${r.state}`}>
+              {isExcellent(r.result.bestPct) && <Icon name="trophy" size={14} />}
+              {r.result.bestPct}%
+            </span>
+          ) : (
+            <Pill sm color={r.state === 'doing' ? 'blue' : 'orange'}>
+              {r.state === 'doing' ? 'Đang làm' : 'Chưa làm'}
+            </Pill>
+          )
+        }
+        chevron={!!r.result?.attempts}
+        onClick={r.result?.attempts ? () => open(r) : undefined}
+      />
+    </SwipeRow>
   );
   if (!rows.length) return <Empty icon="people" title="Chưa giao cho ai" />;
   return (

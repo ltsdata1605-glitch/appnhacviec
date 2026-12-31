@@ -1,7 +1,10 @@
-// Danh sách mã quét (QR / Barcode) của TỪNG TÀI KHOẢN: lưu trên Firestore, collection scanLists, mỗi danh sách một tài liệu.
-// Chỉ chủ tài khoản đọc / ghi được (luật Firestore kiểm tra trường uid). Không chia sẻ giữa các nhân viên.
+// File mã quét / mã tạo (QR / Barcode) của TỪNG TÀI KHOẢN: lưu trên Firestore, collection scanLists, mỗi file một tài liệu.
+// Trong app chỉ chủ tài khoản đọc / ghi được (luật Firestore kiểm tra trường uid). Mỗi lần lưu, file được gắn mã kho đang
+// làm việc (storeCode) để máy Tools của kho xem được ở mục Danh sách, kèm tên người lưu (hàm toolsApi /files, /file).
+// File lưu trước khi có tính năng này chưa có storeCode nên chưa sang Tools, sửa file một lần là được gắn.
 // Khi mở danh sách, app đọc theo thời gian thực; thay đổi hiện ngay trên máy và được ghi lên máy chủ.
 // Quét trùng một mã thì tự cộng thêm (mặc định +1). Mỗi thao tác trả về Promise; ghi lỗi thì hoàn lại trạng thái cũ.
+import { trackUsage } from './usage';
 import { useEffect, useSyncExternalStore } from 'react';
 import { api } from './backend';
 
@@ -13,9 +16,13 @@ export interface ScanItem {
   at: number;
 }
 
+/** scan: quét hoặc nhập vào danh sách; gen: lưu từ màn Tạo mã QR / Barcode */
+export type ScanSource = 'scan' | 'gen';
+
 export interface ScanList {
   id: string;
   name: string;
+  source: ScanSource;
   /** Bật: sau mỗi lần quét hiện ô nhập số lượng và nút +/- trên từng dòng */
   qtyMode: boolean;
   items: ScanItem[];
@@ -26,7 +33,8 @@ export interface ScanList {
 export const SCAN_LIMITS = {
   lists: 100,
   items: 2000,
-  codeLen: 200,
+  /** Bằng độ dài tối đa của mã QR tạo được (QR_MAX) */
+  codeLen: 300,
   nameLen: 80,
   qty: 99999,
 } as const;
@@ -54,6 +62,8 @@ interface State {
 
 let state: State = { lists: [], ready: false };
 let owner: string | null = null;
+/** Kho đang làm việc: gắn vào file khi lưu để máy Tools của kho đó xem được */
+let store: string | null = null;
 let stopWatch: (() => void) | null = null;
 const subs = new Set<() => void>();
 
@@ -67,6 +77,7 @@ function fromDoc(d: Record<string, unknown> & { id: string }): ScanList {
   return {
     id: String(d.id),
     name: String(d.name || 'Danh sách'),
+    source: d.source === 'gen' ? 'gen' : 'scan',
     qtyMode: !!d.qtyMode,
     items: items
       .filter((it) => it && typeof it.id === 'string' && typeof it.code === 'string')
@@ -78,7 +89,9 @@ function fromDoc(d: Record<string, unknown> & { id: string }): ScanList {
 
 const toDoc = (l: ScanList) => ({
   uid: owner,
+  ...(store ? { storeCode: store } : {}),
   name: l.name,
+  source: l.source,
   qtyMode: l.qtyMode,
   items: l.items,
   createdAt: l.createdAt,
@@ -172,11 +185,12 @@ export function searchScanCodes(q: string, limit = 60): ScanHit[] {
   return out;
 }
 
-/** Danh sách của tài khoản đang đăng nhập. `ready` = đã nhận dữ liệu từ máy chủ. */
-export function useScanLists(uid: string | null | undefined): State {
+/** Danh sách của tài khoản đang đăng nhập. `ready` = đã nhận dữ liệu từ máy chủ. `storeCode`: kho nhận file trên máy Tools. */
+export function useScanLists(uid: string | null | undefined, storeCode: string | null | undefined): State {
   useEffect(() => {
+    store = storeCode || null;
     if (uid) startScanStore(uid);
-  }, [uid]);
+  }, [uid, storeCode]);
   return useSyncExternalStore(
     (cb) => {
       subs.add(cb);
@@ -191,8 +205,35 @@ export async function createScanList(name: string): Promise<ScanList> {
   if (!owner) throw new ScanError('Chưa đăng nhập');
   if (state.lists.length >= SCAN_LIMITS.lists) throw new ScanError(`Tối đa ${SCAN_LIMITS.lists} danh sách`);
   const now = Date.now();
-  const l: ScanList = { id: api().newId(), name: checkName(name), qtyMode: false, items: [], createdAt: now, updatedAt: now };
+  const l: ScanList = { id: api().newId(), name: checkName(name), source: 'scan', qtyMode: false, items: [], createdAt: now, updatedAt: now };
   await save([l, ...state.lists], l);
+  return l;
+}
+
+/** Các dòng mã cho một file mới. Có mã dòng ngay để màn Tạo mã dùng chung với file sắp lưu. */
+export const newScanItems = (rows: { code: string; qty: number }[]): ScanItem[] => {
+  const now = Date.now();
+  return rows.map((r) => ({ id: uid6(), code: r.code, qty: clampQty(r.qty), at: now }));
+};
+
+export const newScanListId = () => api().newId();
+
+/** Lưu các mã vừa tạo thành một file. File hiện ngay trên máy; Promise xong khi máy chủ đã nhận. */
+export async function saveGeneratedList(id: string, name: string, items: ScanItem[]): Promise<ScanList> {
+  if (!owner) throw new ScanError('Chưa đăng nhập');
+  if (state.lists.length >= SCAN_LIMITS.lists) throw new ScanError(`Đã đủ ${SCAN_LIMITS.lists} file, xoá bớt file cũ rồi tạo lại`);
+  const now = Date.now();
+  const l: ScanList = {
+    id,
+    name: checkName(name),
+    source: 'gen',
+    qtyMode: false,
+    items: items.filter((it) => it.code.length <= SCAN_LIMITS.codeLen),
+    createdAt: now,
+    updatedAt: now,
+  };
+  await save([l, ...state.lists], l);
+  trackUsage('qr_gen', l.items.length);
   return l;
 }
 
@@ -250,6 +291,7 @@ export async function addScanCode(listId: string, raw: string, qty = 1): Promise
   }
   const next = touch(cur, { items });
   await save(state.lists.map((l) => (l.id === listId ? next : l)), next);
+  if (!hit) trackUsage('qr_scan');
   return { item, added: !hit };
 }
 

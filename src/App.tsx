@@ -40,8 +40,8 @@ import { ProfileNudge } from './screens/profile/ProfileNudge';
 import { LineBotScreen, LineRequestScreen } from './screens/linebot/LineBot';
 import { DraftScreen, InboxScreen } from './screens/linebot/Inbox';
 import { CouponsScreen } from './screens/linebot/LineBotPmh';
+import { PmhWebScreen } from './screens/linebot/PmhWeb';
 import { ShiftsScreen } from './screens/shifts/Shifts';
-import { ProductNotesScreen } from './screens/products/ProductNotes';
 
 type TabKey = 'home' | 'tasks' | 'sales' | 'library' | 'people';
 
@@ -117,6 +117,7 @@ function Main() {
   const s = useSession();
   const d = useStoreData();
   const manager = s.isManager;
+  const approver = s.can('approve');
   const [tab, setTab] = useState<TabKey>('home');
   const [depths, setDepths] = useState<Record<string, number>>({});
   // Hiệu ứng vào app lần đầu (nội dung nổi lên, thanh tab trượt lên)
@@ -202,7 +203,7 @@ function Main() {
       else if (kind === 'cash' && id) go('home', <CashDetailScreen id={id} />);
       else if (kind === 'rollcall' && id) go('home', <RollcallDetailScreen id={id} />);
       else if (kind === 'sales' && id) go('sales', <SalesDetailScreen id={id} />);
-      else if (kind === 'user' && id && manager) go('people', <PersonDetailScreen uid={id} />);
+      else if (kind === 'user' && id && approver) go('people', <PersonDetailScreen uid={id} />);
       else if (kind === 'areas' && manager) go('home', <AreasScreen kind="8nttt" />);
       else if (kind === 'price-areas' && manager) go('home', <AreasScreen kind="price" />);
       else if (kind === 'people' && manager) go('people');
@@ -222,14 +223,13 @@ function Main() {
       else if (kind === 'quiz' && id) go('home', quizScreenFor(dataRef.current?.quizzes.find((q) => q.id === id), id, manager, uidRef.current));
       else if (kind === 'quizzes') go('home', <QuizHomeScreen />);
       else if (kind === 'linereq' && id) go('tasks', <LineRequestScreen id={id} />);
-      else if (kind === 'linebot' && manager) go('tasks', id === 'coupons' ? <CouponsScreen /> : <LineBotScreen />);
+      else if (kind === 'linebot' && manager) go('tasks', id === 'coupons' ? <CouponsScreen /> : id === 'pmhweb' ? <PmhWebScreen /> : <LineBotScreen />);
       else if (kind === 'shifts') go('home', <ShiftsScreen weekStart={id || undefined} />);
-      else if (kind === 'products') go('home', <ProductNotesScreen />);
       else if (kind === 'lineinbox' && manager) go('tasks', <InboxScreen />);
       else if (kind === 'linedraft' && id && manager) go('tasks', <DraftScreen id={id} />);
       else go('home');
     },
-    [manager, tabKeys],
+    [manager, approver, tabKeys],
   );
 
   // Khung nổi (danh sách thông báo…) nằm ngoài bộ điều hướng: đăng ký để bấm vào vẫn mở đúng nội dung

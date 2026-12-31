@@ -3,14 +3,15 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useSession, useStoreData } from '../../state/session';
 import { useUI, SheetHead } from '../../ui/Overlay';
-import { Cell, Empty, Group, Pill, Section, Switch } from '../../ui/controls';
+import { Cell, Empty, Group, Pill, Section, SwipeRow, Switch, type SwipeAction } from '../../ui/controls';
 import { Icon, type IconName } from '../../ui/Icon';
 import { AppIcon } from '../../ui/AppIcon';
 import { api } from '../../lib/backend';
-import { markNotificationsRead, markSeen, sendTestNotification } from '../../lib/actions';
+import { markNotificationsRead, markSeen, removeNotification, saveErrorText, sendTestNotification } from '../../lib/actions';
 import { LEVEL_LABEL, getSoundSettings, installAudioUnlock, levelOf, playSound, setSoundSettings, startAlarm, stopAlarm, unlockAudio } from '../../lib/sound';
 import { now, relative, vnDate } from '../../lib/time';
 import { InstallGuide, isIOS, isStandalone, useActor, useOpenLink } from '../shared';
+import { NoteActions, useNoteRequests, type NoteRequest } from './requests';
 import type { AppNotification, NotifyLevel, Task } from '../../lib/types';
 
 export function kindOf(link?: string | null): { icon: IconName; color: string; label: string } {
@@ -38,6 +39,7 @@ export function NotificationCenter() {
   const d = useStoreData();
   const open = useOpenLink();
   const actor = useActor();
+  const requestOf = useNoteRequests(false);
   const since = useRef(now() - 15000);
   const alerted = useRef(new Set<string>());
   const [queue, setQueue] = useState<AppNotification[]>([]);
@@ -86,6 +88,11 @@ export function NotificationCenter() {
             setQueue((q) => q.slice(1));
             if (current.link) open(current.link);
           }}
+          req={requestOf(current)}
+          onDone={() => {
+            markNotificationsRead([current.id]).catch(() => {});
+            setQueue((q) => q.filter((x) => x.id !== current.id));
+          }}
           onClose={() => setQueue((q) => q.slice(1))}
         />
       )}
@@ -94,7 +101,7 @@ export function NotificationCenter() {
   );
 }
 
-function Banner({ n, onOpen, onClose }: { n: AppNotification; onOpen: () => void; onClose: () => void }) {
+function Banner({ n, req, onOpen, onDone, onClose }: { n: AppNotification; req: NoteRequest | null; onOpen: () => void; onDone: () => void; onClose: () => void }) {
   const level = levelOf(n);
   const [out, setOut] = useState(false);
   const drag = useRef<{ y: number; dy: number } | null>(null);
@@ -102,7 +109,8 @@ function Banner({ n, onOpen, onClose }: { n: AppNotification; onOpen: () => void
 
   useEffect(() => {
     playSound(level);
-    const ms = level === 'high' ? 9000 : 5500;
+    // Có nút xử lý thì để lâu hơn cho kịp bấm
+    const ms = level === 'high' || req?.acts.length ? 9000 : 5500;
     const t1 = setTimeout(() => setOut(true), ms);
     const t2 = setTimeout(onClose, ms + 300);
     return () => {
@@ -143,6 +151,7 @@ function Banner({ n, onOpen, onClose }: { n: AppNotification; onOpen: () => void
           </div>
           <div className="nb-title">{n.title}</div>
           <div className="nb-body">{n.body}</div>
+          {!!req?.acts.length && <NoteActions req={req} onDone={onDone} />}
         </div>
       </div>
     </div>,
@@ -195,6 +204,7 @@ export function NotificationsSheet({ close }: { close: () => void }) {
   const d = useStoreData();
   const ui = useUI();
   const open = useOpenLink();
+  const requestOf = useNoteRequests(true);
   const [filter, setFilter] = useState<'all' | 'unread' | 'important'>('all');
   const today = vnDate();
   const all = d.notifications;
@@ -203,6 +213,12 @@ export function NotificationsSheet({ close }: { close: () => void }) {
   const groups: [string, AppNotification[]][] = [
     ['Hôm nay', list.filter((n) => vnDate(n.createdAt) === today)],
     ['Trước đó', list.filter((n) => vnDate(n.createdAt) !== today)],
+  ];
+
+  const run = (p: Promise<unknown>) => void p.catch((e) => ui.alert({ title: 'Chưa thực hiện được', message: saveErrorText(e) }));
+  const swipe = (n: AppNotification): SwipeAction[] => [
+    ...(n.read ? [] : [{ label: 'Đã đọc', icon: 'check' as const, color: 'blue', onClick: () => run(markNotificationsRead([n.id])) }]),
+    { label: 'Xoá', icon: 'trash', color: 'red', onClick: () => run(removeNotification(n.id)) },
   ];
 
   return (
@@ -233,41 +249,44 @@ export function NotificationsSheet({ close }: { close: () => void }) {
                   {g.map((n) => {
                     const k = kindOf(n.link);
                     const level = levelOf(n);
+                    const req = requestOf(n);
                     return (
-                      <button
-                        key={n.id}
-                        className="cell"
-                        style={{ alignItems: 'flex-start', ['--sep-inset' as string]: '62px' }}
-                        onClick={() => {
-                          if (!n.read) markNotificationsRead([n.id]);
-                          if (n.link) {
-                            close();
-                            setTimeout(() => open(n.link!), 250);
-                          }
-                        }}
-                      >
-                        <span className={`cell-icon bg-${level === 'normal' ? k.color : LEVEL_COLOR[level]}`} style={{ width: 34, height: 34, borderRadius: 17, marginTop: 2 }}>
-                          <Icon name={level === 'urgent' ? 'bolt' : k.icon} size={18} stroke={2.1} />
-                        </span>
-                        <div className="cell-body">
-                          <div className="row gap6">
-                            <span className="t-cap c2 grow ellipsis">{k.label}</span>
-                            <span className="t-cap c3">{relative(n.createdAt)}</span>
-                            {!n.read && <span className="dot blue" />}
-                          </div>
-                          <div className={`t-sub ${n.read ? '' : 'semibold'}`} style={{ marginTop: 2 }}>
-                            {n.title}
-                          </div>
-                          <div className="t-sub c2 clamp2">{n.body}</div>
-                          {level !== 'normal' && (
-                            <div style={{ marginTop: 6 }}>
-                              <Pill sm color={LEVEL_COLOR[level]} icon={level === 'urgent' ? 'bolt' : undefined}>
-                                {LEVEL_LABEL[level]}
-                              </Pill>
+                      <SwipeRow key={n.id} actions={swipe(n)}>
+                        <button
+                          className={`cell${req ? ' nreq-cell' : ''}`}
+                          style={{ alignItems: 'flex-start', ['--sep-inset' as string]: '62px' }}
+                          onClick={() => {
+                            if (!n.read) markNotificationsRead([n.id]);
+                            if (n.link) {
+                              close();
+                              setTimeout(() => open(n.link!), 250);
+                            }
+                          }}
+                        >
+                          <span className={`cell-icon bg-${level === 'normal' ? k.color : LEVEL_COLOR[level]}`} style={{ width: 34, height: 34, borderRadius: 17, marginTop: 2 }}>
+                            <Icon name={level === 'urgent' ? 'bolt' : k.icon} size={18} stroke={2.1} />
+                          </span>
+                          <div className="cell-body">
+                            <div className="row gap6">
+                              <span className="t-cap c2 grow ellipsis">{k.label}</span>
+                              <span className="t-cap c3">{relative(n.createdAt)}</span>
+                              {!n.read && <span className="dot blue" />}
                             </div>
-                          )}
-                        </div>
-                      </button>
+                            <div className={`t-sub ${n.read ? '' : 'semibold'}`} style={{ marginTop: 2 }}>
+                              {n.title}
+                            </div>
+                            <div className="t-sub c2 clamp2">{n.body}</div>
+                            {level !== 'normal' && (
+                              <div style={{ marginTop: 6 }}>
+                                <Pill sm color={LEVEL_COLOR[level]} icon={level === 'urgent' ? 'bolt' : undefined}>
+                                  {LEVEL_LABEL[level]}
+                                </Pill>
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                        {req && <NoteActions req={req} onDone={() => !n.read && run(markNotificationsRead([n.id]))} />}
+                      </SwipeRow>
                     );
                   })}
                 </Group>

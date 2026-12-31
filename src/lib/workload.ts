@@ -27,7 +27,7 @@ function openFor(t: Task, u: UserProfile): boolean {
 }
 
 /** Lúc người này xong việc (null nếu chưa xong) */
-export function doneAt(t: Task, uid: string): number | null {
+function doneAt(t: Task, uid: string): number | null {
   if (t.completionMode === 'each' && t.scope !== 'personal') return t.completions?.[uid] || null;
   if ((t.status === 'done' || t.status === 'pending_review') && t.completedBy === uid) return t.completedAt || t.updatedAt || null;
   return null;
