@@ -39,7 +39,7 @@ export interface ASender {
   member: MemberDoc;
 }
 const hourOf = (ms: number) => new Date(ms + VN).getUTCHours();
-export const LINK_HINT = '🔗 Để mình làm được việc này, bạn cần liên kết tài khoản app trước: trong app vào Hồ sơ › Liên kết LINE lấy mã 6 số, rồi nhắn cho mình “/lienket <mã>”.';
+export const LINK_HINT = '🔗 Để mình làm được việc này, bạn cần liên kết tài khoản app trước (chỉ một lần). Nhắn “/lienket” cho mình rồi bấm “Liên kết ngay”.';
 
 export async function appUser(ctx: ACtx, me: ASender): Promise<AppUser | null> {
   const u = await loadUser(me.member.uid);

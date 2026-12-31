@@ -200,7 +200,7 @@ t('mã đơn mẫu không gửi nhầm thành đơn thật được', () => {
   const samples = allText(G()).filter((x) => /SO\d/.test(x));
   return samples.length === 3 && samples.every((x) => C.parseOrderText(x) === null && C.parseCancelOrder(x) === null && C.orderTypo(x) === null);
 });
-t('chưa liên kết: thêm bước liên kết lên đầu; đã liên kết thì không có', () => eq([allText(G({ linked: false })).join().includes('/lienket 123456'), allText(G()).join().includes('/lienket')], [true, false]));
+t('chưa liên kết: thêm bước liên kết lên đầu; đã liên kết thì không có', () => eq([allText(G({ linked: false })).join().includes('Bấm “Liên kết ngay”'), allText(G()).join().includes('Liên kết ngay')], [true, false]));
 t('nút trên thẻ gửi đúng lệnh bot hiểu', () => {
   const sent = G().contents.contents.map((b) => b.footer.contents[0].action);
   eq(sent.map((a) => a.text), ['pmh', 'csd', '/hd']);

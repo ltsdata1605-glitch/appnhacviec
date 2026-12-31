@@ -26,7 +26,7 @@ Cắm máy in Epson TM-T82 vào laptop và cài driver của Epson như bình th
 
 Từ Tools **1.16.0**, phần nhận lệnh in nằm sẵn trong **Trạm in › Phiếu**, không phải cài app riêng. Laptop đã có Tools thì app tự cập nhật, bỏ qua bước này.
 
-Laptop chưa có Tools: mở [trang tải Tools bản mới nhất](https://github.com/ltsdata1605-glitch/insticker-offline-releases/releases/latest) trên chính laptop đó. Link cũng có trong app Nhắc việc: **Nhân sự → Máy in phiếu → Tải Tools**.
+Laptop chưa có Tools: mở [trang tải Tools bản mới nhất](https://github.com/ltsdata1605-glitch/insticker-offline-releases/releases/latest) trên chính laptop đó. Link cũng có trong app Nhắc việc: **Thêm → Máy in phiếu → Tải Tools**.
 
 | Máy | Chọn tệp có đuôi |
 |---|---|
@@ -44,13 +44,13 @@ Trong **Trạm in**, bấm **Chạy nền** (góc trên bên phải) và bật c
 
 App cũ vẫn in bình thường, chuyển lúc nào cũng được:
 
-1. Trên điện thoại vào **Nhân sự → Máy in phiếu**, chạm máy in đó, chọn **Ghép nối laptop khác** để lấy mã mới.
+1. Trên điện thoại vào **Thêm → Máy in phiếu**, chạm máy in đó, chọn **Ghép nối laptop khác** để lấy mã mới.
 2. Trên laptop mở Tools, vào **Trạm in › Phiếu**, nhập mã, chọn máy in rồi bấm **In thử**. Từng chỉnh lề ở app cũ thì chỉnh lại ở Tools.
 3. App cũ ngừng nhận lệnh ngay khi ghép xong. Gỡ app cũ đi.
 
 ## Bước 3. Ghép nối laptop với kho
 
-1. Quản lý mở app Nhắc việc trên iPhone: **Nhân sự → Máy in phiếu → Thêm máy in**, đặt tên (ví dụ *Quầy thu ngân*).
+1. Quản lý mở app Nhắc việc trên iPhone: **Thêm → Máy in phiếu → Thêm máy in**, đặt tên (ví dụ *Quầy thu ngân*).
 2. App hiện **mã 8 ký tự**, ví dụ `K7P2-9QXM`. Mã dùng một lần, hết hạn sau 15 phút.
 3. Trên laptop mở Tools, vào **Trạm in**, chọn **In phiếu Nhắc việc** (hoặc tab **Phiếu**), nhập mã, bấm **Kết nối**. Mã này khác mã ghép nối ở **Nhắc việc › Cài đặt** của Tools.
 4. iPhone báo **Đã kết nối**. Kiểm tra **Mã khoá** trên iPhone trùng với mã khoá trên laptop.

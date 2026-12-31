@@ -82,6 +82,8 @@ interface CellProps {
   sub?: ReactNode;
   detail?: ReactNode;
   trailing?: ReactNode;
+  /** Công tắc / nút riêng ở cuối dòng: bấm vào không kéo theo onClick của dòng */
+  action?: ReactNode;
   chevron?: boolean;
   onClick?: () => void;
   destructive?: boolean;
@@ -91,7 +93,7 @@ interface CellProps {
   titleClass?: string;
 }
 
-export function Cell({ icon, iconColor = 'blue', leading, title, sub, detail, trailing, chevron, onClick, destructive, centered, sepInset, style, titleClass }: CellProps) {
+export function Cell({ icon, iconColor = 'blue', leading, title, sub, detail, trailing, action, chevron, onClick, destructive, centered, sepInset, style, titleClass }: CellProps) {
   const inset = sepInset ?? (icon ? 58 : leading ? 66 : 16);
   const content = (
     <>
@@ -112,6 +114,19 @@ export function Cell({ icon, iconColor = 'blue', leading, title, sub, detail, tr
   );
   const cls = `cell${destructive ? ' destructive' : ''}${centered ? ' center-text' : ''}`;
   const st = { ['--sep-inset' as string]: `${inset}px`, ...style } as CSSProperties;
+  if (action)
+    return (
+      <div className={`${cls} split`} style={st}>
+        {onClick ? (
+          <button className="cell-main" onClick={onClick}>
+            {content}
+          </button>
+        ) : (
+          <div className="cell-main">{content}</div>
+        )}
+        {action}
+      </div>
+    );
   return onClick ? (
     <button className={cls} onClick={onClick} style={st}>
       {content}

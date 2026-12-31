@@ -2,23 +2,21 @@ import { useMemo, useState } from 'react';
 import { useSession, useStoreData, useWatch } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
-import { useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Group, Pill, Ring, Section, Segmented, SkeletonList, SkeletonStats, SwipeRow } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { dueLabel, longDate, monthRange, vnDate, now, duration, vnAt } from '../../lib/time';
 import { collapseBatches, isOpen, sortTasks, taskState } from '../../lib/tasks';
-import { deadlineOf, failReason, isDoneToday, isRedo, isRetaken, personStats, todayBoard } from '../../lib/reports';
+import { deadlineOf, isDoneToday, isRedo, isRetaken, personStats, todayBoard } from '../../lib/reports';
 import { aggregateInventoryKpi, isInventoryToReview, sessionBoard } from '../../lib/inventory';
-import { notify } from '../../lib/actions';
 import { InstallBanner, NavActions, PushBanner, useActor } from '../shared';
 import { TaskDetailScreen } from '../tasks/TaskDetail';
 import { SwipeBatchRow, TaskBatchScreen } from '../tasks/TaskBatch';
 import { SwipeTaskRow } from '../tasks/taskSwipe';
 import { contactSwipe } from '../profile/contactActions';
-import { useAreaSwipe } from '../reports/areaSwipe';
 import { PersonReportsScreen } from '../reports/PersonReports';
 import { ReportDetailScreen } from '../reports/ReportDetail';
 import { ReportsScreen } from '../reports/ReportsHome';
+import { ReportAreaRow, WaitingReportsCard } from '../reports/WaitingReports';
 import { AreasScreen } from '../people/Areas';
 import { InventoryHomeScreen, InventorySessionScreen } from '../inventory/InventoryHome';
 import { InventoryReportDetailScreen } from '../inventory/InventoryReportDetail';
@@ -56,10 +54,7 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
   const [view, setView] = useState<'store' | 'mine'>('store');
   const d = useStoreData();
   const nav = useNav();
-  const ui = useUI();
   const actor = useActor();
-  const nttt = useAreaSwipe('8nttt');
-  const price = useAreaSwipe('price');
   const rollcallSwipe = useRollcallSwipe();
   const store = s.store;
   const today = vnDate();
@@ -129,23 +124,6 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
 
   const pendingCount = d.pending.length + d.transfersIn.length + d.leaves.filter((l) => l.status === 'pending').length;
   const deadlineLeft = store ? vnAt(today, store.deadline) - now() : 0;
-
-  const nudgeAll = async () => {
-    if (!store) return;
-    const uids = waiting.map((x) => x.responsible!).filter(Boolean);
-    if (!(await ui.confirm(`Nhắc ${uids.length} người chưa báo cáo 8NTTT?`, undefined, 'Gửi nhắc'))) return;
-    await notify(uids, store.code, actor, { title: 'Nhắc báo cáo 8NTTT', body: `${actor.name} nhắc bạn chụp báo cáo khu vực trước ${store.deadline}.`, link: 'reports', level: 'high' });
-    ui.toast({ text: `Đã nhắc ${uids.length} người`, icon: 'bell', color: 'orange' });
-  };
-
-  const nudgePriceAll = async () => {
-    if (!store) return;
-    const uids = [...new Set(priceWaiting.flatMap((x) => x.responsibles).filter(Boolean))];
-    if (!uids.length) return;
-    if (!(await ui.confirm(`Nhắc ${uids.length} người chưa báo cáo Thay giá?`, undefined, 'Gửi nhắc'))) return;
-    await notify(uids, store.code, actor, { title: 'Nhắc báo cáo Thay giá', body: `${actor.name} nhắc bạn chụp báo cáo Thay giá trước ${priceDeadline}.`, link: 'price-reports', level: 'high' });
-    ui.toast({ text: `Đã nhắc ${uids.length} người`, icon: 'bell', color: 'orange' });
-  };
 
   return (
     <Page title="Tổng quan" kicker={`${store?.name || ''} · ${longDate()}`} right={<NavActions />} headerExtra={canMine ? <ViewSwitch view={view} setView={setView} /> : undefined}>
@@ -371,86 +349,21 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
             </Section>
           )}
 
-          {priceWaiting.length > 0 && (
-            <Section title={priceOverdue.length ? 'Thay giá · Quá giờ chưa báo cáo' : 'Thay giá · Chưa báo cáo'} action="Nhắc tất cả" onAction={nudgePriceAll}>
-              <Group cards>
-                {priceWaiting.map((x) => {
-                  const first = d.byUid(x.responsibles[0]);
-                  const teamText = x.responsibles.map((u) => d.nameOf(u)).filter(Boolean).join(', ');
-                  return (
-                    <SwipeRow key={x.area.id} actions={price.swipe(x)}>
-                      <Cell
-                        leading={<Avatar name={first?.fullName || '?'} src={first?.photoURL} size={38} />}
-                        sepInset={66}
-                        title={x.responsibles.length > 1 ? `${x.area.name} (${x.responsibles.length} người)` : first?.fullName || 'Chưa rõ'}
-                        sub={x.responsibles.length > 1 ? teamText : x.area.name}
-                        trailing={<Pill sm color={x.status === 'overdue' ? 'red' : 'blue'}>{x.status === 'overdue' ? 'Quá giờ' : 'Chưa nộp'}</Pill>}
-                        onClick={async () => {
-                          const label = x.responsibles.length > 1 ? `Nhắc nhóm (${x.responsibles.length} người)` : `Nhắc ${first?.fullName}`;
-                          const v = await ui.actions([{ label, value: 'n', icon: 'bell' }], `${x.area.name} · Thay giá`);
-                          if (v) await price.nudge(x);
-                        }}
-                      />
-                    </SwipeRow>
-                  );
-                })}
-              </Group>
+          {(waiting.length > 0 || priceWaiting.length > 0) && (
+            <Section title="Chưa báo cáo hôm nay">
+              <div className="cards">
+                <WaitingReportsCard kind="8nttt" />
+                <WaitingReportsCard kind="price" />
+              </div>
             </Section>
           )}
 
           {priceRedo.length > 0 && (
             <Section title="Thay giá · Không đạt, cần chụp lại">
               <Group cards>
-                {priceRedo.map((x) => {
-                  const p = d.byUid(x.report!.uid);
-                  return (
-                    <SwipeRow key={x.area.id} actions={price.swipe(x)}>
-                      <Cell
-                        leading={<Avatar name={p?.fullName || x.report!.userName} src={p?.photoURL} size={38} />}
-                        sepInset={66}
-                        title={p?.fullName || x.report!.userName}
-                        sub={`${x.area.name} · ${failReason(x.report!)}`}
-                        trailing={<Pill sm color="red">Chụp lại</Pill>}
-                        onClick={async () => {
-                          const v = await ui.actions(
-                            [
-                              { label: 'Xem báo cáo', value: 'open', icon: 'photo' },
-                              { label: `Nhắc ${p?.fullName || x.report!.userName} chụp lại`, value: 'n', icon: 'bell' },
-                            ],
-                            `${x.area.name} · Thay giá`,
-                          );
-                          if (v === 'open') nav.push(<ReportDetailScreen id={x.report!.id} />);
-                          if (v === 'n') await price.nudge(x);
-                        }}
-                      />
-                    </SwipeRow>
-                  );
-                })}
-              </Group>
-            </Section>
-          )}
-
-          {waiting.length > 0 && (
-            <Section title={overdueReports.length ? 'Quá giờ chưa báo cáo' : 'Chưa báo cáo'} action="Nhắc tất cả" onAction={nudgeAll}>
-              <Group cards>
-                {waiting.map((x) => {
-                  const p = d.byUid(x.responsible);
-                  return (
-                    <SwipeRow key={x.area.id} actions={nttt.swipe(x)}>
-                      <Cell
-                        leading={<Avatar name={p?.fullName || '?'} src={p?.photoURL} size={38} />}
-                        sepInset={66}
-                        title={p?.fullName || 'Chưa rõ'}
-                        sub={x.area.name}
-                        trailing={<Pill sm color={x.status === 'overdue' ? 'red' : 'blue'}>{x.status === 'overdue' ? 'Quá giờ' : 'Chưa nộp'}</Pill>}
-                        onClick={async () => {
-                          const v = await ui.actions([{ label: `Nhắc ${p?.fullName}`, value: 'n', icon: 'bell' }], x.area.name);
-                          if (v) await nttt.nudge(x);
-                        }}
-                      />
-                    </SwipeRow>
-                  );
-                })}
+                {priceRedo.map((x) => (
+                  <ReportAreaRow key={x.area.id} x={x} kind="price" />
+                ))}
               </Group>
             </Section>
           )}
@@ -458,31 +371,9 @@ export function OverviewScreen({ goTab }: { goTab: (k: string) => void }) {
           {redo.length > 0 && (
             <Section title="Không đạt · cần chụp lại">
               <Group cards>
-                {redo.map((x) => {
-                  const p = d.byUid(x.report!.uid);
-                  return (
-                    <SwipeRow key={x.area.id} actions={nttt.swipe(x)}>
-                      <Cell
-                        leading={<Avatar name={p?.fullName || x.report!.userName} src={p?.photoURL} size={38} />}
-                        sepInset={66}
-                        title={p?.fullName || x.report!.userName}
-                        sub={`${x.area.name} · ${failReason(x.report!)}`}
-                        trailing={<Pill sm color="red">Chụp lại</Pill>}
-                        onClick={async () => {
-                          const v = await ui.actions(
-                            [
-                              { label: 'Xem báo cáo', value: 'open', icon: 'photo' },
-                              { label: `Nhắc ${p?.fullName || x.report!.userName} chụp lại`, value: 'n', icon: 'bell' },
-                            ],
-                            x.area.name,
-                          );
-                          if (v === 'open') nav.push(<ReportDetailScreen id={x.report!.id} />);
-                          if (v === 'n') await nttt.nudge(x);
-                        }}
-                      />
-                    </SwipeRow>
-                  );
-                })}
+                {redo.map((x) => (
+                  <ReportAreaRow key={x.area.id} x={x} kind="8nttt" />
+                ))}
               </Group>
             </Section>
           )}

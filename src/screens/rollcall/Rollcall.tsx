@@ -60,7 +60,7 @@ import { RepeatSection } from '../../ui/RepeatSection';
 import { fillQuickTitle, quickTitleOf, type QuickTitle } from '../../lib/quickTask';
 import { addDays, dmy, dueLabel, fromInputs, friendly, now, stamp, vnDate, vnTime } from '../../lib/time';
 import { PersonPicker, useActor } from '../shared';
-import { QuickTitles } from '../tasks/QuickTitles';
+import { QuickTitles } from './QuickTitles';
 import { contactSwipe } from '../profile/contactActions';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { personGroup } from '../../lib/constants';
@@ -1367,6 +1367,54 @@ function pullLink(it: DraftItem): DraftItem {
   return l ? { ...it, text: l.rest, link: l.url } : it;
 }
 
+/** Chữ trong ô link → đường link chuẩn; dán cả bài đăng khi việc còn trống thì phần chữ làm nội dung việc. Không thấy link thì giữ nguyên */
+function readLink(it: DraftItem, raw = it.link): DraftItem {
+  if (!raw.trim()) return { ...it, link: '' };
+  const l = splitLink(raw);
+  return l ? { ...it, link: l.url, text: it.text.trim() ? it.text : l.rest.slice(0, 200) } : { ...it, link: raw };
+}
+
+/** Ô nhập link ngay trong từng việc: gõ hoặc dán là xong. Không gõ thì hiện link rút gọn (bỏ https://) */
+function ItemLinkInput({ n, value, onChange, onRead }: { n: number; value: string; onChange: (v: string) => void; onRead: (raw: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const bad = !editing && !!value.trim() && !splitLink(value);
+  return (
+    <>
+      <label className={`rc-edit-link${bad ? ' bad' : value ? ' on' : ''}`}>
+        <Icon name="link" size={15} stroke={2.2} />
+        <ClearInput
+          value={editing ? value : linkText(value)}
+          onChange={onChange}
+          placeholder="Dán link"
+          aria-label={`Link việc ${n}`}
+          aria-invalid={bad}
+          inputMode="url"
+          enterKeyHint="done"
+          autoCapitalize="none"
+          autoCorrect="off"
+          autoComplete="off"
+          spellCheck={false}
+          onFocus={() => setEditing(true)}
+          onBlur={() => {
+            setEditing(false);
+            onRead(value);
+          }}
+          onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.currentTarget.blur()}
+          onPaste={(e) => {
+            // Dán cả bài đăng: lấy link ngay (ô một dòng làm mất chỗ xuống dòng, chữ sau link sẽ dính vào link)
+            const clip = e.clipboardData.getData('text');
+            if (!/https?:\/\//i.test(clip) || !splitLink(clip)) return;
+            e.preventDefault();
+            e.currentTarget.blur(); // dán là xong: đóng bàn phím, hiện link rút gọn. Phải trước onRead vì rời ô sẽ đọc lại nội dung cũ
+            onRead(clip);
+          }}
+        />
+      </label>
+      {bad && <span className="rc-edit-bad">Chưa thấy đường link. Hãy chép link bắt đầu bằng https://</span>}
+    </>
+  );
+}
+
 /** `rc`: sửa điểm danh này. `copy`: nhân bản (điền sẵn nội dung, việc, người, nhắc; hạn đã qua thì dời sang hôm nay / ngày mai cùng giờ) */
 export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => void; rc?: Rollcall; copy?: Rollcall; onCreated?: () => void }) {
   const s = useSession();
@@ -1490,19 +1538,8 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
   // Việc giữ nguyên nội dung cũ thì không tách link: đổi nội dung là thành việc mới, mọi người phải xác nhận lại
   const tidyItem = (it: DraftItem) => (rc?.items.some((x) => x.text === it.text.trim()) ? it : pullLink(it));
 
-  /** Thêm / sửa link của một việc; xoá trắng là bỏ link */
-  const editItemLink = async (i: number) => {
-    const v = await ui.prompt(`Link cho việc ${i + 1}`, 'Người điểm danh bấm vào là mở. Dán link YouTube, Google Drive, bài đăng…', 'https://', 'Xong', items[i].link);
-    if (v === null) return;
-    if (!v.trim()) return setItem(i, { link: '' });
-    const link = splitLink(v);
-    if (!link) {
-      ui.alert({ title: 'Chưa thấy đường link', message: 'Đoạn vừa dán chỉ có chữ. Hãy chép đường link bắt đầu bằng https://.' });
-      return;
-    }
-    // Dán cả bài đăng khi ô nội dung còn trống: phần chữ làm nội dung việc
-    setItems((x) => x.map((it, k) => (k === i ? { ...it, link: link.url, text: it.text.trim() ? it.text : link.rest.slice(0, 200) } : it)));
-  };
+  /** Đọc link vừa gõ / dán của một việc. Link có sẵn không đổi thì giữ nguyên */
+  const fixLink = (it: DraftItem, raw?: string) => (src?.items.some((x) => x.link && x.link === (raw ?? it.link)) ? { ...it, link: raw ?? it.link } : readLink(it, raw));
 
   const editLink = (i: number) => {
     const m = media[i];
@@ -1526,11 +1563,16 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
       ui.alert({ title: 'Yêu cầu quá nhiều ảnh', message: `Các việc đang yêu cầu tổng cộng ${itemPhotosTotal} ảnh, mỗi người chỉ gửi được tối đa ${RC_TOTAL_PHOTOS} ảnh cho một điểm danh. Hãy giảm số ảnh hoặc tách thành hai điểm danh.` });
       return;
     }
+    const ready = items.map((it) => tidyItem(fixLink(it)));
+    const badLink = ready.findIndex((it) => it.link && !/^https?:\/\//i.test(it.link));
+    if (badLink >= 0) {
+      ui.alert({ title: `Link việc ${badLink + 1} chưa đúng`, message: 'Ô link đang chỉ có chữ. Hãy dán đường link bắt đầu bằng https://, hoặc xoá trắng nếu việc này không cần link.' });
+      return;
+    }
     setBusy(true);
     try {
       const used = new Set<string>();
-      const list = items
-        .map(tidyItem)
+      const list = ready
         .filter((it) => it.text.trim() || it.link)
         .map((it, i): RollcallItem => {
           const text = it.text.trim() || 'Mở link và xem nội dung';
@@ -1679,17 +1721,7 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
                   )}
                 </div>
                 <div className="rc-edit-opts">
-                  <span className={`rc-edit-link${it.link ? ' on' : ''}`}>
-                    <button type="button" onClick={() => editItemLink(i)} aria-label={it.link ? `Sửa link việc ${i + 1}` : `Thêm link việc ${i + 1}`}>
-                      <Icon name="link" size={15} stroke={2.2} />
-                      <span className="ellipsis">{it.link ? linkText(it.link) : 'Thêm link'}</span>
-                    </button>
-                    {!!it.link && (
-                      <button type="button" className="x" onClick={() => setItem(i, { link: '' })} aria-label={`Bỏ link việc ${i + 1}`}>
-                        <Icon name="xmark" size={12} stroke={2.8} />
-                      </button>
-                    )}
-                  </span>
+                  <ItemLinkInput n={i + 1} value={it.link} onChange={(link) => setItem(i, { link })} onRead={(raw) => setItems((x) => x.map((v, k) => (k === i ? fixLink(v, raw) : v)))} />
                   <span className="rc-edit-photo">
                     {it.requirePhoto ? (
                       <NumberStepper value={it.minPhotos} max={RC_ITEM_MIN_LIMIT} unit="ảnh" label={`số ảnh tối thiểu việc ${i + 1}`} onChange={(n) => setItem(i, { minPhotos: n })} />
@@ -1787,17 +1819,5 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
         )}
       </div>
     </>
-  );
-}
-
-export function QuickTile({ icon, color, label, badge, onClick }: { icon: Parameters<typeof Icon>[0]['name']; color: string; label: string; badge?: number; onClick: () => void }): ReactNode {
-  return (
-    <button onClick={onClick}>
-      <span className={`q-icon bg-${color}`}>
-        <Icon name={icon} size={24} stroke={2} />
-      </span>
-      {label}
-      {!!badge && <span className="badge">{badge}</span>}
-    </button>
   );
 }

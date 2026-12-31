@@ -2,9 +2,10 @@ import { useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { useUI } from '../../ui/Overlay';
 import { Section } from '../../ui/controls';
+import { QuickTile } from '../../ui/QuickTile';
 import { CashCountScreen } from '../cash/CashCount';
 import { HandoverSheet } from '../handover/Handover';
-import { RollcallListScreen, QuickTile } from '../rollcall/Rollcall';
+import { RollcallListScreen } from '../rollcall/Rollcall';
 import { myPendingRollcalls } from '../../lib/rollcall';
 import { TaskEditor } from '../tasks/TaskEditor';
 import { ReportsScreen } from '../reports/ReportsHome';
@@ -36,21 +37,21 @@ export function QuickActions() {
   return (
     <Section>
       <div className="quick">
-        {!pg && <QuickTile icon="banknote" color="green" label="Kiểm quỹ" onClick={() => nav.push(<CashCountScreen />)} />}
-        {!pg && <QuickTile icon="compose" color="blue" label="Giao việc" onClick={() => ui.sheet((c) => <TaskEditor close={c} />)} />}
+        {!pg && <QuickTile icon="cash" color="green" label="Kiểm quỹ" onClick={() => nav.push(<CashCountScreen />)} />}
+        {!pg && <QuickTile icon="assign" color="blue" label="Giao việc" onClick={() => ui.sheet((c) => <TaskEditor close={c} />)} />}
         {!pg && <QuickTile icon="handover" color="orange" label="Bàn giao ca" onClick={() => ui.sheet((c) => <HandoverSheet close={c} />)} />}
         <QuickTile icon="camera" color="red" label="8NTTT" badge={reports} onClick={() => nav.push(<ReportsScreen kind="8nttt" />)} />
-        <QuickTile icon="hand" color="indigo" label="Điểm danh" badge={pending} onClick={() => nav.push(<RollcallListScreen />)} />
+        <QuickTile icon="attendance" color="indigo" label="Điểm danh" badge={pending} onClick={() => nav.push(<RollcallListScreen />)} />
         <QuickTile icon="tag" color="teal" label="Thay giá" badge={priceReports} onClick={() => nav.push(<ReportsScreen kind="price" />)} />
         <QuickTile icon="box" color="orange" label="Kiểm kê" badge={invBadge} onClick={() => nav.push(<InventoryHomeScreen />)} />
         <QuickTile icon="printer" color="purple" label="In phiếu" onClick={() => nav.push(<AccountSlipScreen />)} />
-        {!pg && <QuickTile icon="checklist" color="teal" label="Kiểm hàng" onClick={() => nav.push(<KiemHangScreen />)} />}
-        <QuickTile icon="grid" color="blue" label="Tạo - Quét QR" onClick={() => nav.push(<ScanHomeScreen />)} />
+        {!pg && <QuickTile icon="checklist" color="green" label="Kiểm hàng" onClick={() => nav.push(<KiemHangScreen />)} />}
+        <QuickTile icon="qr" color="blue" label="Tạo - Quét QR" onClick={() => nav.push(<ScanHomeScreen />)} />
         <QuickTile icon="calendar" color="indigo" label="Phân ca" onClick={() => nav.push(<ShiftsScreen />)} />
-        <QuickTile icon="quiz" color="pink" label="Test CTKM" badge={quizBadge} onClick={() => nav.push(<QuizHomeScreen />)} />
-        {s.isManager && <QuickTile icon="message" color="green" label="Bot LINE" onClick={() => nav.push(<LineBotScreen />)} />}
-        {s.isManager && <QuickTile icon="link" color="teal" label="Giao Tools" onClick={() => nav.push(<ToolsLinkScreen />)} />}
-        {s.isManager && <QuickTile icon="chart" color="orange" label="Thống kê NV" onClick={() => nav.push(<StatsHomeScreen />)} />}
+        <QuickTile icon="exam" color="pink" label="Test CTKM" badge={quizBadge} onClick={() => nav.push(<QuizHomeScreen />)} />
+        {s.isManager && <QuickTile icon="chat" color="green" label="Bot LINE" onClick={() => nav.push(<LineBotScreen />)} />}
+        {s.isManager && <QuickTile icon="devices" color="teal" label="Giao Tools" onClick={() => nav.push(<ToolsLinkScreen />)} />}
+        {s.isManager && <QuickTile icon="bars" color="orange" label="Thống kê NV" onClick={() => nav.push(<StatsHomeScreen />)} />}
       </div>
     </Section>
   );

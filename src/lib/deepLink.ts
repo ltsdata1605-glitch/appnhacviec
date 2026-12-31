@@ -55,15 +55,19 @@ export function inAppBrowser(ua = navigator.userAgent): string | null {
   return IN_APP.find(([re]) => re.test(ua))?.[1] ?? null;
 }
 
+/** Mở từ nút "Liên kết ngay" của Bot LINE (functions/src/lineBot/store.ts, linkPageUrl) */
+export const LINE_LINK = 'linelink';
+export const openedForLineLink = () => peekPendingOpen() === LINE_LINK;
+
 /**
- * iPhone mở link điểm danh bằng Safari: cho vào thẳng (không bắt cài app trước), để điểm danh nhanh.
+ * iPhone mở link điểm danh, link liên kết LINE bằng Safari: cho vào thẳng (không bắt cài app trước), để làm nhanh.
  * Trong Zalo / Facebook vẫn phải mở bằng Safari vì Google không cho đăng nhập trong các trình duyệt đó.
  */
 export function quickOpen(): boolean {
   try {
     if (sessionStorage.getItem(QUICK_KEY) === '1') return true;
     const p = peekPendingOpen();
-    if (p && p.startsWith('rollcall:') && !inAppBrowser()) {
+    if (p && (p.startsWith('rollcall:') || p === LINE_LINK) && !inAppBrowser()) {
       sessionStorage.setItem(QUICK_KEY, '1');
       return true;
     }

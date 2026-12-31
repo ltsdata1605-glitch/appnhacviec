@@ -68,7 +68,7 @@ Admin là người duyệt Quản lý cho từng mã kho.
 3. Document ID: **Gmail của anh/chị, viết thường toàn bộ**, ví dụ `ten.cua.ban@gmail.com`.
 4. Thêm field: tên `email`, kiểu `string`, giá trị là Gmail đó, rồi **Save**.
 
-Muốn thêm Admin khác: sau khi app chạy, vào **Nhân sự › Quản trị hệ thống › Admin › Thêm**.
+Muốn thêm Admin khác: sau khi app chạy, vào **Thêm › Quản trị hệ thống › Admin › Thêm**.
 
 ## Bước 9. Triển khai app lên mạng
 
@@ -125,11 +125,11 @@ App dùng địa chỉ **`https://<project-id>.firebaseapp.com`**, trùng tên m
 2. Chạm **Chia sẻ › Thêm vào MH chính › Thêm**.
 3. Mở app từ Màn hình chính, chạm **Tiếp tục với Google**.
 4. Chọn **Quản lý**, nhập User, Họ tên, Mã kho. Tài khoản Admin được duyệt ngay.
-5. Vào **Nhân sự › Cài đặt siêu thị**:
+5. Vào **Thêm › Cài đặt siêu thị**:
    - đứng trong siêu thị, chạm **Vị trí kiểm tra GPS** để lưu toạ độ;
    - kiểm tra hạn nộp **21:00**;
    - chỉnh giờ nhắc, số ảnh tối thiểu.
-6. **Nhân sự › Khu vực 8NTTT › +**, chọn **Thêm từ tiêu chí 8NTTT**, chọn các khu vực có trong siêu thị.
+6. **Thêm › Khu vực 8NTTT › +**, chọn **Thêm từ tiêu chí 8NTTT**, chọn các khu vực có trong siêu thị.
 7. Mở từng khu vực, chọn **Người phụ trách**, **Người dự phòng** và **Ảnh chuẩn**.
 8. **Tài khoản › Thông báo đẩy › Bật**.
 
@@ -137,7 +137,7 @@ App dùng địa chỉ **`https://<project-id>.firebaseapp.com`**, trùng tên m
 
 1. Quản lý gửi link app vào nhóm Zalo của siêu thị.
 2. Nhân viên mở bằng Safari, **Thêm vào MH chính**, đăng nhập Google, chọn **Nhân viên** hoặc **PG**, nhập mã kho.
-3. Quản lý vào **Nhân sự › Chờ duyệt** để duyệt và xếp bộ phận.
+3. Quản lý vào **Thêm › Chờ duyệt** để duyệt và xếp bộ phận.
 4. Nhân viên vào **Tài khoản › Thông báo đẩy › Bật** để nhận nhắc việc.
 
 ## Gợi ý triển khai thực tế
@@ -145,7 +145,7 @@ App dùng địa chỉ **`https://<project-id>.firebaseapp.com`**, trùng tên m
 | Thời gian | Việc nên làm |
 |---|---|
 | Ngày 1 | Quản lý tạo khu vực, phân công, chụp ảnh chuẩn cho từng khu vực |
-| Ngày 2 | Cả siêu thị cài app, bật thông báo. Quản lý kiểm tra danh sách người chưa bật trong Nhân sự |
+| Ngày 2 | Cả siêu thị cài app, bật thông báo. Quản lý kiểm tra danh sách người chưa bật trong Thêm › Nhân sự |
 | Tuần 1 | Chạy thử báo cáo 8NTTT và giao việc cho bộ phận Kho, Thu ngân |
 | Tuần 2 | Chuyển toàn bộ giao việc từ Zalo sang app. Zalo chỉ để trao đổi nhanh |
 | Cuối tháng | Dùng **Báo cáo › Thống kê** để xem chuyên cần và ngày thiếu báo cáo của từng người |
@@ -158,5 +158,5 @@ App dùng địa chỉ **`https://<project-id>.firebaseapp.com`**, trùng tên m
 - **Báo "Chưa xác nhận vị trí" khi gửi báo cáo?**
   - Bật **Cài đặt › Quyền riêng tư & Bảo mật › Dịch vụ định vị**, cho phép Safari/Nhắc việc dùng vị trí.
   - Kiểm tra lại toạ độ siêu thị trong **Cài đặt siêu thị**.
-- **Nhân viên nghỉ thì sao?** Quản lý vào **Nhân sự › Lịch nghỉ** (hoặc nhân viên tự xin nghỉ trong **Tài khoản**). Ngày nghỉ được duyệt không tính thiếu báo cáo; người dự phòng của khu vực sẽ được nhắc báo cáo thay.
+- **Nhân viên nghỉ thì sao?** Quản lý vào **Thêm › Lịch nghỉ** (hoặc nhân viên tự gửi đơn ở **Tài khoản › Đăng ký off phép**). Ngày nghỉ được duyệt không tính thiếu báo cáo; người dự phòng của khu vực sẽ được nhắc báo cáo thay.
 - **Đổi kho?** Nhân viên vào **Tài khoản › Chuyển kho** và nhập mã kho mới. Quản lý kho mới duyệt; với Quản lý thì Admin duyệt.

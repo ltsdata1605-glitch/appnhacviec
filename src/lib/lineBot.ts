@@ -265,8 +265,8 @@ export function resultText(r: LineRequest): string {
 
 /** Mở LINE với sẵn nội dung để chọn nhóm và gửi (dùng gửi "/gui MÃ" — bot trả thẻ miễn phí) */
 export const lineShareUrl = (text: string) => `https://line.me/R/share?text=${encodeURIComponent(text)}`;
-/** Mở chat với bot (để gõ /lienket) */
-export const lineBotUrl = (basicId: string) => `https://line.me/R/ti/p/${encodeURIComponent(basicId)}`;
+/** Mở chat riêng với bot, tin điền sẵn, người dùng chỉ bấm gửi */
+export const lineOaUrl = (basicId: string, text: string) => `https://line.me/R/oaMessage/${encodeURIComponent(basicId)}/?${encodeURIComponent(text)}`;
 
 export const quotaLeft = (b: LineBotDoc | null | undefined) =>
   b?.quota && b.quota.limit !== null && b.quota.used !== null ? Math.max(0, b.quota.limit - b.quota.used) : null;

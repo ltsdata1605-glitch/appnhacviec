@@ -187,6 +187,18 @@ export const isRedo = (x: Pick<AreaToday, 'report'>) => x.report?.review?.result
 /** Báo cáo đã được nhân viên chụp lại sau khi bị chấm Không đạt, đang chờ chấm lại */
 export const isRetaken = (x: Pick<AreaToday, 'report'>) => !!x.report && !x.report.review && (x.report.attempt || 1) > 1;
 
+/**
+ * Các báo cáo người chấm `me` còn phải chấm, cùng loại và cùng ngày với báo cáo vừa mở (không tự chấm bài của mình).
+ * Thứ tự: khu vực khác của chính người đó, rồi báo cáo đã chụp lại, rồi theo thứ tự khu vực.
+ */
+export function reviewQueue(cur: Pick<Report, 'id' | 'uid' | 'date'>, kind: ReportKind, reports: Report[], areas: Area[], me: string | undefined): Report[] {
+  const order = new Map(areas.filter((a) => a.active && areaKind(a) === kind).map((a) => [a.id, a.order]));
+  const rank = (r: Report) => (r.uid === cur.uid ? 0 : isRetaken({ report: r }) ? 1 : 2);
+  return reports
+    .filter((r) => r.date === cur.date && order.has(r.areaId) && !r.review && r.uid !== me && r.id !== cur.id)
+    .sort((a, b) => rank(a) - rank(b) || order.get(a.areaId)! - order.get(b.areaId)!);
+}
+
 /** Khu vực đã xong trong ngày: đã nộp và không bị chấm Không đạt */
 export const isDoneToday = (x: Pick<AreaToday, 'report'>) => !!x.report && !isRedo(x);
 

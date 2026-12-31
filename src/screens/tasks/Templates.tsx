@@ -67,7 +67,7 @@ export function TemplatesScreen() {
                   iconColor={t.active ? 'indigo' : 'gray'}
                   title={t.title}
                   sub={`${recurrenceText(t)} · ${target(t)}`}
-                  trailing={s.isManager ? <Switch checked={t.active} onChange={(v) => saveTemplate({ ...t, active: v }, actor)} label="Bật" /> : undefined}
+                  action={s.isManager ? <Switch checked={t.active} onChange={(v) => saveTemplate({ ...t, active: v }, actor)} label="Bật" /> : undefined}
                   onClick={s.isManager ? () => ui.sheet((c) => <TaskEditor close={c} template={t} />) : undefined}
                 />
               </SwipeRow>

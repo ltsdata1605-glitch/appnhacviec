@@ -277,6 +277,10 @@ export const lineLinkCode = onCall(REGION, async (req) => {
   const me = await activeUserOf(req.auth?.uid);
   const bot = await loadBot(me.storeCode);
   if (!bot?.connected) throw new HttpsError('failed-precondition', 'Kho chưa kết nối Bot LINE. Nhờ quản lý kết nối trước.');
+  // Mở lại màn liên kết: đưa lại mã đang còn hạn, để tin đã điền sẵn trong LINE vẫn dùng được
+  const mine = await fs().collection('lineLinkCodes').where('uid', '==', me.uid).limit(5).get();
+  const cur = mine.docs.find((d) => d.get('storeCode') === me.storeCode && d.get('expiresAt') > Date.now() + 5 * MIN);
+  if (cur) return { code: cur.id, expiresAt: cur.get('expiresAt') as number, basicId: bot.basicId || null, botName: bot.botName || null };
   let code = newLinkCode();
   for (let i = 0; i < 5 && (await fs().doc(`lineLinkCodes/${code}`).get()).exists; i++) code = newLinkCode();
   const expiresAt = Date.now() + 10 * MIN;

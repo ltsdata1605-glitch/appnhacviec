@@ -156,7 +156,7 @@ async function main() {
     await page.waitForTimeout(450);
   };
   const cell = (page, text) => tap(page, '.cell', text);
-  // Các mục quản lý ở thẻ Nhân sự (lưới ô nhỏ)
+  // Các mục quản lý ở thẻ Thêm (lưới ô nhỏ)
   const menu = (page, text) => tap(page, '.pp-menu button', text);
   const has = async (page, text, timeout = 6000) => {
     try {
@@ -720,6 +720,42 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   }
 
   // Tổng kết
+  // ---------- Liên kết LINE từ nút của bot (chạy riêng: ONLY=line) ----------
+  async function lineLinkSection() {
+    sec('20. Liên kết LINE: mở từ nút "Liên kết ngay" của bot');
+    const t0 = Date.now();
+    await fsPut('stores/941', { code: '941', name: 'ĐMX Thử 941', chain: 'DMX', deadline: '21:00', reminderTimes: [], digestTime: '07:30', quietStart: '23:59', quietEnd: '00:00', retentionDays: 60 });
+    const uid = await authUid('moi941@test.vn', 'Lê Văn Mới');
+    await fsPut(`users/${uid}`, { uid, email: 'moi941@test.vn', fullName: 'Lê Văn Mới', role: 'staff', status: 'active', storeCode: '941', createdAt: t0 - 864e5, approvedAt: t0 - 864e5 });
+    // iPhone, Safari (chưa mở từ Màn hình chính): đúng đường nhân viên đi khi bấm nút trong LINE
+    const ctx = await browser.newContext({ viewport: { width: 430, height: 932 }, isMobile: true, hasTouch: true, userAgent: UA, locale: 'vi-VN' });
+    const P = await ctx.newPage();
+    P.on('pageerror', (e) => problems.push(`[Liên kết LINE] lỗi trang: ${e.message}`));
+    await P.goto(`${BASE}/?open=linelink&openExternalBrowser=1`);
+    await P.waitForFunction(() => window.__nvTestSignIn, null, { timeout: 20000 });
+    check('Safari: không bắt cài app, nhắc đăng nhập đúng Google của app', (await has(P, 'Tiếp tục với Google', 10000)) && (await has(P, 'Đăng nhập đúng tài khoản Google')) && (await P.locator('.install-gate').count()) === 0);
+    await P.evaluate(() => window.__nvTestSignIn('moi941@test.vn', 'Lê Văn Mới'));
+    check('Kho chưa kết nối bot: báo rõ, có nút Thử lại', (await has(P, 'Kho chưa kết nối Bot LINE', 15000)) && (await P.getByText('Thử lại').count()) === 1);
+    await fsPut('lineBots/941', { storeCode: '941', connected: true, basicId: '@bot941', botName: 'Bot 941' });
+    await P.getByText('Thử lại').click();
+    await P.locator('.ll-go').waitFor({ timeout: 10000 }).catch(() => {});
+    const href = (await P.locator('.ll-go').getAttribute('href').catch(() => '')) || '';
+    const code = (decodeURIComponent(href).match(/\/lienket (\d{6})$/) || [])[1];
+    const saved = code ? (await fsGet(`lineLinkCodes/${code}`))?.fields : null;
+    check('Mã tự tạo cho đúng người, nút mở chat với bot, tin điền sẵn', href.startsWith('https://line.me/R/oaMessage/%40bot941/?') && saved?.uid?.stringValue === uid && saved?.storeCode?.stringValue === '941', href);
+    check('Không bảng nhắc nào che màn liên kết', (await P.locator('.sheet').count()) === 0);
+    await shot(P, 'line-link');
+    await P.reload();
+    await P.locator('.ll-go').waitFor({ timeout: 15000 }).catch(() => {});
+    check('Tải lại trang: vẫn ở màn liên kết, vẫn mã cũ', (await P.locator('.ll-go').getAttribute('href').catch(() => '')) === href);
+    // Bot nhận tin và liên kết (đường này ở tests/e2e/pmhweb.cjs): màn tự báo xong
+    await fsPut(`lineLinks/${uid}`, { uid, storeCode: '941', lineUserId: 'Umoi', lineName: 'Mới 🌸', linkedAt: Date.now() });
+    check('Bot liên kết xong: màn tự báo đã liên kết', (await has(P, 'Đã liên kết LINE', 10000)) && (await has(P, 'Mới 🌸')));
+    await P.reload();
+    check('Mở lại trang sau khi xong: vào thẳng app', await P.locator('.ll-page').waitFor({ state: 'detached', timeout: 15000 }).then(() => has(P, 'Hôm nay', 10000), () => false));
+    await ctx.close();
+  }
+
   async function finish() {
     await browser.close();
     const pass = results.filter((r) => r.ok).length;
@@ -731,8 +767,8 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     uniq.slice(0, 30).forEach((p) => console.log('  ! ' + p));
     process.exit(fail.length ? 1 : 0);
   }
-  if (process.env.ONLY === 'quiz') {
-    await quizSection();
+  if (process.env.ONLY === 'quiz' || process.env.ONLY === 'line') {
+    await (process.env.ONLY === 'quiz' ? quizSection() : lineLinkSection());
     return finish();
   }
 
@@ -843,7 +879,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   check('Nút gửi bị khoá', await E.locator('.btn', { hasText: 'Gửi yêu cầu duyệt' }).isDisabled());
 
   // Admin duyệt
-  await tab(A, 'Nhân sự');
+  await tab(A, 'Thêm');
   check('Admin thấy Nhân viên và PG chờ duyệt', (await has(A, 'Nguyễn Thị Hoa')) && (await has(A, 'Phạm Thu Hà')));
   await menu(A, 'Quản trị hệ thống');
   check('Quản trị: thấy Quản lý kho 911 chờ duyệt', await has(A, 'Trần Văn Bình'));
@@ -858,7 +894,10 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await cell(A, 'Phạm Thu Hà');
   await action(A, 'Duyệt');
   await A.waitForTimeout(1200);
+  check('Thẻ Thêm không bày sẵn danh sách nhân viên', (await vis(A, '.pp-head').count()) === 0);
+  await menu(A, 'Nhân sự');
   check('Duyệt không hỏi bộ phận: Hoa vào nhóm Nhân viên AIO', (await vis(A, '.pp-head', 'Nhân viên AIO').count()) > 0 && (await hasNot(A, 'Xếp vào bộ phận')));
+  await back(A);
   check('Quản lý 911 vào được app', await has(B, 'Tổng quan', 10000));
   check('Nhân viên Hoa vào được app (Hôm nay)', await has(C, 'Hôm nay', 10000));
   check('PG Hà vào được app', await has(D, 'Hôm nay', 10000));
@@ -876,7 +915,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   const appUrl = E.url();
   await E.goto('about:blank');
   // Quản lý bấm thông báo "Có người đăng ký mới" → mở thẳng hồ sơ người đó, duyệt ngay tại đó
-  await tab(B, 'Nhân sự');
+  await tab(B, 'Thêm');
   await tap(B, '.glass-btn[aria-label="Thông báo"]');
   await sheet(B).locator('.cell', { hasText: 'Lê Minh Tuấn' }).first().waitFor({ timeout: 10000 }).catch(() => {});
   await sheet(B).locator('.cell', { hasText: 'Lê Minh Tuấn' }).first().click();
@@ -891,7 +930,9 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   const inApp = await has(E, 'Hôm nay', 10000);
   const openMs = Date.now() - tOpen;
   check(`Quản lý 911 duyệt; nhân viên mở lại app vào thẳng (${openMs} ms)`, inApp && openMs < 5000);
-  check('Quản lý 911 không thấy nhân viên kho 910', await hasNot(B, 'Nguyễn Thị Hoa'));
+  await menu(B, 'Nhân sự');
+  check('Quản lý 911 không thấy nhân viên kho 910', (await has(B, 'Lê Minh Tuấn')) && (await hasNot(B, 'Nguyễn Thị Hoa')));
+  await back(B);
 
   // =====================================================================
   sec('2. Cài đặt siêu thị và khu vực 8NTTT');
@@ -1249,6 +1290,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await A.waitForTimeout(500);
   await sheet(A).locator('.pick-groups .chip', { hasText: 'Tất cả' }).click();
   await sheetDone(A);
+  check('Giao việc: không có tiêu đề nhanh (chỉ có ở Điểm danh)', (await A.locator('.quick-titles').count()) === 0);
   const hint = ((await A.locator('.scope-hint').first().innerText().catch(() => '')) || '').replace(/\n/g, ' ');
   check('Giao Cá nhân cho nhiều người: nhắc dùng Nhóm / Toàn ST nếu chỉ cần cùng nắm thông tin', hint.includes('cùng nắm thông tin') && hint.includes('Toàn ST'), hint);
   await A.locator('.scope-hint .chip', { hasText: 'Toàn ST' }).first().click().catch(() => {});
@@ -1259,6 +1301,19 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
 
   // =====================================================================
   sec('4. Báo cáo 8NTTT');
+  // Tổng quan: thẻ gọn (hoàn tất / chưa báo cáo, nút nhắc), bấm vào mới mở danh sách người chưa báo cáo
+  await tab(A, 'Tổng quan');
+  {
+    const card = vis(A, '.wr-card', '8NTTT').first();
+    const txt = (await card.innerText().catch(() => '')).replace(/\n/g, ' ');
+    const m = txt.match(/(\d+)\s*\/(\d+)\s*Hoàn tất\s*(\d+)\s*Chưa báo cáo/);
+    check('Tổng quan: thẻ 8NTTT ghi hoàn tất, chưa báo cáo và có nút nhắc tất cả', !!m && m[1] === '0' && m[2] === m[3] && txt.includes('Nhắc tất cả'), txt);
+    await card.locator('.wr-main').click().catch(() => {});
+    await A.waitForTimeout(800);
+    const rows = await vis(A, '.cell').count();
+    check('Bấm vào thẻ: hiện đủ những người chưa báo cáo', !!m && rows === Number(m[3]) && (await has(A, 'Nguyễn Thị Hoa')), `${rows} dòng`);
+    await back(A);
+  }
   await tab(C, 'Hôm nay');
   check('Hoa thấy thẻ báo cáo khu vực Tivi', await has(C, 'Tivi'));
   await tap(C, '.btn', 'Chụp báo cáo');
@@ -1288,7 +1343,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
 
   // Báo cáo 8NTTT: nút nhanh "8NTTT" ở trang chủ (thanh tab dưới cùng là Báo cáo, tức khai thác)
   await tab(A, 'Tổng quan');
-  check('Thanh tab: Tổng quan · Công việc · Báo cáo · Thư viện · Nhân sự', (await A.locator('nav.tabbar button').allInnerTexts()).map((x) => x.split('\n')[0].trim()).join('|') === 'Tổng quan|Công việc|Báo cáo|Thư viện|Nhân sự');
+  check('Thanh tab: Tổng quan · Công việc · Báo cáo · Thư viện · Thêm', (await A.locator('nav.tabbar button').allInnerTexts()).map((x) => x.split('\n')[0].trim()).join('|') === 'Tổng quan|Công việc|Báo cáo|Thư viện|Thêm');
   await vis(A, '.quick button', '8NTTT').first().click();
   await A.waitForTimeout(900);
   check('Quản lý thấy 2 báo cáo chờ chấm', await has(A, 'Chờ chấm 2'));
@@ -1357,6 +1412,10 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   check('Nhận xét Không đạt gợi ý sẵn từ ghi chú ảnh lỗi', (await sheet(A).locator('textarea').inputValue()).startsWith('Ảnh 1: 1. Còn bụi kệ tivi'));
   await sheet(A).locator('textarea').fill('Còn bụi kệ tivi, lau lại');
   await sheetDone(A, 'Gửi');
+  // Chấm xong một bạn thì tự sang bài chờ chấm kế tiếp; xem lại được bài vừa chấm
+  check('Chấm xong Tivi: tự nhảy sang Tủ phone, còn nút xem lại bài vừa chấm', (await has(A, 'Không đạt: Nguyễn Thị Hoa · Tivi')) && (await vis(A, '.t-title2', 'Tủ phone').count()) === 1 && (await vis(A, '.btn', /^Đạt$/).count()) === 1);
+  await tap(A, '.review-strip button', 'Xem lại');
+  check('Xem lại bài vừa chấm: báo còn 1 bài chờ chấm', await has(A, 'Còn 1 báo cáo chờ chấm'));
   check('Quản lý chấm Không đạt', await has(A, 'Không đạt'));
   check('Đã Không đạt: ẩn nút Đạt, chỉ còn Sửa nhận xét, báo chờ nhân viên chụp lại', (await vis(A, '.btn', /^Đạt$/).count()) === 0 && (await has(A, 'Sửa nhận xét Không đạt')) && (await has(A, 'khi có ảnh mới nút')));
   await back(A);
@@ -1498,6 +1557,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   }
   await tap(A, '.btn', /^Đạt$/);
   check('Quản lý chấm Đạt', await has(A, 'Đã chấm Đạt'));
+  check('Chấm Đạt Tủ phone: tự sang Tivi đã chụp lại', (await has(A, 'Đã Đạt:')) && (await vis(A, '.t-title2', 'Tivi').count()) === 1);
   await back(A);
   await tap(A, '.segmented button', 'Thống kê');
   check('Thống kê mở theo tuần này, có tổng: đã báo cáo, trễ, không báo cáo, không đạt', (await has(A, 'Tuần này')) && (await has(A, 'Đã báo cáo')) && (await has(A, 'Không đạt, làm lại')));
@@ -1741,11 +1801,13 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   check('Nhân viên mặc định giao được việc cá nhân (chưa có quyền giao nhóm)', (await sheet(C).locator('.cell', { hasText: 'Nhân viên' }).count()) > 0 && (await sheet(C).locator('.segmented button', { hasText: 'Nhóm' }).count()) === 0);
   await sheet(C).locator('.glass-btn[aria-label="Đóng"]').click();
   await C.waitForTimeout(500);
-  await tab(A, 'Nhân sự');
+  await tab(A, 'Thêm');
+  await menu(A, 'Nhân sự');
   await cell(A, 'Nguyễn Thị Hoa');
   check('Hồ sơ nhân viên: không còn mục Bộ phận, có mục Nhóm', (await vis(A, '.cell', 'Bộ phận').count()) === 0 && (await has(A, 'Nhân viên AIO')));
   await A.locator('.cell', { hasText: 'Giao việc nhóm, toàn siêu thị' }).locator('input').click();
   await A.waitForTimeout(1000);
+  await back(A);
   await back(A);
   await tab(C, 'Công việc');
   await C.waitForTimeout(1000);
@@ -1759,7 +1821,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   check('PG nhận việc do Hoa giao', await has(D, 'Hỗ trợ trưng bày tủ phone'));
 
   await tap(C, '.avatar-btn');
-  await sheet(C).locator('.cell', { hasText: 'Xin nghỉ' }).click();
+  await sheet(C).locator('.cell', { hasText: 'Đăng ký off phép' }).click();
   await C.waitForTimeout(600);
   const tomorrow = new Date(Date.now() + 7 * 3600000 + 86400000).toISOString().slice(0, 10);
   await sheet(C).locator('.field input[type="date"]').nth(1).fill(tomorrow);
@@ -1803,7 +1865,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await put('e2e-lv3', haUid, 'Phạm Thu Hà', 1);
     await put('e2e-lv4', hoaUid, 'Nguyễn Thị Hoa', 2);
     await fsPut('notifications/e2e-lvn1', { uid: adminUid, storeCode: '910', fromUid: hoaUid, fromName: 'Nguyễn Thị Hoa', title: 'Xin nghỉ', body: `Nguyễn Thị Hoa xin nghỉ ngày ${vn(dayAt(0))} · OFF Phép tuần`, link: `user:${hoaUid}`, read: false, createdAt: Date.now() });
-    check('Nhân sự: có nút duyệt tất cả đơn nghỉ đang chờ', await has(A, 'Duyệt tất cả 4 đơn nghỉ'));
+    check('Thêm: có nút duyệt tất cả đơn nghỉ đang chờ', await has(A, 'Duyệt tất cả 4 đơn nghỉ'));
     await vis(A, '.swipe', 'Phạm Thu Hà xin nghỉ').first().locator('.swipe-actions button', { hasText: 'Duyệt' }).dispatchEvent('click');
     check('Vuốt thẻ xin nghỉ → Duyệt: chỉ đơn đó được duyệt', (await has(A, 'Duyệt tất cả 3 đơn nghỉ')) && (await decided('e2e-lv3')) === 'approved' && (await st('e2e-lv2')) === 'pending');
 
@@ -1830,9 +1892,28 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await A.waitForTimeout(600);
     await back(A);
 
+    // Lịch nghỉ gọn: mục lớn, chọn tháng trong danh sách, tìm nhân viên rồi xem từng ngày nghỉ
+    check('Thêm: không còn mục Nhật ký hoạt động', (await vis(A, '.pp-menu button', 'Nhật ký').count()) === 0);
+    await menu(A, 'Lịch nghỉ');
+    check('Lịch nghỉ: chỉ có các mục lớn, không bày sẵn danh sách nhân viên', (await has(A, 'Theo cá nhân')) && (await has(A, 'Cần nghỉ ngơi')) && (await vis(A, '.cell .avatar').count()) === 0);
+    await tap(A, '.leave-month');
+    const months = await A.locator('.action-btn', { hasText: 'Tháng' }).allInnerTexts();
+    await A.locator('.action-btn', { hasText: 'Tháng' }).nth(1).click();
+    await A.waitForTimeout(800);
+    check('Lịch nghỉ: bấm để chọn tháng, không có ô phải gõ', months.length === 6 && (await vis(A, 'input[type="month"]').count()) === 0 && (await vis(A, '.leave-month').innerText()).trim() === months[1].trim(), months.join(', '));
+    await vis(A, 'input[placeholder="Tìm nhân viên"]').fill('pham thu');
+    await cell(A, 'Phạm Thu Hà');
+    check('Lịch nghỉ: tìm không dấu ra đúng người, xem được ngày nghỉ sắp tới', await has(A, `${dayAt(1).slice(8)}/${dayAt(1).slice(5, 7)}`));
+    await back(A);
+    await vis(A, 'input[placeholder="Tìm nhân viên"]').fill('');
+    await cell(A, 'Hôm nay và sắp tới');
+    check('Lịch nghỉ: mục Hôm nay và sắp tới đủ các đơn đã duyệt', (await vis(A, '.cell', 'Nguyễn Thị Hoa').count()) >= 3 && (await vis(A, '.cell', 'Phạm Thu Hà').count()) === 1);
+    await back(A);
+    await back(A);
+
     // Quản lý kho khác (chưa có trên hệ thống) đăng ký: Admin bấm thông báo là duyệt được
     await fsPut('users/e2e-mgr922', { uid: 'e2e-mgr922', email: 'mgr922@test.vn', fullName: 'Võ Quản Lý', role: 'manager', userCode: 'QLv', status: 'pending', storeCode: '922', storeName: 'ĐMX Thử 922', chain: 'DMX', createdAt: Date.now() });
-    check('Chờ duyệt ở Nhân sự có quản lý của kho mới', await has(A, 'Kho 922 (mới)'));
+    check('Chờ duyệt ở Thêm có quản lý của kho mới', await has(A, 'Kho 922 (mới)'));
     await tap(A, '.glass-btn[aria-label="Thông báo"]');
     const reg = sheet(A).locator('.swipe-content', { hasText: 'Võ Quản Lý' }).first();
     check('Thông báo quản lý mới có nút duyệt', await reg.locator('.nreq .btn', { hasText: 'Duyệt & tạo kho' }).waitFor({ timeout: 10000 }).then(() => true).catch(() => false));
@@ -1854,14 +1935,15 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await prompt(D, '911', 'Gửi yêu cầu');
   check('PG gửi yêu cầu chuyển kho 911', await has(D, 'Chờ duyệt → 911'));
   await sheet(D).locator('.glass-btn[aria-label="Đóng"]').click();
-  await tab(B, 'Nhân sự');
+  await tab(B, 'Thêm');
   await B.reload();
   await B.waitForTimeout(2500);
-  await tab(B, 'Nhân sự');
+  await tab(B, 'Thêm');
   check('Quản lý kho 911 thấy yêu cầu chuyển kho', await has(B, 'Xin chuyển từ kho 910'));
   await cell(B, 'Phạm Thu Hà');
   await action(B, 'Nhận vào kho 911');
   await B.waitForTimeout(1500);
+  await menu(B, 'Nhân sự');
   check('Quản lý kho 911 nhận PG', await has(B, 'Phạm Thu Hà'));
   await D.reload();
   await D.waitForTimeout(3000);
@@ -2096,10 +2178,14 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await sheet(A).locator('input[placeholder="Việc 1"]').fill('Gỡ POSM cũ');
   await sheet(A).locator('input[placeholder="Việc 2"]').fill('Dán POSM mới và chụp ảnh');
   // Link của từng việc
-  await sheet(A).locator('[aria-label="Thêm link việc 1"]').click();
-  await A.waitForTimeout(400);
-  await prompt(A, 'youtube.com/watch?v=posm12', 'Xong');
-  check('Gắn link cho việc 1; việc nào cũng có công tắc "Cần ảnh" (mặc định tắt)', (await sheet(A).locator('.rc-edit-link.on').innerText()).includes('youtube.com/watch?v=posm12') && (await sheet(A).locator('.rc-edit-photo input').count()) === 2 && !(await sheet(A).locator('.rc-edit-photo input').first().isChecked()));
+  const link1 = sheet(A).locator('input[aria-label="Link việc 1"]');
+  await link1.fill('dán nhầm chữ');
+  await link1.blur();
+  const badShown = (await sheet(A).locator('.rc-edit-bad').count()) === 1;
+  await link1.fill('youtube.com/watch?v=posm12');
+  await link1.press('Enter');
+  check('Ô nhập link ngay trong việc: không hiện bảng hỏi, dán nhầm chữ thì báo tại chỗ', badShown && (await sheet(A).locator('.rc-edit-bad').count()) === 0 && (await A.locator('.alert').count()) === 0);
+  check('Gắn link cho việc 1; việc nào cũng có công tắc "Cần ảnh" (mặc định tắt)', (await link1.inputValue()) === 'youtube.com/watch?v=posm12' && (await sheet(A).locator('.rc-edit-photo input').count()) === 2 && !(await sheet(A).locator('.rc-edit-photo input').first().isChecked()));
   // Số ảnh tối thiểu: bật "Cần ảnh" thì hiện ô số (gõ hoặc bấm − / +), tắt đi thì ẩn
   const need2 = sheet(A).locator('[aria-label="Việc 2 cần ảnh xác nhận"]');
   const min2 = sheet(A).locator('input[aria-label="số ảnh tối thiểu việc 2"]');
@@ -2456,7 +2542,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
 
       // Quản lý thêm máy in → mã ghép nối
       for (const p of [A, C]) await toRoot(p);
-      await tab(A, 'Nhân sự');
+      await tab(A, 'Thêm');
       await menu(A, 'Máy in phiếu');
       check('Kho chưa có máy in: hiện hướng dẫn', await has(A, 'Chưa có máy in'));
       await tap(A, '.btn', 'Thêm máy in');
@@ -2781,8 +2867,9 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
 
   sec('15. Nhân viên uỷ quyền: được cấp quyền làm mọi việc như quản lý');
   for (let i = 0; i < 5 && (await B.locator('nav.tabbar.hidden').count()); i++) await back(B);
-  await tab(B, 'Nhân sự');
+  await tab(B, 'Thêm');
   await B.waitForTimeout(600);
+  await menu(B, 'Nhân sự');
   await cell(B, 'Phạm Thu Hà');
   await B.locator('.cell', { hasText: 'Nhân viên uỷ quyền' }).filter({ visible: true }).first().locator('input').click();
   await B.waitForTimeout(1200);
@@ -2790,11 +2877,12 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   const haUidDep = (await fsQuery('users', 'email', 'pg@test.vn'))[0].name.split('/').pop();
   check('Máy chủ lưu quyền Nhân viên uỷ quyền', (await fsGet(`users/${haUidDep}`))?.fields?.permissions?.mapValue?.fields?.deputy?.booleanValue === true);
   await back(B);
+  await back(B);
   await D.reload();
   await D.locator('nav.tabbar button', { hasText: 'Tổng quan' }).waitFor({ timeout: 15000 }).catch(() => {});
   const depTabs = (await D.locator('nav.tabbar button').allInnerTexts()).map((x) => x.split('\n')[0].trim()).join('|');
-  check('Nhân viên uỷ quyền dùng app như quản lý: có Tổng quan, Nhân sự', depTabs.includes('Tổng quan') && depTabs.includes('Nhân sự'), depTabs);
-  await tab(D, 'Nhân sự');
+  check('Nhân viên uỷ quyền dùng app như quản lý: có Tổng quan, Thêm', depTabs.includes('Tổng quan') && depTabs.includes('Thêm'), depTabs);
+  await tab(D, 'Thêm');
   check('Nhân viên uỷ quyền thấy Khu vực 8NTTT, Cài đặt siêu thị', (await has(D, 'Khu vực 8NTTT')) && (await has(D, 'Cài đặt siêu thị')));
   await menu(D, 'Cài đặt siêu thị');
   await cell(D, 'Tên siêu thị');
@@ -3163,6 +3251,8 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     const ph1 = await phProg();
     check('Việc cần ảnh: xác nhận chung bỏ qua việc 2, chưa hoàn tất', !!ph1.items?.mapValue?.fields?.i1 && !ph1.items?.mapValue?.fields?.i2 && !(await phDone()), JSON.stringify(ph1.items));
     const sendOne = async () => {
+      // Chữ "1/2 ảnh" hiện ngay khi máy ghi tạm, sớm hơn lúc gửi xong; bấm lúc đó app chỉ báo "Đang gửi ảnh"
+      await rcTop.locator('.btn .spinner').first().waitFor({ state: 'detached', timeout: 15000 });
       const phFc = H.waitForEvent('filechooser');
       await rcTop.locator('.rc-item').nth(1).click();
       await H.waitForTimeout(400);
@@ -3376,6 +3466,21 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await tab(M, 'Công việc');
     await vis(M, '.cell', 'Việc lặp lại').first().click();
     await M.waitForTimeout(900);
+    // Gạt công tắc: chỉ bật / tắt, không mở bảng chi tiết; chạm phần chữ mới mở
+    {
+      const sw = vis(M, '.cell', 'Checklist mở cửa').first().locator('.switch input');
+      const act = async () => (await fsGet('taskTemplates/e2e-tpl-dup'))?.fields?.active?.booleanValue;
+      const flip = async () => {
+        const bx = await sw.boundingBox();
+        await M.mouse.click(bx.x + bx.width / 2, bx.y + bx.height / 2);
+        await M.waitForTimeout(900);
+      };
+      await flip();
+      const on = await act();
+      const sheets = await sheet(M).count();
+      await flip();
+      check('Việc lặp lại: gạt công tắc là bật / tắt ngay, không mở bảng chi tiết', on === true && (await act()) === false && sheets === 0 && (await sheet(M).count()) === 0, `bật ${on}, bảng mở ${sheets}`);
+    }
     // Vuốt trái: nút Nhân bản (máy cảm ứng)
     const swipeBtn = vis(M, '.swipe', 'Checklist mở cửa').first().locator('.swipe-actions button', { hasText: 'Nhân bản' });
     check('Danh sách việc lặp lại: vuốt trái có nút "Nhân bản"', (await swipeBtn.count()) === 1);
@@ -3452,6 +3557,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   }
 
   await quizSection();
+  await lineLinkSection();
   await finish();
 }
 

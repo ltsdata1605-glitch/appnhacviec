@@ -6,7 +6,7 @@ import { AppIcon } from '../../ui/AppIcon';
 import { Group, Section, Cell } from '../../ui/controls';
 import { APP_NAME } from '../../lib/constants';
 import { InstallGuide, isIOS, isStandalone } from '../shared';
-import { chromeIntent, inAppBrowser } from '../../lib/deepLink';
+import { chromeIntent, inAppBrowser, openedForLineLink } from '../../lib/deepLink';
 import { authProblemText, recentAuthProblem, saveAuthProblem, type AuthProblem } from '../../lib/authProblem';
 
 function GoogleG() {
@@ -77,6 +77,11 @@ export function LoginScreen() {
                       Mở bằng Chrome
                     </button>
                   </div>
+                </div>
+              )}
+              {openedForLineLink() && !androidInApp && (
+                <div className="notice" style={{ marginBottom: 12 }}>
+                  <div className="t-sub">Đăng nhập đúng tài khoản Google bạn đang dùng trong app để liên kết LINE.</div>
                 </div>
               )}
               {info && problem && (

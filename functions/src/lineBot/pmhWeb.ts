@@ -17,7 +17,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { FieldValue, type Transaction } from 'firebase-admin/firestore';
 import { HttpsError, onRequest } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions/v2';
-import { lineText, pushDecision } from './core';
+import { clip, lineText, linkFlex, pushDecision } from './core';
 import { getQuota, pushGuarded, replyOk, showLoading } from './line';
 import { PMH_HELP, vnTime } from './pmh';
 import {
@@ -66,7 +66,7 @@ import {
   type WebGroup,
   type WebStatus,
 } from './pmhWebCore';
-import { REGION, STORE_RE, fs, isManagerUser, loadBot, loadSecrets, loadStore, loadUser, memberDocId, notifyApp, type AppUser, type MemberDoc } from './store';
+import { REGION, STORE_RE, botChatUrl, fs, isManagerUser, linkPageUrl, loadBot, loadSecrets, loadStore, loadUser, memberDocId, notifyApp, type AppUser, type MemberDoc } from './store';
 
 type Data = Record<string, unknown>;
 type Upd = FirebaseFirestore.UpdateData<FirebaseFirestore.DocumentData>;
@@ -230,7 +230,7 @@ export async function webChat(ctx: ChatCtx, inGroup: boolean, me: ChatSender, ra
       return r && (r.status === 'done' || isWaiting(r.status)) ? [lineText(`@${me.name}\nHuỷ PMH của đơn này trong chat riêng với bot.`)] : null;
     }
     const bot = await loadBot(ctx.storeCode).catch(() => null);
-    const link = bot?.basicId ? `\n👉 https://line.me/R/oaMessage/${encodeURIComponent(bot.basicId)}/?pmh` : '';
+    const link = bot?.basicId ? `\n👉 ${botChatUrl(bot.basicId, 'pmh')}` : '';
     return [lineText(`@${me.name}\nLấy PMH trong chat riêng với ${bot?.botName || 'bot'}: dán mã đơn hàng vào đó.${link}`)];
   }
   if (claim) {
@@ -243,8 +243,13 @@ export async function webChat(ctx: ChatCtx, inGroup: boolean, me: ChatSender, ra
     return [cardOf(r, ctx.now)];
   }
   const allowed = await allowedUser(ctx.storeCode, me.member, state);
-  if (guide) return [...(guide === 'all' ? [lineText(PMH_HELP)] : []), await guideCard(ctx, state, me, allowed)];
-  if (!allowed.user) return [lineText(allowed.reason), ...(!me.member.uid && isPmhOpen(raw) ? [await guideCard(ctx, state, me, allowed)] : [])];
+  if (guide) return [...(guide === 'all' ? [lineText(PMH_HELP)] : []), ...(me.member.uid ? [] : [linkCard()]), await guideCard(ctx, state, me, allowed)];
+  if (!me.member.uid) {
+    // Lần đầu xin PMH: đưa nút liên kết, nhớ tin này để liên kết xong làm tiếp luôn
+    await fs().doc(`lineMembers/${memberDocId(ctx.storeCode, me.key)}`).set({ pmhWait: { text: clip(raw, 300), at: ctx.now } }, { merge: true });
+    return [linkCard(paste ? 'Bot tự liên kết rồi mời chọn loại PMH cho đơn vừa gửi.' : 'Bot tự liên kết rồi gửi bảng PMH, không cần nhắn lại.')];
+  }
+  if (!allowed.user) return [lineText(allowed.reason)];
   if (typo) return [lineText(typo)];
   if (paste) return choose(ctx, state, me, paste);
   // Kết quả đã có mà người xin chưa nhận (đóng form sớm): đưa ngay trong lần trả lời này, miễn phí
@@ -261,6 +266,15 @@ export async function webChat(ctx: ChatCtx, inGroup: boolean, me: ChatSender, ra
   return [boardFlex({ stock: state.stock, asOf: vnTime(asOf, ctx.now), note: blocked(state, ctx.now)?.message }), ...(me.member.pmhGuideAt ? [] : [await guideCard(ctx, state, me, allowed)]), ...out].slice(0, 5);
 }
 
+const linkCard = (resume?: string) => linkFlex({ url: linkPageUrl(), title: 'Liên kết để lấy PMH', resume });
+/** Vừa liên kết xong: làm tiếp tin PMH người đó nhắn lúc chưa liên kết (trong 30 phút) */
+const WAIT_MS = 30 * 60000;
+export async function webAfterLink(ctx: ChatCtx, me: ChatSender): Promise<unknown[]> {
+  const w = me.member.pmhWait;
+  if (!w?.text || ctx.now - w.at > WAIT_MS) return [];
+  return (await webChat(ctx, false, me, w.text)) || [];
+}
+
 /** Thẻ hướng dẫn. Người đã lấy được PMH xem rồi thì "pmh" lần sau chỉ còn bảng phiếu; chưa liên kết thì vẫn nhắc cho tới khi liên kết. */
 async function guideCard(ctx: ChatCtx, state: WebState, me: ChatSender, allowed: { user: AppUser | null; reason: string }): Promise<unknown> {
   const linked = !!me.member.uid;
@@ -273,7 +287,7 @@ export async function webFirstGuide(ctx: ChatCtx, me: ChatSender): Promise<unkno
   const state = await loadState(ctx.storeCode);
   if (!isOpen(state)) return [];
   const allowed = await allowedUser(ctx.storeCode, me.member, state);
-  return allowed.user || !me.member.uid ? [await guideCard(ctx, state, me, allowed)] : [];
+  return allowed.user || !me.member.uid ? [...(me.member.uid ? [] : [linkCard()]), await guideCard(ctx, state, me, allowed)] : [];
 }
 
 /** Vừa dán mã đơn: đơn đã có yêu cầu thì trả lời theo yêu cầu đó, chưa có thì hiện các loại PMH để chạm */
@@ -420,7 +434,7 @@ export async function webTap(ctx: ChatCtx & { token: string }, inGroup: boolean,
 
 /** Người được lấy mã: đã liên kết app, đang hoạt động ở đúng kho (PG chỉ khi quản lý cho phép) */
 async function allowedUser(sc: string, member: Pick<MemberDoc, 'uid'> | null | undefined, state: WebState): Promise<{ user: AppUser | null; reason: string }> {
-  const link = '🔗 Cần liên kết tài khoản app trước khi lấy PMH. Mở app Nhắc việc, chạm ảnh đại diện góc trên bên phải › Liên kết LINE › Lấy mã liên kết, rồi nhắn /lienket <mã> cho bot.';
+  const link = '🔗 Cần liên kết tài khoản app trước khi lấy PMH (chỉ một lần). Nhắn “pmh” trong chat riêng với bot rồi bấm “Liên kết ngay”.';
   if (!member?.uid) return { user: null, reason: link };
   const u = await loadUser(member.uid);
   if (!u || u.status !== 'active' || u.storeCode !== sc) return { user: null, reason: '⛔ Tài khoản app của bạn không hoạt động ở kho này.' };

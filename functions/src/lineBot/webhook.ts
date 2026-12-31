@@ -19,6 +19,7 @@ import {
   deadlineText,
   featureOf,
   lineText,
+  linkFlex,
   listText,
   newCode,
   nudgeText,
@@ -39,15 +40,18 @@ import {
 import { groupMemberCount, groupName, reply } from './line';
 import { answer, praiseFor, praiseImage, salesInText } from './assistant';
 import { adminRoleOf, handlePmhPostback, handlePmhText, setFilterNames } from './coupons';
-import { webFirstGuide } from './pmhWeb';
+import { webAfterLink, webFirstGuide } from './pmhWeb';
 import { handleTagText, keywordListText, keywordReply } from './extras';
 import {
   REGION,
   STORE_RE,
+  botChatUrl,
   featuresOf,
   fs,
   groupDocId,
   isManagerUser,
+  linkPageUrl,
+  loadBot,
   loadGroup,
   loadSecrets,
   loadUser,
@@ -406,7 +410,7 @@ async function handleCommand(ctx: Ctx, chat: Chat, group: GroupDoc | null, me: S
       return;
     }
     case 'link':
-      await say(await linkAccount(ctx, me, cmd.code));
+      await handleLink(ctx, me, cmd.code, inGroup, replyToken);
       return;
     case 'request':
       await createRequest(ctx, chat, group!, me, cmd, split, replyToken);
@@ -791,28 +795,57 @@ async function handlePostback(ctx: Ctx, chat: Chat, group: GroupDoc | null, me: 
 const LINK_MAX_FAILS = 5;
 const LINK_LOCK_MS = 3600000;
 
-async function linkAccount(ctx: Ctx, me: Sender, code: string): Promise<string> {
+type Linked = { text: string; uid?: string; appName?: string };
+
+/**
+ * "/lienket <mã>" (app điền sẵn, người dùng chỉ bấm gửi): liên kết rồi làm tiếp tin PMH vừa nhắn lúc chưa liên kết.
+ * "/lienket" không mã, hoặc mã hỏng: chat riêng nhận nút "Liên kết ngay"; trong nhóm được mời sang chat riêng.
+ */
+async function handleLink(ctx: Ctx, me: Sender, code: string | null, inGroup: boolean, replyToken: string): Promise<void> {
+  const say = (text: string, more: unknown[] = []) => reply(ctx.token, replyToken, [lineText(text), ...more].slice(0, 5));
+  const card = linkFlex({ url: linkPageUrl(), title: 'Liên kết tài khoản' });
+  if (!code) {
+    if (inGroup) {
+      const bot = await loadBot(ctx.storeCode).catch(() => null);
+      return void (await say(`@${me.name}\nLiên kết trong chat riêng với ${bot?.botName || 'bot'}.${bot?.basicId ? `\n👉 ${botChatUrl(bot.basicId, '/lienket')}` : ''}`));
+    }
+    if (me.member.uid) return void (await say(`🔗 LINE này đang liên kết với tài khoản app “${me.member.appName || me.name}”.`));
+    return void (await reply(ctx.token, replyToken, [card]));
+  }
+  const r = await linkAccount(ctx, me, code);
+  if (!r.uid) return void (await say(r.text, inGroup ? [] : [card]));
+  if (inGroup) return void (await say(r.text));
+  // Liên kết đã xong: phần làm tiếp có lỗi thì vẫn báo liên kết thành công
+  const linked: Sender = { ...me, name: r.appName || me.name, member: { ...me.member, uid: r.uid, appName: r.appName } };
+  const next = await webAfterLink(ctx, linked).catch((e) => {
+    logger.warn('[lineBot] trả lời tiếp sau khi liên kết lỗi', { storeCode: ctx.storeCode, message: (e as Error).message });
+    return [];
+  });
+  await say(r.text, next);
+}
+
+async function linkAccount(ctx: Ctx, me: Sender, code: string): Promise<Linked> {
   // Chống dò mã: nhập sai 5 lần thì khoá 1 giờ (tính từ lần sai gần nhất)
   const memberRef = fs().doc(`lineMembers/${memberDocId(ctx.storeCode, me.key)}`);
   const fails = me.member.linkFailAt && ctx.now - me.member.linkFailAt < LINK_LOCK_MS ? me.member.linkFails || 0 : 0;
-  if (fails >= LINK_MAX_FAILS) return '⏳ Bạn đã nhập sai mã nhiều lần. Thử lại sau 1 giờ, hoặc lấy mã mới trong app.';
+  if (fails >= LINK_MAX_FAILS) return { text: '⏳ Bạn đã nhập sai mã nhiều lần. Thử lại sau 1 giờ.' };
   const failed = async (msg: string) => {
     await memberRef.set({ linkFails: fails + 1, linkFailAt: ctx.now }, { merge: true }).catch(() => {});
-    return msg;
+    return { text: msg };
   };
   const ref = fs().doc(`lineLinkCodes/${code}`);
   const snap = await ref.get();
   const d = snap.data() as { uid: string; storeCode: string; name: string; expiresAt: number } | undefined;
-  if (!d || d.expiresAt < ctx.now) return failed('❌ Mã liên kết không đúng hoặc đã hết hạn. Lấy mã mới trong app: Hồ sơ › Liên kết LINE.');
+  if (!d || d.expiresAt < ctx.now) return failed('❌ Mã liên kết không đúng hoặc đã hết hạn. Trong chat riêng với bot, nhắn /lienket rồi bấm “Liên kết ngay” để lấy mã mới.');
   if (d.storeCode !== ctx.storeCode) return failed('❌ Mã này thuộc kho khác. Hãy dùng bot của kho bạn.');
   const user = await loadUser(d.uid);
-  if (!user || user.status !== 'active' || user.storeCode !== ctx.storeCode) return '❌ Tài khoản app chưa hoạt động ở kho này.';
+  if (!user || user.status !== 'active' || user.storeCode !== ctx.storeCode) return { text: '❌ Tài khoản app chưa hoạt động ở kho này.' };
   const appName = user.fullName || d.name || 'Nhân viên';
   // Bỏ liên kết cũ của tài khoản này (nếu trước đó liên kết với LINE khác)
   const old = await fs().collection('lineMembers').where('storeCode', '==', ctx.storeCode).where('uid', '==', d.uid).limit(5).get();
   const batch = fs().batch();
   for (const o of old.docs) if (o.id !== memberDocId(ctx.storeCode, me.key)) batch.update(o.ref, { uid: null, appName: null });
-  batch.set(memberRef, { uid: d.uid, appName, linkedAt: ctx.now, linkFails: 0, linkFailAt: null }, { merge: true });
+  batch.set(memberRef, { uid: d.uid, appName, linkedAt: ctx.now, linkFails: 0, linkFailAt: null, pmhWait: FieldValue.delete() }, { merge: true });
   batch.set(fs().doc(`lineLinks/${d.uid}`), { uid: d.uid, storeCode: ctx.storeCode, lineUserId: me.key, lineName: me.member.lineName, linkedAt: ctx.now });
   batch.delete(ref);
   await batch.commit();
@@ -823,13 +856,13 @@ async function linkAccount(ctx: Ctx, me: Sender, code: string): Promise<string> 
     if (!r.targets?.some((t) => t.key === me.key)) continue;
     await doc.ref.update({ targets: r.targets.map((t) => (t.key === me.key ? { ...t, uid: d.uid, name: appName } : t)), targetUids: FieldValue.arrayUnion(d.uid) });
   }
-  return `🔗 Đã liên kết LINE “${me.member.lineName}” với tài khoản app “${appName}”. Từ nay bot hiện tên trong app và bạn nhận nhắc việc qua app.`;
+  return { text: `✅ Đã liên kết với tài khoản app “${appName}”. Từ nay chỉ cần nhắn bot, không phải liên kết lại.`, uid: d.uid, appName };
 }
 
 // ───────────────────────── Giao việc vào app Nhắc việc ─────────────────────────
 async function createTask(ctx: Ctx, group: GroupDoc | null, me: Sender, cmd: Extract<Command, { kind: 'task' }>, split: ReturnType<typeof splitMentions>): Promise<string> {
   const by = await loadUser(me.member.uid);
-  if (!by || by.status !== 'active' || by.storeCode !== ctx.storeCode) return '🔗 Bạn cần liên kết tài khoản app trước: lấy mã trong app (Hồ sơ › Liên kết LINE) rồi gõ /lienket <mã>.';
+  if (!by || by.status !== 'active' || by.storeCode !== ctx.storeCode) return '🔗 Bạn cần liên kết tài khoản app trước (chỉ một lần): nhắn /lienket trong chat riêng với bot rồi bấm “Liên kết ngay”.';
   const people = split.people.filter((p) => p.userId !== me.key);
   let assignee: AppUser | null = null;
   if (people.length > 1) return '❌ /viec chỉ giao cho một người. Muốn giao cả kho thì không tag ai.';
@@ -907,7 +940,7 @@ async function createApproval(ctx: Ctx, chat: Chat, me: Sender, body: string, re
   const approvers = await approversOf(ctx.storeCode);
   const botAdmins = await fs().collection('lineBotAdmins').where('storeCode', '==', ctx.storeCode).where('active', '==', true).where('role', 'in', ['full', 'approve']).limit(1).get();
   if (!approvers.length && botAdmins.empty) {
-    await reply(ctx.token, replyToken, [lineText('⚠️ Chưa có người duyệt: quản lý của kho chưa liên kết LINE và chưa khai báo Admin bot (vai trò Toàn quyền / Duyệt đơn). Quản lý vào app: Hồ sơ › Liên kết LINE, hoặc Bot LINE › Admin.')]);
+    await reply(ctx.token, replyToken, [lineText('⚠️ Chưa có người duyệt: quản lý của kho chưa liên kết LINE và chưa khai báo Admin bot (vai trò Toàn quyền / Duyệt đơn). Quản lý vào app: tab Thêm › Liên kết LINE, hoặc Bot LINE › Admin.')]);
     return;
   }
   const ref = fs().collection('lineApprovals').doc();
