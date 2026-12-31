@@ -215,6 +215,26 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
   await t('QL xem tiến độ cả kho theo điểm danh', assertSucceeds(getDocs(query(collection(mgr, 'rollcallProgress'), where('storeCode', '==', '1234'), where('rollcallId', '==', 'rc1')))));
   await t('QL kho khác không xem', assertFails(getDoc(doc(mgr2, 'rollcallProgress/rc1_kho'))));
   await t('NV không tự ghi ai đã xong vào điểm danh', assertFails(updateDoc(doc(kho, 'rollcalls/rc1'), { 'doneBy.kho': now })));
+  // Tự kiểm tra ảnh: kết quả do máy chủ ghi, người điểm danh không tự sửa
+  const mark = { uid: 'mgr', name: 'QL', at: now };
+  await t('NV không tự chấm ảnh của mình đạt', assertFails(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { 'checks.a1': { date: 'ok', dup: 'ok', name: 'ok' }, updatedAt: now })));
+  await t('NV không tự chấp nhận ảnh của mình', assertFails(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { 'accepted.a1': mark, updatedAt: now })));
+  await t('NV không tự đánh dấu ảnh đã dọn', assertFails(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { photosPurged: true, updatedAt: now })));
+  await t('NV không tạo tiến độ kèm sẵn kết quả kiểm tra', assertFails(setDoc(doc(thungan, 'rollcallProgress/rc1_thungan'), prog('rc1', 'thungan', { checks: { a1: { date: 'ok' } } }))));
+  await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'rollcallProgress/rc1_kho'), { 'checks.a1': { date: 'wrong', seen: '2026-01-01' }, 'checks.a2': { dup: 'dup' } }));
+  await t('NV vẫn tích việc, gửi ảnh khi đã có kết quả kiểm tra', assertSucceeds(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { 'items.i1': now, photos: [pic, pic], updatedAt: now })));
+  await t('NV không xoá kết quả kiểm tra', assertFails(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { checks: {}, updatedAt: now })));
+  await t('Đồng nghiệp không chấp nhận ảnh hộ', assertFails(updateDoc(doc(thungan, 'rollcallProgress/rc1_kho'), { 'accepted.a1': mark, updatedAt: now })));
+  await t('QL chấp nhận ảnh chưa đạt', assertSucceeds(updateDoc(doc(mgr, 'rollcallProgress/rc1_kho'), { 'accepted.a1': mark, updatedAt: now })));
+  await t('QL bỏ chấp nhận', assertSucceeds(updateDoc(doc(mgr, 'rollcallProgress/rc1_kho'), { 'accepted.a1': deleteField(), updatedAt: now })));
+  await t('QL không sửa việc đã xác nhận của NV', assertFails(updateDoc(doc(mgr, 'rollcallProgress/rc1_kho'), { 'accepted.a1': mark, 'items.i9': now, updatedAt: now })));
+  await t('QL không sửa kết quả kiểm tra', assertFails(updateDoc(doc(mgr, 'rollcallProgress/rc1_kho'), { 'checks.a1': { date: 'ok' }, updatedAt: now })));
+  await t('QL kho khác không chấp nhận', assertFails(updateDoc(doc(mgr2, 'rollcallProgress/rc1_kho'), { 'accepted.a1': mark, updatedAt: now })));
+  await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'rollcalls/rc1'), { owners: ['thungan', 'kho'] }));
+  await t('Người phụ trách chấp nhận ảnh của người khác', assertSucceeds(updateDoc(doc(thungan, 'rollcallProgress/rc1_kho'), { 'accepted.a1': mark, updatedAt: now })));
+  await t('Người phụ trách không tự chấp nhận ảnh của mình', assertFails(updateDoc(doc(kho, 'rollcallProgress/rc1_kho'), { 'accepted.a2': mark, updatedAt: now })));
+  await t('App không đọc dấu ảnh của máy chủ', assertFails(getDoc(doc(mgr, 'rollcallPrints/rc1'))));
+  await t('App không tự xếp việc kiểm tra ảnh', assertFails(setDoc(doc(mgr, 'photoJobs/rc1_kho'), { at: now })));
   await t('NV không xoá tiến độ', assertFails(deleteDoc(doc(kho, 'rollcallProgress/rc1_kho'))));
   await t('QL xoá tiến độ', assertSucceeds(deleteDoc(doc(mgr, 'rollcallProgress/rc1_kho'))));
   // Người phụ trách: chỉ đóng / mở lại

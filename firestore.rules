@@ -433,19 +433,30 @@ service cloud.firestore {
 
     // Tiến độ điểm danh: mỗi người một bản ghi {rollcallId}_{uid}, chỉ chính người đó ghi, cả kho cùng xem.
     // Máy chủ tự cộng ai đã xong vào doneBy của điểm danh.
+    // checks: kết quả máy chủ tự kiểm tra ảnh · accepted: ảnh chưa đạt được người phụ trách chấp nhận. Người điểm danh không tự ghi hai mục này.
     match /rollcallProgress/{pid} {
+      function was(k, none) { return resource == null ? none : resource.data.get(k, none); }
       function validProg(d) {
-        return d.keys().hasOnly(['id', 'rollcallId', 'storeCode', 'uid', 'name', 'items', 'photos', 'photosPurged', 'doneAt', 'rcCreatedAt', 'updatedAt'])
+        return d.keys().hasOnly(['id', 'rollcallId', 'storeCode', 'uid', 'name', 'items', 'photos', 'photosPurged', 'checks', 'accepted', 'doneAt', 'rcCreatedAt', 'updatedAt'])
+          && d.get('checks', {}) == was('checks', {}) && d.get('accepted', {}) == was('accepted', {})
           && d.uid == request.auth.uid && pid == d.rollcallId + '_' + d.uid
           && d.items is map && d.items.size() <= 100
           // Ảnh xác nhận: ảnh chung và ảnh của từng việc (app chặn theo số ảnh tối thiểu người soạn đặt), tổng tối đa 100
           && (d.get('photos', []) is list && d.get('photos', []).size() <= 100)
-          && d.get('photosPurged', false) is bool
+          // Chỉ máy chủ đánh dấu ảnh đã dọn (đã dọn thì được tính là đã gửi ảnh)
+          && d.get('photosPurged', false) == was('photosPurged', false)
           && d.name is string && d.name.size() <= 80
           && (d.doneAt == null || d.doneAt is int)
           && d.rcCreatedAt is int && d.updatedAt is int;
       }
       function rcOf(d) { return get(/databases/$(database)/documents/rollcalls/$(d.rollcallId)).data; }
+      // Quản lý, người tạo hoặc người phụ trách chấp nhận (hoặc bỏ chấp nhận) một ảnh mà máy chấm chưa đạt.
+      // Người tạo, người phụ trách không tự chấp nhận ảnh của chính mình.
+      function canAccept(d) {
+        return isManagerOf(d.storeCode)
+          || (inStore(d.storeCode) && d.uid != request.auth.uid
+              && (rcOf(d).createdBy == request.auth.uid || rcOf(d).get('owners', []).hasAny([request.auth.uid])));
+      }
       // Ai trong kho cũng xem được ai đã xong, ai chưa
       allow read: if inStore(resource.data.storeCode);
       // Theo dõi bản ghi của mình trước khi tạo
@@ -454,6 +465,10 @@ service cloud.firestore {
         && rcOf(request.resource.data).storeCode == request.resource.data.storeCode
         && rcOf(request.resource.data).get('closed', false) != true
         && (resource == null || (resource.data.uid == request.auth.uid && resource.data.rollcallId == request.resource.data.rollcallId && resource.data.storeCode == request.resource.data.storeCode));
+      allow update: if changedOnly(['accepted', 'updatedAt']) && request.resource.data.updatedAt is int
+        && request.resource.data.accepted is map && request.resource.data.accepted.size() <= 100
+        && request.resource.data.accepted.diff(resource.data.get('accepted', {})).affectedKeys().size() == 1
+        && canAccept(resource.data);
       allow delete: if can(resource.data.storeCode, 'assign');
     }
 

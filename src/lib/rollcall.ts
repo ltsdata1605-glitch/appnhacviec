@@ -4,6 +4,7 @@ import { vnDate, vnTime } from './time';
 import type { Leave, Photo, Rollcall, RollcallAudience, RollcallItem, RollcallProgress, UserProfile } from './types';
 import { safeUrl, splitLink } from './safeUrl';
 import { isPending } from './schedule';
+import { countedOf } from './photoCheck';
 
 /**
  * Người thuộc nhóm cần điểm danh. Quản lý, admin điểm danh như mọi người (kể cả người tạo):
@@ -114,7 +115,7 @@ export function rollcallPeople(rc: Rollcall, members: UserProfile[], leaves: Lea
 /** Số ảnh tối thiểu của một việc hoặc của cả điểm danh; 0 là không bắt buộc ảnh (bản cũ chưa có minPhotos: 1 ảnh) */
 export const minPhotosOf = (x: { requirePhoto?: boolean; minPhotos?: number | null }) => (x.requirePhoto ? Math.max(1, x.minPhotos || 1) : 0);
 
-type Sent = Pick<RollcallProgress, 'photos' | 'photosPurged'>;
+type Sent = Pick<RollcallProgress, 'photos' | 'photosPurged' | 'checks' | 'accepted'>;
 
 /** Số ảnh còn thiếu của một việc (ảnh đã bị dọn theo thời hạn lưu thì coi như đã gửi đủ) */
 export const itemPhotosLeft = (it: RollcallItem, mine?: Sent | null) => (mine?.photosPurged ? 0 : Math.max(0, minPhotosOf(it) - itemPhotos(photosOf(mine), it.id).length));
@@ -135,7 +136,8 @@ export function generalPhotosLeft(rc: Pick<Rollcall, 'items' | 'requirePhoto' | 
  */
 export function itemsOf(rc: Rollcall, uid: string, mine?: RollcallProgress | null): Record<string, number> {
   const ticks = mine?.items ?? rc.progress?.[uid]?.items ?? {};
-  return Object.fromEntries(rc.items.filter((it) => ticks[it.id] && !needsItemPhoto(it, mine)).map((it) => [it.id, ticks[it.id]]));
+  const sure = countedOf(rc, mine);
+  return Object.fromEntries(rc.items.filter((it) => ticks[it.id] && !needsItemPhoto(it, sure)).map((it) => [it.id, ticks[it.id]]));
 }
 
 export function doneAtOf(rc: Rollcall, uid: string, mine?: RollcallProgress | null): number | null {
@@ -175,15 +177,20 @@ export function photoRoom(rc: Pick<Rollcall, 'items' | 'requirePhoto' | 'minPhot
   return Math.max(0, Math.min(room, RC_TOTAL_PHOTOS - photos.length - keep));
 }
 
+/** Như photoRoom, tính theo tiến độ: ảnh máy chấm chưa đạt không chiếm chỗ, gửi ảnh khác được ngay mà không phải xoá ảnh cũ trước */
+export const photoRoomOf = (rc: Pick<Rollcall, 'items' | 'requirePhoto' | 'minPhotos' | 'photoCheck'>, mine?: Sent | null, itemId?: string) =>
+  Math.max(0, Math.min(photoRoom(rc, photosOf(countedOf(rc, mine, false)), itemId), RC_TOTAL_PHOTOS - photosOf(mine).length));
+
 /** Các link mở được của một việc: link đã gắn và link nằm sẵn trong nội dung việc */
 export function itemLinks(it: RollcallItem): string[] {
   const inText = [...it.text.matchAll(/https?:\/\/\S+/gi)].map((m) => splitLink(m[0])?.url);
   return [...new Set([it.link, ...inText].map(safeUrl).filter(Boolean))];
 }
 
-/** Đủ điều kiện hoàn tất: tích đủ mọi việc (items lấy từ itemsOf: việc thiếu ảnh không tính), và đủ số ảnh nếu điểm danh bắt buộc ảnh */
-export function completeNow(rc: Pick<Rollcall, 'items' | 'requirePhoto' | 'minPhotos'>, items: Record<string, number>, mine?: Sent | null): boolean {
-  return rc.items.length > 0 && rc.items.every((i) => items[i.id]) && (!!mine?.photosPurged || photosOf(mine).length >= minPhotosOf(rc));
+/** Đủ điều kiện hoàn tất: tích đủ mọi việc (items lấy từ itemsOf: việc thiếu ảnh không tính), và đủ số ảnh nếu điểm danh bắt buộc ảnh (bật tự kiểm tra thì chỉ đếm ảnh đạt) */
+export function completeNow(rc: Pick<Rollcall, 'items' | 'requirePhoto' | 'minPhotos' | 'photoCheck'>, items: Record<string, number>, mine?: Sent | null): boolean {
+  const sure = countedOf(rc, mine);
+  return rc.items.length > 0 && rc.items.every((i) => items[i.id]) && (!!sure?.photosPurged || photosOf(sure).length >= minPhotosOf(rc));
 }
 
 /** Quá hạn: còn mở, đã qua hạn chót */

@@ -2,6 +2,7 @@
 import { isFieldOp, type Backend, type Where } from './backend';
 import type { AuthUser, Rollcall, RollcallProgress } from './types';
 import { completeNow, itemsOf } from './rollcall';
+import { checksOn, photoKey, photoState } from './photoCheck';
 import { uid as randomId } from './text';
 
 type Doc = Record<string, unknown> & { id: string };
@@ -140,6 +141,7 @@ export async function createDemoBackend(): Promise<Backend> {
     if (!p) return;
     const rc = colOf('rollcalls')[p.rollcallId] as unknown as Rollcall | undefined;
     if (!rc) return;
+    checkPhotos(pid, rc, p);
     const complete = completeNow(rc, itemsOf(rc, p.uid, p), p);
     const doneAt = complete ? p.doneAt || Math.max(...rc.items.map((i) => p.items[i.id])) : null;
     p.doneAt = doneAt;
@@ -149,6 +151,24 @@ export async function createDemoBackend(): Promise<Backend> {
     rc.doneBy = doneBy;
     emit('rollcalls');
     emit('rollcallProgress');
+  };
+  // Giả lập tự kiểm tra ảnh: dùng thử không đọc chữ trong ảnh, chỉ bắt đúng một tấm gửi hai lần (cùng mã nhận dạng ảnh)
+  const checkPhotos = (pid: string, rc: Rollcall, p: RollcallProgress) => {
+    const on = checksOn(rc);
+    const wait = (p.photos || []).filter((x) => photoState(rc, p, x) === 'checking' && !p.checks?.[photoKey(x)]?.run);
+    if (!on.length || !wait.length) return;
+    p.checks = { ...p.checks, ...Object.fromEntries(wait.map((x) => [photoKey(x), { run: Date.now() }])) };
+    setTimeout(() => {
+      const cur = colOf('rollcallProgress')[pid] as unknown as RollcallProgress | undefined;
+      if (!cur) return;
+      const others = Object.values(colOf('rollcallProgress') as unknown as Record<string, RollcallProgress>).flatMap((o) => (o.photos || []).map((x) => ({ o, x })));
+      for (const x of (cur.photos || []).filter((y) => wait.some((w) => photoKey(w) === photoKey(y)))) {
+        const twin = others.find((t) => t.x.hash && t.x.hash === x.hash && photoKey(t.x) !== photoKey(x) && t.x.capturedAt <= x.capturedAt);
+        const dup = twin ? { dup: 'dup' as const, dupUid: twin.o.uid, dupName: twin.o.name, dupAt: twin.x.capturedAt } : { dup: 'ok' as const };
+        cur.checks = { ...cur.checks, [photoKey(x)]: { at: Date.now(), date: 'ok', name: 'ok', ...dup } };
+      }
+      aggregateProgress(pid);
+    }, 1500);
   };
 
   const backend: Backend = {

@@ -251,6 +251,8 @@ Gom tin triển khai từ LINE thành nháp **Thông báo** hoặc **Việc** đ
 
 **Quyền riêng tư**: chỉ khi kho tự cài khoá Claude, tin chuyển tiếp và tin của nhóm bật Tự thu (chữ, ảnh, PDF) mới được gửi đến Anthropic để tóm tắt. Theo điều khoản API của Anthropic, dữ liệu không dùng để huấn luyện. Ảnh / tệp lưu trong Thư viện của kho, tin gốc tự xoá sau 30 ngày. Các tính năng khác của bot (trợ lý, khen doanh số, PMH) vẫn không gửi dữ liệu ra ngoài.
 
+Khoá này cũng được dùng cho **Tự kiểm tra ảnh** của Điểm danh (nếu người tạo bật): máy chủ tự đọc chữ trước, ảnh nào đọc không ra ngày mua hoặc tên thì mới gửi đến Anthropic để chép lại chữ. Chi phí cộng chung vào chi phí AI của kho.
+
 Không cài khoá AI thì bot vẫn gom tin thành nháp thô (nguyên văn) để bạn tự soạn.
 
 ## Giới hạn đã biết

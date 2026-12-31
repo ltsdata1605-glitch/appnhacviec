@@ -512,7 +512,7 @@ export function AiSheet({ close, bot }: { close: () => void; bot: LineBotDoc }) 
       <div className="sheet-body">
         <Section
           title="Khoá Claude"
-          footer="Khoá được kiểm tra rồi lưu ở máy chủ, app không hiển thị lại. Mọi quản lý của kho dùng chung. Nội dung triển khai được gửi tới Anthropic để đọc; Anthropic không dùng dữ liệu gửi qua API để huấn luyện."
+          footer="Khoá được kiểm tra rồi lưu ở máy chủ, app không hiển thị lại. Mọi quản lý của kho dùng chung. Nội dung triển khai, và ảnh điểm danh bật tự kiểm tra mà máy đọc không ra, được gửi tới Anthropic để đọc; Anthropic không dùng dữ liệu gửi qua API để huấn luyện."
         >
           <Group>
             {has && <Cell icon="key" iconColor="green" title="Đã cài khoá" detail={bot.ai?.keyHint || ''} sub={bot.ai?.updatedByName ? `bởi ${bot.ai.updatedByName}` : undefined} />}

@@ -38,5 +38,19 @@ const full = { items: Array.from({ length: 10 }, (_, i) => item(`i${i}`, 10)) };
 eq('Kín 100 ảnh bắt buộc: không cho gửi dư, vẫn gửi đủ được mọi việc', [R.photoRoom(full, [], 'i0'), R.photoRoom(full, pics(10, 'i0'), 'i0'), R.photoRoom(full, pics(10, 'i0'), 'i9'), R.photoRoom(full, [])], [10, 0, 10, 0]);
 eq('Bình thường được gửi dư 2 ảnh so với tối thiểu', R.photoRoom(rc, pics(3, 'i1'), 'i1'), 2);
 
+// Bật tự kiểm tra ảnh: chỉ ảnh đạt (hoặc được chấp nhận) mới tính vào số ảnh tối thiểu
+const chk = { items: [item('i1', 2)], requirePhoto: true, minPhotos: 2, photoCheck: { dup: true } };
+const shot = (k) => ({ url: 'x', item: 'i1', path: `a/${k}.jpg` });
+const sent = (checks, keys = Object.keys(checks), over = {}) => ({ items: { i1: 5 }, photos: keys.map(shot), checks, ...over });
+const okd = { dup: 'ok' }, dupd = { dup: 'dup' };
+const state = (p) => { const it = R.itemsOf(chk, 'u', p); return [!!it.i1, R.completeNow(chk, it, p)]; };
+eq('Tự kiểm tra: đủ 2 ảnh đạt là xong', state(sent({ a: okd, b: okd })), [true, true]);
+eq('Tự kiểm tra: 1 đạt, 1 trùng: chưa xong', state(sent({ a: okd, b: dupd })), [false, false]);
+eq('Tự kiểm tra: ảnh đang kiểm tra chưa tính', state(sent({ a: okd }, ['a', 'b'])), [false, false]);
+eq('Tự kiểm tra: ảnh trùng được chấp nhận thì tính', state(sent({ a: okd, b: dupd }, ['a', 'b'], { accepted: { b: { uid: 'q' } } })), [true, true]);
+eq('Tự kiểm tra: ảnh đã dọn, có ảnh chưa đạt thì không coi là đủ', [state(sent({ a: okd, b: dupd }, ['a', 'b'], { photosPurged: true })), state(sent({ a: okd }, ['a'], { photosPurged: true }))], [[false, false], [true, true]]);
+eq('Ảnh chưa đạt không chiếm chỗ: 4 ảnh trùng vẫn gửi thêm được 4 ảnh', R.photoRoomOf(chk, sent({ a: dupd, b: dupd, c: dupd, d: dupd }), 'i1'), 4);
+eq('Không bật tự kiểm tra: giữ cách tính cũ', R.photoRoomOf({ ...chk, photoCheck: {} }, sent({ a: dupd, b: dupd }), 'i1'), 2);
+
 console.log(`\nĐạt ${pass}, hỏng ${fail}`);
 process.exit(fail ? 1 : 0);
