@@ -2791,6 +2791,105 @@ body,
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 
+/* Chấm liền nhau: nhảy sang báo cáo kế tiếp thì nội dung trượt nhẹ vào, dải nhỏ cho xem lại bài vừa chấm */
+.review-step {
+  display: contents;
+}
+.review-step.moved .scroll {
+  animation: reviewNext 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes reviewNext {
+  from {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .review-step.moved .scroll {
+    animation: none;
+  }
+}
+.review-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 16px 12px;
+  padding: 0 6px 0 14px;
+  min-height: 40px;
+  border-radius: 14px;
+  font-size: 14px;
+  color: var(--label-2);
+  background: var(--fill-4);
+}
+.review-strip > .grow {
+  min-width: 0;
+}
+.review-strip button {
+  flex: none;
+  min-height: 40px;
+  padding: 0 8px;
+  font-weight: 600;
+  color: var(--tint);
+}
+
+/* Tổng quan: thẻ báo cáo hôm nay (hoàn tất / chưa báo cáo, nhắc), bấm vào mở danh sách */
+.wr-card {
+  display: grid;
+  gap: 14px;
+}
+.wr-main {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+}
+.wr-main:active {
+  opacity: 0.6;
+}
+.wr-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wr-head .cell-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+.wr-nums {
+  display: flex;
+  gap: 8px;
+}
+.wr-nums > span {
+  flex: 1;
+  font-size: 14px;
+  color: var(--label-2);
+}
+.wr-nums b {
+  display: block;
+  font-size: 26px;
+  line-height: 1.15;
+  font-weight: 700;
+}
+.wr-nums i {
+  font-size: 16px;
+  font-style: normal;
+  font-weight: 600;
+  color: var(--label-2);
+}
+.wr-bar {
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--fill-4);
+}
+.wr-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--green);
+}
+
 /* ---------- Kiểm kê ---------- */
 .inv-diff-grid {
   display: grid;
@@ -3116,30 +3215,12 @@ body,
   color: var(--indigo);
 }
 
-/* Tiêu đề nhanh: dưới ô tiêu đề (trình giao việc, điểm danh mới) và dưới ô giao nhanh */
+/* Tiêu đề nhanh: dưới ô tiêu đề của Điểm danh mới */
 .quick-titles {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   padding-top: 10px;
-}
-/* Ô giao nhanh: một hàng gọn, vuốt ngang để xem thêm */
-.quick-assign .quick-titles {
-  flex-wrap: nowrap;
-  gap: 6px;
-  margin: 0 -10px 0 -14px;
-  padding: 8px 10px 0 14px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.quick-assign .quick-titles::-webkit-scrollbar {
-  display: none;
-}
-.quick-assign .quick-titles .chip {
-  height: 30px;
-  padding: 0 11px;
-  font-size: 13px;
-  box-shadow: inset 0 0 0 1px var(--pill-border);
 }
 
 /* Việc theo nhân viên */

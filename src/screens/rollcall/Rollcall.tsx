@@ -60,7 +60,7 @@ import { RepeatSection } from '../../ui/RepeatSection';
 import { fillQuickTitle, quickTitleOf, type QuickTitle } from '../../lib/quickTask';
 import { addDays, dmy, dueLabel, fromInputs, friendly, now, stamp, vnDate, vnTime } from '../../lib/time';
 import { PersonPicker, useActor } from '../shared';
-import { QuickTitles } from '../tasks/QuickTitles';
+import { QuickTitles } from './QuickTitles';
 import { contactSwipe } from '../profile/contactActions';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { personGroup } from '../../lib/constants';

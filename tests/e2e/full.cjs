@@ -1254,6 +1254,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await A.waitForTimeout(500);
   await sheet(A).locator('.pick-groups .chip', { hasText: 'Tất cả' }).click();
   await sheetDone(A);
+  check('Giao việc: không có tiêu đề nhanh (chỉ có ở Điểm danh)', (await A.locator('.quick-titles').count()) === 0);
   const hint = ((await A.locator('.scope-hint').first().innerText().catch(() => '')) || '').replace(/\n/g, ' ');
   check('Giao Cá nhân cho nhiều người: nhắc dùng Nhóm / Toàn ST nếu chỉ cần cùng nắm thông tin', hint.includes('cùng nắm thông tin') && hint.includes('Toàn ST'), hint);
   await A.locator('.scope-hint .chip', { hasText: 'Toàn ST' }).first().click().catch(() => {});
@@ -1264,6 +1265,19 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
 
   // =====================================================================
   sec('4. Báo cáo 8NTTT');
+  // Tổng quan: thẻ gọn (hoàn tất / chưa báo cáo, nút nhắc), bấm vào mới mở danh sách người chưa báo cáo
+  await tab(A, 'Tổng quan');
+  {
+    const card = vis(A, '.wr-card', '8NTTT').first();
+    const txt = (await card.innerText().catch(() => '')).replace(/\n/g, ' ');
+    const m = txt.match(/(\d+)\s*\/(\d+)\s*Hoàn tất\s*(\d+)\s*Chưa báo cáo/);
+    check('Tổng quan: thẻ 8NTTT ghi hoàn tất, chưa báo cáo và có nút nhắc tất cả', !!m && m[1] === '0' && m[2] === m[3] && txt.includes('Nhắc tất cả'), txt);
+    await card.locator('.wr-main').click().catch(() => {});
+    await A.waitForTimeout(800);
+    const rows = await vis(A, '.cell').count();
+    check('Bấm vào thẻ: hiện đủ những người chưa báo cáo', !!m && rows === Number(m[3]) && (await has(A, 'Nguyễn Thị Hoa')), `${rows} dòng`);
+    await back(A);
+  }
   await tab(C, 'Hôm nay');
   check('Hoa thấy thẻ báo cáo khu vực Tivi', await has(C, 'Tivi'));
   await tap(C, '.btn', 'Chụp báo cáo');
@@ -1362,6 +1376,10 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   check('Nhận xét Không đạt gợi ý sẵn từ ghi chú ảnh lỗi', (await sheet(A).locator('textarea').inputValue()).startsWith('Ảnh 1: 1. Còn bụi kệ tivi'));
   await sheet(A).locator('textarea').fill('Còn bụi kệ tivi, lau lại');
   await sheetDone(A, 'Gửi');
+  // Chấm xong một bạn thì tự sang bài chờ chấm kế tiếp; xem lại được bài vừa chấm
+  check('Chấm xong Tivi: tự nhảy sang Tủ phone, còn nút xem lại bài vừa chấm', (await has(A, 'Không đạt: Nguyễn Thị Hoa · Tivi')) && (await vis(A, '.t-title2', 'Tủ phone').count()) === 1 && (await vis(A, '.btn', /^Đạt$/).count()) === 1);
+  await tap(A, '.review-strip button', 'Xem lại');
+  check('Xem lại bài vừa chấm: báo còn 1 bài chờ chấm', await has(A, 'Còn 1 báo cáo chờ chấm'));
   check('Quản lý chấm Không đạt', await has(A, 'Không đạt'));
   check('Đã Không đạt: ẩn nút Đạt, chỉ còn Sửa nhận xét, báo chờ nhân viên chụp lại', (await vis(A, '.btn', /^Đạt$/).count()) === 0 && (await has(A, 'Sửa nhận xét Không đạt')) && (await has(A, 'khi có ảnh mới nút')));
   await back(A);
@@ -1503,6 +1521,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   }
   await tap(A, '.btn', /^Đạt$/);
   check('Quản lý chấm Đạt', await has(A, 'Đã chấm Đạt'));
+  check('Chấm Đạt Tủ phone: tự sang Tivi đã chụp lại', (await has(A, 'Đã Đạt:')) && (await vis(A, '.t-title2', 'Tivi').count()) === 1);
   await back(A);
   await tap(A, '.segmented button', 'Thống kê');
   check('Thống kê mở theo tuần này, có tổng: đã báo cáo, trễ, không báo cáo, không đạt', (await has(A, 'Tuần này')) && (await has(A, 'Đã báo cáo')) && (await has(A, 'Không đạt, làm lại')));
@@ -3364,6 +3383,21 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await tab(M, 'Công việc');
     await vis(M, '.cell', 'Việc lặp lại').first().click();
     await M.waitForTimeout(900);
+    // Gạt công tắc: chỉ bật / tắt, không mở bảng chi tiết; chạm phần chữ mới mở
+    {
+      const sw = vis(M, '.cell', 'Checklist mở cửa').first().locator('.switch input');
+      const act = async () => (await fsGet('taskTemplates/e2e-tpl-dup'))?.fields?.active?.booleanValue;
+      const flip = async () => {
+        const bx = await sw.boundingBox();
+        await M.mouse.click(bx.x + bx.width / 2, bx.y + bx.height / 2);
+        await M.waitForTimeout(900);
+      };
+      await flip();
+      const on = await act();
+      const sheets = await sheet(M).count();
+      await flip();
+      check('Việc lặp lại: gạt công tắc là bật / tắt ngay, không mở bảng chi tiết', on === true && (await act()) === false && sheets === 0 && (await sheet(M).count()) === 0, `bật ${on}, bảng mở ${sheets}`);
+    }
     // Vuốt trái: nút Nhân bản (máy cảm ứng)
     const swipeBtn = vis(M, '.swipe', 'Checklist mở cửa').first().locator('.swipe-actions button', { hasText: 'Nhân bản' });
     check('Danh sách việc lặp lại: vuốt trái có nút "Nhân bản"', (await swipeBtn.count()) === 1);

@@ -1,14 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDoc, useSession, useStoreData } from '../../state/session';
+import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI, SheetHead } from '../../ui/Overlay';
 import { Avatar, Cell, Check, Empty, Group, Img, Loading, Pill, Section } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { dmy, stamp, vnDate, vnTime } from '../../lib/time';
-import { areaOwners, deadlineOf, isLate, REPORT_META, reportKindOf } from '../../lib/reports';
+import { areaOwners, deadlineOf, isLate, REPORT_META, reportKindOf, reviewQueue } from '../../lib/reports';
 import { formatDistance } from '../../lib/geo';
-import { notifyMentions, reviewReport } from '../../lib/actions';
+import { notifyMentions, reviewReport, saveErrorText } from '../../lib/actions';
 import { extractMentions } from '../../lib/mentions';
 import { ROLE_LABEL } from '../../lib/constants';
 import { MentionInput, MentionText } from '../../ui/Mention';
@@ -19,18 +20,59 @@ import { failNoteFromMarks, markedPhotos } from '../../lib/marks';
 import { MarkEditor } from './MarkEditor';
 import type { Photo, Report } from '../../lib/types';
 
+/** Bài vừa chấm xong trước khi nhảy sang bài đang xem */
+interface Graded {
+  id: string;
+  label: string;
+  result: 'pass' | 'fail';
+}
+/** Lượt chấm liền nhau: on = đã nhảy bài ít nhất một lần, go = mở bài khác ngay trong trang này */
+interface Round {
+  on: boolean;
+  last?: Graded;
+  go: (id: string, just?: Graded) => void;
+}
+
+/** first: bài này trước đó chưa ai chấm (chấm mới, không phải sửa kết quả) */
+type Advance = (result: Graded['result'], first: boolean, toast: { text: string; icon: 'check' | 'retake'; color: string }) => void;
+
+/** Chi tiết báo cáo. Người chấm chấm xong một bài thì tự sang bài chờ chấm kế tiếp (cùng loại, cùng ngày) cho đến hết. */
 export function ReportDetailScreen({ id }: { id: string }) {
+  const [at, setAt] = useState<{ id: string; on: boolean; last?: Graded }>({ id, on: false });
+  const go: Round['go'] = (next, last) => setAt({ id: next, on: true, last });
+  return (
+    <div className={`review-step${at.on ? ' moved' : ''}`}>
+      <ReportDetail key={at.id} id={at.id} round={{ on: at.on, last: at.last, go }} />
+    </div>
+  );
+}
+
+function ReportDetail({ id, round }: { id: string; round: Round }) {
   const s = useSession();
+  const nav = useNav();
   const d = useStoreData();
   const ui = useUI();
   const actor = useActor();
-  const { data: r, loading } = useDoc<Report>('reports', id);
+  const { data, loading } = useDoc<Report>('reports', id);
+  // Có sẵn trong dữ liệu kho thì hiện ngay, không nháy khung chờ khi nhảy sang bài kế tiếp
+  const r = data || (loading ? d.reports.find((x) => x.id === id) || null : null);
+  const shownAt = useRef(Date.now());
+  const busy = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const advanceRef = useRef<Advance>(() => undefined);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   // live: xem ảnh của báo cáo (luôn theo dữ liệu mới nhất, có nút khoanh lỗi); không live: ảnh chuẩn, ảnh lần trước
   const [viewer, setViewer] = useState<{ photos: (Photo & { label?: string })[]; index: number; title: string; live?: boolean } | null>(null);
   const [markAt, setMarkAt] = useState<number | null>(null);
   const { open, element } = useCapture();
 
-  if (loading) return <Page title="Báo cáo" large={false}><Loading /></Page>;
+  if (loading && !r) return <Page title="Báo cáo" large={false}><Loading /></Page>;
   if (!r) return <Page title="Báo cáo" large={false}><Empty icon="photo" title="Không tìm thấy báo cáo" text="Báo cáo có thể đã bị xoá hoặc bạn không có quyền xem." /></Page>;
 
   const area = d.areas.find((a) => a.id === r.areaId);
@@ -51,16 +93,40 @@ export function ReportDetailScreen({ id }: { id: string }) {
   const marksCount = Object.keys(r.marks || {}).length;
   const geoOk = r.geo?.distance != null && !!s.store && r.geo.distance <= (s.store.radius || 200) + 100;
 
+  const queue = grader ? reviewQueue(r, kind, d.reports, d.areas, s.auth?.uid) : [];
+  /** Chấm xong bài này: sang bài kế tiếp; hết bài thì báo và quay lại. Sửa lại bài đã chấm (mở lẻ) thì ở yên. */
+  advanceRef.current = (result, first, toast) => {
+    if (!alive.current || !(first || round.on) || (!queue.length && !round.on)) return ui.toast(toast);
+    if (queue.length) {
+      ui.toast(toast);
+      round.go(queue[0].id, { id: r.id, label: `${r.userName} · ${r.areaName}`, result });
+    } else {
+      ui.toast({ text: `Đã chấm hết báo cáo ${meta.name}`, icon: 'check', color: 'green' });
+      nav.pop();
+    }
+  };
   const pass = async () => {
-    await reviewReport(r, actor, 'pass', [], '', d.areas);
-    ui.toast({ text: 'Đã chấm Đạt', icon: 'check', color: 'green' });
+    // Bấm đúp vào nút Đạt không được chấm luôn bài vừa nhảy tới
+    if (busy.current || Date.now() - shownAt.current < 500) return;
+    busy.current = true;
+    setSaving(true);
+    const first = !rv;
+    try {
+      await reviewReport(r, actor, 'pass', [], '', d.areas);
+      advanceRef.current('pass', first, { text: 'Đã chấm Đạt', icon: 'check', color: 'green' });
+    } catch (e) {
+      ui.alert({ title: 'Chưa chấm được', message: saveErrorText(e) });
+    } finally {
+      busy.current = false;
+      if (alive.current) setSaving(false);
+    }
   };
   const fail = () =>
     ui.sheet((close) => <FailSheet criteria={criteria} checks={r.checks} initial={rv?.result === 'fail' ? { failed: rv.failed, note: rv.note || '' } : { note: failNoteFromMarks(r.marks) }} close={close} onSubmit={async (failed, note) => {
       await reviewReport(r, actor, 'fail', failed, note, d.areas);
       const tagged = extractMentions(note, d.active).filter((u) => u !== actor.uid && u !== r.uid);
       if (tagged.length) await notifyMentions(tagged, r.storeCode, actor, `chấm báo cáo ${meta.name} ${r.areaName}`, note.trim(), `report:${r.id}`);
-      ui.toast({ text: 'Đã yêu cầu chụp lại', icon: 'retake', color: 'red' });
+      advanceRef.current('fail', !rv, { text: 'Đã yêu cầu chụp lại', icon: 'retake', color: 'red' });
     }} />);
 
   return (
@@ -80,7 +146,7 @@ export function ReportDetailScreen({ id }: { id: string }) {
               <Icon name="xmark" size={19} stroke={2.4} />
               Không đạt
             </button>
-            <button className="btn green" style={{ flex: 1.3 }} onClick={pass} disabled={rv?.result === 'pass'}>
+            <button className="btn green" style={{ flex: 1.3 }} onClick={pass} disabled={saving || rv?.result === 'pass'}>
               <Icon name="check" size={19} stroke={2.4} />
               {rv?.result === 'pass' ? 'Đã chấm Đạt' : 'Đạt'}
             </button>
@@ -93,6 +159,24 @@ export function ReportDetailScreen({ id }: { id: string }) {
         ) : undefined
       }
     >
+      {grader && round.on && (round.last || rv) && (
+        <div className="review-strip">
+          {round.last ? (
+            <>
+              <span className={`dot ${round.last.result === 'pass' ? 'green' : 'red'}`} />
+              <span className="grow ellipsis">
+                {round.last.result === 'pass' ? 'Đã Đạt' : 'Không đạt'}: {round.last.label}
+              </span>
+              <button onClick={() => round.go(round.last!.id)}>Xem lại</button>
+            </>
+          ) : (
+            <>
+              <span className="grow">{queue.length ? `Còn ${queue.length} báo cáo chờ chấm` : 'Không còn báo cáo chờ chấm'}</span>
+              {queue.length > 0 && <button onClick={() => round.go(queue[0].id)}>Chấm tiếp</button>}
+            </>
+          )}
+        </div>
+      )}
       <div style={{ padding: '4px 20px 0' }}>
         <div className="t-title2">{r.areaName}</div>
         <div className="row gap8 mt8 wrap">
@@ -107,6 +191,7 @@ export function ReportDetailScreen({ id }: { id: string }) {
             <Pill color="purple">Chờ chấm</Pill>
           )}
           {rv && r.attempt > 1 && <Pill color="gray">Lần {r.attempt}</Pill>}
+          {grader && !rv && queue.length > 0 && <Pill color="gray">Còn {queue.length} bài nữa</Pill>}
         </div>
       </div>
 

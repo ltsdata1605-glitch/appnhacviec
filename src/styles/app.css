@@ -781,6 +781,21 @@ button:focus:not(:focus-visible) {
 .cell:last-child::after {
   display: none;
 }
+/* Dòng bấm được có thêm công tắc: phần chữ là một nút riêng, công tắc nằm ngoài nút nên gạt không mở chi tiết */
+.cell-main {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  margin: -10px 0;
+  padding: 10px 0;
+  text-align: left;
+}
+.cell.split:has(.cell-main:active) {
+  background: var(--fill-4);
+}
 button.cell:active,
 .cell.tappable:active {
   background: var(--fill-4);
