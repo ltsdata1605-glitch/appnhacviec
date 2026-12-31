@@ -700,6 +700,10 @@ service cloud.firestore {
       allow read: if isManagerOf(resource.data.storeCode);
       allow write: if false;
     }
+    match /linePmhWebReturns/{id} {
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
     match /linePmhWebDevices/{id} {
       allow read, write: if false;
     }

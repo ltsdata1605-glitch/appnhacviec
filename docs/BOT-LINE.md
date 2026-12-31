@@ -183,10 +183,19 @@ Thẻ đầu của bảng phiếu và của thẻ chọn loại luôn có khung 
 
 Form LIFF (chọn loại và nhập mã đơn trên một trang) vẫn chạy nhưng bot không gửi ra nữa. Mã lấy từ form cũng về chat; form chỉ liệt kê yêu cầu đang chờ, và chỉ hiện mã khi không nhắn được vào chat. Hai cách vào cùng một hàng đợi của kho. Một máy đã đăng nhập sẵn `admintnb.com/pmh` chạy script Tampermonkey, lấy lần lượt từng mã.
 
+**Lấy sai loại thì huỷ** (chat riêng)
+- Nhắn **`huy <MĐH>`** (`huỷ`, `huy + <MĐH>`, `huỷ đơn <MĐH>` đều được; thẻ mã có sẵn dòng này, chạm là chép). Người đã lấy hoặc quản lý mới huỷ được. Quản lý huỷ giúp thì người lấy được báo qua app là đừng dùng mã đó nữa.
+- Phiếu đã lấy chuyển sang **chưa sử dụng**, bot hiện lại bảng loại để đơn đó chọn phiếu đúng. Yêu cầu còn chờ trong hàng thì chỉ bỏ khỏi hàng. Máy đang lấy thì đợi có mã rồi huỷ.
+- Nhắn **`csd`** để xem các loại PMH chưa sử dụng và số lượng của kho (không hiện mã). Muốn lấy thì gửi mã đơn hàng: phiếu chưa sử dụng nằm đầu bảng, chạm là có mã ngay, không gửi gì lên trang, máy lấy mã tắt vẫn được. Phiếu gần hết hạn đưa ra trước.
+- Không đưa cho đơn khác: phiếu hết hạn, và phiếu mà trang báo "đã cấp trước đó" (không chắc loại). Các phiếu này vẫn nằm trong danh sách gửi admin.
+- Trên admintnb.com, phiếu vẫn đứng tên **đơn đã lấy lần đầu**; bot không đổi được dữ liệu của trang. Đơn đã huỷ lấy lại mà trang trả về mã cũ thì bot không giao mã đó, báo cần admin hoàn mã cũ trước.
+
+**Thống kê** (quản lý: Bot LINE › PMH › Lấy PMH từ admintnb.com › **Thống kê và phiếu chưa sử dụng**): theo nhân viên và theo loại phiếu, mỗi bên có số đã dùng và số lấy sai (tính cho người chọn sai, không tính cho người huỷ). Mục **Chưa sử dụng** xuất Excel gồm mã PMH, loại, hạn, MĐH đứng tên trên trang, người lấy, để admin hoàn về kho. Gửi xong thì xác nhận **Đã gửi admin**: bot thôi đưa các phiếu đó ra, tránh hai nơi cùng dùng một mã. Đánh dấu nhầm thì vuốt để đưa lại.
+
 **Quy tắc**
 - Chỉ người đã `/lienket` và đang hoạt động ở kho mới lấy được. PG mặc định không được, quản lý bật ở mục **Ai được lấy**.
-- Mỗi mã đơn chỉ một PMH: người khác gửi lại đơn đó thì bị từ chối kèm tên người đã lấy; chính người đã lấy gửi lại thì nhận lại mã cũ.
-- Chạm nhầm loại mà máy chưa lấy: chạm loại khác trên cùng thẻ là đổi. Máy đang lấy rồi thì không đổi được.
+- Mỗi mã đơn chỉ một PMH: người khác gửi lại đơn đó thì bị từ chối kèm tên người đã lấy; chính người đã lấy gửi lại thì nhận lại mã cũ. Muốn loại khác thì huỷ trước.
+- Chạm nhầm loại mà máy chưa lấy: chạm loại khác trên cùng thẻ là đổi. Máy đang lấy rồi thì đợi có mã rồi huỷ.
 - Mã đơn dán trong nhóm: bot im lặng. Mã đơn của kho khác: thẻ chọn nhắc kiểm tra lại.
 - Mỗi lúc chỉ lấy một mã, hai lần cách nhau ít nhất **60 giây** (chỉnh được 60, 90, 120, 180). Script giữ nhịp thêm một lớp trên máy, tính cả lần bấm tay.
 - Mỗi người tối đa 3 yêu cầu chờ, cả kho 30. Chờ quá 60 phút thì bỏ và báo người xin.
@@ -206,7 +215,7 @@ Form LIFF (chọn loại và nhập mã đơn trên một trang) vẫn chạy nh
 
 **Bảo mật**: máy chủ không giữ mật khẩu hay cookie của admintnb.com và không gọi trang đó. Khoá của máy chỉ lưu dạng băm. Form xác thực bằng ID token của LINE, vé vào form hết hạn sau 3 giờ. Form chỉ lưu trên điện thoại LIFF ID, tên và danh sách loại PMH để lần sau mở nhanh, không lưu mã.
 
-**Mã nguồn**: `functions/src/lineBot/pmhWebCore.ts` (hàng đợi, thuần), `pmhWeb.ts` (hàm `pmhWebApi`, chat, trả kết quả), `public/pmh.html` (form), `public/scripts/pmh-lay-ma.user.js` (script), `src/screens/linebot/PmhWeb.tsx` (màn quản lý). **Dữ liệu**: `linePmhWeb`, `linePmhWebReqs` (quản lý chỉ đọc, tự xoá sau 90 ngày), `linePmhWebDevices`, `linePmhWebPairings` (chỉ máy chủ).
+**Mã nguồn**: `functions/src/lineBot/pmhWebCore.ts` (hàng đợi, thuần), `pmhWeb.ts` (hàm `pmhWebApi`, chat, trả kết quả), `public/pmh.html` (form), `public/scripts/pmh-lay-ma.user.js` (script), `src/screens/linebot/PmhWeb.tsx` (màn quản lý), `PmhWebStats.tsx` và `src/lib/pmhWebStats.ts` (thống kê, Excel). **Dữ liệu**: `linePmhWeb`, `linePmhWebReqs`, `linePmhWebReturns` (mỗi lần huỷ một dòng) (quản lý chỉ đọc, tự xoá sau 90 ngày), `linePmhWebDevices`, `linePmhWebPairings` (chỉ máy chủ).
 
 ## Hộp triển khai (ô "Triển khai" ở Bot LINE; AI tóm tắt tin triển khai)
 Gom tin triển khai từ LINE thành nháp **Thông báo** hoặc **Việc** để quản lý duyệt nhanh.

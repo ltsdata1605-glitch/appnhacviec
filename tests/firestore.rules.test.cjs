@@ -521,6 +521,8 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
       await setDoc(doc(db, 'linePmhWeb/1234'), { storeCode: '1234', enabled: true });
       await setDoc(doc(db, 'linePmhWebReqs/1234_a'), { storeCode: '1234', orderId: 'a', code: 'X', createdAt: now });
       await setDoc(doc(db, 'linePmhWebReqs/9999_a'), { storeCode: '9999', orderId: 'a', code: 'X', createdAt: now });
+      await setDoc(doc(db, 'linePmhWebReturns/1234_r'), { storeCode: '1234', code: 'X', status: 'unused' });
+      await setDoc(doc(db, 'linePmhWebReturns/9999_r'), { storeCode: '9999', code: 'X', status: 'unused' });
       await setDoc(doc(db, 'linePmhWebDevices/h'), { storeCode: '1234' });
       await setDoc(doc(db, 'linePmhWebPairings/ABCD2345'), { storeCode: '1234', expiresAt: now + 60000 });
     });
@@ -530,6 +532,10 @@ async function t(name, p) { try { await p; pass++; console.log('  ✓', name); }
     await t('NV không đọc mã của người khác', assertFails(getDoc(doc(kho, 'linePmhWebReqs/1234_a'))));
     await t('QL không ghi trực tiếp cấu hình', assertFails(setDoc(doc(mgr, 'linePmhWeb/1234'), { storeCode: '1234', gapSec: 1 })));
     await t('QL không ghi trực tiếp hàng đợi', assertFails(setDoc(doc(mgr, 'linePmhWebReqs/1234_b'), { storeCode: '1234' })));
+    await t('QL đọc phiếu chưa sử dụng của kho mình', assertSucceeds(getDocs(query(collection(mgr, 'linePmhWebReturns'), where('storeCode', '==', '1234')))));
+    await t('QL không đọc phiếu chưa sử dụng của kho khác', assertFails(getDoc(doc(mgr, 'linePmhWebReturns/9999_r'))));
+    await t('NV không đọc phiếu chưa sử dụng (có mã)', assertFails(getDoc(doc(kho, 'linePmhWebReturns/1234_r'))));
+    await t('QL không tự sửa trạng thái phiếu', assertFails(setDoc(doc(mgr, 'linePmhWebReturns/1234_r'), { storeCode: '1234', status: 'returned' })));
     await t('Khoá máy lấy mã: không ai đọc từ app', assertFails(getDoc(doc(mgr, 'linePmhWebDevices/h'))));
     await t('Mã ghép nối: không ai đọc từ app', assertFails(getDoc(doc(mgr, 'linePmhWebPairings/ABCD2345'))));
   }

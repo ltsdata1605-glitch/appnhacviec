@@ -53,7 +53,7 @@ import {
   type CouponLike,
   type PmhItem,
 } from './pmh';
-import { webChat, webTap } from './pmhWeb';
+import { webChat, webTap, webUnused } from './pmhWeb';
 import { featuresOf, fs, isManagerUser, loadBot, loadUser, memberDocId, notifyApp, type GroupDoc, type MemberDoc } from './store';
 
 export interface PCtx {
@@ -724,24 +724,30 @@ export async function handlePmhText(ctx: PCtx, chat: PChat, group: GroupDoc | nu
     await say(out);
     return true;
   }
-  // csd: thẻ PMH lọc chưa dùng tháng này + mã kho đang giữ cho mình (chưa bấm "Nhận mã"), mã đang giữ đứng trước
+  // csd: PMH chưa sử dụng của kho (đã lấy từ admintnb.com rồi huỷ) + thẻ PMH lọc chưa dùng tháng này + mã kho đang giữ cho mình (chưa bấm "Nhận mã"), mã đang giữ đứng trước
   if (isUnusedList(raw) && (f.pmhFilter || f.pmhIssue)) {
-    const [snap, held] = await Promise.all([
+    const [web, snap, held] = await Promise.all([
+      webUnused(ctx, me),
       f.pmhFilter ? fs().collection('lineFiltered').where('storeCode', '==', ctx.storeCode).where('byKey', '==', me.key).where('month', '==', vnMonth(ctx.now)).limit(200).get() : null,
       f.pmhIssue ? heldFor(ctx, me) : ([] as (CouponDoc & { id: string })[]),
     ]);
     const rows = (snap?.docs || []).map((d) => ({ ...(d.data() as FilteredDoc), id: d.id })).filter((x) => x.status !== 'USED');
     // Lấy mã trong nhóm đang tắt: mã kho đang giữ không mở trong nhóm, chỉ nhắc nhắn riêng
     const heldHere = held.length && inGroup && !(await cfgP).groupClaim ? [] : held;
-    const heldNote = held.length && !heldHere.length ? `⏳ Bạn có ${held.length} mã kho đang giữ — nhắn "csd" hoặc "nhận phiếu" khi chat riêng với bot để bấm "Nhận mã".` : '';
+    const heldNote = [
+      held.length && !heldHere.length ? `⏳ Bạn có ${held.length} mã kho đang giữ — nhắn "csd" hoặc "nhận phiếu" khi chat riêng với bot để bấm "Nhận mã".` : '',
+      web && inGroup ? `🎁 Kho có ${web.total} PMH chưa sử dụng. Nhắn "csd" khi chat riêng với bot để xem.` : '',
+    ].filter(Boolean).join('\n');
+    const pool = web && !inGroup ? [web.flex] : [];
     if (!rows.length && !heldHere.length) {
-      await say([quoteFree(heldNote ? `@${me.name}\n${heldNote}` : '🎉 Tháng này bạn không còn thẻ PMH nào chưa dùng.')]);
+      if (pool.length) await say(pool);
+      else await say([quoteFree(heldNote ? `@${me.name}\n${heldNote}` : '🎉 Tháng này bạn không còn thẻ PMH nào chưa dùng.')]);
       return true;
     }
     rows.sort((a, b) => (a.cardIndex || 0) - (b.cardIndex || 0));
     const bubbles = [...heldHere.map((c) => (heldCardOf(ctx, me, c) as { contents: Record<string, unknown> }).contents), ...rows.map(filteredCard)].slice(0, heldNote ? 40 : 50);
     const alt = [heldHere.length ? `${heldHere.length} mã đang giữ` : '', rows.length ? `${rows.length} thẻ PMH chưa dùng` : ''].filter(Boolean).join(' · ');
-    await say([...(heldNote ? [quoteFree(heldNote)] : []), ...cardMessages(bubbles, `🎁 ${alt}`)].slice(0, 5));
+    await say([...pool, ...(heldNote ? [quoteFree(heldNote)] : []), ...cardMessages(bubbles, `🎁 ${alt}`)].slice(0, 5));
     return true;
   }
 

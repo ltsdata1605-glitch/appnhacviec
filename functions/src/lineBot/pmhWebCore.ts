@@ -213,6 +213,11 @@ export function parseOrderText(t: string): { orderId: string; words: string } | 
   const m = s.match(/^(?:[./!#]?(?:lấy |lay )?pmh(?:\s+(.*?))?|(?:mđh|mdh|mã đơn(?: hàng)?|đơn(?: hàng)?)\s*:?)?\s*(\d{5}so\d{11})(?![0-9a-z])\s*(.*)$/i);
   return m ? { orderId: m[2].toUpperCase(), words: [m[1], m[3]].filter(Boolean).join(' ').replace(/[^\p{L}\p{N}+ ]/gu, ' ').trim() } : null;
 }
+/** Lấy nhầm loại: "huy <MĐH>", "huỷ đơn <MĐH>", "huy + <MĐH>" */
+export function parseCancelOrder(t: string): string | null {
+  const m = String(t || '').normalize('NFC').trim().match(/^[./!#]?(?:huỷ|hủy|huy)(?:\s+(?:pmh|mã|ma|đơn|don|mđh|mdh))*\s*[:+-]?\s*(\d{5}so\d{11})$/i);
+  return m ? m[1].toUpperCase() : null;
+}
 /** Gõ tay mã đơn mà thiếu hoặc dư số: nói rõ thiếu dư mấy ký tự */
 export function orderTypo(t: string): string | null {
   const v = String(t || '').trim().toUpperCase();
@@ -220,6 +225,41 @@ export function orderTypo(t: string): string | null {
   if (!/^\d{3,8}SO\d{4,16}$/.test(v) || v.length < 13 || ORDER_RE.test(v)) return null;
   const d = v.length - 18;
   return `Mã đơn phải có 5 số + SO + 11 số${d ? `, mã này ${d < 0 ? 'thiếu' : 'dư'} ${Math.abs(d)} ký tự` : ''}. Xem lại trên phiếu bán hàng rồi gửi lại.`;
+}
+
+// ───────────────────────── Phiếu chưa sử dụng (đã lấy rồi huỷ) ─────────────────────────
+const VN = 7 * 3600000;
+/** Trang chỉ ghi hạn dd/MM: hết ngày đó theo giờ Việt Nam, tính năm từ lúc lấy phiếu (lấy tháng 12, hạn tháng 1 là năm sau) */
+export function expiryEnd(ddmm: string | undefined, takenAt: number): number | null {
+  const m = String(ddmm || '').match(/^(\d{1,2})\/(\d{1,2})$/);
+  if (!m) return null;
+  const end = (y: number) => Date.UTC(y, Number(m[2]) - 1, Number(m[1]) + 1) - VN - 1;
+  const y = new Date(takenAt + VN).getUTCFullYear();
+  return end(y) < takenAt ? end(y + 1) : end(y);
+}
+export interface HeldRow {
+  group: string;
+  name: string;
+  expiry: string;
+  expiresAt: number | null;
+  cancelledAt: number;
+  /** Trang báo mã này cấp từ trước: không chắc đúng loại, chỉ để gửi admin hoàn, không đưa cho đơn khác */
+  reused?: boolean;
+}
+/** Phiếu còn đưa cho đơn khác được, hạn gần nhất và huỷ trước thì dùng trước */
+export const usableHeld = <T extends HeldRow>(rows: T[], now: number): T[] =>
+  rows.filter((r) => !r.reused && !(r.expiresAt && r.expiresAt < now)).sort((a, b) => (a.expiresAt || Infinity) - (b.expiresAt || Infinity) || a.cancelledAt - b.cancelledAt);
+/** Gộp theo loại để hiện số lượng */
+export function heldStock(rows: HeldRow[], now: number): WebGroup[] {
+  const out: WebGroup[] = [];
+  for (const r of usableHeld(rows, now)) {
+    let g = out.find((x) => x.name === r.group);
+    if (!g) out.push((g = { name: r.group, items: [] }));
+    const it = g.items.find((x) => x.name === r.name);
+    if (it) it.stock = (it.stock || 0) + 1;
+    else g.items.push({ name: r.name, stock: 1, expiry: r.expiry, ok: true, note: '' });
+  }
+  return out;
 }
 
 // ───────────────────────── Chọn loại trong chat ─────────────────────────
@@ -258,13 +298,14 @@ export const PMH_PAGE = 'https://admintnb.com/pmh';
 const ROWS_PER_CARD = 8;
 const MAX_CARDS = 12; // giới hạn của LINE cho một hàng thẻ
 const MAX_BYTES = 48000; // LINE cho 50 KB
-type Row = { group: string; it: WebItem };
+/** held: phiếu chưa sử dụng của kho, có mã ngay */
+type Row = { group: string; it: WebItem; held?: boolean };
 type Section = { title: string; items: Row[] };
 type Flex = Record<string, unknown>;
 
 /** Mỗi thẻ tối đa 8 dòng. Nhóm nhỏ ghép vào thẻ đầu tiên còn đủ chỗ để ít phải vuốt; nhóm lớn tách ra các thẻ nối tiếp. */
-function pack(groups: Section[], head?: Section): Section[][] {
-  const cards: Section[][] = head ? [[head]] : [];
+function pack(groups: Section[]): Section[][] {
+  const cards: Section[][] = [];
   for (const g of groups) {
     let from = 0;
     for (let i = 0; i < g.items.length; i += ROWS_PER_CARD) {
@@ -303,11 +344,11 @@ const rulesBox: Flex = {
 };
 
 /** Bảng PMH nhiều trang, cùng kiểu với thẻ tồn kho Coupon (inventoryFlex): đầu thẻ màu, dòng xen kẽ, số còn lại bên phải */
-function tableFlex(p: { alt: string; title: string; sub: string; hint: string; notes: string[]; more: string; cards: Section[][]; tap?: (x: Row) => Flex; link?: { label: string; uri: string } }): Flex {
+function tableFlex(p: { rules?: boolean; alt: string; title: string; sub: string; hint: string; notes: string[]; more: string; cards: Section[][]; tap?: (x: Row) => Flex; link?: { label: string; uri: string } }): Flex {
   const left = (it: WebItem) => (it.ok ? (it.stock === null ? 'Còn' : it.stock.toLocaleString('vi-VN')) : /hạn/i.test(it.note) ? 'HẾT HẠN' : /chờ/i.test(it.note) ? 'CHỜ' : 'HẾT');
   const line = (x: Row, i: number): Flex => {
     const s = shortName(x.it.name);
-    const low = x.it.ok && x.it.stock !== null && x.it.stock <= 20;
+    const low = !x.held && x.it.ok && x.it.stock !== null && x.it.stock <= 20;
     const color = !x.it.ok ? '#DC2626' : low ? '#B45309' : '#047857';
     return {
       type: 'box',
@@ -355,7 +396,7 @@ function tableFlex(p: { alt: string; title: string; sub: string; hint: string; n
         contents: [
           { type: 'text', text: p.hint, size: 'xs', color: '#475569', align: 'center', wrap: true },
           ...(n ? [] : notes.map((t) => ({ type: 'text', text: t, size: 'xs', color: '#B45309', align: 'center', wrap: true, margin: 'sm' }))),
-          ...(n ? [] : [rulesBox]),
+          ...(n || !p.rules ? [] : [rulesBox]),
           ...sections.flatMap((g) => [{ type: 'text', text: g.title, size: 'xs', weight: 'bold', color: '#334155', margin: 'md' }, ...g.items.map(line)]),
         ],
       },
@@ -369,15 +410,18 @@ function tableFlex(p: { alt: string; title: string; sub: string; hint: string; n
   }
 }
 
-const sectionsOf = (stock: WebGroup[] | undefined | null, keep: (it: WebItem) => boolean): Section[] =>
-  (stock || []).map((g) => ({ title: g.name, items: g.items.filter(keep).map((it) => ({ group: g.name, it })) })).filter((g) => g.items.length);
+const sectionsOf = (stock: WebGroup[] | undefined | null, keep: (it: WebItem) => boolean, held?: boolean): Section[] =>
+  (stock || []).map((g) => ({ title: g.name, items: g.items.filter(keep).map((it) => ({ group: g.name, it, ...(held ? { held } : {}) })) })).filter((g) => g.items.length);
 
 /**
  * Thẻ chọn loại PMH cho một mã đơn: chỉ loại còn lấy được, xếp theo nhóm, vuốt ngang.
- * Loại người này hay lấy nằm trên đầu. words: lọc theo chữ kèm mã đơn. Trả null nếu không còn loại nào.
+ * Trên cùng là phiếu chưa sử dụng của kho (held, có mã ngay), rồi loại người này hay lấy. words: lọc theo chữ kèm mã đơn.
+ * Trả null nếu không còn loại nào.
  */
-export function pickFlex(p: { storeCode: string; orderId: string; stock: WebGroup[] | undefined | null; words?: string; recent?: string[] }): Flex | null {
-  const all = sectionsOf(p.stock, (it) => it.ok);
+export function pickFlex(p: { storeCode: string; orderId: string; stock: WebGroup[] | undefined | null; held?: WebGroup[]; words?: string; recent?: string[]; note?: string }): Flex | null {
+  const free = sectionsOf(p.held, () => true, true);
+  const isFree = (x: Row) => !!findItem(p.held, x.group, x.it.name);
+  const all = [...free, ...sectionsOf(p.stock, (it) => it.ok).map((g) => ({ ...g, items: g.items.filter((x) => !isFree(x)) })).filter((g) => g.items.length)];
   if (!all.length) return null;
   const words = fold(p.words || '').split(/\s+/).filter(Boolean);
   const match = (g: Section, x: Row) => {
@@ -385,7 +429,9 @@ export function pickFlex(p: { storeCode: string; orderId: string; stock: WebGrou
     return words.every((w) => t.includes(w));
   };
   const hit = all.map((g) => ({ ...g, items: g.items.filter((x) => match(g, x)) })).filter((g) => g.items.length);
-  const groups = hit.length ? hit : all;
+  const shown = hit.length ? hit : all;
+  const first = shown.flatMap((g) => g.items.filter((x) => x.held));
+  const groups = shown.filter((g) => !g.items[0].held);
   const flat = groups.flatMap((g) => g.items);
   const recent = flat.length > ROWS_PER_CARD ? [...new Set(p.recent || [])].map((k) => flat.find((x) => itemKey(x.group, x.it.name) === k)).filter((x) => !!x).slice(0, 3) : [];
   return tableFlex({
@@ -393,12 +439,14 @@ export function pickFlex(p: { storeCode: string; orderId: string; stock: WebGrou
     title: '🎁 CHỌN LOẠI PMH',
     sub: `MĐH ${p.orderId}`,
     hint: '💡 Chạm vào loại PMH để nhận mã',
+    rules: true,
     notes: [
+      ...(p.note ? [p.note] : []),
       ...(Number(p.orderId.slice(0, 5)) !== Number(p.storeCode) ? [`Mã đơn không phải của kho ${p.storeCode}, kiểm tra lại trước khi chọn.`] : []),
       ...(words.length && !hit.length ? [`Không có loại nào khớp “${text(p.words, 40)}”.`] : []),
     ],
     more: 'Còn loại khác: thêm tên hãng sau mã đơn để lọc.',
-    cards: pack(groups, recent.length ? { title: 'Bạn vừa lấy', items: recent } : undefined),
+    cards: pack([...(first.length ? [{ title: 'Phiếu chưa sử dụng, có mã ngay', items: first }] : []), ...(recent.length ? [{ title: 'Bạn vừa lấy', items: recent }] : []), ...groups]),
     tap: (x) => ({ type: 'postback', label: text(shortLabel(x.it.name), 20), data: pickData(p.orderId, itemKey(x.group, x.it.name)), displayText: text(shortLabel(x.it.name), 60) }),
   });
 }
@@ -413,10 +461,28 @@ export function boardFlex(p: { stock: WebGroup[] | undefined | null; asOf: strin
     title: '🎁 PHIẾU MUA HÀNG',
     sub: rows.length ? `Số liệu lúc ${p.asOf} · ${left}/${rows.length} loại còn phiếu` : 'Chưa có bảng phiếu từ máy lấy mã',
     hint: '💡 Gửi mã đơn hàng vào đây để lấy mã',
+    rules: true,
     notes: p.note ? [p.note] : [],
     more: 'Bảng dài, xem đủ trên trang.',
     cards: rows.length ? pack(all) : [[]],
     link: { label: 'Xem trang PMH', uri: PMH_PAGE },
+  });
+}
+
+/** Trả lời "csd": các loại PMH đã lấy rồi huỷ, còn dùng được, và số lượng. Không hiện mã. Trả null nếu không còn phiếu nào. */
+export function heldFlex(held: WebGroup[]): Flex | null {
+  const all = sectionsOf(held, () => true, true);
+  const rows = all.flatMap((g) => g.items);
+  if (!rows.length) return null;
+  const total = rows.reduce((n, x) => n + (x.it.stock || 0), 0);
+  return tableFlex({
+    alt: `${total} PMH chưa sử dụng`,
+    title: '🎁 PMH CHƯA SỬ DỤNG',
+    sub: `${total} phiếu · ${rows.length} loại`,
+    hint: '💡 Gửi mã đơn hàng vào đây để lấy',
+    notes: [],
+    more: 'Còn loại khác: gửi mã đơn để xem đủ.',
+    cards: pack(all),
   });
 }
 
@@ -446,6 +512,8 @@ export function codeFlex(p: { name: string; code: string; orderId: string; time:
           },
           { type: 'text', text: `MĐH ${p.orderId} · ${p.time}`, size: 'xxs', color: '#475569', wrap: true, margin: 'sm' },
           ...(p.reused ? [{ type: 'text', text: 'Đơn này đã được cấp mã từ trước.', size: 'xxs', color: '#B45309', wrap: true }] : []),
+          // Chạm vào dòng này là chép sẵn lệnh huỷ, khỏi gõ lại mã đơn
+          { type: 'text', text: `Sai loại? Nhắn: huy ${p.orderId}`, size: 'xxs', color: '#475569', wrap: true, margin: 'sm', action: { type: 'clipboard', label: 'Chép lệnh huỷ', clipboardText: `huy ${p.orderId}` } },
         ],
       },
     },
