@@ -1,6 +1,6 @@
 // Bot LINE Kho — màn hình trong app (docs/BOT-LINE.md).
 // Quản lý / phó quản lý của kho: kết nối bot, tạo yêu cầu có hạn, xem ai đã/chưa phản hồi, cấu hình nhóm, duyệt.
-// Người nhận đã liên kết: phản hồi ngay trong app. Mọi người: liên kết tài khoản LINE (Tài khoản › Liên kết LINE; quản lý: tab Thêm › Liên kết LINE).
+// Người nhận đã liên kết: phản hồi ngay trong app. Liên kết tài khoản LINE: LineLink.tsx.
 import { useEffect, useMemo, useState } from 'react';
 import { useDoc, useSession, useWatch } from '../../state/session';
 import { Page } from '../../ui/Page';
@@ -21,8 +21,6 @@ import {
   deleteLineNote,
   disconnectLineBot,
   errText,
-  getLineLinkCode,
-  lineBotUrl,
   lineShareUrl,
   memberName,
   progressOf,
@@ -31,7 +29,6 @@ import {
   respondLineRequest,
   resultText,
   statusOf,
-  unlinkLine,
   updateLineBotSettings,
   updateLineGroup,
   type LineApproval,
@@ -39,13 +36,13 @@ import {
   type LineDraft,
   type LineGroup,
   type LineGroupFeatures,
-  type LineLink,
   type LineMember,
   type LineNote,
   type LineRequest,
   type ReplyStatus,
 } from '../../lib/lineBot';
 import { AiSheet, InboxScreen } from './Inbox';
+import { LineLinkSheet } from './LineLink';
 import { QuickTile } from '../../ui/QuickTile';
 import { openSafe } from '../../lib/safeUrl';
 import { AdminsScreen, CouponsScreen, FilteredScreen, KeywordsScreen, SchedulesScreen, TagGroupsScreen, usePendingCouponReqs } from './LineBotPmh';
@@ -1078,7 +1075,7 @@ function MembersScreen() {
       {members.loading ? (
         <SkeletonList rows={4} />
       ) : list.length ? (
-        <Section footer="Bot ghi nhận thành viên khi họ nhắn hoặc bấm nút trong nhóm. Liên kết app: mỗi người chạm ảnh đại diện › Liên kết LINE (quản lý: tab Thêm › Liên kết LINE), lấy mã rồi gõ /lienket <mã> cho bot. Người đã liên kết nhận nhắc qua app (miễn phí) và hiện tên như trong app.">
+        <Section footer="Bot ghi nhận thành viên khi họ nhắn hoặc bấm nút trong nhóm. Liên kết app: mỗi người nhắn pmh hoặc /lienket cho bot trong chat riêng, bấm “Liên kết ngay” rồi gửi tin đã điền sẵn. Người đã liên kết nhận nhắc qua app (miễn phí) và hiện tên như trong app.">
           <Group>
             {list.map((m) => (
               <Cell
@@ -1173,7 +1170,7 @@ function CommandsSheet({ close }: { close: () => void }) {
         ['/ghi <nội dung> · /ghi ds', 'Ghi nhanh, xem 10 ghi chú gần nhất.'],
         ['@tên-nhóm nội dung · /nhom vao | ra | ds', 'Gọi cả nhóm vai trò · vào / ra / xem nhóm.'],
         ['dsbc · tukhoa', 'Lệnh ảnh báo cáo / từ khoá của Chat BOT.'],
-        ['/lienket <mã> · /thamgia · /id · /hd', 'Liên kết app · báo bot biết bạn · mã nhóm · mọi lệnh.'],
+        ['/lienket · /thamgia · /id · /hd', 'Liên kết app · báo bot biết bạn · mã nhóm · mọi lệnh.'],
       ],
     ],
   ];
@@ -1190,80 +1187,6 @@ function CommandsSheet({ close }: { close: () => void }) {
             </Group>
           </Section>
         ))}
-      </div>
-    </>
-  );
-}
-
-// ═════════════════════════ Liên kết LINE (mọi người) ═════════════════════════
-export function LineLinkSheet({ close }: { close: () => void }) {
-  const s = useSession();
-  const ui = useUI();
-  const uid = s.profile?.uid || s.auth?.uid || null;
-  const link = useDoc<LineLink>('lineLinks', uid);
-  const [code, setCode] = useState<{ code: string; expiresAt: number; basicId: string | null; botName: string | null } | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const issue = async () => {
-    setBusy(true);
-    try {
-      setCode(await getLineLinkCode());
-    } catch (e) {
-      ui.toast({ text: errText(e), icon: 'xmark', color: 'red' });
-    } finally {
-      setBusy(false);
-    }
-  };
-  const unlink = async () => {
-    if (!(await ui.confirm('Bỏ liên kết LINE?', 'Bot sẽ hiện tên LINE thay vì tên trong app, và bạn không nhận nhắc qua app nữa.', 'Bỏ liên kết', true))) return;
-    try {
-      await unlinkLine();
-      setCode(null);
-    } catch (e) {
-      ui.toast({ text: errText(e), icon: 'xmark', color: 'red' });
-    }
-  };
-
-  const linked = link.data && link.data.storeCode === s.storeCode ? link.data : null;
-  const cmd = code ? `/lienket ${code.code}` : '';
-  return (
-    <>
-      <SheetHead title="Liên kết LINE" onDone={close} doneLabel="Xong" />
-      <div className="sheet-body">
-        {link.loading ? (
-          <SkeletonList rows={1} />
-        ) : linked && !code ? (
-          <Section footer="Bot hiện tên bạn như trong app. Khi có yêu cầu cần bạn phản hồi, app nhắc bạn (miễn phí) và bạn trả lời được ngay trong app.">
-            <Group>
-              <Cell icon="link" iconColor="green" title={`Đã liên kết: ${linked.lineName}`} sub={`Từ ${whenText(linked.linkedAt, clock())}`} />
-              <Cell icon="xmark" iconColor="red" title="Bỏ liên kết" destructive onClick={unlink} />
-            </Group>
-          </Section>
-        ) : code ? (
-          <Section footer={`Gửi lệnh này cho bot ${code.botName || ''} trong chat riêng hoặc trong nhóm có bot, trước ${vnTime(code.expiresAt)}. Mã dùng một lần.`}>
-            <div className="card" style={{ padding: 20, textAlign: 'center' }}>
-              <div style={{ fontFamily: 'ui-monospace, monospace', fontSize: 32, fontWeight: 800, letterSpacing: 2 }}>{cmd}</div>
-              {code.basicId && (
-                <button className="btn block mt12" onClick={() => { void copy(cmd, ui, 'Đã sao chép lệnh, dán vào chat với bot'); openUrl(lineBotUrl(code.basicId!)); }}>
-                  Sao chép & mở chat với bot
-                </button>
-              )}
-              <button className="btn gray block mt8" onClick={() => copy(cmd, ui)}>
-                Sao chép lệnh
-              </button>
-            </div>
-          </Section>
-        ) : (
-          <Section footer="Liên kết để bot hiện đúng tên bạn, nhắc bạn qua app khi có yêu cầu cần phản hồi, và để bạn dùng /viec, /xinphep.">
-            <div className="card" style={{ padding: 20, textAlign: 'center' }}>
-              <Icon name="link" size={40} stroke={1.6} />
-              <div style={{ fontWeight: 700, fontSize: 17, marginTop: 8 }}>Liên kết tài khoản LINE</div>
-              <button className="btn block mt12" onClick={issue} disabled={busy}>
-                {busy ? 'Đang tạo mã…' : 'Lấy mã liên kết'}
-              </button>
-            </div>
-          </Section>
-        )}
       </div>
     </>
   );

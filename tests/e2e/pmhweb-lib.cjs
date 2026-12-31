@@ -118,5 +118,5 @@ const finish = () => {
   console.log(`\n${results.length - bad} đạt, ${bad} lỗi`);
   process.exit(bad ? 1 : 0);
 };
-return { ROOT, STORE, LIFF, check, sleep, until, replies, pushes, loading, quota, realFetch, db, hook, dm, gm, tap, admin, state, reqDoc, notes, skipGap, order, setup, finish };
+return { ROOT, STORE, LIFF, check, sleep, until, replies, pushes, loading, quota, realFetch, db, hook, dm, gm, tap, admin, state, reqDoc, notes, skipGap, order, setup, finish, fns };
 };

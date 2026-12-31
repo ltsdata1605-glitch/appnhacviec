@@ -6,7 +6,7 @@ import { Stack, type StackHandle } from './ui/Nav';
 import { Icon, type IconName } from './ui/Icon';
 import { Launch } from './ui/Launch';
 import { InstallGate, needsInstall } from './ui/InstallGate';
-import { capturePendingOpen, quickOpen, takePendingOpen } from './lib/deepLink';
+import { capturePendingOpen, openedForLineLink, quickOpen, takePendingOpen } from './lib/deepLink';
 import { PushRequired } from './screens/shared';
 import { LoginScreen } from './screens/auth/Login';
 import { OnboardingScreen, StatusScreen } from './screens/auth/Onboarding';
@@ -38,6 +38,7 @@ import { isPending } from './lib/schedule';
 import { CelebrationLayer } from './ui/Celebration';
 import { ProfileNudge } from './screens/profile/ProfileNudge';
 import { LineBotScreen, LineRequestScreen } from './screens/linebot/LineBot';
+import { LineLinkScreen } from './screens/linebot/LineLink';
 import { DraftScreen, InboxScreen } from './screens/linebot/Inbox';
 import { CouponsScreen } from './screens/linebot/LineBotPmh';
 import { PmhWebScreen } from './screens/linebot/PmhWeb';
@@ -50,7 +51,7 @@ capturePendingOpen();
 
 export function App() {
   // iPhone, iPad mở bằng trình duyệt: bắt buộc thêm vào Màn hình chính trước, kể cả trước khi đăng nhập.
-  // Ngoại lệ: bấm link điểm danh mở bằng Safari thì vào thẳng để điểm danh nhanh.
+  // Ngoại lệ: link điểm danh, link liên kết LINE mở bằng Safari thì vào thẳng để làm nhanh.
   if (needsInstall() && !quickOpen()) return <InstallGate />;
   return <AppMain />;
 }
@@ -98,11 +99,24 @@ function Gate() {
 
 function GateContent() {
   const s = useSession();
+  const [lineLink, setLineLink] = useState(openedForLineLink);
+  const linked = useCallback(() => void takePendingOpen(), []);
   if (!s.auth) return <LoginScreen />;
   const adminView = s.isAdmin && !!s.storeCode;
   if (!s.profile && !adminView) return <OnboardingScreen />;
   if (s.profile && s.profile.status !== 'active' && !adminView) return <StatusScreen />;
   if (!s.storeCode) return <StatusScreen />;
+  // Bấm "Liên kết ngay" trong LINE: màn liên kết đứng riêng, xong mới vào app
+  if (lineLink)
+    return (
+      <LineLinkScreen
+        onLinked={linked}
+        onDone={() => {
+          takePendingOpen();
+          setLineLink(false);
+        }}
+      />
+    );
   return (
     <StoreDataProvider>
       {/* Sheet và hộp thoại cần truy cập dữ liệu kho nên đặt bên trong StoreDataProvider */}

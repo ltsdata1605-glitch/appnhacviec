@@ -33,7 +33,7 @@ const stock = (ssOk = true) => [{ name: 'Samsung', items: [item(SS, ssOk)] }, { 
   check('lấy nhầm Samsung', (await reqDoc(order(1))).code === 'SAMSUNG01' && (await reqDoc(order(1))).expiry === '31/12');
   r = await dm('Ulan', `huy ${order(1)}`);
   check('người khác không huỷ được, không lộ mã', /Nguyễn Thị Hoa/.test(r) && !r.includes('SAMSUNG01') && (await reqDoc(order(1))).status === 'done');
-  check('người chưa liên kết không huỷ được', /lienket/.test(await dm('Ux', `huy ${order(1)}`)) && (await reqDoc(order(1))).status === 'done');
+  check('người chưa liên kết không huỷ được', /Liên kết ngay/.test(await dm('Ux', `huy ${order(1)}`)) && (await reqDoc(order(1))).status === 'done');
   r = await gm('Uhoa', `huy ${order(1)}`);
   check('trong nhóm: chỉ nhắc chat riêng, chưa huỷ', /chat riêng/.test(r) && !r.includes('SAMSUNG01') && (await reqDoc(order(1))).status === 'done');
   r = await dm('Uhoa', `huy + ${order(1)}`);

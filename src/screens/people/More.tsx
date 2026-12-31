@@ -23,7 +23,7 @@ import { PrintersScreen } from '../print/Printers';
 import { LeaveWeekScreen } from './LeaveWeek';
 import { LeavesScreen } from './LeavesHome';
 import { AdminScreen } from '../admin/Admin';
-import { LineLinkSheet } from '../linebot/LineBot';
+import { LineLinkSheet } from '../linebot/LineLink';
 import type { LineBotDoc } from '../../lib/lineBot';
 import type { Leave, ReportKind, UserProfile } from '../../lib/types';
 

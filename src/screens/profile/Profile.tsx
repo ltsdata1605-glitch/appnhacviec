@@ -13,7 +13,7 @@ import { LeaveSheet } from '../people/Leaves';
 import { birthText, cleanPhone, validBirth, validPhone } from '../../lib/contact';
 import { ContactForm } from './ContactForm';
 import { contactItems, runContact } from './contactActions';
-import { LineLinkSheet } from '../linebot/LineBot';
+import { LineLinkSheet } from '../linebot/LineLink';
 import type { LineBotDoc } from '../../lib/lineBot';
 
 export function ProfileSheet({ close }: { close: () => void }) {
@@ -220,7 +220,7 @@ export function ProfileSheet({ close }: { close: () => void }) {
         {!s.isManager && lineBot.data?.connected && p?.status === 'active' && (
           <Section>
             <Group>
-              <Cell icon="message" iconColor="green" title="Liên kết LINE" sub="Nhận nhắc yêu cầu từ nhóm LINE qua app" chevron onClick={() => ui.sheet((c) => <LineLinkSheet close={c} />)} />
+              <Cell icon="message" iconColor="green" title="Liên kết LINE" sub="Để lấy PMH và nhận nhắc từ nhóm LINE" chevron onClick={() => ui.sheet((c) => <LineLinkSheet close={c} />)} />
             </Group>
           </Section>
         )}

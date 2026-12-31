@@ -60,6 +60,8 @@ export interface MemberDoc {
   linkFailAt?: number;
   /** Đã xem hướng dẫn lấy PMH (gửi kèm lần đầu nhắn "pmh" hoặc "/hd") */
   pmhGuideAt?: number;
+  /** Tin PMH nhắn lúc chưa liên kết app: liên kết xong bot làm tiếp luôn, khỏi nhắn lại */
+  pmhWait?: { text: string; at: number };
 }
 export interface AppUser {
   uid: string;
@@ -199,3 +201,10 @@ export function projectId(): string {
   return process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || 'nhac-viec-90eb7';
 }
 export const webhookUrlFor = (storeCode: string) => `https://asia-southeast1-${projectId()}.cloudfunctions.net/lineWebhook?s=${encodeURIComponent(storeCode)}`;
+/**
+ * Nút "Liên kết ngay" trong LINE: mở thẳng màn liên kết của app. Dùng tên miền firebaseapp.com vì app luôn chạy ở đó (src/main.tsx).
+ * openExternalBrowser: LINE mở bằng Safari / Chrome, vì Google chặn đăng nhập trong trình duyệt của LINE.
+ */
+export const linkPageUrl = () => `https://${projectId()}.firebaseapp.com/?open=linelink&openExternalBrowser=1`;
+/** Mở chat riêng với bot, tin điền sẵn */
+export const botChatUrl = (basicId: string, text: string) => `https://line.me/R/oaMessage/${encodeURIComponent(basicId)}/?${encodeURIComponent(text)}`;

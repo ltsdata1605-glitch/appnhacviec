@@ -720,6 +720,42 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   }
 
   // Tổng kết
+  // ---------- Liên kết LINE từ nút của bot (chạy riêng: ONLY=line) ----------
+  async function lineLinkSection() {
+    sec('20. Liên kết LINE: mở từ nút "Liên kết ngay" của bot');
+    const t0 = Date.now();
+    await fsPut('stores/941', { code: '941', name: 'ĐMX Thử 941', chain: 'DMX', deadline: '21:00', reminderTimes: [], digestTime: '07:30', quietStart: '23:59', quietEnd: '00:00', retentionDays: 60 });
+    const uid = await authUid('moi941@test.vn', 'Lê Văn Mới');
+    await fsPut(`users/${uid}`, { uid, email: 'moi941@test.vn', fullName: 'Lê Văn Mới', role: 'staff', status: 'active', storeCode: '941', createdAt: t0 - 864e5, approvedAt: t0 - 864e5 });
+    // iPhone, Safari (chưa mở từ Màn hình chính): đúng đường nhân viên đi khi bấm nút trong LINE
+    const ctx = await browser.newContext({ viewport: { width: 430, height: 932 }, isMobile: true, hasTouch: true, userAgent: UA, locale: 'vi-VN' });
+    const P = await ctx.newPage();
+    P.on('pageerror', (e) => problems.push(`[Liên kết LINE] lỗi trang: ${e.message}`));
+    await P.goto(`${BASE}/?open=linelink&openExternalBrowser=1`);
+    await P.waitForFunction(() => window.__nvTestSignIn, null, { timeout: 20000 });
+    check('Safari: không bắt cài app, nhắc đăng nhập đúng Google của app', (await has(P, 'Tiếp tục với Google', 10000)) && (await has(P, 'Đăng nhập đúng tài khoản Google')) && (await P.locator('.install-gate').count()) === 0);
+    await P.evaluate(() => window.__nvTestSignIn('moi941@test.vn', 'Lê Văn Mới'));
+    check('Kho chưa kết nối bot: báo rõ, có nút Thử lại', (await has(P, 'Kho chưa kết nối Bot LINE', 15000)) && (await P.getByText('Thử lại').count()) === 1);
+    await fsPut('lineBots/941', { storeCode: '941', connected: true, basicId: '@bot941', botName: 'Bot 941' });
+    await P.getByText('Thử lại').click();
+    await P.locator('.ll-go').waitFor({ timeout: 10000 }).catch(() => {});
+    const href = (await P.locator('.ll-go').getAttribute('href').catch(() => '')) || '';
+    const code = (decodeURIComponent(href).match(/\/lienket (\d{6})$/) || [])[1];
+    const saved = code ? (await fsGet(`lineLinkCodes/${code}`))?.fields : null;
+    check('Mã tự tạo cho đúng người, nút mở chat với bot, tin điền sẵn', href.startsWith('https://line.me/R/oaMessage/%40bot941/?') && saved?.uid?.stringValue === uid && saved?.storeCode?.stringValue === '941', href);
+    check('Không bảng nhắc nào che màn liên kết', (await P.locator('.sheet').count()) === 0);
+    await shot(P, 'line-link');
+    await P.reload();
+    await P.locator('.ll-go').waitFor({ timeout: 15000 }).catch(() => {});
+    check('Tải lại trang: vẫn ở màn liên kết, vẫn mã cũ', (await P.locator('.ll-go').getAttribute('href').catch(() => '')) === href);
+    // Bot nhận tin và liên kết (đường này ở tests/e2e/pmhweb.cjs): màn tự báo xong
+    await fsPut(`lineLinks/${uid}`, { uid, storeCode: '941', lineUserId: 'Umoi', lineName: 'Mới 🌸', linkedAt: Date.now() });
+    check('Bot liên kết xong: màn tự báo đã liên kết', (await has(P, 'Đã liên kết LINE', 10000)) && (await has(P, 'Mới 🌸')));
+    await P.reload();
+    check('Mở lại trang sau khi xong: vào thẳng app', await P.locator('.ll-page').waitFor({ state: 'detached', timeout: 15000 }).then(() => has(P, 'Hôm nay', 10000), () => false));
+    await ctx.close();
+  }
+
   async function finish() {
     await browser.close();
     const pass = results.filter((r) => r.ok).length;
@@ -731,8 +767,8 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     uniq.slice(0, 30).forEach((p) => console.log('  ! ' + p));
     process.exit(fail.length ? 1 : 0);
   }
-  if (process.env.ONLY === 'quiz') {
-    await quizSection();
+  if (process.env.ONLY === 'quiz' || process.env.ONLY === 'line') {
+    await (process.env.ONLY === 'quiz' ? quizSection() : lineLinkSection());
     return finish();
   }
 
@@ -3515,6 +3551,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   }
 
   await quizSection();
+  await lineLinkSection();
   await finish();
 }
 

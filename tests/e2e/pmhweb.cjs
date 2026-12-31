@@ -5,11 +5,11 @@
 const fsx = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
-const { ROOT, STORE, LIFF, check, sleep, until, replies, pushes, loading, quota, realFetch, db, dm, gm, tap, admin, state, reqDoc, notes, skipGap, order, setup, finish } = require('./pmhweb-lib.cjs')('demo-nhacviec');
+const { ROOT, STORE, LIFF, check, sleep, until, replies, pushes, loading, quota, realFetch, db, dm, gm, tap, admin, state, reqDoc, notes, skipGap, order, setup, finish, fns } = require('./pmhweb-lib.cjs')('demo-nhacviec');
 const SHOTS = process.env.PMH_SHOTS || '';
 
 (async () => {
-  const { srv, BASE, api } = await setup();
+  const { srv, BASE, api, user } = await setup();
 
   console.log('Cài đặt và quyền');
   let r = await dm('Uhoa', 'pmh');
@@ -80,8 +80,27 @@ const SHOTS = process.env.PMH_SHOTS || '';
     r = await gm('Uhoa', 'pmh');
     check('trong nhóm: chỉ nhắc chat riêng, không gửi bảng', /chat riêng/.test(r) && r.includes('oaMessage/%40bot910') && !r.includes('PHIẾU MUA HÀNG'));
     r = await dm('Ux', 'pmh');
-    check('người chưa liên kết: hướng dẫn /lienket', /lienket/.test(r) && !r.includes('PHIẾU MUA HÀNG'));
-    check('người chưa liên kết: hướng dẫn có bước liên kết, liên kết rồi vẫn được xem lại', r.includes('/lienket 123456') && !(await db.doc(`lineMembers/${STORE}_Ux`).get()).get('pmhGuideAt'));
+    const LINK_PAGE = 'https://demo-nhacviec.firebaseapp.com/?open=linelink&openExternalBrowser=1';
+    const memberOf = async (key) => (await db.doc(`lineMembers/${STORE}_${key}`).get()).data() || {};
+    check('chưa liên kết, nhắn "pmh": đúng một thẻ có nút mở app, không hiện bảng phiếu', JSON.parse(r)[0].length === 1 && r.includes(`"uri":"${LINK_PAGE}"`) && !r.includes('PHIẾU MUA HÀNG'));
+    check('chưa liên kết: xem lại hướng dẫn được, chưa tính là đã xem', /CÁCH LẤY PMH/.test(await dm('Ux', 'hd')) && !(await memberOf('Ux')).pmhGuideAt);
+    // Đủ đường của nhân viên mới: nhắn PMH → app tạo mã → gửi tin điền sẵn → bot liên kết và trả lời tiếp PMH
+    await user('', 'u_moi', 'Lê Văn Mới');
+    await user('', 'u_hai', 'Phạm Thị Hai');
+    const codeOf = (uid) => fns.lineLinkCode.run({ data: {}, auth: { uid, token: {} }, rawRequest: { headers: {} } });
+    await db.doc(`lineBots/${STORE}`).set({ connected: true }, { merge: true });
+    await dm('Umoi', 'pmh');
+    const c1 = await codeOf('u_moi');
+    check('mở lại màn liên kết: vẫn đúng mã đó, tin đã điền sẵn còn dùng được', (await codeOf('u_moi')).code === c1.code && /^\d{6}$/.test(c1.code) && c1.basicId === '@bot910');
+    r = await dm('Umoi', `/lienket ${c1.code}`);
+    check('gửi tin điền sẵn: liên kết xong, trả lời luôn bảng PMH kèm hướng dẫn', /Đã liên kết với tài khoản app “Lê Văn Mới”/.test(r) && /PHIẾU MUA HÀNG/.test(r) && /CÁCH LẤY PMH/.test(r) && JSON.parse(r).length === 1);
+    check('LINE gắn đúng tài khoản, quên tin chờ, mã dùng một lần', (await memberOf('Umoi')).uid === 'u_moi' && !(await memberOf('Umoi')).pmhWait && (await db.doc('lineLinks/u_moi').get()).get('lineUserId') === 'Umoi' && !(await db.doc(`lineLinkCodes/${c1.code}`).get()).exists);
+    check('lần sau nhắn "pmh": không hỏi liên kết nữa', /PHIẾU MUA HÀNG/.test((r = await dm('Umoi', 'pmh'))) && !/Liên kết ngay/.test(r));
+    check('mã đã dùng: người khác không dùng lại được, nhận nút lấy mã mới', /không đúng hoặc đã hết hạn/.test((r = await dm('Uhai', `/lienket ${c1.code}`))) && r.includes(LINK_PAGE) && !(await memberOf('Uhai')).uid);
+    check('chưa liên kết, dán mã đơn: thẻ liên kết, chưa mời chọn loại', (r = await dm('Uhai', order(77))).includes(LINK_PAGE) && !/CHỌN LOẠI PMH/.test(r));
+    r = await dm('Uhai', `/lienket ${(await codeOf('u_hai')).code}`);
+    check('liên kết xong: mời chọn loại ngay cho đơn đã dán', /Đã liên kết/.test(r) && /CHỌN LOẠI PMH/.test(r) && r.includes(order(77)) && !(await reqDoc(order(77))));
+    check('"/lienket" để trống: chat riêng có nút, trong nhóm mời sang chat riêng', (await dm('Ux', '/lienket')).includes(LINK_PAGE) && (r = await gm('Ux', '/lienket')).includes('oaMessage/%40bot910/?%2Flienket') && !r.includes(LINK_PAGE));
     r = await dm('Upg', 'pmh');
     check('PG chưa được mở', /PG/.test(r) && !r.includes('PHIẾU MUA HÀNG'));
 
@@ -227,7 +246,7 @@ const SHOTS = process.env.PMH_SHOTS || '';
     await openMachine();
     await until(async () => (await state()).device?.state !== 'loading');
     check('mã đơn trong nhóm: bot im lặng', (await gm('Uhoa', order(21))) === '[]');
-    check('người chưa liên kết dán mã đơn: hướng dẫn /lienket', /lienket/.test(await dm('Ux', order(21))));
+    check('người chưa liên kết dán mã đơn: nút liên kết', /Liên kết ngay/.test(await dm('Ux', order(21))));
     check('mã đơn thiếu số: nói rõ', /thiếu 1 ký tự/.test(await dm('Uhoa', order(21).slice(0, -1))));
     check('kho khác: nhắc trên thẻ', /không phải của kho 910/.test(await dm('Uhoa', '01602SO26120000021')));
     let card = await dm('Uhoa', order(21));

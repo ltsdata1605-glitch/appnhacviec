@@ -70,11 +70,17 @@ Nếu báo lỗi webhook: vào tab **Messaging API** trên developers.line.biz, 
 3. Nhắn vào nhóm: **mọi người gõ `/thamgia` một lần** để bot biết tên. Gõ `/hd` để xem danh sách lệnh.
 4. Thử: `/yeucau Kiểm tra trưng bày 30`. Bot sẽ trả lời bằng thẻ có nút **Xác nhận đã đọc**.
 
-### Bước 7 — Nhân viên liên kết tài khoản (không bắt buộc, nên làm)
-Liên kết để nhân viên nhận nhắc qua app và trả lời yêu cầu ngay trong app.
+### Bước 7 — Nhân viên liên kết tài khoản (chỉ một lần)
+Cần để lấy PMH, nhận nhắc qua app và trả lời yêu cầu ngay trong app. Nhân viên không phải tìm mục nào trong app:
 
-1. Nhân viên vào app, chạm **ảnh đại diện góc trên bên phải › Liên kết LINE › Lấy mã liên kết**. Quản lý vào tab **Thêm › Liên kết LINE**.
-2. Nhắn `/lienket 123456` cho bot. Nhắn trong chat riêng hay trong nhóm đều được.
+1. Nhắn `pmh` (hoặc dán mã đơn hàng) cho bot trong chat riêng. Bot gửi thẻ có nút **Liên kết ngay**.
+2. Bấm nút, app mở màn **Liên kết LINE** và tự tạo mã. iPhone mở bằng Safari nên lần đầu có thể phải đăng nhập Google.
+3. Bấm **Mở LINE và gửi**: LINE mở lại chat với bot, tin `/lienket 123456` điền sẵn. Bấm gửi.
+4. Bot liên kết rồi trả lời tiếp luôn tin PMH vừa nhắn (trong vòng 30 phút), không cần nhắn lại.
+
+Đang ở trong app thì vào **ảnh đại diện › Liên kết LINE** (quản lý: tab **Thêm › Liên kết LINE**), cùng một nút như bước 3.
+
+Bot không tự nhận người theo tên LINE, vì tên LINE ai cũng đổi được: đặt tên giống một nhân viên là lấy được PMH của kho. Mã 6 số do app tạo cho đúng người đang đăng nhập, dùng một lần, hết hạn sau 10 phút.
 
 ### Lỗi thường gặp
 | Hiện tượng | Cách xử lý |
@@ -94,7 +100,7 @@ Liên kết để nhân viên nhận nhắc qua app và trả lời yêu cầu n
 | `/viec <nội dung> @A` | Tạo việc trong app |
 | `/xinphep <nội dung>` | Gửi đề xuất cho quản lý duyệt bằng nút |
 | `/ghi <nội dung>` · `/ghi ds` | Ghi chú nhóm |
-| `/lienket 123456` · `/thamgia` · `/id` · `/hd` | Liên kết, đăng ký tên, xem ID, hướng dẫn |
+| `/lienket` · `/thamgia` · `/id` · `/hd` | Liên kết, đăng ký tên, xem ID, hướng dẫn |
 
 Trả lời: nhắn bất kỳ tin nào (hoặc trả lời trích dẫn thẻ) trong thời gian yêu cầu còn mở → bot ghi nhận. Nút **Xác nhận đã đọc** ghi nhận đã đọc.
 
@@ -225,7 +231,7 @@ Gom tin triển khai từ LINE thành nháp **Thông báo** hoặc **Việc** đ
 **Cài một lần**
 1. Lấy khoá Claude: vào console.anthropic.com, chọn Settings › API Keys › Create Key, rồi nạp ít tiền vào mục Billing (khoảng 5 USD dùng được rất lâu).
 2. Trong app, vào Bot LINE › Cài đặt › **AI tóm tắt triển khai**, dán khoá (`sk-ant-…`) rồi bấm Lưu. App thử khoá trước khi lưu. Khoá chỉ lưu trên máy chủ, không ai đọc lại được.
-3. Quản lý phải **liên kết tài khoản LINE** (`/lienket 123456`) thì bot mới nhận tin chuyển tiếp của bạn.
+3. Quản lý phải **liên kết tài khoản LINE** (nhắn `/lienket`) thì bot mới nhận tin chuyển tiếp của bạn.
 
 **Cách 1: chuyển tiếp 1-1 (nhanh nhất)**
 - Trong nhóm, nhấn giữ tin › Chuyển tiếp, chọn nhiều tin (chữ, ảnh, PDF) rồi gửi cho bot trong chat riêng.

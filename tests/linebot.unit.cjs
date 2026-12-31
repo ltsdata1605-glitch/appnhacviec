@@ -61,6 +61,13 @@ t('lệnh khác: gui, ds, tiendo, nhac, dong, viec, xinphep, ghi, lienket, id, h
     ['send', 'list', 'progress', 'progress', 'nudge', 'close', 'task', 'approval', 'note', 'noteList', 'link', 'id', 'help'],
   );
 });
+t('/lienket: có mã thì liên kết, để trống thì xin nút liên kết, mã thiếu số thì không phải lệnh', () =>
+  eq([L.parseCommand('/lienket 123456', NOW), L.parseCommand('/lienket', NOW), L.parseCommand('/liên kết', NOW), L.parseCommand('/lienket 12', NOW)], [{ kind: 'link', code: '123456' }, { kind: 'link', code: null }, { kind: 'link', code: null }, null]));
+t('thẻ liên kết: một nút mở app, chữ thay thế và nhãn trong giới hạn của LINE', () => {
+  const f = L.linkFlex({ url: 'https://app.example/?open=linelink', title: 'Liên kết để lấy PMH' });
+  const b = f.contents.footer.contents;
+  return eq([b.length, b[0].action.type, b[0].action.uri, b[0].action.label.length <= 20, f.altText.length <= 400], [1, 'uri', 'https://app.example/?open=linelink', true, true]);
+});
 t('mã trong lệnh được viết hoa: /nhac k7q2 → K7Q2', () => eq(L.parseCommand('/nhac k7q2', NOW).code, 'K7Q2'));
 t('tin thường và lệnh lạ không phải lệnh', () => eq([L.parseCommand('Dạ mục tiêu hôm nay 10tr ạ', NOW), L.parseCommand('/abc', NOW), L.parseCommand('/yeucau', NOW), L.parseCommand('/lienket 12', NOW)], [null, null, null, null]));
 

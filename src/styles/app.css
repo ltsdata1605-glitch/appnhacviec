@@ -2936,6 +2936,66 @@ html.kb-fit .scroll.fixed-body {
   font-weight: 600;
 }
 
+/* ---------- Liên kết LINE ---------- */
+.ll-page {
+  height: 100%;
+  overflow-y: auto;
+}
+.ll-page-in {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 16px;
+  padding: calc(var(--safe-top) + 24px) 20px calc(var(--safe-bottom) + 24px);
+}
+.ll-page-in > .ll-card,
+.ll-page-in > .btn {
+  width: 100%;
+  max-width: 420px;
+}
+.ll-page .q-icon {
+  width: 84px;
+  height: 84px;
+  border-radius: 26px;
+}
+.ll-page .q-icon svg {
+  width: 52px;
+  height: 52px;
+}
+.ll-ok {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--green);
+}
+.ll-card {
+  padding: 20px 16px 12px;
+  text-align: center;
+}
+/* Giống bong bóng tin của chính mình trong LINE */
+.ll-bubble {
+  display: inline-block;
+  margin: 8px 0 16px;
+  padding: 9px 16px;
+  border-radius: 18px 18px 4px 18px;
+  background: #8de055;
+  color: #10240a;
+  font-size: 19px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.btn.ll-go {
+  background: #06a94d;
+  box-shadow: 0 8px 18px -8px rgba(6, 169, 77, 0.7);
+  color: #fff;
+  text-decoration: none;
+}
+
 /* ---------- Thao tác nhanh ---------- */
 .quick {
   display: grid;

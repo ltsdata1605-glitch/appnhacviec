@@ -181,7 +181,7 @@ export type Command =
   | { kind: 'approval'; body: string }
   | { kind: 'note'; body: string }
   | { kind: 'noteList' }
-  | { kind: 'link'; code: string }
+  | { kind: 'link'; code: string | null }
   | { kind: 'join' }
   | { kind: 'flush' }
   | { kind: 'id' }
@@ -269,6 +269,7 @@ export function parseCommand(text: string, now: number): Command | null {
       return all ? { kind: 'note', body: all } : null;
     }
     case 'lienket': {
+      if (!restWords.length && !body) return { kind: 'link', code: null }; // chưa có mã: bot gửi nút liên kết
       const code = (restWords[0] || '').replace(/\D/g, '');
       return code.length === 6 ? { kind: 'link', code } : null;
     }
@@ -778,7 +779,7 @@ export const HELP_TEXT = [
   '/nhom vao <tên> · /nhom ra <tên> · /nhom ds — gọi cả nhóm: @tên-nhóm nội dung',
   '',
   '🔗 Khác',
-  '/lienket <mã 6 số> — liên kết tài khoản app (lấy mã trong app: chạm ảnh đại diện › Liên kết LINE; quản lý: tab Thêm › Liên kết LINE)',
+  '/lienket — liên kết tài khoản app, chỉ một lần (chat riêng: bấm “Liên kết ngay” rồi gửi tin đã điền sẵn)',
   '/thamgia — báo bot biết bạn ở trong nhóm',
   '/id — mã nhóm / mã người dùng',
   '',
@@ -787,6 +788,50 @@ export const HELP_TEXT = [
 
 /** Giới hạn tin văn bản của LINE: 5.000 ký tự */
 export const lineText = (t: string) => ({ type: 'text', text: clip(t, 4900) || ' ' });
+
+/**
+ * Thẻ liên kết tài khoản: một nút mở app, app tạo mã rồi mở lại chat này với tin "/lienket <mã>" điền sẵn.
+ * `resume`: gửi tin đó xong bot làm tiếp luôn việc vừa nhắn. Nút chỉ mở app, không kèm thông tin riêng nên ai bấm cũng chỉ liên kết được cho chính mình.
+ */
+export function linkFlex(p: { url: string; title: string; resume?: string }): unknown {
+  const step = (n: string, title: string, body: string) => ({
+    type: 'box',
+    layout: 'horizontal',
+    margin: 'lg',
+    spacing: 'md',
+    contents: [
+      { type: 'box', layout: 'vertical', width: '24px', height: '24px', flex: 0, cornerRadius: '12px', backgroundColor: '#047857', justifyContent: 'center', contents: [text(n, { size: 'xs', weight: 'bold', color: '#FFFFFF', align: 'center' })] },
+      { type: 'box', layout: 'vertical', flex: 1, contents: [text(title, { size: 'sm', weight: 'bold', color: '#0F172A' }), text(body, { size: 'xs', color: '#475569', margin: 'xs' })] },
+    ],
+  });
+  return {
+    type: 'flex',
+    altText: `${p.title}: bấm Liên kết ngay`,
+    contents: {
+      type: 'bubble',
+      size: 'mega',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#047857',
+        paddingAll: '12px',
+        contents: [text(`🔗 ${p.title}`, { color: '#FFFFFF', weight: 'bold', size: 'md' }), text('Chỉ làm một lần', { color: '#ECFDF5', size: 'xs', margin: 'xs' })],
+      },
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        paddingAll: '14px',
+        paddingTop: '4px',
+        contents: [
+          step('1', 'Bấm Liên kết ngay', 'App Nhắc việc mở ra. Nếu app hỏi thì đăng nhập đúng Google bạn đang dùng.'),
+          step('2', 'Bấm Mở LINE và gửi', 'LINE quay lại đây, tin đã điền sẵn.'),
+          step('3', 'Bấm nút gửi', p.resume || 'Bot tự liên kết, không cần gõ gì thêm.'),
+        ],
+      },
+      footer: { type: 'box', layout: 'vertical', paddingAll: '12px', contents: [{ type: 'button', style: 'primary', color: '#06C755', height: 'sm', action: { type: 'uri', label: 'Liên kết ngay', uri: p.url } }] },
+    },
+  };
+}
 
 /** Tiện cho thông báo app: "10:38 · còn 12 phút" */
 export function appDueLine(deadline: number, now: number): string {
