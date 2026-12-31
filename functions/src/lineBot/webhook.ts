@@ -39,6 +39,7 @@ import {
 import { groupMemberCount, groupName, reply } from './line';
 import { answer, praiseFor, praiseImage, salesInText } from './assistant';
 import { adminRoleOf, handlePmhPostback, handlePmhText, setFilterNames } from './coupons';
+import { webFirstGuide } from './pmhWeb';
 import { handleTagText, keywordListText, keywordReply } from './extras';
 import {
   REGION,
@@ -387,7 +388,7 @@ async function handleCommand(ctx: Ctx, chat: Chat, group: GroupDoc | null, me: S
 
   switch (cmd.kind) {
     case 'help':
-      await say(HELP_TEXT);
+      await reply(ctx.token, replyToken, [lineText(HELP_TEXT), ...(inGroup ? [] : await webFirstGuide(ctx, me))]);
       return;
     case 'id':
       await say(inGroup ? `🆔 ${group?.name || 'Nhóm'}\nGroup ID: ${chat.id}` : `🆔 LINE User ID của bạn:\n${me.key}`);

@@ -1202,6 +1202,49 @@ button.cell:active,
   transform: translateX(20px);
 }
 
+/* Ô nhập số nhỏ gọn: [−] 3 ảnh [+] */
+.num-stepper {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  border-radius: 18px;
+  background: var(--fill-4);
+  color: var(--label);
+  font-size: 15px;
+  letter-spacing: -0.24px;
+}
+.num-stepper > button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 44px;
+  color: var(--tint);
+}
+.num-stepper > button:disabled {
+  color: var(--label-3);
+}
+.num-stepper > button:not(:disabled):active {
+  opacity: 0.5;
+}
+.num-stepper > label {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 44px;
+  cursor: text;
+}
+.num-stepper input {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: center;
+  color: var(--tint);
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Vòng tròn hoàn tất kiểu Lời nhắc */
 .check {
   width: 26px;
@@ -3135,15 +3178,19 @@ html.kb-fit .scroll.fixed-body {
   width: 42px;
   height: 42px;
 }
-/* Soạn điểm danh: link và công tắc "Cần ảnh" của từng việc */
+/* Soạn điểm danh: link, công tắc "Cần ảnh" và số ảnh tối thiểu của từng việc */
 .rc-edit-opts {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   padding: 0 16px 11px 54px;
 }
 .rc-edit-link {
+  /* Link dài thì rút gọn, chừa chỗ cho phần ảnh; máy quá hẹp mới xuống dòng */
+  flex: 1 1 96px;
+  max-width: max-content;
   display: flex;
   align-items: center;
   min-width: 0;
@@ -3182,6 +3229,7 @@ html.kb-fit .scroll.fixed-body {
 }
 .rc-edit-photo {
   flex: none;
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -3191,6 +3239,15 @@ html.kb-fit .scroll.fixed-body {
 }
 .rc-edit-photo .switch {
   margin-left: 3px;
+}
+/* iPhone nhỏ (375px): thu gọn vừa đủ để link, số ảnh và công tắc nằm trên một dòng */
+@media (max-width: 380px) {
+  .rc-edit-link > button {
+    padding: 0 9px;
+  }
+  .rc-edit-photo .num-stepper > button {
+    width: 28px;
+  }
 }
 
 /* Gợi ý gắn tên không bị khung bo góc che */

@@ -20,6 +20,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== location.origin) return; // Firebase, Google: không can thiệp
   if (url.pathname.startsWith('/__/')) return; // trang đăng nhập Firebase
+  if (url.pathname === '/pmh.html' || url.pathname.startsWith('/scripts/')) return; // form LIFF và script: không phải vỏ app, không lưu tạm
   if (req.mode === 'navigate') {
     e.respondWith(
       fetch(req)

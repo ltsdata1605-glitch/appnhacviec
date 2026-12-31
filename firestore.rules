@@ -441,7 +441,7 @@ service cloud.firestore {
           && d.get('checks', {}) == was('checks', {}) && d.get('accepted', {}) == was('accepted', {})
           && d.uid == request.auth.uid && pid == d.rollcallId + '_' + d.uid
           && d.items is map && d.items.size() <= 100
-          // Ảnh xác nhận: 6 ảnh chung và 3 ảnh cho mỗi việc bắt buộc ảnh (app chặn), tổng tối đa 100
+          // Ảnh xác nhận: ảnh chung và ảnh của từng việc (app chặn theo số ảnh tối thiểu người soạn đặt), tổng tối đa 100
           && (d.get('photos', []) is list && d.get('photos', []).size() <= 100)
           // Chỉ máy chủ đánh dấu ảnh đã dọn (đã dọn thì được tính là đã gửi ảnh)
           && d.get('photosPurged', false) == was('photosPurged', false)
@@ -703,6 +703,26 @@ service cloud.firestore {
       allow list, write: if false;
     }
     match /lineBotCounters/{id} {
+      allow read, write: if false;
+    }
+    // Lấy mã PMH từ admintnb.com: quản lý của kho xem cấu hình và hàng đợi; ghi qua linePmhAdmin / pmhWebApi.
+    // Khoá của máy lấy mã và mã ghép nối: chỉ máy chủ.
+    match /linePmhWeb/{code} {
+      allow get: if isManagerOf(code);
+      allow list, write: if false;
+    }
+    match /linePmhWebReqs/{id} {
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+    match /linePmhWebReturns/{id} {
+      allow read: if isManagerOf(resource.data.storeCode);
+      allow write: if false;
+    }
+    match /linePmhWebDevices/{id} {
+      allow read, write: if false;
+    }
+    match /linePmhWebPairings/{code} {
       allow read, write: if false;
     }
 

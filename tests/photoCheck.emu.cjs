@@ -129,6 +129,17 @@ const bad = async (u) => (await db.collection('notifications').where('uid', '=='
   r = await settled('D', 'hoa', await send('D', 'hoa', await shot(await render(shapes(3)), PEOPLE.hoa)));
   ok('Ảnh khác: không báo trùng', r.dup === 'ok', r);
 
+  // Việc cần ít nhất 2 ảnh: chỉ đếm ảnh đạt
+  await rollcall('F', { items: [{ id: 'i1', text: 'Gửi 2 đơn', requirePhoto: true, minPhotos: 2 }], photoCheck: { dup: true } });
+  const f1 = await send('F', 'tu', await shot(await render(shapes(21)), PEOPLE.tu));
+  const f2 = await send('F', 'tu', await shot(pic, PEOPLE.tu));
+  r = [await settled('F', 'tu', f1), await settled('F', 'tu', f2)];
+  ok('Cần 2 ảnh, 1 đạt 1 trùng: chưa tính hoàn tất', r[0].dup === 'ok' && r[1].dup === 'dup' && !(await doneBy('F')).tu, r);
+  const f3 = await send('F', 'tu', await shot(await render(shapes(34)), PEOPLE.tu));
+  r = await settled('F', 'tu', f3);
+  const f3At = (await prog('F', 'tu')).photos[2].capturedAt;
+  ok('Gửi thêm 1 ảnh đạt: hoàn tất, tính giờ gửi đủ ảnh đạt', r.dup === 'ok' && (await until(async () => (await doneBy('F')).tu === f3At, 10)), { r, by: await doneBy('F'), f3At });
+
   await rollcall('E', { photoCheck: { dup: true } });
   await db.doc('rollcallPrints/E').set({ storeCode: '910', title: 'E', at: Date.now(), full: Buffer.alloc(1048576 - 700) });
   r = await settled('E', 'hoa', await send('E', 'hoa', await shot(await render(shapes(11)), PEOPLE.hoa)));

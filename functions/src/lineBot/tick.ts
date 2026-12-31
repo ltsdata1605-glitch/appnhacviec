@@ -7,6 +7,7 @@
  *  - Mã PMH đang giữ quá 15 phút người xin chưa bấm "Nhận mã": hoàn về kho, báo người xin qua app; báo nhóm bằng push
  *    CHỈ khi kho + nhóm bật push đặc biệt (không thì báo ở lần trả lời PMH kế tiếp trong nhóm, miễn phí).
  *  - Mã PMH hết hạn còn trong kho (chưa cấp / chưa dùng): tự xoá, không hỏi.
+ *  - Lấy mã từ admintnb.com: báo kết quả cho người đã đóng form, bỏ yêu cầu chờ quá 60 phút.
  *  - Dọn: bản nháp quá 24 giờ, mã liên kết hết hạn, dấu chống trùng cũ.
  */
 import { cleanupChat } from './chat';
@@ -16,6 +17,7 @@ import { clip, isQuiet, lineText, nameList, nudgeText, phaseOf, progressOf, push
 import { getQuota, groupMemberCount, pushGuarded } from './line';
 import { runSchedules } from './extras';
 import { purgeExpired, releaseHolds, takeReturnNotices } from './coupons';
+import { webTick } from './pmhWeb';
 import { fs, loadBot, loadGroup, loadSecrets, loadStore, notifyApp } from './store';
 
 // 1000 kho: lấy hết yêu cầu đang mở (trước đây chỉ 500, phần còn lại không được nhắc / đóng), xử lý 20 yêu cầu cùng lúc
@@ -45,6 +47,7 @@ export const lineBotTick = onSchedule({ schedule: 'every 5 minutes', timeZone: '
   await runSchedules(now).catch((e) => logger.warn('[lineBot] lịch gửi lỗi', { message: (e as Error).message }));
   // Mã PMH hết hạn còn trong kho: tự xoá, không hỏi
   await purgeExpired(now).catch((e) => logger.warn('[lineBot] dọn mã hết hạn lỗi', { message: (e as Error).message }));
+  await webTick(now).catch((e) => logger.warn('[lineBot] hàng đợi PMH lỗi', { message: (e as Error).message }));
   await cleanupChat(now).catch((e) => logger.warn('[lineBot] dọn trợ lý lỗi', { message: (e as Error).message }));
   await cleanup(now).catch((e) => logger.warn('[lineBot] dọn dẹp lỗi', { message: (e as Error).message }));
 });

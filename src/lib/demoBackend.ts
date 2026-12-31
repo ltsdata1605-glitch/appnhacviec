@@ -1,8 +1,8 @@
 // Backend dữ liệu mẫu chạy hoàn toàn trên trình duyệt — dùng để xem thử giao diện khi chưa cấu hình Firebase.
 import { isFieldOp, type Backend, type Where } from './backend';
 import type { AuthUser, Rollcall, RollcallProgress } from './types';
-import { needsItemPhoto } from './rollcall';
-import { checksOn, okPhotos, photoKey, photoState } from './photoCheck';
+import { completeNow, itemsOf } from './rollcall';
+import { checksOn, photoKey, photoState } from './photoCheck';
 import { uid as randomId } from './text';
 
 type Doc = Record<string, unknown> & { id: string };
@@ -138,10 +138,11 @@ export async function createDemoBackend(): Promise<Backend> {
   // Giả lập máy chủ: cộng tiến độ điểm danh của từng người vào doneBy của điểm danh
   const aggregateProgress = (pid: string) => {
     const p = colOf('rollcallProgress')[pid] as unknown as RollcallProgress | undefined;
-    const rc = p && (colOf('rollcalls')[p.rollcallId] as unknown as Rollcall | undefined);
-    if (!p || !rc) return;
+    if (!p) return;
+    const rc = colOf('rollcalls')[p.rollcallId] as unknown as Rollcall | undefined;
+    if (!rc) return;
     checkPhotos(pid, rc, p);
-    const complete = rc.items.length > 0 && rc.items.every((i) => p.items?.[i.id] && !needsItemPhoto(rc, i, p)) && (!rc.requirePhoto || okPhotos(rc, p).length > 0 || (!!p.photosPurged && !p.photos?.length));
+    const complete = completeNow(rc, itemsOf(rc, p.uid, p), p);
     const doneAt = complete ? p.doneAt || Math.max(...rc.items.map((i) => p.items[i.id])) : null;
     p.doneAt = doneAt;
     const doneBy = { ...(rc.doneBy || {}) };

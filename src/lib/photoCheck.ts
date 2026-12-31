@@ -34,6 +34,18 @@ export function photoState(rc: Rc, prog: Prog | null | undefined, photo: Photo):
 /** Ảnh được tính: đạt mọi mục đang bật, hoặc được người phụ trách chấp nhận */
 export const okPhotos = (rc: Rc, prog?: Prog | null): Photo[] => (prog?.photos || []).filter((p) => photoState(rc, prog, p) === 'ok');
 
+/**
+ * Tiến độ chỉ còn ảnh được tính, để đếm số ảnh tối thiểu (không bật mục kiểm tra nào thì giữ nguyên).
+ * sure = false: coi ảnh đang kiểm tra là sẽ đạt, chỉ bỏ ảnh chưa đạt (để biết người này còn phải gửi thêm mấy ảnh).
+ */
+export function countedOf<T extends Prog>(rc: Rc, mine: T | null | undefined, sure = true): T | null | undefined {
+  if (!mine || !checksOn(rc).length) return mine;
+  const all = mine.photos || [];
+  const photos = sure ? okPhotos(rc, mine) : all.filter((p) => photoState(rc, mine, p) !== 'bad');
+  // Ảnh đã dọn theo thời hạn lưu được coi là đủ, trừ khi trong đó có ảnh chưa đạt
+  return { ...mine, photos, photosPurged: !!mine.photosPurged && photos.length === all.length };
+}
+
 const dm = (d: string) => `${d.slice(8)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
 /** Ảnh sai chỗ nào, mỗi lỗi một câu */
 export function photoProblems(rc: Rc, r: PhotoCheck | undefined, uid: string, name: string): string[] {

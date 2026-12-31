@@ -37,13 +37,19 @@ npm --prefix functions run build
 npx firebase emulators:exec --only firestore --project demo-nhacviec "node tests/scanLists.rules.test.cjs && node tests/toolsFiles.emu.cjs"
 ```
 
-## Điểm danh: việc bắt buộc ảnh riêng
+## Điểm danh: việc bắt buộc ảnh riêng, số ảnh tối thiểu
 
-Máy chủ tự kiểm lại người điểm danh đã gửi ảnh của đúng việc chưa, tính lại khi quản lý bật / tắt "Cần ảnh":
+Máy chủ tự kiểm lại người điểm danh đã gửi đủ số ảnh của đúng việc và của cả điểm danh chưa, tính lại khi quản lý bật / tắt "Cần ảnh" hoặc đổi số ảnh:
 
 ```bash
 npm --prefix functions run build
 npx firebase emulators:exec --only firestore,functions --project demo-nhacviec "node tests/rollcallPhotos.emu.cjs"
+```
+
+Cách tính số ảnh còn thiếu, số ảnh tối đa trong app (logic thuần, không cần emulator):
+
+```bash
+node tests/rollcall.unit.cjs
 ```
 
 ## Điểm danh: tự kiểm tra ảnh
@@ -93,6 +99,20 @@ Trợ lý, PMH / Coupon (nạp mã, tk → chạm nhận mã, Đã dùng, huỷ,
 
 ```bash
 bash tests/e2e/run-linebot.sh
+```
+
+Lấy PMH từ admintnb.com: phần thuần (hàng đợi, giãn cách giữa hai lần lấy mã, phân loại lỗi, thẻ chọn loại trong chat), rồi cả luồng dán mã đơn trong chat và form LIFF thật, script Tampermonkey thật trên trang PMH tự dựng `tests/e2e/fixtures/pmh-page.html` và máy chủ thật trên Emulator (cần playwright; không gọi LINE hay admintnb.com). `pmhweb-huy.cjs` chạy cùng lúc, kiểm tra huỷ phiếu lấy sai, `csd`, lấy lại phiếu cho đơn khác và gửi admin hoàn:
+
+```bash
+node tests/pmhWeb.unit.cjs
+```
+
+```bash
+node tests/pmhWebStats.unit.cjs
+```
+
+```bash
+bash tests/e2e/run-pmhweb.sh
 ```
 
 Hộp triển khai chạy trọn luồng thật trên emulator: webhook có chữ ký, lưu ảnh vào Storage, gom lượt, gọi AI (giả lập), đối chiếu số, đọc kỹ lại, duyệt và `/gui` nhiều nhóm:

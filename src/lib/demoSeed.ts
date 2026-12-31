@@ -639,6 +639,26 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
       } as unknown as Doc);
     }
   }
+  // Lấy PMH từ admintnb.com: máy đang chạy, một yêu cầu đang lấy, một đang chờ, vài yêu cầu đã xong
+  put('linePmhWeb', {
+    id: STORE, storeCode: STORE, enabled: true, liffId: '2001234567-AbCdEfGh', gapSec: 30, lastStartAt: t - 4000,
+    device: { id: 'demo', name: 'Chrome trên Windows', at: t + 365 * 86400000, state: 'ready' },
+  });
+  const pmhReq = (n: number, status: string, requesterName: string, name: string, ago: number, extra: Record<string, unknown> = {}) =>
+    put('linePmhWebReqs', { id: `${STORE}_0${STORE}SO2612000${1000 + n}`, storeCode: STORE, orderId: `0${STORE}SO2612000${1000 + n}`, group: 'Gia dụng', name, requesterName, status, createdAt: t - ago * 60000, ...(status === 'queued' || status === 'running' ? {} : { doneAt: t - ago * 60000 + 70000 }), ...extra });
+  pmhReq(4, 'running', 'Phạm Văn Hùng', 'Nồi cơm Kangaroo 1.8L', 1);
+  pmhReq(5, 'queued', 'Lê Hoài Nam', 'Quạt đứng Senko', 0.5);
+  pmhReq(1, 'done', 'Nguyễn Thị Lan', 'Nồi chiên Philips 4.1L', 140, { code: 'TNB4K8Q2M7' });
+  pmhReq(2, 'done', 'Lê Hoài Nam', 'OPPO A6x', 95, { code: 'TNB9X3C5V1', reused: true });
+  pmhReq(3, 'error', 'Phạm Văn Hùng', 'Tivi Samsung 55"', 40, { error: 'Mã đơn hàng không tồn tại' });
+  pmhReq(6, 'done', 'Lê Hoài Nam', 'PMH 200.000Đ Mua Vivo Y19s', 60, { group: 'Vivo', code: 'TNB2V7Y1K9' });
+  pmhReq(7, 'done', 'Nguyễn Thị Lan', 'PMH 500.000Đ Mua SMF + Tablet Trên 30 Triệu', 50, { group: 'Smartphone', code: 'TNB6R4T8W3' });
+  // Lấy sai rồi huỷ: một phiếu đang chưa sử dụng, một phiếu hết hạn, một phiếu đã gửi admin
+  const pmhBack = (n: number, status: string, requesterName: string, group: string, name: string, days: number, extra: Record<string, unknown> = {}) =>
+    put('linePmhWebReturns', { id: `${STORE}_b${n}`, storeCode: STORE, code: `TNB0H${n}Q7Z${n}`, group, name, expiry: '', expiresAt: t + days * 86400000, status, orderId: `0${STORE}SO2612000${2000 + n}`, siteOrderId: `0${STORE}SO2612000${2000 + n}`, requesterUid: '', requesterName, takenAt: t - 65 * 60000, cancelledAt: t - 61 * 60000, cancelledByName: requesterName, updatedAt: t, ...extra });
+  pmhBack(1, 'unused', 'Lê Hoài Nam', 'Samsung', 'PMH 1.000.000Đ Mua SMF Samsung Từ 20 Triệu', 3, { expiry: '03/01' });
+  pmhBack(2, 'unused', 'Phạm Văn Hùng', 'Vivo', 'PMH 200.000Đ Mua Vivo Y19s', -1);
+  pmhBack(3, 'returned', 'Nguyễn Thị Lan', 'Xiaomi', 'PMH 500.000Đ Mua Xiaomi Redmi Note 17 Pro 5G (8+256G)', 5, { returnedAt: t - 30 * 60000, returnedByName: 'Trần Minh Quân' });
   put('lineGroups', { id: `${STORE}_Cvung`, storeCode: STORE, groupId: 'Cvung', chatType: 'group', name: 'Triển khai Vùng 7', active: true, features: { capture: true }, memberCount: 38, lastEventAt: t - 20 * 60000 });
   const slide = (title: string, line: string) =>
     `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect width="600" height="600" fill="#fff3cd"/><text x="40" y="120" font-size="48" font-family="sans-serif" font-weight="700" fill="#b45309">${title}</text><text x="40" y="220" font-size="34" font-family="sans-serif" fill="#1f2937">${line}</text></svg>`)}`;
