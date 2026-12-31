@@ -2905,6 +2905,42 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     );
     await resume(3000);
     check('Đóng bảng rồi quay lại app: tự tải lại lên bản mới', await loaded);
+
+    // App để mở suốt, không rời đi lần nào: giữ lại nhịp kiểm tra 1 phút để gọi tay, đẩy đồng hồ tới
+    await U.addInitScript(() => {
+      window.__ticks = [];
+      const real = window.setInterval.bind(window);
+      window.setInterval = (fn, ms, ...a) => (ms === 60000 && window.__ticks.push(fn), real(fn, ms, ...a));
+    });
+    await U.reload();
+    await U.locator('nav.tabbar').waitFor({ timeout: 10000 }).catch(() => {});
+    await U.waitForTimeout(1500);
+    const tick = (ahead, touch) =>
+      U.evaluate(
+        ([ms, tap]) => {
+          const real = Date.now.bind(Date);
+          Date.now = () => real() + ms;
+          if (tap) document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+          for (const fn of window.__ticks) fn();
+          Date.now = real;
+        },
+        [ahead, touch],
+      );
+    asked = 0;
+    await U.evaluate(() => (window.__nvOld = 1));
+    await tick(5 * 60000, false);
+    await U.waitForTimeout(800);
+    check('App mở suốt, chưa đủ 10 phút: không hỏi bản mới', asked === 0);
+    // Vừa chạm vào máy (ở giờ đã đẩy tới) thì chưa tải lại
+    await tick(11 * 60000, true);
+    await U.waitForTimeout(1200);
+    check('App mở suốt, có bản mới nhưng đang dùng máy: chưa tải lại', asked === 1 && (await U.evaluate(() => window.__nvOld === 1)));
+    const again = U.waitForEvent('load', { timeout: 10000 }).then(
+      () => true,
+      () => false,
+    );
+    await tick(13 * 60000, false);
+    check('Không ai chạm vào máy 1 phút: tự tải lại lên bản mới', await again);
     await U.context().close();
   }
 
