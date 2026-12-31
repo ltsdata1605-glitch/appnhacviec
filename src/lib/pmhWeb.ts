@@ -27,6 +27,7 @@ export interface PmhWebReq {
   orderId: string;
   group: string;
   name: string;
+  requesterUid?: string;
   requesterName: string;
   status: 'queued' | 'running' | 'done' | 'error' | 'cancelled' | 'expired';
   createdAt: number;
@@ -63,4 +64,14 @@ export const pairPmhWeb = (sc: string) => call<{ code: string; expiresAt: number
 export const revokePmhWeb = (sc: string) => call(sc, 'webRevoke');
 export const pausePmhWeb = (sc: string) => call(sc, 'webPause');
 export const resumePmhWeb = (sc: string) => call(sc, 'webResume');
+/** Đã gửi admin hoàn: bot không đưa các phiếu này ra nữa. back = đưa lại vào chưa sử dụng. */
+export async function returnPmhWeb(sc: string, ids: string[], back = false): Promise<{ changed: number; skipped: number }> {
+  const sum = { changed: 0, skipped: 0 };
+  for (let i = 0; i < ids.length; i += 200) {
+    const r = await call<{ changed: number; skipped: number }>(sc, 'webReturn', { ids: ids.slice(i, i + 200), back });
+    sum.changed += r.changed;
+    sum.skipped += r.skipped;
+  }
+  return sum;
+}
 export const cancelPmhWeb = (sc: string, id: string) => call(sc, 'webCancel', { id });

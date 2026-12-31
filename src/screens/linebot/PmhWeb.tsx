@@ -8,6 +8,7 @@ import { Cell, Empty, Group, Pill, Section, Segmented, SkeletonList, SwipeRow } 
 import { ToggleCell } from '../shared';
 import { now as clock, vnTime } from '../../lib/time';
 import { errText } from '../../lib/lineBot';
+import { PmhWebStatsScreen } from './PmhWebStats';
 import {
   GAPS,
   cancelPmhWeb,
@@ -50,6 +51,7 @@ export function PmhWebCell() {
 export function PmhWebScreen() {
   const s = useSession();
   const ui = useUI();
+  const nav = useNav();
   const sc = s.storeCode;
   const now = useNow(15000);
   const doc = useDoc<PmhWebDoc>('linePmhWeb', sc);
@@ -102,6 +104,12 @@ export function PmhWebScreen() {
                 ) : (
                   <Cell title="Tạm dừng" centered destructive onClick={() => void run(() => pausePmhWeb(sc), 'Đã tạm dừng')} />
                 ))}
+            </Group>
+          </Section>
+
+          <Section>
+            <Group>
+              <Cell icon="chart" iconColor="purple" title="Thống kê và phiếu chưa sử dụng" sub="Theo nhân viên, theo loại phiếu, Excel gửi admin" chevron onClick={() => nav.push(<PmhWebStatsScreen />)} />
             </Group>
           </Section>
 

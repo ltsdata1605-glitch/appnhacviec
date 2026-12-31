@@ -766,6 +766,7 @@ export const HELP_TEXT = [
   '',
   '🎁 PMH / Coupon',
   'Dán mã đơn hàng vào chat riêng, chạm loại PMH là có mã từ admintnb.com (khi kho đã bật); thêm tên hãng sau mã đơn để lọc',
+  'Lấy sai loại: huy <MĐH> rồi chọn lại · csd — PMH chưa sử dụng, gửi mã đơn để lấy',
   'pmh — bảng các loại PMH và số phiếu còn · hdpmh — hướng dẫn PMH',
   'tk — tồn kho, chạm sản phẩm để nhận mã · cp — cú pháp xin mã',
   'Form: “📝 FORM MẪU LẤY PMH / Loại PMH: … / MĐH Áp dụng: …”',

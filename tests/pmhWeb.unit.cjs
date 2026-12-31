@@ -142,6 +142,32 @@ t('thẻ mã: có nút Copy, thông báo hiện sẵn mã', () => {
   const f = C.codeFlex({ name: SHOP[0].items[1].name, code: 'AB12CD34', orderId: O, time: '20:39' });
   return f.altText === 'Mã PMH: AB12CD34 · 500K · Redmi 17' && JSON.stringify(f).includes('"clipboardText":"AB12CD34"');
 });
+t('thẻ mã chỉ rõ cách huỷ khi sai loại', () => JSON.stringify(C.codeFlex({ name: 'X', code: 'AB12CD34', orderId: O, time: '20:39' })).includes(`huy ${O}`));
+
+// ───── Huỷ, phiếu chưa sử dụng ─────
+t('lệnh huỷ: đủ các cách gõ', () => eq(['huy ' + O, 'Huỷ ' + O.toLowerCase(), 'hủy đơn ' + O, 'huy + ' + O, 'huy+' + O, 'huy: ' + O, 'huy mã đơn ' + O, '/huy ' + O].map(C.parseCancelOrder), Array(8).fill(O)));
+t('không nhầm lệnh huỷ với câu khác', () => eq([O, 'huy', 'huy ' + O.slice(0, -1), 'huy ' + O + '1', 'đừng huy ' + O, 'huy AB12CD34', `huy ${O} nhé`].map(C.parseCancelOrder), Array(7).fill(null)));
+t('lệnh huỷ không bị hiểu là xin mã', () => C.parseOrderText('huy ' + O) === null);
+const vn = (s) => Date.parse(s + '+07:00');
+t('hạn dd/MM: hết ngày đó; lấy cuối năm, hạn tháng 1 là năm sau', () =>
+  eq([C.expiryEnd('31/12', vn('2026-12-31T22:00:00')), C.expiryEnd('03/01', vn('2026-12-31T08:00:00')), C.expiryEnd('', 1), C.expiryEnd('31/12', vn('2027-01-01T00:30:00'))], [vn('2026-12-31T23:59:59.999'), vn('2027-01-03T23:59:59.999'), null, vn('2027-12-31T23:59:59.999')]));
+const H = (group, name, expiresAt, cancelledAt, extra = {}) => ({ group, name, expiry: '31/12', expiresAt, cancelledAt, ...extra });
+const HELD = [H('Samsung', 'PMH 100.000Đ Mua A', NOW + 9e6, 5), H('Vivo', SHOP[1].items[0].name, NOW + 5e6, 3), H('Samsung', 'PMH 100.000Đ Mua A', NOW + 5e6, 9, { id: 'gan-han' }), H('Samsung', 'PMH 100.000Đ Mua A', NOW - 1, 1), H('Samsung', 'PMH 100.000Đ Mua A', null, 1, { reused: true })];
+t('phiếu hết hạn và phiếu không chắc loại: không đưa cho đơn khác; hạn gần dùng trước', () => eq([C.usableHeld(HELD, NOW).length, C.usableHeld(HELD.filter((x) => x.group === 'Samsung'), NOW)[0].id], [3, 'gan-han']));
+const held = C.heldStock(HELD, NOW);
+t('gộp theo loại, đúng số lượng', () => eq(held.map((g) => [g.name, g.items.map((x) => x.stock)]).sort(), [['Samsung', [2]], ['Vivo', [1]]]));
+t('"csd": loại và số lượng, không có mã, không có nút lấy', () => {
+  const j = JSON.stringify(C.heldFlex(held));
+  return j.includes('3 phiếu · 2 loại') && j.includes('200K') && !j.includes('postback') && !j.includes('NGHIÊM CẤM');
+});
+t('"csd" khi không còn phiếu nào: không có thẻ', () => C.heldFlex([]) === null);
+t('thẻ chọn: phiếu chưa sử dụng nằm đầu, không lặp lại ở danh sách của trang', () => {
+  const x = taps(pick({ held }));
+  eq(x[0].slice(0, 2).sort(), ['100K · A', '200K · Vivo Y19s']);
+  return x.flat().filter((v) => v === '200K · Vivo Y19s').length === 1 && JSON.stringify(pick({ held })).includes('Phiếu chưa sử dụng, có mã ngay');
+});
+t('máy đang tắt: vẫn chọn được phiếu chưa sử dụng', () => eq(taps(C.pickFlex({ storeCode: '910', orderId: O, stock: null, held, note: 'Máy đang tắt.' })).flat().length, 2));
+
 t('có người vừa dán mã đơn: máy hỏi việc dày hơn, sau 90 giây trở lại bình thường', () => eq([C.pollMs(NOW, 0, NOW - 1000), C.pollMs(NOW, 1, NOW - 91000)], [3000, 5000]));
 
 console.log(`\n${pass} đạt, ${fail} lỗi`);

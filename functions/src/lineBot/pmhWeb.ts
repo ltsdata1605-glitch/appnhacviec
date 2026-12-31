@@ -3,6 +3,7 @@
  *
  *  linePmhWeb/{kho}            cấu hình + tình trạng máy + bảng tồn mới nhất (quản lý đọc)
  *  linePmhWebReqs/{kho_MĐH}    mỗi mã đơn một yêu cầu: chống lấy trùng, có tên người xin (quản lý đọc)
+ *  linePmhWebReturns/{…}       mỗi lần huỷ một phiếu đã lấy: phiếu chưa sử dụng, đưa cho đơn khác hoặc gửi admin hoàn (quản lý đọc)
  *  linePmhWebDevices/{băm}     máy đã ghép nối, chỉ lưu dạng băm của khoá (chỉ máy chủ)
  *  linePmhWebPairings/{mã}     mã ghép nối 10 phút, dùng một lần (chỉ máy chủ)
  *
@@ -37,14 +38,18 @@ import {
   cleanResult,
   cleanStock,
   codeFlex,
+  expiryEnd,
   findByKey,
   findItem,
+  heldFlex,
+  heldStock,
   isPmhOpen,
   isWaiting,
   itemKey,
   liffChannel,
   orderTypo,
   outcomeOf,
+  parseCancelOrder,
   parseClaimText,
   parseOrderText,
   parsePick,
@@ -54,6 +59,7 @@ import {
   queuePlace,
   shortLabel,
   streakStop,
+  usableHeld,
   waitText,
   webReqId,
   type WebGroup,
@@ -110,6 +116,10 @@ export interface WebReq {
   doneAt?: number;
   code?: string;
   reused?: boolean;
+  /** Hạn của phiếu ghi trên trang, dd/MM */
+  expiry?: string;
+  /** Mã lấy từ phiếu chưa sử dụng: đơn đã dùng để lấy phiếu đó trên trang */
+  siteOrderId?: string;
   error?: string;
   /** Lần gần nhất form của người xin còn mở (không có: yêu cầu gửi từ chat) */
   viewerAt?: number;
@@ -123,9 +133,39 @@ export interface WebReq {
   tries?: { at: number; by: string; name: string; error: string }[];
 }
 
+/** Một phiếu đã lấy rồi huỷ. Phiếu đó được đưa cho đơn khác rồi lại huỷ thì là một dòng mới. */
+export interface WebReturn {
+  storeCode: string;
+  code: string;
+  group: string;
+  name: string;
+  expiry: string;
+  expiresAt: number | null;
+  reused?: boolean;
+  /** unused = đang chờ đơn khác; used = đã đưa cho đơn khác; returned = đã gửi admin hoàn, bot không đưa ra nữa */
+  status: 'unused' | 'used' | 'returned';
+  orderId: string;
+  /** Đơn đứng tên phiếu này trên admintnb.com */
+  siteOrderId: string;
+  requesterUid: string;
+  requesterName: string;
+  takenAt: number;
+  cancelledAt: number;
+  cancelledByName: string;
+  updatedAt: number;
+  usedOrderId?: string;
+  usedByName?: string;
+  usedAt?: number;
+  returnedAt?: number;
+  returnedByName?: string;
+}
+
 const stateRef = (sc: string) => fs().doc(`linePmhWeb/${sc}`);
 const reqRef = (id: string) => fs().doc(`linePmhWebReqs/${id}`);
 const waitingQuery = (sc: string) => fs().collection('linePmhWebReqs').where('storeCode', '==', sc).where('status', 'in', ['queued', 'running']);
+const returns = () => fs().collection('linePmhWebReturns');
+const heldQuery = (sc: string) => returns().where('storeCode', '==', sc).where('status', '==', 'unused').limit(300);
+const loadHeld = async (sc: string) => (await heldQuery(sc).get()).docs.map((d) => d.data() as WebReturn);
 const loadState = async (sc: string) => ((await stateRef(sc).get()).data() as WebState | undefined) || null;
 const isOnline = (s: WebState | null, now: number) => !!s?.device && now - s.device.at < OFFLINE_MS;
 const isOpen = (s: WebState | null): s is WebState & { liffId: string } => !!s?.enabled && LIFF_RE.test(s.liffId || '');
@@ -167,19 +207,25 @@ function blocked(s: WebState, now: number): ApiError | null {
 }
 
 /**
- * Tin chữ: mã đơn (chọn loại ngay trong chat), "pmh" (bảng phiếu của trang), "Nhận PMH <MĐH>" (form tự gửi khi có mã).
+ * Tin chữ: mã đơn (chọn loại ngay trong chat), "huy <MĐH>" (lấy nhầm loại), "pmh" (bảng phiếu của trang), "Nhận PMH <MĐH>" (form tự gửi khi có mã).
  * Trả null khi không phải các tin này, hoặc kho chưa bật tính năng (khi đó "pmh" vẫn là hướng dẫn PMH như cũ).
  */
 export async function webChat(ctx: ChatCtx, inGroup: boolean, me: ChatSender, raw: string): Promise<unknown[] | null> {
   const claim = parseClaimText(raw);
-  const paste = claim ? null : parseOrderText(raw);
-  const typo = claim || paste ? null : orderTypo(raw);
-  if (!claim && !paste && !typo && !isPmhOpen(raw)) return null;
+  const cancel = parseCancelOrder(raw);
+  const paste = claim || cancel ? null : parseOrderText(raw);
+  const typo = claim || cancel || paste ? null : orderTypo(raw);
+  if (!claim && !cancel && !paste && !typo && !isPmhOpen(raw)) return null;
   // Trong nhóm, mã đơn trần là chuyện của nhóm: bot im lặng
   if (inGroup && (paste || typo)) return null;
   const state = await loadState(ctx.storeCode);
   if (!isOpen(state)) return null;
+  if (cancel && !inGroup) return cancelTaken(ctx, state, me, cancel);
   if (inGroup) {
+    if (cancel) {
+      const r = (await reqRef(webReqId(ctx.storeCode, cancel)).get()).data() as WebReq | undefined;
+      return r && (r.status === 'done' || isWaiting(r.status)) ? [lineText(`@${me.name}\nHuỷ PMH của đơn này trong chat riêng với bot.`)] : null;
+    }
     const bot = await loadBot(ctx.storeCode).catch(() => null);
     const link = bot?.basicId ? `\n👉 https://line.me/R/oaMessage/${encodeURIComponent(bot.basicId)}/?pmh` : '';
     return [lineText(`@${me.name}\nLấy PMH trong chat riêng với ${bot?.botName || 'bot'}: dán mã đơn hàng vào đó.${link}`)];
@@ -212,12 +258,13 @@ export async function webChat(ctx: ChatCtx, inGroup: boolean, me: ChatSender, ra
 }
 
 /** Vừa dán mã đơn: đơn đã có yêu cầu thì trả lời theo yêu cầu đó, chưa có thì hiện các loại PMH để chạm */
-async function choose(ctx: ChatCtx, state: WebState, me: ChatSender, p: { orderId: string; words: string }): Promise<unknown[]> {
+async function choose(ctx: ChatCtx, state: WebState, me: ChatSender, p: { orderId: string; words: string; skip?: { group: string; name: string } }): Promise<unknown[]> {
   const sc = ctx.storeCode;
   const id = webReqId(sc, p.orderId);
-  const [cur, last] = await Promise.all([
+  const [cur, last, rows] = await Promise.all([
     reqRef(id).get(),
     fs().collection('linePmhWebReqs').where('storeCode', '==', sc).where('requesterKey', '==', me.key).orderBy('createdAt', 'desc').limit(10).get(),
+    loadHeld(sc),
   ]);
   const r = cur.data() as WebReq | undefined;
   if (r && (r.status === 'done' || isWaiting(r.status))) {
@@ -229,13 +276,95 @@ async function choose(ctx: ChatCtx, state: WebState, me: ChatSender, p: { orderI
     const rows = (await waitingQuery(sc).get()).docs.map((d) => ({ ...(d.data() as WebReq), id: d.id }));
     return [lineText(queuedText(r, queuePlace(rows, id, { now: ctx.now, gapSec: clampGap(state.gapSec), lastStartAt: state.lastStartAt })))];
   }
+  // Phiếu vừa huỷ vì sai loại thì không mời lại ngay
+  const held = heldStock(rows.filter((x) => x.group !== p.skip?.group || x.name !== p.skip.name), ctx.now);
   const no = blocked(state, ctx.now);
-  if (no) return [lineText(`❌ ${no.message}`)];
+  if (no && !held.length) return [lineText(`❌ ${no.message}`)];
   const recent = last.docs.map((d) => d.data() as WebReq).filter((x) => x.status === 'done').map((x) => itemKey(x.group, x.name));
-  const flex = pickFlex({ storeCode: sc, orderId: p.orderId, stock: state.stock, words: p.words, recent });
+  const flex = pickFlex({ storeCode: sc, orderId: p.orderId, stock: no ? null : state.stock, held, words: p.words, recent, ...(no ? { note: `${no.message} Lúc này chỉ lấy được phiếu chưa sử dụng.` } : {}) });
   if (!flex) return [lineText(state.stock?.length ? '📭 Trang đang hết phiếu ở mọi loại PMH.' : 'Chưa có danh sách loại PMH. Máy lấy mã sẽ gửi lên khi mở trang, thử lại sau một phút.')];
-  await stateRef(sc).set({ hotAt: ctx.now }, { merge: true });
+  if (!no) await stateRef(sc).set({ hotAt: ctx.now }, { merge: true });
   return [flex];
+}
+
+/**
+ * "huy <MĐH>": lấy nhầm loại. Chưa lấy thì bỏ khỏi hàng; đã có mã thì phiếu chuyển sang chưa sử dụng để đơn khác dùng,
+ * rồi mời chọn loại đúng cho chính đơn này. Trả null khi đơn không lấy PMH ở đây (phần Coupon của kho tìm tiếp).
+ */
+async function cancelTaken(ctx: ChatCtx, state: WebState, me: ChatSender, orderId: string): Promise<unknown[] | null> {
+  const { storeCode: sc, now } = ctx;
+  const id = webReqId(sc, orderId);
+  const cur = (await reqRef(id).get()).data() as WebReq | undefined;
+  if (!cur) return null;
+  if (cur.status !== 'done' && !isWaiting(cur.status)) {
+    const other = await fs().collection('lineCoupons').where('storeCode', '==', sc).where('orderId', '==', orderId).limit(1).get();
+    if (!other.empty) return null;
+    return [lineText(cur.status === 'cancelled' ? 'Đơn này đã huỷ rồi. Gửi lại mã đơn để lấy PMH mới.' : 'Đơn này chưa lấy được PMH nên không cần huỷ. Gửi lại mã đơn để lấy.')];
+  }
+  const a = await allowedUser(sc, me.member, state);
+  if (!a.user) return [lineText(a.reason)];
+  const mine = cur.requesterKey === me.key;
+  if (!mine && !isManagerUser(a.user, sc)) return [lineText(`⛔ PMH của đơn này do ${cur.requesterName} lấy. Chỉ người đó hoặc quản lý huỷ được.`)];
+  const by = a.user.fullName || me.name;
+
+  const r = await fs().runTransaction(async (tx) => {
+    const d = (await tx.get(reqRef(id))).data() as WebReq | undefined;
+    if (!d || d.requesterKey !== cur.requesterKey || (d.status !== 'queued' && !(d.status === 'done' && d.code))) return null;
+    if (d.status === 'done') {
+      const takenAt = d.doneAt || now;
+      const expiry = d.expiry ?? findItem(state.stock, d.group, d.name)?.expiry ?? '';
+      const row: WebReturn = {
+        storeCode: sc,
+        code: d.code!,
+        group: d.group,
+        name: d.name,
+        expiry,
+        expiresAt: expiryEnd(expiry, takenAt),
+        reused: !!d.reused,
+        status: 'unused',
+        orderId,
+        siteOrderId: d.siteOrderId || orderId,
+        requesterUid: d.requesterUid,
+        requesterName: d.requesterName,
+        takenAt,
+        cancelledAt: now,
+        cancelledByName: by,
+        updatedAt: now,
+      };
+      tx.set(returns().doc(`${id}_${now}`), row);
+    }
+    tx.update(reqRef(id), {
+      status: 'cancelled',
+      error: `Đã huỷ bởi ${by}`,
+      doneAt: now,
+      updatedAt: now,
+      undelivered: false,
+      deliveredBy: 'chat',
+      code: FieldValue.delete(),
+      siteOrderId: FieldValue.delete(),
+      replyToken: FieldValue.delete(),
+      replyUntil: FieldValue.delete(),
+    });
+    return d;
+  });
+  if (!r) return [lineText('⏳ Máy đang lấy mã cho đơn này. Có mã rồi thì nhắn huỷ lại.')];
+  const label = shortLabel(r.name);
+  const text = r.status === 'done' ? `✅ Đã huỷ ${label} của đơn ${orderId}.\nMã ${r.code} chuyển sang chưa sử dụng, đừng dùng mã này nữa.` : `✅ Đã huỷ yêu cầu ${label} của đơn ${orderId}. Máy chưa lấy mã nào.`;
+  if (!mine) {
+    await notifyApp([r.requesterUid], sc, { title: '↩️ PMH đã bị huỷ', body: `${by} đã huỷ ${label} của MĐH ${orderId}.${r.code ? ` Đừng dùng mã ${r.code}.` : ''}`, level: 'high' });
+    return [lineText(text)];
+  }
+  const next = await choose(ctx, state, me, { orderId, words: '', skip: { group: r.group, name: r.name } });
+  return [lineText((next[0] as { type?: string }).type === 'flex' ? `${text}\nChọn loại đúng bên dưới.` : text), ...next];
+}
+
+/** "csd": các loại PMH chưa sử dụng của kho và số lượng (null: không có, hoặc người này không được lấy PMH) */
+export async function webUnused(ctx: ChatCtx, me: ChatSender): Promise<{ flex: unknown; total: number } | null> {
+  const state = await loadState(ctx.storeCode);
+  if (!isOpen(state) || !(await allowedUser(ctx.storeCode, me.member, state)).user) return null;
+  const held = heldStock(await loadHeld(ctx.storeCode), ctx.now);
+  const flex = heldFlex(held);
+  return flex ? { flex, total: held.reduce((n, g) => n + g.items.reduce((k, it) => k + (it.stock || 0), 0), 0) } : null;
 }
 const queuedText = (r: WebReq, at: { place: number; etaSec: number } | null) =>
   !at || r.status === 'running'
@@ -252,7 +381,8 @@ export async function webTap(ctx: ChatCtx & { token: string }, inGroup: boolean,
   if (inGroup) return []; // mã chỉ trả trong chat riêng
   try {
     const state = await loadState(ctx.storeCode);
-    const item = findByKey(state?.stock, p.key);
+    // Loại đã hết trên trang vẫn có thể còn phiếu chưa sử dụng
+    const item = findByKey(state?.stock, p.key) || findByKey(heldStock(await loadHeld(ctx.storeCode), ctx.now), p.key);
     if (state && isOpen(state) && !item) throw new ApiError(400, 'Loại PMH này không còn trên trang. Dán lại mã đơn để chọn loại khác.', 'item');
     const q = await enqueue({ sc: ctx.storeCode, state, key: me.key, member: me.member, orderId: p.orderId, group: item?.group || '', name: item?.name || '', now: ctx.now, replyToken });
     if (q.row.status === 'done') {
@@ -344,6 +474,8 @@ async function pauseNotice(sc: string, reason: string) {
   await notifyApp(await managerUids(sc), sc, { title: '⏸ Đã dừng lấy mã PMH', body: `${reason} Kiểm tra trang admintnb.com trên máy rồi bấm Chạy tiếp trong app.`, link: DEVICE_LINK, level: 'high' });
 }
 
+/** Giữ yêu cầu và phiếu đã huỷ bao lâu để thống kê */
+const KEEP_MS = 90 * 86400000;
 /** Lịch 5 phút: máy tắt thì vẫn báo kết quả, bỏ yêu cầu chờ quá lâu; dọn dữ liệu cũ */
 export async function webTick(now: number): Promise<void> {
   const open = await fs().collection('linePmhWeb').where('enabled', '==', true).limit(1000).get();
@@ -353,13 +485,14 @@ export async function webTick(now: number): Promise<void> {
     if (rows.size) await advance(sc, now, false);
     await deliverLate(sc, now);
   }
-  const [codes, old] = await Promise.all([
+  const [codes, old, gone] = await Promise.all([
     fs().collection('linePmhWebPairings').where('expiresAt', '<', now).limit(200).get(),
-    fs().collection('linePmhWebReqs').where('updatedAt', '<', now - 90 * 86400000).limit(300).get(),
+    fs().collection('linePmhWebReqs').where('updatedAt', '<', now - KEEP_MS).limit(200).get(),
+    returns().where('updatedAt', '<', now - KEEP_MS).limit(100).get(),
   ]);
-  if (codes.size + old.size) {
+  if (codes.size + old.size + gone.size) {
     const b = fs().batch();
-    [...codes.docs, ...old.docs].forEach((x) => b.delete(x.ref));
+    [...codes.docs, ...old.docs, ...gone.docs].forEach((x) => b.delete(x.ref));
     await b.commit();
   }
 }
@@ -495,14 +628,20 @@ async function result(req: Req) {
   if (!/^[A-Za-z0-9_-]{3,80}$/.test(id)) throw new ApiError(400, 'Thiếu mã yêu cầu');
   const now = Date.now();
   const r = cleanResult(b);
-  const kind = outcomeOf(r);
   const end = await fs().runTransaction(async (tx): Promise<{ row?: WebReq; final?: boolean; pause?: string }> => {
     const [cur, st] = [await tx.get(reqRef(id)), await tx.get(stateRef(sc))];
     const q = cur.data() as WebReq | undefined;
     if (!q || q.storeCode !== sc) throw new ApiError(404, 'Không có yêu cầu này');
     if (q.status === 'done') return {};
     const state = (st.data() as WebState | undefined) || { storeCode: sc };
+    // Mã này đã từng lấy rồi huỷ. Trang trả lại mã cũ của đơn: không phải loại vừa chọn, có khi đơn khác đang dùng → không đưa ra.
+    const known = r.ok ? (await tx.get(returns().where('storeCode', '==', sc).where('code', '==', r.code).limit(20))).docs : [];
+    const stale = r.reused && known.length > 0;
+    if (stale) r.message = `Trang trả lại mã cũ của đơn này (${shortLabel(String(known[0].get('name')))}), chưa cấp loại mới. Nhờ quản lý gửi admin hoàn mã cũ rồi lấy lại`;
+    const kind = stale ? 'order' : outcomeOf(r);
     if (kind === 'done') {
+      // Trang cấp mới đúng mã mà kho còn giữ: admin đã hoàn mã đó, không đưa cho đơn khác nữa
+      for (const d of known) if (d.get('status') === 'unused') tx.update(d.ref, { status: 'returned', returnedAt: now, returnedByName: 'admintnb.com', updatedAt: now });
       // Nhận cả khi yêu cầu đã bị coi là hỏng hay quá hạn: mã đã cấp thì phải đến tay người xin
       tx.update(cur.ref, { status: 'done', code: r.code, reused: r.reused, error: '', doneAt: now, updatedAt: now, undelivered: true });
       tx.set(stateRef(sc), { failStreak: 0 }, { merge: true });
@@ -658,15 +797,45 @@ async function enqueue(p: {
   const { sc, state: s, key, orderId, group, name, now } = p;
   if (!ORDER_RE.test(orderId)) throw new ApiError(400, 'Mã đơn hàng phải có 5 số + SO + 11 số.', 'order');
   if (!isOpen(s)) throw new ApiError(409, 'Kho đang tắt lấy PMH qua bot.');
+  const a = await allowedUser(sc, p.member, s);
+  if (!a.user) throw new ApiError(403, a.reason, 'not-allowed');
+  const user = a.user;
+  const id = webReqId(sc, orderId);
+  const blank = (cur: WebReq | undefined) => ({
+    storeCode: sc,
+    orderId,
+    group,
+    name,
+    requesterKey: key,
+    requesterUid: user.uid,
+    requesterName: user.fullName || p.member?.lineName || 'Nhân viên',
+    createdAt: now,
+    updatedAt: now,
+    attempts: 0,
+    undelivered: false,
+    tries: [...(cur?.tries || []), ...(cur ? [{ at: cur.updatedAt, by: cur.requesterName, name: cur.name, error: cur.error || cur.status }] : [])].slice(-5),
+  });
+
+  // Kho còn phiếu chưa sử dụng đúng loại: đưa ngay, không lấy thêm trên trang (kể cả khi máy đang tắt)
+  const fit = (rows: (WebReturn & { id?: string })[]) => usableHeld(rows.filter((x) => x.group === group && x.name === name), now)[0];
+  if (fit(await loadHeld(sc))) {
+    const row = await fs().runTransaction(async (tx): Promise<WebReq | null> => {
+      const cur = (await tx.get(reqRef(id))).data() as WebReq | undefined;
+      const h = fit((await tx.get(heldQuery(sc))).docs.map((d) => ({ ...(d.data() as WebReturn), id: d.id })));
+      if (!h || (cur && (cur.status === 'done' || cur.status === 'running' || (cur.status === 'queued' && cur.requesterKey !== key)))) return null;
+      const next: WebReq = { ...blank(cur), status: 'done', code: h.code, expiry: h.expiry, siteOrderId: h.siteOrderId, doneAt: now, deliveredBy: p.replyToken ? 'chat' : 'form' };
+      tx.set(reqRef(id), next);
+      tx.update(returns().doc(h.id!), { status: 'used', usedOrderId: orderId, usedByName: next.requesterName, usedAt: now, updatedAt: now });
+      return next;
+    });
+    if (row) return { id, row, fresh: true, at: null };
+  }
+
   const no = blocked(s, now);
   if (no) throw no;
   const item = findItem(s.stock, group, name);
   if (!item) throw new ApiError(400, 'Loại PMH này không còn trên trang. Chọn lại.', 'item');
   if (!item.ok) throw new ApiError(400, `Loại PMH này không lấy được: ${item.note || 'hết phiếu'}.`, 'item');
-  const a = await allowedUser(sc, p.member, s);
-  if (!a.user) throw new ApiError(403, a.reason, 'not-allowed');
-  const user = a.user;
-  const id = webReqId(sc, orderId);
 
   return fs().runTransaction(async (tx: Transaction) => {
     const cur = (await tx.get(reqRef(id))).data() as WebReq | undefined;
@@ -680,7 +849,7 @@ async function enqueue(p: {
       if (cur.status === 'done' || !p.replyToken) return { id, row: cur, fresh: false, at: null };
       // Chạm nhầm loại mà máy chưa lấy: đổi được. Máy đang lấy rồi thì giữ nguyên loại cũ.
       const at = place(line);
-      const swap = cur.status === 'queued' ? { group, name } : {};
+      const swap = cur.status === 'queued' ? { group, name, expiry: item.expiry } : {};
       const same = cur.status === 'queued' || (cur.group === group && cur.name === name);
       const patch = { ...swap, ...(same ? hold(at) : {}), updatedAt: now };
       tx.update(reqRef(id), patch);
@@ -688,21 +857,7 @@ async function enqueue(p: {
     }
     if (line.length >= MAX_WAIT_STORE) throw new ApiError(429, 'Hàng đợi đang đầy. Chờ vài phút rồi gửi lại.', 'full');
     if (line.filter((r) => r.requesterKey === key).length >= MAX_WAIT_PER_USER) throw new ApiError(429, `Bạn đang có ${MAX_WAIT_PER_USER} yêu cầu chờ. Đợi xong rồi gửi tiếp.`, 'full');
-    const next: WebReq = {
-      storeCode: sc,
-      orderId,
-      group,
-      name,
-      requesterKey: key,
-      requesterUid: user.uid,
-      requesterName: user.fullName || p.member?.lineName || 'Nhân viên',
-      status: 'queued',
-      createdAt: now,
-      updatedAt: now,
-      attempts: 0,
-      undelivered: false,
-      tries: [...(cur?.tries || []), ...(cur ? [{ at: cur.updatedAt, by: cur.requesterName, name: cur.name, error: cur.error || cur.status }] : [])].slice(-5),
-    };
+    const next: WebReq = { ...blank(cur), status: 'queued', expiry: item.expiry };
     const at = place([...line, { ...next, id }]);
     const row: WebReq = { ...next, ...(p.replyToken ? hold(at) : { viewerAt: now }) };
     tx.set(reqRef(id), row);
@@ -821,6 +976,18 @@ export async function webAdmin(op: string, data: Data, me: { storeCode: string; 
       // Chờ đủ một nhịp rồi mới lấy tiếp, kể cả khi vừa bị trang chặn
       await stateRef(sc).set({ paused: false, pauseReason: FieldValue.delete(), pausedAt: FieldValue.delete(), failStreak: 0, lastStartAt: now } as Upd, { merge: true });
       return { ok: true };
+    }
+    case 'webReturn': {
+      // Đã gửi admin hoàn: bot không đưa các phiếu này ra nữa. back: đưa lại vào chưa sử dụng.
+      const ids = (Array.isArray(data.ids) ? data.ids : []).map((x) => str(x, 120)).filter((x) => /^[A-Za-z0-9_-]{3,120}$/.test(x)).slice(0, 200);
+      const [from, to] = data.back === true ? ['returned', 'unused'] : ['unused', 'returned'];
+      if (!ids.length) throw new HttpsError('invalid-argument', 'Chưa chọn phiếu nào');
+      const n = await fs().runTransaction(async (tx) => {
+        const docs = (await tx.getAll(...ids.map((x) => returns().doc(x)))).filter((d) => d.get('storeCode') === sc && d.get('status') === from);
+        for (const d of docs) tx.update(d.ref, { status: to, updatedAt: now, ...(to === 'returned' ? { returnedAt: now, returnedByName: me.name } : { returnedAt: FieldValue.delete(), returnedByName: FieldValue.delete() }) });
+        return docs.length;
+      });
+      return { changed: n, skipped: ids.length - n };
     }
     case 'webCancel': {
       try {
