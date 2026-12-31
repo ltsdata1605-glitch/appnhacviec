@@ -472,6 +472,18 @@ service cloud.firestore {
       allow delete: if can(resource.data.storeCode, 'assign');
     }
 
+    // Gợi ý bình luận cho link TikTok, Facebook: máy chủ viết. Mỗi người chỉ thấy câu của mình, người được giao việc xem được tất cả
+    match /rollcallComments/{pid} {
+      allow read: if inStore(resource.data.storeCode) && (resource.data.uid == request.auth.uid || can(resource.data.storeCode, 'assign'));
+      allow get: if signedIn() && resource == null;
+      allow write: if false;
+    }
+    match /rollcallCommentJobs/{id} {
+      allow read: if inStore(resource.data.storeCode);
+      allow get: if signedIn() && resource == null;
+      allow write: if false;
+    }
+
     // ---------- Thông báo ----------
     match /notifications/{id} {
       allow read, delete: if signedIn() && resource.data.uid == request.auth.uid;

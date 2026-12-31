@@ -24,15 +24,18 @@ import {
   RC_ITEM_MIN_LIMIT,
   RC_MIN_LIMIT,
   RC_TOTAL_PHOTOS,
+  clipLinkOf,
   doneAtOf,
   generalPhotoMax,
   generalPhotos,
   generalPhotosLeft,
   inAudience,
   involves,
+  isClipLink,
   isOverdue,
   isOwner,
   isTarget,
+  isTiktok,
   itemLinks,
   itemPhotos,
   itemPhotosLeft,
@@ -51,6 +54,8 @@ import {
   rollcallPeople,
   rollcallStats,
 } from '../../lib/rollcall';
+import { CommentTip, CommentsCell, useMyComments } from './Comments';
+import type { LineBotDoc } from '../../lib/lineBot';
 import { shareText } from '../../lib/cashExport';
 import { appLink } from '../../lib/deepLink';
 import { matches } from '../../lib/text';
@@ -344,6 +349,7 @@ export function RollcallDetailScreen({ id }: { id: string }) {
   const mineRef = useRef<RollcallProgress | null>(null);
   mineRef.current = d.rcMine[id] || null;
   const me = s.profile;
+  const tips = useMyComments(r, actor.uid, !me || !r || r.closed === true || !isTarget(r, me));
   if (loading) return <Page title="Điểm danh" large={false}><Loading /></Page>;
   if (!r) return <Page title="Điểm danh" large={false}><Empty icon="hand" title="Không tìm thấy" /></Page>;
 
@@ -734,7 +740,10 @@ export function RollcallDetailScreen({ id }: { id: string }) {
         <Group>
           {r.items.map((it, i) => {
             const at = myItems[it.id];
-            const links = itemLinks(it);
+            const clip = r.comments ? clipLinkOf(it) : null;
+            const tip = clip && tips.text(it.id);
+            // Có câu gợi ý: nút "Chép và mở clip" thay cho dòng link của clip
+            const links = itemLinks(it).filter((u) => !tip || u !== clip);
             const pics = itemPhotos(myPhotos, it.id);
             const canAdd = canTick && !purged && !!it.requirePhoto && photoRoomOf(r, mine, it.id) > 0;
             const busy = uploading === it.id;
@@ -756,9 +765,10 @@ export function RollcallDetailScreen({ id }: { id: string }) {
                     )}
                   </div>
                 </button>
-                {(links.length > 0 || (forMe && (canAdd || pics.length > 0))) && (
+                {(links.length > 0 || tip || (forMe && (canAdd || pics.length > 0))) && (
                   <div className="rc-extra">
                     <ItemLinks links={links} />
+                    {tip ? <CommentTip key={tip} text={tip} link={clip} n={i + 1} /> : clip && tips.busy ? <div className="t-foot c2">Đang viết bình luận gợi ý cho bạn…</div> : null}
                     {forMe && purged && pics.length > 0 ? (
                       <div className="t-foot c2">Đã gửi {pics.length} ảnh (ảnh đã tự động xoá theo chính sách lưu trữ).</div>
                     ) : (
@@ -779,6 +789,7 @@ export function RollcallDetailScreen({ id }: { id: string }) {
             );
           })}
         </Group>
+        {r.comments && !r.closed && s.can('assign') && r.items.some(clipLinkOf) && <CommentsCell r={r} manage={manage} />}
         {forMe && iDone && (
           <div className="notice mt12">
             <span className="notice-icon bg-green">
@@ -1356,8 +1367,8 @@ function LinkEditSheet({ media, close, onSave }: { media: Media; close: () => vo
 }
 
 /** Một việc đang soạn */
-type DraftItem = { text: string; link: string; requirePhoto: boolean; minPhotos: number };
-const blankItem = (): DraftItem => ({ text: '', link: '', requirePhoto: false, minPhotos: 1 });
+type DraftItem = { text: string; link: string; clip: string; requirePhoto: boolean; minPhotos: number };
+const blankItem = (): DraftItem => ({ text: '', link: '', clip: '', requirePhoto: false, minPhotos: 1 });
 const linkText = (u: string) => u.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
 
 /** Dán link thẳng vào ô nội dung việc: chuyển link sang ô link của việc (chỉ khi có đúng một link) */
@@ -1426,10 +1437,12 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
   const [title, setTitle] = useState(src?.title || '');
   const [body, setBody] = useState(src?.body || '');
   const [media, setMedia] = useState<Media[]>(src?.media || []);
-  const [items, setItems] = useState<DraftItem[]>(src ? src.items.map((i) => ({ text: i.text, link: i.link || '', requirePhoto: !!i.requirePhoto, minPhotos: i.minPhotos || 1 })) : [blankItem(), blankItem()]);
+  const [items, setItems] = useState<DraftItem[]>(src ? src.items.map((i) => ({ text: i.text, link: i.link || '', clip: i.clip || '', requirePhoto: !!i.requirePhoto, minPhotos: i.minPhotos || 1 })) : [blankItem(), blankItem()]);
   const [requirePhoto, setRequirePhoto] = useState(!!src?.requirePhoto);
   const [minPhotos, setMinPhotos] = useState(src?.minPhotos || 1);
   const [photoCheck, setPhotoCheck] = useState<NonNullable<Rollcall['photoCheck']>>(src?.photoCheck || {});
+  const [comments, setComments] = useState(!!src?.comments);
+  const bot = useDoc<LineBotDoc>('lineBots', store.code);
   const [audience, setAudience] = useState<RollcallAudience>(src?.audience || { type: 'all' });
   const [hasDue, setHasDue] = useState(src ? !!src.dueAt : true);
   const srcDue = rc?.dueAt || (copy?.dueAt ? rollForward(copy.dueAt) : null);
@@ -1579,7 +1592,7 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
           // Nội dung không đổi thì giữ id: ai đã xác nhận vẫn được tính
           const id = rc?.items.find((x) => x.text === text && !used.has(x.id))?.id || `i${i}${Date.now() % 10000}`;
           used.add(id);
-          return { id, text, ...(it.link ? { link: it.link } : {}), ...(it.requirePhoto ? { requirePhoto: true, minPhotos: it.minPhotos } : {}) };
+          return { id, text, ...(it.link ? { link: it.link } : {}), ...(comments && it.clip.trim() && isClipLink(it.link) ? { clip: it.clip.trim() } : {}), ...(it.requirePhoto ? { requirePhoto: true, minPhotos: it.minPhotos } : {}) };
         });
       await saveRollcall(
         {
@@ -1592,6 +1605,7 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
           requirePhoto,
           minPhotos: requirePhoto ? minPhotos : null,
           photoCheck,
+          comments: comments && list.some((it) => clipLinkOf(it)),
           audience,
           dueAt: hasDue ? fromInputs(dueDate, dueTime) : null,
           ...(!rc || wasPending ? { showAt } : {}),
@@ -1627,6 +1641,16 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
       setRequirePhoto(true);
       ui.toast({ text: 'Đã bật luôn “Bắt buộc ảnh xác nhận”', icon: 'camera', color: 'green' });
     }
+  };
+
+  // Gợi ý bình luận: chỉ có nghĩa khi có link TikTok, Facebook
+  const hasClip = items.some((it) => isClipLink(it.link));
+  const switchComments = (on: boolean) => {
+    if (on && !bot.loading && (!bot.data?.ai?.keyHint || bot.data.ai.enabled === false)) {
+      ui.alert({ title: 'Kho chưa bật AI', message: 'Gợi ý bình luận do Claude viết. Vào Thêm › Bot LINE › AI tóm tắt triển khai để cài khoá hoặc bật lại, rồi quay lại đây.' });
+      return;
+    }
+    setComments(on);
   };
 
   const audienceCount = d.active.filter((m) => inAudience(audience, m)).length;
@@ -1733,6 +1757,17 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
                     )}
                     <Switch checked={it.requirePhoto} onChange={(v) => setItem(i, { requirePhoto: v })} label={`Việc ${i + 1} cần ảnh xác nhận`} />
                   </span>
+                  {comments && isClipLink(it.link) && (
+                    <textarea
+                      className="rc-edit-clip"
+                      rows={2}
+                      maxLength={500}
+                      value={it.clip}
+                      onChange={(e) => setItem(i, { clip: e.target.value })}
+                      placeholder={isTiktok(it.link) ? 'Clip nói về gì? Để trống thì lấy mô tả trên TikTok' : 'Clip nói về gì? Ví dụ: tủ lạnh 2 cánh, trả góp 0%'}
+                      aria-label={`Clip việc ${i + 1} nói về gì`}
+                    />
+                  )}
                 </div>
               </div>
             ))}
@@ -1743,6 +1778,22 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
             {requirePhoto && <Cell icon="photo" iconColor="indigo" title="Số ảnh tối thiểu" trailing={<NumberStepper value={minPhotos} max={RC_MIN_LIMIT} unit="ảnh" label="số ảnh tối thiểu cả điểm danh" onChange={setMinPhotos} />} />}
           </div>
         </Section>
+
+        {(hasClip || comments) && (
+          <Section
+            title="Gợi ý bình luận"
+            small
+            footer={
+              comments
+                ? 'Claude chỉ đọc chữ, không xem được clip: ghi sản phẩm, giá, khuyến mãi vào ô “Clip nói về gì?” của từng link để câu sát nội dung. Giá hay khuyến mãi bạn không ghi thì câu không nhắc tới.'
+                : 'Mỗi người có sẵn một câu riêng ở từng link TikTok, Facebook, viết theo giọng nhân viên. Chép rồi dán, không ai trùng ai.'
+            }
+          >
+            <div className="group">
+              <Cell icon="sparkles" iconColor="purple" title="Claude viết sẵn bình luận" sub="Tính vào chi phí AI của kho" trailing={<Switch checked={comments} onChange={switchComments} label="Gợi ý bình luận" />} />
+            </div>
+          </Section>
+        )}
 
         <Section
           title="Tự kiểm tra ảnh"

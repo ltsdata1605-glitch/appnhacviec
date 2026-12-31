@@ -3158,6 +3158,39 @@ html.kb-fit .scroll.fixed-body {
 .rc-link:active {
   opacity: 0.6;
 }
+/* Câu bình luận gợi ý trong một việc */
+.rc-tip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 11px 12px 12px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--purple) 9%, transparent);
+}
+.rc-tip-text {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  font-size: 16px;
+  line-height: 21px;
+  letter-spacing: -0.31px;
+  color: var(--label);
+  -webkit-user-select: text;
+  user-select: text;
+}
+.rc-tip-text:active {
+  opacity: 0.6;
+}
+.rc-tip-go {
+  justify-self: start;
+}
+.rc-tip-row {
+  display: grid;
+  gap: 2px;
+  padding: 9px 16px 10px;
+  -webkit-user-select: text;
+  user-select: text;
+}
 .rc-pics {
   display: flex;
   flex-wrap: wrap;
@@ -3285,6 +3318,24 @@ html.kb-fit .scroll.fixed-body {
 }
 .rc-edit-link > svg {
   flex: none;
+}
+.rc-edit-clip {
+  flex: 1 0 100%;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 0;
+  outline: 0;
+  border-radius: 13px;
+  resize: none;
+  background: var(--fill-4);
+  color: var(--label);
+  font: inherit;
+  font-size: 15px;
+  line-height: 20px;
+  letter-spacing: -0.24px;
+}
+.rc-edit-clip:focus {
+  box-shadow: inset 0 0 0 1.5px var(--tint);
 }
 .rc-edit-link > input {
   flex: 1;

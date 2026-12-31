@@ -894,7 +894,7 @@ export async function submitHandover(storeCode: string, by: Actor, shift: string
 export { inAudience, rollcallDone } from './rollcall';
 
 /** Phần quản lý được sửa; tiến độ (doneBy, progress) không bao giờ ghi đè từ máy người sửa */
-const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'showAt', 'remindBefore', 'reminded', 'owners', 'repeatMinutes', 'repeatNextAt', 'repeat', 'repeatDate', 'requirePhoto', 'minPhotos', 'photoCheck'] as const;
+const RC_EDITABLE = ['title', 'body', 'media', 'items', 'audience', 'dueAt', 'showAt', 'remindBefore', 'reminded', 'owners', 'repeatMinutes', 'repeatNextAt', 'repeat', 'repeatDate', 'requirePhoto', 'minPhotos', 'photoCheck', 'comments'] as const;
 
 /**
  * Tạo / sửa điểm danh. Người phụ trách mới được báo riêng; người điểm danh được báo khi tạo.
@@ -1089,6 +1089,9 @@ export async function nudgeRollcall(rc: Rollcall, by: Actor, uids: string[]) {
   await notify(uids, rc.storeCode, by, { title: `${by.name} nhắc bạn điểm danh`, body: `${rc.title}${due}`, link: `rollcall:${rc.id}`, level: 'high' });
   markNudged(rc.id, uids);
 }
+
+/** Gợi ý bình luận: viết thêm cho người còn thiếu, hoặc viết lại tất cả (việc đã tích thì giữ câu cũ) */
+export const askRollcallComments = (rc: Rollcall, fresh: boolean) => api().update('rollcalls', rc.id, { [fresh ? 'commentsFresh' : 'commentsAsk']: now(), updatedAt: now() });
 
 /** Đóng / mở lại: quản lý, người tạo hoặc người phụ trách. Mở lại thì nhắc lại tiếp (nếu có bật). */
 export async function closeRollcall(rc: Rollcall, closed: boolean, by?: Actor) {

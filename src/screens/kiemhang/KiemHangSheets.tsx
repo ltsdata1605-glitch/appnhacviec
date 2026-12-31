@@ -7,31 +7,8 @@ import { Empty, Switch } from '../../ui/controls';
 import type { KiemHangSession } from '../../lib/kiemhang/kiemHangData';
 import { sessionTitle, timeText, totalsOf, unknownTotal } from '../../lib/kiemhang/kiemHangData';
 import type { InvoiceReport } from '../../lib/kiemhang/kiemHangReport';
+import { copyText } from '../../lib/clipboard';
 import { buildReport, fromStoreText, mycText, reportSummary, reportText, senderText } from '../../lib/kiemhang/kiemHangReport';
-
-/** Chép chữ; trình duyệt cũ không có clipboard thì dùng ô ẩn */
-export async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    let ok = false;
-    try {
-      ok = document.execCommand('copy');
-    } catch {
-      ok = false;
-    }
-    ta.remove();
-    return ok;
-  }
-}
 
 function InfoRow({ label, value }: { label: string; value: string }) {
   return value ? (

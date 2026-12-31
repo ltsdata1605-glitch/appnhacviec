@@ -187,6 +187,19 @@ export function itemLinks(it: RollcallItem): string[] {
   return [...new Set([it.link, ...inText].map(safeUrl).filter(Boolean))];
 }
 
+const CLIP_HOSTS = /(^|\.)(tiktok\.com|facebook\.com|fb\.com|fb\.watch)$/;
+/** Link TikTok, Facebook: có gợi ý bình luận (máy chủ nhận cùng các tên miền này) */
+export function isClipLink(url: string): boolean {
+  try {
+    return CLIP_HOSTS.test(new URL(url).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+export const isTiktok = (url: string) => isClipLink(url) && /tiktok\.com$/i.test(new URL(url).hostname);
+/** Link clip của một việc để mở khi bình luận */
+export const clipLinkOf = (it: RollcallItem): string | null => itemLinks(it).find(isClipLink) || null;
+
 /** Đủ điều kiện hoàn tất: tích đủ mọi việc (items lấy từ itemsOf: việc thiếu ảnh không tính), và đủ số ảnh nếu điểm danh bắt buộc ảnh (bật tự kiểm tra thì chỉ đếm ảnh đạt) */
 export function completeNow(rc: Pick<Rollcall, 'items' | 'requirePhoto' | 'minPhotos' | 'photoCheck'>, items: Record<string, number>, mine?: Sent | null): boolean {
   const sure = countedOf(rc, mine);

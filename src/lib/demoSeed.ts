@@ -22,6 +22,31 @@ export const DEMO_PERSONAS = [
   { uid: 'u-new', label: 'Người mới đăng ký', desc: 'Tài khoản Google chưa có hồ sơ' },
 ];
 
+const DEMO_COMMENTS = [
+  'Nhiều a/c hỏi trả góp cần giấy tờ gì, ib em chỉ cho nhanh nha 😄',
+  'Nhà mấy người thì hợp cỡ này, cứ hỏi em lựa giúp ạ',
+  'Clip bên em quay đó, ai ở gần ghé xem tận mắt cho dễ chọn',
+  'Mn phân vân có tốn điện ko thì nhắn em, em tính thử theo nhà mình luôn',
+  'Bếp nhỏ sợ để ko vừa hả, gửi em số đo em check cho ạ',
+  'Thắc mắc bảo hành ở đâu, bao lâu thì hỏi em nha',
+  'Mẫu này với mẫu bên cạnh khác nhau chỗ nào, ib em so sánh cho dễ hiểu',
+  'A/c cần báo giá thì nhắn tin cho em, em rep liền ạ',
+  'Ở xa có giao ko? Cho em xin khu vực em kiểm tra lịch giao nha 🚚',
+  'Bên em có trưng bày sẵn, qua mở thử cánh tủ cho chắc rồi tính tiếp',
+  'Ai hỏi lắp đặt thế nào thì em chỉ từng bước cho nha',
+  'Chưa rành chức năng nào trong clip cứ cmt, tụi em giải thích ạ',
+  'Đồ cũ ở nhà xử lý sao thì hỏi em, em tư vấn thêm cho',
+  'Giặt mền dày được ko là câu hay gặp nhất, nhắn em nói kỹ hơn nha 😆',
+  'Nhà có em bé nên chọn chế độ nào, ib em chỉ ạ',
+  'Chỗ để máy chật thì đo giúp em bề ngang, em lựa mẫu vừa',
+  'Tối nay em trực, mn cần hỏi gì về clip cứ nhắn em',
+  'Máy chạy có ồn ko thì ghé bên em nghe thử là biết liền',
+  'Muốn đổi mẫu khác sau khi đặt thì sao, để em nói rõ quy định cho ạ',
+  'Xem clip xong còn lăn tăn chỗ nào hỏi em nha cả nhà',
+];
+/** Câu mẫu cho người thứ i, link thứ k */
+export const demoComment = (i: number, k: number) => DEMO_COMMENTS[(i + k * 10) % DEMO_COMMENTS.length];
+
 export function seedDemo(): Record<string, Record<string, Doc>> {
   const t = now();
   const today = vnDate(t);
@@ -425,6 +450,21 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
   receipt('u-lan', 'Nguyễn Thị Lan', 5000000, { date: 'ok', dup: 'ok', name: 'ok' });
   receipt('u-nam', 'Lê Hoàng Nam', 4000000, { date: 'ok', dup: 'dup', dupUid: 'u-lan', dupName: 'Nguyễn Thị Lan', dupAt: t - 5000000, name: 'other', who: 'Nguyễn Thị Lan' });
   receipt('u-mai', 'Võ Thị Mai', 3000000, { date: 'wrong', seen: addDays(today, -3), dup: 'ok', name: 'ok' });
+
+  // Điểm danh bình luận clip: mỗi người có sẵn một câu ở từng link
+  put('rollcalls', {
+    id: 'rc4', storeCode: STORE, title: `Bình luận clip của siêu thị ${today.slice(8)}/${today.slice(5, 7)}`, body: 'Mở từng clip, dán câu gợi ý vào ô bình luận rồi xác nhận.', media: [],
+    items: [
+      { id: 'i1', text: 'Clip 1', link: 'https://www.tiktok.com/@sieuthi.demo/video/7300000000000000001', clip: 'Tủ lạnh 2 cánh cho nhà 3 đến 4 người, hỗ trợ trả góp' },
+      { id: 'i2', text: 'Clip 2', link: 'https://www.facebook.com/watch/?v=100000000000001', clip: 'Máy giặt cửa trước, giao lắp tận nhà' },
+    ],
+    comments: true, audience: { type: 'all' }, dueAt: vnAt(today, '21:30'), remindBefore: 60,
+    createdBy: 'u-quan', createdByName: 'Trần Minh Quân', createdAt: t - 2 * 3600000, updatedAt: t - 2 * 3600000, reminded: {},
+  });
+  people.forEach(([uid], i) =>
+    put('rollcallComments', { id: `rc4_${uid}`, rollcallId: 'rc4', storeCode: STORE, uid, items: { i1: demoComment(i, 0), i2: demoComment(i, 1) }, updatedAt: t - 2 * 3600000 }),
+  );
+  put('rollcallCommentJobs', { id: 'rc4', storeCode: STORE, state: 'done', at: t - 2 * 3600000, made: people.length * 2, missing: 0, vague: [], error: null });
 
   // Kiểm quỹ
   put('cashCounts', {

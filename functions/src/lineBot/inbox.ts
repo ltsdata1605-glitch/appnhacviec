@@ -233,6 +233,19 @@ async function contentFor(items: InboxItem[], recent: { id: string; title: strin
 
 export class AiError extends Error {}
 
+/** Lỗi khi gọi Claude → câu báo cho quản lý */
+export function aiErrorOf(e: unknown): AiError {
+  if (e instanceof AiError) return e;
+  if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return new AiError('Khoá AI không hợp lệ hoặc đã bị thu hồi');
+  if (e instanceof Anthropic.RateLimitError) return new AiError('AI đang quá tải hoặc hết hạn mức, thử lại sau');
+  if (e instanceof Anthropic.BadRequestError) {
+    const m = e.message || '';
+    return new AiError(/credit|balance|billing/i.test(m) ? 'Tài khoản Claude hết tiền, nạp thêm ở console.anthropic.com' : `AI báo lỗi yêu cầu: ${clip(m, 160)}`);
+  }
+  if (e instanceof Anthropic.APIError) return new AiError(`AI lỗi ${e.status ?? ''}: ${clip(e.message, 160)}`);
+  return new AiError(`Không gọi được AI: ${clip((e as Error).message, 160)}`);
+}
+
 async function askClaude(apiKey: string, model: string, content: Block[], effort: 'low' | 'medium' | 'high'): Promise<{ digest: Digest; input: number; output: number }> {
   const client = new Anthropic({ apiKey, maxRetries: 2, timeout: 170000 });
   let res;
@@ -245,14 +258,7 @@ async function askClaude(apiKey: string, model: string, content: Block[], effort
       output_config: { effort, format: zodOutputFormat(DigestSchema) },
     });
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw new AiError('Khoá AI không hợp lệ hoặc đã bị thu hồi');
-    if (e instanceof Anthropic.RateLimitError) throw new AiError('AI đang quá tải hoặc hết hạn mức, thử lại sau');
-    if (e instanceof Anthropic.BadRequestError) {
-      const m = e.message || '';
-      throw new AiError(/credit|balance|billing/i.test(m) ? 'Tài khoản Claude hết tiền, nạp thêm ở console.anthropic.com' : `AI báo lỗi yêu cầu: ${clip(m, 160)}`);
-    }
-    if (e instanceof Anthropic.APIError) throw new AiError(`AI lỗi ${e.status ?? ''}: ${clip(e.message, 160)}`);
-    throw new AiError(`Không gọi được AI: ${clip((e as Error).message, 160)}`);
+    throw aiErrorOf(e);
   }
   if (res.stop_reason === 'refusal') throw new AiError('AI từ chối đọc nội dung này');
   if (res.stop_reason === 'max_tokens') throw new AiError('Nội dung quá dài, AI chưa đọc hết. Hãy chuyển tiếp ít tin hơn mỗi lượt.');

@@ -6,6 +6,7 @@
  * - Khi có đăng ký mới / xin chuyển kho: báo cho người duyệt
  * - Khi có báo cáo 8NTTT: gắn cảnh báo nghi vấn (vị trí xa, ảnh trùng ảnh cũ)
  * - Ảnh điểm danh: tự kiểm tra ngày mua, ảnh trùng, tên người gửi (photoCheck.ts)
+ * - Điểm danh có link TikTok, Facebook: Claude viết sẵn cho mỗi người một câu bình luận (comments.ts)
  */
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue, type Firestore } from 'firebase-admin/firestore';
@@ -22,9 +23,11 @@ export * from './toolsLink';
 export * from './lineBot';
 export { quizStart, quizSubmit, quizReview, onQuizWritten } from './quiz';
 export { checkRollcallPhotos } from './photoCheck';
+export { writeRollcallComments } from './comments';
 import { quizTick } from './quiz';
 import { repeatTick } from './repeat';
 import { dropPrints, onProofPhotos, purgePrints, queueCheck } from './photoCheck';
+import { dropComments, queueComments, useAudience } from './comments';
 import { checksOn, photoState, type CheckConfig, type CheckedPhoto, type CheckedProgress } from './photoRead';
 
 initializeApp();
@@ -694,7 +697,11 @@ interface RollcallDoc {
   storeCode: string;
   title: string;
   /** requirePhoto: việc phải có ảnh của chính việc đó mới tính đã xong; minPhotos: số ảnh tối thiểu (không có là 1) */
-  items: { id: string; text: string; link?: string; requirePhoto?: boolean; minPhotos?: number | null }[];
+  items: { id: string; text: string; link?: string; clip?: string; requirePhoto?: boolean; minPhotos?: number | null }[];
+  /** Gợi ý bình luận cho link TikTok, Facebook (comments.ts) */
+  comments?: boolean;
+  commentsAsk?: number | null;
+  commentsFresh?: number | null;
   audience: { type: string; value?: string | null; uids?: string[] };
   dueAt: number | null;
   /** Hẹn giờ gửi: đến lúc này mới báo người điểm danh */
@@ -763,6 +770,9 @@ async function rollcallTargets(r: RollcallDoc, list?: User[]): Promise<User[]> {
   const off = new Set(leaveSnap.docs.map((l) => l.data() as Leave).filter((l) => l.status === 'approved').map((l) => l.uid));
   return all.filter((u) => inAudience(r.audience, u) && !off.has(u.uid));
 }
+
+// Gợi ý bình luận: viết cho mọi người trong nhóm được giao, kể cả người đang nghỉ (đi làm lại vẫn có câu)
+useAudience(async (rc) => (await members(rc.storeCode)).filter((u) => inAudience(rc.audience, u)).map((u) => u.uid));
 
 /** Người cuối cùng vừa xong: báo người phụ trách (một lần), dừng nhắc lại */
 async function checkAllDone(rref: FirebaseFirestore.DocumentReference) {
@@ -848,10 +858,12 @@ export const onRollcallWritten = onDocumentWritten('rollcalls/{id}', async (even
       await doc.ref.delete();
     }
     await dropPrints(id);
+    await dropComments(id);
     return;
   }
   const a = after.data() as RollcallDoc;
   const b = before?.exists ? (before.data() as RollcallDoc) : null;
+  await queueComments(id, a.storeCode, a, b);
   const ids = (r: RollcallDoc | null) => (r?.items || []).map((i) => `${i.id}#${minPhotosOf(i)}`).join('|') + `|${r ? minPhotosOf(r) : 0}` + checksOn(r?.photoCheck).map((k) => `|${k}`).join('');
   if (!b || ids(a) === ids(b)) return;
   const snap = await progress();
