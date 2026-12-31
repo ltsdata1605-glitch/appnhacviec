@@ -3101,6 +3101,15 @@ html.kb-fit .scroll.fixed-body {
   width: 30px;
   height: 30px;
 }
+/* Các việc đã xong thu vào một dòng, chạm để mở lại */
+.rc-fold {
+  --sep-inset: 54px;
+  min-height: 52px;
+  color: var(--label-2);
+}
+.rc-fold .cell-title {
+  color: inherit;
+}
 /* Điểm danh: một việc gồm dòng tích, bên dưới là link mở được và ảnh của việc đó */
 .rc-row,
 .rc-edit {

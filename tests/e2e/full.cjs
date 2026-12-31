@@ -2339,6 +2339,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await top(C).locator('.rc-item').nth(1).click();
   await C.waitForTimeout(1000);
   check('Tích đủ 2 việc thì hoàn tất điểm danh', await has(C, 'Bạn đã điểm danh hoàn tất'));
+  check('Việc đã xong thu gọn vào một dòng', (await has(C, 'Đã xong 2/2 việc')) && (await top(C).locator('.rc-item').first().waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false)));
   check('Nhân viên thấy ngay mình đã tính vào tiến độ', await has(C, 'Hoàn tất 1/2', 8000));
   await shot(C, 'rollcall');
   // Tiến độ lưu riêng từng người, máy chủ cộng vào doneBy
@@ -2362,7 +2363,8 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await tap(A, '.segmented button', 'Đã xong');
   check('Lọc Đã xong: thấy người đã xong theo nhóm', await has(A, 'Nguyễn Thị Hoa'));
 
-  // Bỏ tích: hết hoàn tất, mọi người thấy ngay
+  // Bỏ tích (mở nhóm việc đã xong): hết hoàn tất, mọi người thấy ngay
+  await top(C).locator('.rc-fold').click();
   await top(C).locator('.rc-item').nth(1).click();
   check('Bỏ tích một việc: hết hoàn tất', await has(A, 'Hoàn tất 0/2', 8000));
   for (let i = 0; i < 20 && (await doneByOf())[hoaUid]; i++) await C.waitForTimeout(500);
@@ -2881,7 +2883,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
 
   sec('12b. Link điểm danh gửi qua Zalo');
   await C.goto(rcLink);
-  check('Bấm link: mở app vào thẳng màn điểm danh', (await has(C, 'Thay POSM tháng 12', 12000)) && (await C.locator('.rc-item').filter({ visible: true }).count()) > 0);
+  check('Bấm link: mở app vào thẳng màn điểm danh', (await has(C, 'Thay POSM tháng 12', 12000)) && (await C.locator('.rc-item, .rc-fold').filter({ visible: true }).count()) > 0);
   check('Link được xoá khỏi địa chỉ sau khi mở (mở lại app không bị nhảy vào điểm danh)', !C.url().includes('open='));
 
   sec('13. Kênh dữ liệu trực tiếp bị treo khi mở app (wifi cửa hàng chặn)');
@@ -3321,7 +3323,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
       // Chữ "1/2 ảnh" hiện ngay khi máy ghi tạm, sớm hơn lúc gửi xong; bấm lúc đó app chỉ báo "Đang gửi ảnh"
       await rcTop.locator('.btn .spinner').first().waitFor({ state: 'detached', timeout: 15000 });
       const phFc = H.waitForEvent('filechooser');
-      await rcTop.locator('.rc-item').nth(1).click();
+      await rcTop.locator('.rc-item', { hasText: 'Dán decal' }).click();
       await H.waitForTimeout(400);
       await action(H, 'Chọn ảnh trong máy');
       await (await phFc).setFiles([{ name: 'decal.png', mimeType: 'image/png', buffer: fs.readFileSync(path.join(ROOT0, 'public/icons/icon-512.png')) }]);
@@ -3334,6 +3336,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     const ph2 = (await phProg()).photos?.arrayValue?.values?.[0]?.mapValue?.fields;
     check('Máy chủ: ảnh ghi đúng việc, tính hoàn tất', ph2?.item?.stringValue === 'i2' && (await phDone()), JSON.stringify(ph2));
     await shot(H, 'rollcall-item-photo');
+    await rcTop.locator('.rc-fold').click();
     await rcTop.locator('.rc-pics .ph').first().click();
     await H.waitForTimeout(400);
     await action(H, 'Xoá ảnh');

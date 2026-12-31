@@ -329,6 +329,25 @@ function RollcallRow({ r, onClick }: { r: Rollcall; onClick: () => void }) {
   );
 }
 
+const FOLD_AFTER_MS = 1000;
+/**
+ * Việc đã xong được thu gọn. Việc vừa xong giữ nguyên chỗ một nhịp: thấy dấu tích, và danh sách không trôi
+ * ngay dưới ngón tay làm chạm nhầm việc kế tiếp; xác nhận tiếp việc khác thì chờ thêm. done: id việc -> giờ xác nhận
+ */
+function useFolded(done: Record<string, number>): (itemId: string) => boolean {
+  const [openedAt] = useState(now);
+  const [folded, setFolded] = useState<string[]>([]);
+  const ids = Object.keys(done).sort().join('|');
+  useEffect(() => {
+    const list = ids.split('|');
+    // Bỏ xác nhận thì quên ngay, để tích lại cũng được giữ chỗ một nhịp
+    setFolded((f) => (f.every((x) => list.includes(x)) ? f : f.filter((x) => list.includes(x))));
+    const t = setTimeout(() => setFolded(list), FOLD_AFTER_MS);
+    return () => clearTimeout(t);
+  }, [ids]);
+  return (id) => !!done[id] && (done[id] < openedAt || folded.includes(id));
+}
+
 export function RollcallDetailScreen({ id }: { id: string }) {
   const s = useSession();
   const d = useStoreData();
@@ -349,12 +368,14 @@ export function RollcallDetailScreen({ id }: { id: string }) {
   mineRef.current = d.rcMine[id] || null;
   const me = s.profile;
   const tipOf = useMyComments(r, actor.uid, !me || !r || r.closed === true || !isTarget(r, me));
+  const myItems = r ? itemsOf(r, actor.uid, d.rcMine[r.id]) : {};
+  const isFolded = useFolded(myItems);
+  const [showDone, setShowDone] = useState(false);
   if (loading) return <Page title="Điểm danh" large={false}><Loading /></Page>;
   if (!r) return <Page title="Điểm danh" large={false}><Empty icon="hand" title="Không tìm thấy" /></Page>;
 
   const mine = d.rcMine[r.id] || null;
   const forMe = !!me && isTarget(r, me);
-  const myItems = itemsOf(r, actor.uid, mine);
   const myDoneAt = doneAtOf(r, actor.uid, mine);
   const iDone = !!myDoneAt;
   // Tự kiểm tra ảnh: chỉ ảnh đạt mới tính (sure). Ảnh đang kiểm tra coi như sẽ đạt khi tính còn phải gửi mấy ảnh (hoped).
@@ -596,6 +617,61 @@ export function RollcallDetailScreen({ id }: { id: string }) {
     if (v === 'delete' && (await confirmDeleteRollcall(r, ui))) nav.pop();
   };
 
+  // Việc đã xong thu vào một dòng cuối danh sách, chạm để mở lại (xem ảnh, bỏ xác nhận); số thứ tự giữ nguyên
+  const doneCount = Object.keys(myItems).length;
+  const foldedItems = r.items.filter((it) => isFolded(it.id));
+  const itemRow = (it: RollcallItem) => {
+    const i = r.items.indexOf(it);
+    const at = myItems[it.id];
+    const clip = r.comments ? clipLinkOf(it) : null;
+    const tip = clip && tipOf(it.id);
+    // Có câu để dán: nút "Chép và mở clip" thay cho dòng link của clip
+    const links = itemLinks(it).filter((u) => !tip || u !== clip);
+    const pics = itemPhotos(myPhotos, it.id);
+    const canAdd = canTick && !purged && !!it.requirePhoto && photoRoomOf(r, mine, it.id) > 0;
+    const busy = uploading === it.id;
+    return (
+      <div key={it.id} className="rc-row">
+        <button className="cell rc-item" onClick={() => toggle(it)} disabled={!canTick}>
+          <Check on={!!at} color="green" />
+          <div className="cell-body">
+            <div className="cell-title" style={{ textDecoration: at ? 'line-through' : undefined, color: at ? 'var(--label-2)' : undefined }}>
+              <span className="c2 tnum">{i + 1}. </span>
+              {it.text}
+            </div>
+            {at ? (
+              <div className="cell-sub">Đã xác nhận {vnTime(at)}</div>
+            ) : itemInCheck(it) ? (
+              <div className="cell-sub">Đang kiểm tra ảnh, đạt thì tự xác nhận</div>
+            ) : (
+              it.requirePhoto && <div className="cell-sub rc-need">{needText(it, pics.length)}</div>
+            )}
+          </div>
+        </button>
+        {(links.length > 0 || tip || (forMe && (canAdd || pics.length > 0))) && (
+          <div className="rc-extra">
+            <ItemLinks links={links} />
+            {tip && <CommentTip key={tip} text={tip} link={clip} n={i + 1} />}
+            {forMe && purged && pics.length > 0 ? (
+              <div className="t-foot c2">Đã gửi {pics.length} ảnh (ảnh đã tự động xoá theo chính sách lưu trữ).</div>
+            ) : (
+              forMe && (canAdd || pics.length > 0) && (
+                <ItemPhotos r={r} prog={mine} name={actor.name} pics={pics} onOpen={photoActions} onRecheck={canTick ? recheck : undefined}>
+                  {canAdd && (
+                    <button className={pics.length ? 'ph add' : 'btn sm tinted rc-shoot'} onClick={() => addPhotos(it)} disabled={!!uploading || saving} aria-label={`Gửi ảnh việc ${i + 1}`}>
+                      {busy ? <span className="spinner" /> : <Icon name={pics.length ? 'plus' : 'camera'} size={pics.length ? 20 : 16} stroke={2.2} />}
+                      {!pics.length && (busy ? 'Đang gửi ảnh…' : minPhotosOf(it) > 1 ? `Chụp / tải ${minPhotosOf(it)} ảnh` : 'Chụp / tải ảnh')}
+                    </button>
+                  )}
+                </ItemPhotos>
+              )
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   // Còn hẹn giờ gửi: người điểm danh chưa xem được (mở từ link gửi sớm)
   if (pending && !manage && !owner)
     return (
@@ -732,61 +808,22 @@ export function RollcallDetailScreen({ id }: { id: string }) {
       )}
 
       <Section
-        title={`Việc cần xác nhận (${r.items.length})`}
+        title={doneCount < r.items.length ? `Việc cần xác nhận (${r.items.length - doneCount})` : 'Việc đã xác nhận'}
         small
         footer={forMe ? (iDone || r.closed ? undefined : `Chạm từng việc để xác nhận, hoặc bấm nút bên dưới để xác nhận tất cả một lần.${hasPhotoItems ? ' Việc ghi “Cần ảnh” phải gửi đủ ảnh của việc đó mới xác nhận được.' : ''}${needGeneral ? ` Cả điểm danh cần ít nhất ${minAll} ảnh xác nhận.` : ''}`) : owner ? 'Bạn phụ trách theo dõi, không nằm trong danh sách cần điểm danh.' : 'Bạn không nằm trong danh sách cần điểm danh.'}
       >
         <Group>
-          {r.items.map((it, i) => {
-            const at = myItems[it.id];
-            const clip = r.comments ? clipLinkOf(it) : null;
-            const tip = clip && tipOf(it.id);
-            // Có câu để dán: nút "Chép và mở clip" thay cho dòng link của clip
-            const links = itemLinks(it).filter((u) => !tip || u !== clip);
-            const pics = itemPhotos(myPhotos, it.id);
-            const canAdd = canTick && !purged && !!it.requirePhoto && photoRoomOf(r, mine, it.id) > 0;
-            const busy = uploading === it.id;
-            return (
-              <div key={it.id} className="rc-row">
-                <button className="cell rc-item" onClick={() => toggle(it)} disabled={!canTick}>
-                  <Check on={!!at} color="green" />
-                  <div className="cell-body">
-                    <div className="cell-title" style={{ textDecoration: at ? 'line-through' : undefined, color: at ? 'var(--label-2)' : undefined }}>
-                      <span className="c2 tnum">{i + 1}. </span>
-                      {it.text}
-                    </div>
-                    {at ? (
-                      <div className="cell-sub">Đã xác nhận {vnTime(at)}</div>
-                    ) : itemInCheck(it) ? (
-                      <div className="cell-sub">Đang kiểm tra ảnh, đạt thì tự xác nhận</div>
-                    ) : (
-                      it.requirePhoto && <div className="cell-sub rc-need">{needText(it, pics.length)}</div>
-                    )}
-                  </div>
-                </button>
-                {(links.length > 0 || tip || (forMe && (canAdd || pics.length > 0))) && (
-                  <div className="rc-extra">
-                    <ItemLinks links={links} />
-                    {tip && <CommentTip key={tip} text={tip} link={clip} n={i + 1} />}
-                    {forMe && purged && pics.length > 0 ? (
-                      <div className="t-foot c2">Đã gửi {pics.length} ảnh (ảnh đã tự động xoá theo chính sách lưu trữ).</div>
-                    ) : (
-                      forMe && (canAdd || pics.length > 0) && (
-                        <ItemPhotos r={r} prog={mine} name={actor.name} pics={pics} onOpen={photoActions} onRecheck={canTick ? recheck : undefined}>
-                          {canAdd && (
-                            <button className={pics.length ? 'ph add' : 'btn sm tinted rc-shoot'} onClick={() => addPhotos(it)} disabled={!!uploading || saving} aria-label={`Gửi ảnh việc ${i + 1}`}>
-                              {busy ? <span className="spinner" /> : <Icon name={pics.length ? 'plus' : 'camera'} size={pics.length ? 20 : 16} stroke={2.2} />}
-                              {!pics.length && (busy ? 'Đang gửi ảnh…' : minPhotosOf(it) > 1 ? `Chụp / tải ${minPhotosOf(it)} ảnh` : 'Chụp / tải ảnh')}
-                            </button>
-                          )}
-                        </ItemPhotos>
-                      )
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          {r.items.filter((it) => !isFolded(it.id)).map(itemRow)}
+          {foldedItems.length > 0 && (
+            <button className="cell rc-fold" onClick={() => setShowDone(!showDone)} aria-expanded={showDone}>
+              <Check on color="green" />
+              <span className="cell-body cell-title">
+                Đã xong {doneCount}/{r.items.length} việc
+              </span>
+              <Icon name={showDone ? 'chevronUp' : 'chevronDown'} size={16} stroke={2.2} className="c3" />
+            </button>
+          )}
+          {showDone && foldedItems.map(itemRow)}
         </Group>
         {r.comments && !r.closed && s.can('assign') && r.items.some(clipLinkOf) && <CommentsCell r={r} manage={manage} />}
         {forMe && iDone && (
