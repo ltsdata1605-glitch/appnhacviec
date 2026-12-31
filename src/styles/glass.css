@@ -3111,7 +3111,7 @@ body,
   color: var(--indigo);
 }
 
-/* Tiêu đề nhanh: dưới ô tiêu đề (trình giao việc) và dưới ô giao nhanh */
+/* Tiêu đề nhanh: dưới ô tiêu đề (trình giao việc, điểm danh mới) và dưới ô giao nhanh */
 .quick-titles {
   display: flex;
   flex-wrap: wrap;

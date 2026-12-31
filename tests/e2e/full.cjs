@@ -2994,6 +2994,23 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await M.waitForTimeout(800);
     await tap(M, '.glass-btn[aria-label="Tạo điểm danh"]');
     const rs = sheet(M);
+    // Tiêu đề nhanh: chạm là có tiêu đề kèm ngày và hạn 15:00 (đã qua 15:00 thì sang ngày mai); lặp lại thì không kèm ngày
+    const rsVal = (sel) => rs.locator(sel).first().inputValue();
+    const qtChip = (name) => rs.locator('.quick-titles .chip', { hasText: name });
+    const qtChips = (await rs.locator('.quick-titles .chip').allInnerTexts()).join('|');
+    check('Điểm danh mới: có 4 tiêu đề nhanh', qtChips === 'PHÁT TỜ RƠI|TRUYỀN THÔNG ROADSHOW|TEST KTSP|TEST CTKM', qtChips);
+    await qtChip('PHÁT TỜ RƠI').click();
+    await M.waitForTimeout(200);
+    const qtDay = new Date(Date.now() + 7 * 3600000).getUTCHours() < 15 ? vnD(Date.now()) : tmr;
+    const qtTitle = `PHÁT TỜ RƠI ${qtDay.split('-').reverse().join('/')}`;
+    const qtGot = [await rsVal('input[placeholder^="Tiêu đề"]'), await rsVal('.field input[type="date"]'), await rsVal('.field input[type="time"]')];
+    check('Chạm tiêu đề nhanh: điền tiêu đề kèm ngày và hạn 15:00', qtGot.join('|') === `${qtTitle}|${qtDay}|15:00`, qtGot.join('|'));
+    await rs.locator('input[aria-label="Lặp lại"]').click();
+    await M.waitForTimeout(200);
+    const qtRepeat = await rsVal('input[placeholder^="Tiêu đề"]');
+    await rs.locator('input[aria-label="Lặp lại"]').click();
+    await M.waitForTimeout(200);
+    check('Bật lặp lại: tiêu đề nhanh bỏ ngày; tắt thì có lại ngày', qtRepeat === 'PHÁT TỜ RƠI' && (await rsVal('input[placeholder^="Tiêu đề"]')) === qtTitle, qtRepeat);
     await rs.locator('input[placeholder^="Tiêu đề"]').fill('Điểm danh hẹn giờ');
     await rs.locator('input[placeholder="Việc 1"]').fill('Đọc thông báo mới');
     await rs.locator('.field input[type="date"]').fill(tmr);

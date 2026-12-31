@@ -56,8 +56,10 @@ import { matches } from '../../lib/text';
 import { REMIND_OPTIONS } from '../../lib/constants';
 import { repeatText, type Repeat } from '../../lib/repeat';
 import { RepeatSection } from '../../ui/RepeatSection';
-import { addDays, dueLabel, fromInputs, friendly, now, stamp, vnDate, vnTime } from '../../lib/time';
+import { fillQuickTitle, quickTitleOf, type QuickTitle } from '../../lib/quickTask';
+import { addDays, dmy, dueLabel, fromInputs, friendly, now, stamp, vnDate, vnTime } from '../../lib/time';
 import { PersonPicker, useActor } from '../shared';
+import { QuickTitles } from '../tasks/QuickTitles';
 import { contactSwipe } from '../profile/contactActions';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { personGroup } from '../../lib/constants';
@@ -1223,6 +1225,21 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
   const dueMs = hasDue ? fromInputs(dueDate, dueTime) : null;
   const valid = title.trim().length >= 3 && items.some((i) => i.text.trim() || i.link) && !sendAtProblem(showAt, dueMs);
 
+  // Tiêu đề nhanh: điền tiêu đề kèm ngày và hạn chót. Điểm danh lặp lại thì không kèm ngày (mỗi kỳ sao nguyên tiêu đề)
+  const quick = quickTitleOf(title);
+  const applyQuickTitle = (q: QuickTitle) => {
+    const f = fillQuickTitle(q);
+    setTitle(series ? q.name : f.title);
+    setHasDue(true);
+    setDueDate(vnDate(f.dueAt));
+    setDueTime(vnTime(f.dueAt));
+    if (f.tomorrow) ui.toast({ text: `Đã qua ${q.due}: đặt ${series ? 'hạn' : 'ngày và hạn'} sang ngày mai`, icon: 'clock', color: 'orange' });
+  };
+  const changeSeries = (v: Repeat | null) => {
+    if (quick && !v !== !series) setTitle(v ? quick.name : `${quick.name} ${dmy(dueMs || now())}`);
+    setSeries(v);
+  };
+
   const pickAudience = async () => {
     const brands = [...new Set(d.active.filter((m) => m.role === 'pg' && m.brand).map((m) => m.brand!))];
     const v = await ui.actions(
@@ -1396,6 +1413,7 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
             <div className="hairline" style={{ marginLeft: 16 }} />
             <MentionInput multiline rows={4} className="textarea" value={body} onChange={setBody} placeholder="Mô tả chi tiết, hướng dẫn. Dán link được tự nhận. Gõ @ để gắn tên." below />
           </div>
+          {!src && <QuickTitles current={quick} onPick={applyQuickTitle} />}
         </Section>
 
         <Section title="Hình ảnh, video, liên kết" small footer="Video tối đa 100 MB; video dài nên dán link YouTube hoặc Google Drive.">
@@ -1557,7 +1575,7 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
         </Section>
 
         <Section>
-          <RepeatSection value={series} onChange={setSeries} time={dueTime} hasDue={hasDue} />
+          <RepeatSection value={series} onChange={changeSeries} time={dueTime} hasDue={hasDue} />
         </Section>
 
         {(!rc || wasPending) && (
