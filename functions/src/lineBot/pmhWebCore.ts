@@ -457,8 +457,8 @@ export function pickFlex(p: { storeCode: string; orderId: string; stock: WebGrou
   });
 }
 
-/** Trả lời "pmh": bảng phiếu như trên trang (cả loại đã hết), kèm nút mở trang để tự xem. asOf: giờ của số liệu. */
-export function boardFlex(p: { stock: WebGroup[] | undefined | null; asOf: string; note?: string }): Flex {
+/** Trả lời "pmh": bảng phiếu như trên trang (cả loại đã hết), kèm nút mở trang để tự xem. asOf: giờ của số liệu. first: lần đầu, thẻ hướng dẫn nằm ngay trên (LINE cuộn xuống tin cuối nên phải nhắc kéo lên). */
+export function boardFlex(p: { stock: WebGroup[] | undefined | null; asOf: string; note?: string; first?: boolean }): Flex {
   const all = sectionsOf(p.stock, () => true);
   const rows = all.flatMap((g) => g.items);
   const left = rows.filter((x) => x.it.ok).length;
@@ -466,7 +466,7 @@ export function boardFlex(p: { stock: WebGroup[] | undefined | null; asOf: strin
     alt: rows.length ? `Bảng PMH: ${left} loại còn phiếu` : 'Bảng PMH',
     title: '🎁 PHIẾU MUA HÀNG',
     sub: rows.length ? `Số liệu lúc ${p.asOf} · ${left}/${rows.length} loại còn phiếu` : 'Chưa có bảng phiếu từ máy lấy mã',
-    hint: '💡 Gửi mã đơn hàng vào đây để lấy mã. Xem cách làm: nhắn hd',
+    hint: p.first ? '👆 Lần đầu? Kéo lên xem hướng dẫn trước' : '💡 Gửi mã đơn hàng vào đây để lấy mã. Xem cách làm: nhắn hd',
     rules: true,
     notes: p.note ? [p.note] : [],
     more: 'Bảng dài, xem đủ trên trang.',

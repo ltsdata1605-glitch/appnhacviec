@@ -147,6 +147,10 @@ t('cảnh báo hành vi cấm: có trên bảng phiếu và thẻ chọn, chỉ 
     eq(n, n.map((_, i) => (i ? 0 : 4)));
   }
 });
+t('"pmh" lần đầu: bảng nhắc kéo lên xem hướng dẫn; lần sau thì không', () => {
+  const has = (first) => JSON.stringify(C.boardFlex({ stock: SHOP, asOf: '20:39', first })).includes('Kéo lên xem hướng dẫn');
+  eq([has(true), has(false)], [true, false]);
+});
 t('"pmh" khi chưa có bảng: vẫn có nút mở trang', () => JSON.stringify(C.boardFlex({ stock: null, asOf: '' })).includes('https://admintnb.com/pmh'));
 t('hết sạch phiếu hoặc chưa có bảng tồn: không có thẻ', () => eq([C.pickFlex({ storeCode: '910', orderId: O, stock: [SHOP[3]] }), C.pickFlex({ storeCode: '910', orderId: O, stock: null })], [null, null]));
 t('bảng tồn rất dài: vẫn trong giới hạn của LINE (12 thẻ, 50 KB), có nhắc cách xem đủ', () => {

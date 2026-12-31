@@ -208,7 +208,7 @@ function blocked(s: WebState, now: number): ApiError | null {
 }
 
 /**
- * Tin chữ: mã đơn (chọn loại ngay trong chat), "huy <MĐH>" (lấy nhầm loại), "pmh" (bảng phiếu của trang, lần đầu kèm hướng dẫn),
+ * Tin chữ: mã đơn (chọn loại ngay trong chat), "huy <MĐH>" (lấy nhầm loại), "pmh" (bảng phiếu của trang, lần đầu có hướng dẫn gửi trước),
  * "hd" (hướng dẫn từng bước), "Nhận PMH <MĐH>" (form tự gửi khi có mã).
  * Trả null khi không phải các tin này, hoặc kho chưa bật tính năng (khi đó "pmh" vẫn là hướng dẫn PMH như cũ).
  */
@@ -263,7 +263,9 @@ export async function webChat(ctx: ChatCtx, inGroup: boolean, me: ChatSender, ra
   // Trang ngừng tự làm mới khi tab nằm dưới nền: lúc đó số liệu chỉ chắc tới lần đổi gần nhất
   const d = state.device;
   const asOf = Math.max(state.stockAt || 0, d && !d.hidden && d.state !== 'login' && d.state !== 'loading' ? d.at : 0);
-  return [boardFlex({ stock: state.stock, asOf: vnTime(asOf, ctx.now), note: blocked(state, ctx.now)?.message }), ...(me.member.pmhGuideAt ? [] : [await guideCard(ctx, state, me, allowed)]), ...out].slice(0, 5);
+  // Lần đầu: hướng dẫn trước, bảng phiếu sau
+  const first = !me.member.pmhGuideAt;
+  return [...(first ? [await guideCard(ctx, state, me, allowed)] : []), boardFlex({ stock: state.stock, asOf: vnTime(asOf, ctx.now), note: blocked(state, ctx.now)?.message, first }), ...out].slice(0, 5);
 }
 
 const linkCard = (resume?: string) => linkFlex({ url: linkPageUrl(), title: 'Liên kết để lấy PMH', resume });

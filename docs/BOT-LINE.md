@@ -185,7 +185,7 @@ Trong **chat riêng** với bot
 
 Nhắn **`pmh`** thì bot gửi bảng phiếu như trên trang (cả loại đã hết, có giờ số liệu) và nút **Xem trang PMH** mở `admintnb.com/pmh`; xem bảng trên trang không cần đăng nhập. Bảng lấy từ số liệu máy lấy mã gửi về, bot không tự gọi trang. Trang ngừng tự làm mới khi tab nằm dưới nền, nên muốn số liệu mới thì để trang hiện trên màn hình.
 
-**Hướng dẫn cho người mới** (chat riêng): nhắn **`hd`** (hoặc `hướng dẫn`) để xem ba thẻ: cách lấy PMH từng bước, lấy sai loại, cần nhớ; mỗi thẻ có nút gửi sẵn lệnh. Lần đầu một người nhắn `pmh` hoặc `/hd` thì bot tự gửi kèm hướng dẫn, các lần sau không gửi lại (`lineMembers.pmhGuideAt`). Người chưa liên kết thì có thêm bước liên kết, và vẫn được gửi lại cho tới khi liên kết. `hdpmh` gửi hướng dẫn này kèm các lệnh Coupon của kho. Nội dung sửa ở `guideFlex` trong `pmhWebCore.ts`.
+**Hướng dẫn cho người mới** (chat riêng): nhắn **`hd`** (hoặc `hướng dẫn`) để xem ba thẻ: cách lấy PMH từng bước, lấy sai loại, cần nhớ; mỗi thẻ có nút gửi sẵn lệnh. Lần đầu một người nhắn `pmh` thì bot gửi hướng dẫn trước, bảng phiếu sau; lần đầu nhắn `/hd` cũng kèm hướng dẫn. Các lần sau không gửi lại (`lineMembers.pmhGuideAt`). Người chưa liên kết thì có thêm bước liên kết, và vẫn được gửi lại cho tới khi liên kết. `hdpmh` gửi hướng dẫn này kèm các lệnh Coupon của kho. Nội dung sửa ở `guideFlex` trong `pmhWebCore.ts`.
 
 Thẻ đầu của bảng phiếu và của thẻ chọn loại luôn có khung **Nghiêm cấm các hành vi sai thiết kế**, đúng ba quy định ghi trên trang (sửa ở `PMH_RULES` trong `pmhWebCore.ts`).
 
