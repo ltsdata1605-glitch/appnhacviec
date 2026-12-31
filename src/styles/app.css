@@ -2960,14 +2960,6 @@ html.kb-fit .scroll.fixed-body {
 .quick button:active {
   transform: scale(0.95);
 }
-.quick .q-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 13px;
-  display: grid;
-  place-items: center;
-  color: #fff;
-}
 .quick .badge {
   position: absolute;
   top: 6px;

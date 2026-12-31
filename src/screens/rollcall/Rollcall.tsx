@@ -1789,15 +1789,3 @@ export function RollcallEditor({ close, rc, copy, onCreated }: { close: () => vo
     </>
   );
 }
-
-export function QuickTile({ icon, color, label, badge, onClick }: { icon: Parameters<typeof Icon>[0]['name']; color: string; label: string; badge?: number; onClick: () => void }): ReactNode {
-  return (
-    <button onClick={onClick}>
-      <span className={`q-icon bg-${color}`}>
-        <Icon name={icon} size={24} stroke={2} />
-      </span>
-      {label}
-      {!!badge && <span className="badge">{badge}</span>}
-    </button>
-  );
-}

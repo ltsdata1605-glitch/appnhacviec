@@ -3,29 +3,29 @@ import { useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { Empty, Section } from '../../ui/controls';
-import type { IconName } from '../../ui/Icon';
+import type { DuoIconName } from '../../ui/duoIcons';
+import { QuickTile, type TileColor } from '../../ui/QuickTile';
 import { FEATURES, type Feature } from '../../lib/perf';
-import { QuickTile } from '../rollcall/Rollcall';
 import { StaffStatsScreen } from './StaffStats';
 
 // Cùng biểu tượng, màu với nút của tính năng ở Tổng quan
-const LOOK: Record<Feature, [IconName, string]> = {
-  tasks: ['compose', 'blue'],
+const LOOK: Record<Feature, [DuoIconName, TileColor]> = {
+  tasks: ['assign', 'blue'],
   '8nttt': ['camera', 'red'],
   price: ['tag', 'teal'],
-  rollcall: ['hand', 'indigo'],
+  rollcall: ['attendance', 'indigo'],
   inventory: ['box', 'orange'],
-  quiz: ['quiz', 'pink'],
-  library: ['books', 'orange'],
-  sales: ['chart', 'teal'],
-  cash: ['banknote', 'green'],
+  quiz: ['exam', 'pink'],
+  library: ['library', 'orange'],
+  sales: ['trend', 'teal'],
+  cash: ['cash', 'green'],
   handover: ['handover', 'orange'],
-  pmh: ['message', 'green'],
+  pmh: ['chat', 'green'],
   print: ['printer', 'purple'],
-  check: ['checklist', 'teal'],
-  qr: ['grid', 'blue'],
+  check: ['checklist', 'green'],
+  qr: ['qr', 'blue'],
   shift: ['calendar', 'indigo'],
-  leave: ['calendar', 'orange'],
+  leave: ['dayoff', 'orange'],
 };
 
 /** uid: mở bảng của riêng một người, mỗi dòng một ngày */

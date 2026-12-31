@@ -5,7 +5,8 @@ import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
 import { Avatar, Cell, Group, Pill, Section, SwipeRow, type SwipeAction } from '../../ui/controls';
-import { Icon, type IconName } from '../../ui/Icon';
+import type { DuoIconName } from '../../ui/duoIcons';
+import { FeatureIcon, type TileColor } from '../../ui/QuickTile';
 import { ROLE_LABEL } from '../../lib/constants';
 import { dm, relative } from '../../lib/time';
 import { areasOfKind } from '../../lib/reports';
@@ -96,18 +97,18 @@ export function MoreScreen() {
   // Kho đã kết nối Bot LINE thì quản lý liên kết LINE của mình ở đây (nhân viên, PG: trong Tài khoản)
   const lineBot = useDoc<LineBotDoc>('lineBots', s.isManager ? s.storeCode : null);
   const canLinkLine = !!lineBot.data?.connected && s.profile?.status === 'active';
-  const menu: { label: string; icon: IconName; color: string; count?: number; to?: () => ReactElement; open?: () => void }[] = [
-    { label: 'Nhân sự', icon: 'people', color: 'blue', count: d.active.length, to: () => <PeopleScreen /> },
-    { label: 'Khu vực 8NTTT', icon: 'grid', color: 'teal', count: active('8nttt'), to: () => <AreasScreen kind="8nttt" /> },
+  const menu: { label: string; icon: DuoIconName; color: TileColor; count?: number; to?: () => ReactElement; open?: () => void }[] = [
+    { label: 'Nhân sự', icon: 'users', color: 'blue', count: d.active.length, to: () => <PeopleScreen /> },
+    { label: 'Khu vực 8NTTT', icon: 'areas', color: 'teal', count: active('8nttt'), to: () => <AreasScreen kind="8nttt" /> },
     { label: 'Khu vực Thay giá', icon: 'tag', color: 'orange', count: active('price'), to: () => <AreasScreen kind="price" /> },
     { label: 'Khu vực Kiểm kê', icon: 'box', color: 'indigo', count: d.inventoryAreas.filter((a) => a.active).length, to: () => <InventoryAreasScreen /> },
-    { label: 'Lịch nghỉ', icon: 'calendar', color: 'orange', to: () => <LeavesScreen /> },
-    { label: 'Thống kê nghỉ', icon: 'chart', color: 'green', to: () => <LeaveWeekScreen /> },
+    { label: 'Lịch nghỉ', icon: 'dayoff', color: 'orange', to: () => <LeavesScreen /> },
+    { label: 'Thống kê nghỉ', icon: 'bars', color: 'green', to: () => <LeaveWeekScreen /> },
     { label: 'Thống kê nhân viên', icon: 'trend', color: 'blue', to: () => <StatsHomeScreen /> },
     { label: 'Cài đặt siêu thị', icon: 'store', color: 'blue', to: () => <StoreSettingsScreen /> },
     { label: 'Máy in phiếu', icon: 'printer', color: 'gray', to: () => <PrintersScreen /> },
-    ...(canLinkLine ? [{ label: 'Liên kết LINE', icon: 'message' as const, color: 'green', open: () => ui.sheet((c) => <LineLinkSheet close={c} />) }] : []),
-    ...(s.isAdmin ? [{ label: 'Quản trị hệ thống', icon: 'shieldCheck' as const, color: 'indigo', to: () => <AdminScreen /> }] : []),
+    ...(canLinkLine ? [{ label: 'Liên kết LINE', icon: 'chat' as const, color: 'green' as const, open: () => ui.sheet((c) => <LineLinkSheet close={c} />) }] : []),
+    ...(s.isAdmin ? [{ label: 'Quản trị hệ thống', icon: 'shield' as const, color: 'indigo' as const, to: () => <AdminScreen /> }] : []),
   ];
 
   return (
@@ -169,9 +170,7 @@ export function MoreScreen() {
           <div className="pp-menu">
             {menu.map((m) => (
               <button key={m.label} onClick={() => (m.to ? nav.push(m.to()) : m.open?.())}>
-                <span className={`cell-icon bg-${m.color}`}>
-                  <Icon name={m.icon} size={19} stroke={2} />
-                </span>
+                <FeatureIcon icon={m.icon} color={m.color} />
                 {m.label}
                 {!!m.count && <i className="tnum">{m.count}</i>}
               </button>

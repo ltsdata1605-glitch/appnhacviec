@@ -40,6 +40,8 @@ bridge/       app Cầu nối in cũ cho laptop (Electron, Windows + macOS), nay
 public/       biểu tượng app, màn hình khởi động iPhone, service worker
 ```
 
+Icon hai tông màu ở lưới tính năng (`src/ui/duoIcons.ts`): [Solar Icons](https://www.figma.com/community/file/1166831539721848736) của 480 Design, giấy phép [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), đã làm tròn toạ độ.
+
 ## Vì sao dùng Firebase Hosting, không dùng GitHub Pages
 
 - **Đăng nhập Google trên iPhone:** Safari chặn cookie giữa hai tên miền khác nhau. App phải chạy trên cùng tên miền với trang đăng nhập Firebase (`*.firebaseapp.com`) thì đăng nhập bằng Google mới ổn định trong app cài trên Màn hình chính. GitHub Pages (`*.github.io`) là tên miền khác nên dễ bị kẹt đăng nhập.

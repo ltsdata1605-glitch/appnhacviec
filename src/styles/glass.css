@@ -541,7 +541,7 @@ body {
   opacity: 0.45;
 }
 
-/* ---------- Thao tác nhanh: thẻ kính, biểu tượng nổi khối ---------- */
+/* ---------- Thao tác nhanh: thẻ kính ---------- */
 .quick {
   gap: 10px;
 }
@@ -560,29 +560,34 @@ body {
 .quick button:active {
   transform: scale(0.94);
 }
-.quick .q-icon {
+/* Icon tính năng: hình hai tông trên nền nhạt cùng màu */
+.q-icon {
   --q: var(--tint);
-  width: 46px;
-  height: 46px;
-  border-radius: 14px;
-  background-image: radial-gradient(120% 85% at 30% 0%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 58%), linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(0, 0, 0, 0.16) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -2px 3px rgba(0, 0, 0, 0.12), 0 7px 14px -5px color-mix(in srgb, var(--q) 70%, transparent);
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+  color: color-mix(in srgb, var(--q) 88%, var(--label));
+  background: color-mix(in srgb, var(--q) 14%, transparent);
 }
-.quick .q-icon.bg-green {
-  --q: var(--green);
+.q-icon svg {
+  width: 29px;
+  height: 29px;
 }
-.quick .q-icon.bg-orange {
-  --q: var(--orange);
+/* Lớp phụ đậm hơn bản gốc một chút để hình rõ trên nền nhạt */
+.q-icon [opacity='0.5'] {
+  opacity: 0.6;
 }
-.quick .q-icon.bg-indigo {
-  --q: var(--indigo);
-}
-.quick .q-icon.bg-blue {
-  --q: var(--tint);
-}
-.quick .q-icon svg {
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.18));
-}
+.q-red { --q: var(--red); }
+.q-orange { --q: var(--orange); }
+.q-green { --q: var(--green); }
+.q-teal { --q: var(--teal); }
+.q-indigo { --q: var(--indigo); }
+.q-purple { --q: var(--purple); }
+.q-pink { --q: var(--pink); }
+.q-gray { --q: var(--gray); }
 .quick .badge {
   top: 6px;
   right: 8px;
@@ -1187,17 +1192,6 @@ body {
   font-size: 12px;
   letter-spacing: -0.1px;
   white-space: nowrap;
-}
-.quick .q-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-}
-.quick .q-icon.bg-teal {
-  --q: var(--teal);
-}
-.quick .q-icon.bg-purple {
-  --q: var(--purple);
 }
 .sales {
   padding: 4px calc(14px + var(--safe-right)) 0 calc(14px + var(--safe-left));
@@ -3800,7 +3794,6 @@ html.vp-stuck:not(.kb-fit) .app {
 
 /* ---------- TEST CTKM ---------- */
 .c-pink { color: var(--pink); }
-.quick .q-icon.bg-pink { --q: var(--pink); }
 .glass-btn.sm { height: 30px; min-width: 30px; padding: 0 8px; }
 .glass-btn.icon.sm { width: 30px; padding: 0; }
 .stat-grid > .quiz-kpi-wide { grid-column: 1 / -1; }
@@ -4607,7 +4600,8 @@ button.pmh-tr:active {
 .pp-menu { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 8px 6px; border-radius: var(--radius-group); background: var(--bg-2); box-shadow: var(--shadow-card); }
 .pp-menu button { position: relative; text-wrap: balance; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; padding: 8px 2px; border: 0; border-radius: 14px; background: none; color: var(--label); font: inherit; font-size: 11px; font-weight: 500; line-height: 1.2; text-align: center; }
 .pp-menu button:active { background: var(--fill, color-mix(in srgb, var(--label) 7%, transparent)); }
-.pp-menu .cell-icon { width: 34px; height: 34px; border-radius: 10px; }
+.pp-menu .q-icon { width: 42px; height: 42px; border-radius: 13px; }
+.pp-menu .q-icon svg { width: 25px; height: 25px; }
 .pp-menu i { position: absolute; top: 3px; left: calc(50% + 9px); min-width: 19px; padding: 0 5px; border-radius: 999px; font-size: 11px; font-style: normal; font-weight: 700; line-height: 17px; color: var(--label); background: var(--bg-2); box-shadow: 0 0 0 1px color-mix(in srgb, var(--label) 14%, transparent); }
 .pp-sec { margin-top: 14px; }
 .pp-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 4px; border: 0; background: none; font: inherit; font-size: 15px; font-weight: 600; color: var(--label-2); text-align: left; }

@@ -46,7 +46,7 @@ import {
   type ReplyStatus,
 } from '../../lib/lineBot';
 import { AiSheet, InboxScreen } from './Inbox';
-import { QuickTile } from '../rollcall/Rollcall';
+import { QuickTile } from '../../ui/QuickTile';
 import { openSafe } from '../../lib/safeUrl';
 import { AdminsScreen, CouponsScreen, FilteredScreen, KeywordsScreen, SchedulesScreen, TagGroupsScreen, usePendingCouponReqs } from './LineBotPmh';
 
@@ -243,19 +243,19 @@ export function LineBotScreen() {
 
       <Section>
         <div className="quick">
-          <QuickTile icon="sparkles" color="purple" label="Triển khai" badge={waitingDrafts} onClick={() => nav.push(<InboxScreen />)} />
-          <QuickTile icon="tag" color="green" label="Coupon PMH" badge={couponReqs.data.length} onClick={() => nav.push(<CouponsScreen />)} />
-          <QuickTile icon="search" color="teal" label="Coupon lọc" onClick={() => nav.push(<FilteredScreen />)} />
-          <QuickTile icon="people" color="green" label="Nhóm LINE" onClick={() => nav.push(<GroupsScreen />)} />
-          <QuickTile icon="person" color="blue" label="Thành viên" onClick={() => nav.push(<MembersScreen />)} />
-          <QuickTile icon="message" color="blue" label="Chat BOT" onClick={() => nav.push(<KeywordsScreen />)} />
-          <QuickTile icon="compose" color="orange" label="Ghi nhanh" onClick={() => nav.push(<NotesScreen />)} />
+          <QuickTile icon="ai" color="purple" label="Triển khai" badge={waitingDrafts} onClick={() => nav.push(<InboxScreen />)} />
+          <QuickTile icon="coupon" color="green" label="Coupon PMH" badge={couponReqs.data.length} onClick={() => nav.push(<CouponsScreen />)} />
+          <QuickTile icon="filter" color="teal" label="Coupon lọc" onClick={() => nav.push(<FilteredScreen />)} />
+          <QuickTile icon="users" color="green" label="Nhóm LINE" onClick={() => nav.push(<GroupsScreen />)} />
+          <QuickTile icon="user" color="blue" label="Thành viên" onClick={() => nav.push(<MembersScreen />)} />
+          <QuickTile icon="bot" color="blue" label="Chat BOT" onClick={() => nav.push(<KeywordsScreen />)} />
+          <QuickTile icon="note" color="orange" label="Ghi nhanh" onClick={() => nav.push(<NotesScreen />)} />
           {b.pushEnabled ? (
             <QuickTile icon="clock" color="orange" label="Lịch gửi" onClick={() => nav.push(<SchedulesScreen bot={b} />)} />
           ) : (
-            <QuickTile icon="list" color="indigo" label="Lệnh bot" onClick={() => ui.sheet((close) => <CommandsSheet close={close} />)} />
+            <QuickTile icon="commands" color="indigo" label="Lệnh bot" onClick={() => ui.sheet((close) => <CommandsSheet close={close} />)} />
           )}
-          <QuickTile icon="sliders" color="gray" label="Cài đặt" onClick={settings} />
+          <QuickTile icon="settings" color="gray" label="Cài đặt" onClick={settings} />
         </div>
       </Section>
 
