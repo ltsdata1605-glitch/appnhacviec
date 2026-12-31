@@ -1003,6 +1003,12 @@ function InventoryStatsTab() {
   );
 }
 
+/** Hạn hoàn tất mặc định: 21:00 ngày bắt đầu; bắt đầu từ 21:00 trở đi thì 21:00 hôm sau */
+function defaultInventoryDue(startAt: number): number {
+  const sameDay = vnAt(vnDate(startAt), '21:00');
+  return sameDay > startAt ? sameDay : vnAt(vnDate(startAt + 86400000), '21:00');
+}
+
 // ---------------- Tạo đợt kiểm kê mới (từ kỳ mẫu hoặc tuỳ chỉnh) ----------------
 export function NewSessionSheet({
   template,
@@ -1028,8 +1034,15 @@ export function NewSessionSheet({
   const actor = useActor();
   const today = vnDate();
   // Bản sao: giờ bắt đầu giữ nguyên, ngày đã qua dời sang hôm nay/ngày mai; hạn giữ khoảng cách so với lúc bắt đầu
+  // (đợt gốc lỡ có hạn trước giờ bắt đầu thì bản sao lấy hạn mặc định sau giờ bắt đầu)
   const copyStart = copy?.startAt ? rollForward(copy.startAt) : null;
-  const copyDue = copy?.dueAt ? (copy.startAt && copyStart ? copyStart + Math.max(0, copy.dueAt - copy.startAt) : rollForward(copy.dueAt)) : null;
+  const copyDue = copy?.dueAt
+    ? copy.startAt && copyStart
+      ? copy.dueAt > copy.startAt
+        ? copyStart + (copy.dueAt - copy.startAt)
+        : defaultInventoryDue(copyStart)
+      : rollForward(copy.dueAt)
+    : null;
   const initialStartDate = editing?.startAt
     ? vnDate(editing.startAt)
     : copyStart
@@ -1039,8 +1052,9 @@ export function NewSessionSheet({
         : template
           ? suggestedTemplateDate(template, today)
           : today;
+  const initialStartTime = editing?.startAt ? vnTime(editing.startAt) : copyStart ? vnTime(copyStart) : template?.startTime || '06:30';
   const [startDate, setStartDate] = useState(initialStartDate);
-  const [startTime, setStartTime] = useState(editing?.startAt ? vnTime(editing.startAt) : copyStart ? vnTime(copyStart) : template?.startTime || '06:30');
+  const [startTime, setStartTime] = useState(initialStartTime);
   const [title, setTitle] = useState(() => {
     if (editing) return editing.title;
     if (copy) {
@@ -1052,8 +1066,11 @@ export function NewSessionSheet({
   });
   const [titleTouched, setTitleTouched] = useState(!!editing || !!copy);
   const [note, setNote] = useState(editing?.note || copy?.note || '');
-  const [dueDate, setDueDate] = useState(editing?.dueAt ? vnDate(editing.dueAt) : copyDue ? vnDate(copyDue) : initialStartDate);
-  const [dueTime, setDueTime] = useState(editing?.dueAt ? vnTime(editing.dueAt) : copyDue ? vnTime(copyDue) : '21:00');
+  // Hạn luôn sau giờ bắt đầu (đợt đang sửa giữ hạn đã lưu, sai thì báo để sửa)
+  const initialStartAt = vnAt(initialStartDate, initialStartTime);
+  const initialDueAt = editing?.dueAt || (copyDue && copyDue > initialStartAt ? copyDue : defaultInventoryDue(initialStartAt));
+  const [dueDate, setDueDate] = useState(vnDate(initialDueAt));
+  const [dueTime, setDueTime] = useState(vnTime(initialDueAt));
   const [useDue, setUseDue] = useState(editing ? !!editing.dueAt : copy ? !!copy.dueAt : true);
   // Hẹn giờ gửi: chỉ chọn khi mở đợt mới hoặc đợt còn đang hẹn
   const wasPending = isPending(editing?.showAt);
@@ -1085,11 +1102,36 @@ export function NewSessionSheet({
 
   const selected = items.filter((x) => x.picked);
 
-  const onStartDateChange = (next: string) => {
-    if (!next) return;
-    setStartDate(next);
-    if (dueDate < next || dueDate === startDate) setDueDate(next);
-    if (template && !titleTouched) setTitle(templateSessionTitle(template, next));
+  const startAtNow = startDate ? vnAt(startDate, startTime || '06:30') : null;
+  const dueAtNow = useDue && dueDate ? vnAt(dueDate, dueTime || '21:00') : null;
+  const dueProblem = startAtNow && dueAtNow && dueAtNow <= startAtNow ? 'Hạn hoàn tất phải sau giờ bắt đầu' : null;
+
+  /** Hạn đang trước (hoặc trùng) giờ bắt đầu: dời sang hạn mặc định sau giờ bắt đầu */
+  const dueAfter = (date: string, time: string, dDate = dueDate, dTime = dueTime) => {
+    const st = vnAt(date, time || '06:30');
+    if (vnAt(dDate, dTime || '21:00') > st) return { dDate, dTime };
+    const n = defaultInventoryDue(st);
+    return { dDate: vnDate(n), dTime: vnTime(n) };
+  };
+
+  const onStartChange = (date: string, time: string) => {
+    if (!date || !time) return;
+    // Hạn cùng ngày bắt đầu (hoặc đã trước ngày mới) đi theo ngày mới; hạn không bao giờ trước giờ bắt đầu
+    const { dDate, dTime } = dueAfter(date, time, dueDate < date || dueDate === startDate ? date : dueDate);
+    setStartDate(date);
+    setStartTime(time);
+    setDueDate(dDate);
+    setDueTime(dTime);
+    if (template && !titleTouched && date !== startDate) setTitle(templateSessionTitle(template, date));
+  };
+
+  const toggleDue = () => {
+    if (!useDue && startDate) {
+      const { dDate, dTime } = dueAfter(startDate, startTime);
+      setDueDate(dDate);
+      setDueTime(dTime);
+    }
+    setUseDue((v) => !v);
   };
 
   const addAreas = () => {
@@ -1181,8 +1223,8 @@ export function NewSessionSheet({
         }
       }
 
-      const startAt = startDate ? vnAt(startDate, startTime || '06:30') : null;
-      const dueAt = useDue && dueDate ? vnAt(dueDate, dueTime || '21:00') : null;
+      const startAt = startAtNow;
+      const dueAt = dueAtNow;
       if (editing) {
         await updateInventorySession(editing.id, { title: title.trim(), note: note.trim(), startAt, dueAt, areas: finalAreas, ...(wasPending ? { showAt } : {}) });
         // Tắt hẹn giờ của đợt đang hẹn: gửi ngay cho người phụ trách
@@ -1240,7 +1282,7 @@ export function NewSessionSheet({
         title={editing ? 'Sửa đợt kiểm kê' : copy ? 'Nhân bản đợt kiểm kê' : template ? 'Tạo từ kỳ kiểm kê mẫu' : 'Mở đợt kiểm kê mới'}
         onCancel={close}
         doneLabel={editing ? 'Lưu' : showAt ? 'Hẹn gửi' : 'Mở đợt'}
-        doneDisabled={!title.trim() || !selected.length || !!sendAtProblem(showAt, useDue && dueDate ? vnAt(dueDate, dueTime || '21:00') : null, undefined, 'hạn hoàn tất')}
+        doneDisabled={!title.trim() || !selected.length || !!dueProblem || !!sendAtProblem(showAt, dueAtNow, undefined, 'hạn hoàn tất')}
         busy={busy}
         onDone={save}
       />
@@ -1272,17 +1314,17 @@ export function NewSessionSheet({
             </div>
             <div className="field">
               <label>Ngày bắt đầu</label>
-              <input type="date" value={startDate} onChange={(e) => onStartDateChange(e.target.value)} />
+              <input type="date" value={startDate} onChange={(e) => onStartChange(e.target.value, startTime)} />
             </div>
             <div className="field">
               <label>Giờ bắt đầu</label>
-              <input type="time" value={startTime} onChange={(e) => e.target.value && setStartTime(e.target.value)} />
+              <input type="time" value={startTime} onChange={(e) => onStartChange(startDate, e.target.value)} />
             </div>
             <div className="field">
               <label>Ghi chú</label>
               <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Hướng dẫn chung (tuỳ chọn)" />
             </div>
-            <Cell title="Đặt hạn hoàn tất" trailing={<Check on={useDue} />} onClick={() => setUseDue((v) => !v)} />
+            <Cell title="Đặt hạn hoàn tất" trailing={<Check on={useDue} />} onClick={toggleDue} />
             {useDue && (
               <>
                 <div className="field">
@@ -1293,6 +1335,7 @@ export function NewSessionSheet({
                   <label>Giờ hạn</label>
                   <input type="time" value={dueTime} onChange={(e) => setDueTime(e.target.value)} />
                 </div>
+                {dueProblem && <div className="field-hint c-red" style={{ padding: '8px 16px 10px' }}>{dueProblem}</div>}
               </>
             )}
           </Group>
@@ -1302,9 +1345,9 @@ export function NewSessionSheet({
           <SendTimeSection
             value={showAt}
             onChange={setShowAt}
-            dueAt={useDue && dueDate ? vnAt(dueDate, dueTime || '21:00') : null}
+            dueAt={dueAtNow}
             dueWord="hạn hoàn tất"
-            defaultAt={startDate ? vnAt(startDate, startTime || '06:30') : null}
+            defaultAt={startAtNow}
             who="Người kiểm kê"
             what="đợt kiểm kê này"
             offText={editing ? 'Tắt hẹn giờ rồi bấm Lưu: gửi ngay cho người phụ trách.' : undefined}

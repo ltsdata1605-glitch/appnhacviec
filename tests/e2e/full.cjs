@@ -2926,12 +2926,16 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     const adminUid = (await fsQuery('users', 'email', 'admin.son@test.vn'))[0].name.split('/').pop();
     const hoaUid = (await fsQuery('users', 'email', 'hoa@test.vn'))[0].name.split('/').pop();
     const t0 = Date.now();
+    // Đợt bắt đầu muộn (21:37) để kiểm tra hạn hoàn tất luôn sau giờ bắt đầu, không phụ thuộc giờ chạy kiểm thử
+    const kkAt = (d, hm) => Date.parse(`${d}T${hm}:00+07:00`);
+    const kkDay = vnD(t0);
+    const kkNext = vnD(kkAt(kkDay, '12:00') + 86400000);
     await fsPut('inventorySessions/e2e-kk1', {
       id: 'e2e-kk1',
       storeCode: '910',
       title: 'Kiểm kê thử 07/12',
       note: '',
-      startAt: t0,
+      startAt: kkAt(kkDay, '21:37'),
       dueAt: null,
       templateId: null,
       areas: [
@@ -2973,8 +2977,24 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     check('Mở bảng "Sửa đợt kiểm kê" điền sẵn thông tin cũ', (await has(M, 'Sửa đợt kiểm kê')) && (await titleInput.inputValue()) === 'Kiểm kê thử 07/12');
     await titleInput.fill('Kiểm kê thử (đã sửa)');
     await M.locator('.sheet .cell', { hasText: 'Laptop' }).locator('button').first().click();
+    const kkField = (label) => M.locator('.sheet .field', { hasText: label }).locator('input');
+    const kkSave = M.locator('.sheet-head .glass-btn.prominent', { hasText: 'Lưu' });
+    const kkHint = M.locator('.sheet .field-hint', { hasText: 'Hạn hoàn tất phải sau giờ bắt đầu' });
+    const kkDueNow = async () => ({ date: await kkField('Ngày hạn').inputValue(), time: await kkField('Giờ hạn').inputValue() });
     await M.locator('.sheet .cell', { hasText: 'Đặt hạn hoàn tất' }).first().click();
-    await M.locator('.sheet-head .glass-btn.prominent', { hasText: 'Lưu' }).click();
+    await M.waitForTimeout(300);
+    const due1 = await kkDueNow();
+    check('Đợt bắt đầu 21:37, bật "Đặt hạn hoàn tất": hạn mặc định 21:00 hôm sau (không trước giờ bắt đầu)', due1.date === kkNext && due1.time === '21:00', JSON.stringify(due1));
+    await kkField('Ngày hạn').fill(kkDay);
+    await kkField('Giờ hạn').fill('20:00');
+    await M.waitForTimeout(300);
+    check('Chọn hạn 20:00 cùng ngày (trước giờ bắt đầu): báo "Hạn hoàn tất phải sau giờ bắt đầu", nút Lưu bị khoá', (await kkHint.count()) === 1 && (await kkSave.isDisabled()));
+    await shot(M, 'inventory-due-before-start');
+    await kkField('Giờ bắt đầu').fill('22:00');
+    await M.waitForTimeout(300);
+    const due2 = await kkDueNow();
+    check('Đổi giờ bắt đầu sang 22:00: hạn tự dời sang 21:00 hôm sau, hết báo lỗi, Lưu bấm được', due2.date === kkNext && due2.time === '21:00' && (await kkHint.count()) === 0 && !(await kkSave.isDisabled()), JSON.stringify(due2));
+    await kkSave.click();
     check('Lưu thay đổi đợt kiểm kê', await has(M, 'Đã lưu thay đổi đợt kiểm kê', 8000));
     const doc = (await fsGet('inventorySessions/e2e-kk1')).fields;
     const areas = doc.areas.arrayValue.values.map((v) => v.mapValue.fields.id.stringValue);
@@ -2982,6 +3002,11 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
       'Máy chủ lưu tên mới, bỏ nhóm Laptop, đặt hạn; nhóm còn lại giữ nguyên mã',
       doc.title.stringValue === 'Kiểm kê thử (đã sửa)' && areas.join(',') === 'ia-dt' && !!doc.dueAt.integerValue && doc.status.stringValue === 'open',
       JSON.stringify({ title: doc.title.stringValue, areas, due: doc.dueAt }),
+    );
+    check(
+      'Máy chủ: bắt đầu 22:00, hạn 21:00 hôm sau (hạn sau giờ bắt đầu)',
+      Number(doc.startAt.integerValue) === kkAt(kkDay, '22:00') && Number(doc.dueAt.integerValue) === kkAt(kkNext, '21:00'),
+      JSON.stringify({ start: doc.startAt, due: doc.dueAt }),
     );
     check('Báo cáo đã gửi của nhóm hàng còn lại vẫn được giữ', !!(await fsGet('inventoryReports/e2e-kk1_ia-dt')));
     await vis(M, '.cell', 'Kiểm kê thử (đã sửa)').locator('button').first().click();
@@ -3379,7 +3404,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     check(
       'Máy chủ: đợt mới cùng nhóm hàng, người phụ trách; giữ giờ bắt đầu, hạn cách bắt đầu như đợt gốc; chưa có báo cáo',
       !!kf && kf.status?.stringValue === 'open' && kAreas.length === 1 && kAreas[0].name.stringValue === 'Điện thoại' && kAreas[0].ownerUids.arrayValue.values[0].stringValue === hoaUid &&
-        Number(kf.startAt.integerValue) === roll(kkStart) && Number(kf.dueAt.integerValue) - Number(kf.startAt.integerValue) === Math.max(0, kkDue - kkStart) && !(await fsQuery('inventoryReports', 'sessionId', kCopy.name.split('/').pop())).length,
+        Number(kf.startAt.integerValue) === roll(kkStart) && kkDue > kkStart && Number(kf.dueAt.integerValue) - Number(kf.startAt.integerValue) === kkDue - kkStart && !(await fsQuery('inventoryReports', 'sessionId', kCopy.name.split('/').pop())).length,
       JSON.stringify({ start: kf?.startAt, due: kf?.dueAt, areas: kAreas.length }),
     );
     await M.context().close();

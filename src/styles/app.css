@@ -1136,6 +1136,9 @@ button.cell:active,
   color: var(--label);
   font-weight: 600;
 }
+.field-hint.c-red {
+  color: var(--red-text);
+}
 
 .search {
   display: flex;
