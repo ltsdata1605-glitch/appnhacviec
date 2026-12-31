@@ -620,7 +620,7 @@ export function seedDemo(): Record<string, Record<string, Doc>> {
   }
   // Lấy PMH từ admintnb.com: máy đang chạy, một yêu cầu đang lấy, một đang chờ, vài yêu cầu đã xong
   put('linePmhWeb', {
-    id: STORE, storeCode: STORE, enabled: true, liffId: '2001234567-AbCdEfGh', gapSec: 60, lastStartAt: t - 4000,
+    id: STORE, storeCode: STORE, enabled: true, liffId: '2001234567-AbCdEfGh', gapSec: 30, lastStartAt: t - 4000,
     device: { id: 'demo', name: 'Chrome trên Windows', at: t + 365 * 86400000, state: 'ready' },
   });
   const pmhReq = (n: number, status: string, requesterName: string, name: string, ago: number, extra: Record<string, unknown> = {}) =>

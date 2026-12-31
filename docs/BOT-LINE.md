@@ -73,7 +73,7 @@ Nếu báo lỗi webhook: vào tab **Messaging API** trên developers.line.biz, 
 ### Bước 7 — Nhân viên liên kết tài khoản (không bắt buộc, nên làm)
 Liên kết để nhân viên nhận nhắc qua app và trả lời yêu cầu ngay trong app.
 
-1. Nhân viên vào app, chọn **Cá nhân › Liên kết LINE › Lấy mã**.
+1. Nhân viên vào app, chạm **ảnh đại diện góc trên bên phải › Liên kết LINE › Lấy mã liên kết**.
 2. Nhắn `/lienket 123456` cho bot. Nhắn trong chat riêng hay trong nhóm đều được.
 
 ### Lỗi thường gặp
@@ -179,6 +179,8 @@ Trong **chat riêng** với bot
 
 Nhắn **`pmh`** thì bot gửi bảng phiếu như trên trang (cả loại đã hết, có giờ số liệu) và nút **Xem trang PMH** mở `admintnb.com/pmh`; xem bảng trên trang không cần đăng nhập. Bảng lấy từ số liệu máy lấy mã gửi về, bot không tự gọi trang. Trang ngừng tự làm mới khi tab nằm dưới nền, nên muốn số liệu mới thì để trang hiện trên màn hình.
 
+**Hướng dẫn cho người mới** (chat riêng): nhắn **`hd`** (hoặc `hướng dẫn`) để xem ba thẻ: cách lấy PMH từng bước, lấy sai loại, cần nhớ; mỗi thẻ có nút gửi sẵn lệnh. Lần đầu một người nhắn `pmh` hoặc `/hd` thì bot tự gửi kèm hướng dẫn, các lần sau không gửi lại (`lineMembers.pmhGuideAt`). Người chưa liên kết thì có thêm bước liên kết, và vẫn được gửi lại cho tới khi liên kết. `hdpmh` gửi hướng dẫn này kèm các lệnh Coupon của kho. Nội dung sửa ở `guideFlex` trong `pmhWebCore.ts`.
+
 Thẻ đầu của bảng phiếu và của thẻ chọn loại luôn có khung **Nghiêm cấm các hành vi sai thiết kế**, đúng ba quy định ghi trên trang (sửa ở `PMH_RULES` trong `pmhWebCore.ts`).
 
 Form LIFF (chọn loại và nhập mã đơn trên một trang) vẫn chạy nhưng bot không gửi ra nữa. Mã lấy từ form cũng về chat; form chỉ liệt kê yêu cầu đang chờ, và chỉ hiện mã khi không nhắn được vào chat. Hai cách vào cùng một hàng đợi của kho. Một máy đã đăng nhập sẵn `admintnb.com/pmh` chạy script Tampermonkey, lấy lần lượt từng mã.
@@ -197,7 +199,7 @@ Form LIFF (chọn loại và nhập mã đơn trên một trang) vẫn chạy nh
 - Mỗi mã đơn chỉ một PMH: người khác gửi lại đơn đó thì bị từ chối kèm tên người đã lấy; chính người đã lấy gửi lại thì nhận lại mã cũ. Muốn loại khác thì huỷ trước.
 - Chạm nhầm loại mà máy chưa lấy: chạm loại khác trên cùng thẻ là đổi. Máy đang lấy rồi thì đợi có mã rồi huỷ.
 - Mã đơn dán trong nhóm: bot im lặng. Mã đơn của kho khác: thẻ chọn nhắc kiểm tra lại.
-- Mỗi lúc chỉ lấy một mã, hai lần cách nhau ít nhất **60 giây** (chỉnh được 60, 90, 120, 180). Script giữ nhịp thêm một lớp trên máy, tính cả lần bấm tay.
+- Mỗi lúc chỉ lấy một mã, hai lần cách nhau ít nhất **30 giây** (mặc định; chỉnh được 30, 60, 90, 120, 180). Script giữ nhịp thêm một lớp trên máy, tính cả lần bấm tay.
 - Mỗi người tối đa 3 yêu cầu chờ, cả kho 30. Chờ quá 60 phút thì bỏ và báo người xin.
 - Trang báo chặn, mất đăng nhập, bảo trì, hoặc nhiều lần liên tiếp không lấy được: **dừng cả hàng đợi** và báo quản lý qua app. Quản lý xem lại trang rồi bấm **Chạy tiếp**. Bot không tìm cách vượt qua hệ thống chống spam của trang.
 - Có người đang dùng form trên máy thì script nhường, 60 giây sau lần chạm cuối mới làm tiếp.

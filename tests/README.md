@@ -86,7 +86,7 @@ Trợ lý, PMH / Coupon (nạp mã, tk → chạm nhận mã, Đã dùng, huỷ,
 bash tests/e2e/run-linebot.sh
 ```
 
-Lấy PMH từ admintnb.com: phần thuần (hàng đợi, giãn cách 60 giây, phân loại lỗi, thẻ chọn loại trong chat), rồi cả luồng dán mã đơn trong chat và form LIFF thật, script Tampermonkey thật trên trang PMH tự dựng `tests/e2e/fixtures/pmh-page.html` và máy chủ thật trên Emulator (cần playwright; không gọi LINE hay admintnb.com). `pmhweb-huy.cjs` chạy cùng lúc, kiểm tra huỷ phiếu lấy sai, `csd`, lấy lại phiếu cho đơn khác và gửi admin hoàn:
+Lấy PMH từ admintnb.com: phần thuần (hàng đợi, giãn cách giữa hai lần lấy mã, phân loại lỗi, thẻ chọn loại trong chat), rồi cả luồng dán mã đơn trong chat và form LIFF thật, script Tampermonkey thật trên trang PMH tự dựng `tests/e2e/fixtures/pmh-page.html` và máy chủ thật trên Emulator (cần playwright; không gọi LINE hay admintnb.com). `pmhweb-huy.cjs` chạy cùng lúc, kiểm tra huỷ phiếu lấy sai, `csd`, lấy lại phiếu cho đơn khác và gửi admin hoàn:
 
 ```bash
 node tests/pmhWeb.unit.cjs

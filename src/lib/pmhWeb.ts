@@ -37,7 +37,9 @@ export interface PmhWebReq {
   error?: string;
 }
 
-export const GAPS = [60, 90, 120, 180];
+/** Nghỉ giữa hai lần lấy mã, giây (khớp GAP_DEFAULT ở máy chủ) */
+export const GAP_DEFAULT = 30;
+export const GAPS = [30, 60, 90, 120, 180];
 /** Máy im quá lâu là đang tắt (khớp OFFLINE_MS ở máy chủ) */
 const OFFLINE_MS = 3 * 60000;
 
@@ -52,7 +54,7 @@ export function webStatus(d: PmhWebDoc | null, now: number): { tone: WebTone; ti
   if (d.device.state === 'off') return { tone: 'orange', title: 'Đã tắt trên máy lấy mã', sub: 'Bấm Bật ở bảng nhỏ góc màn hình của máy' };
   if (d.device.state === 'loading') return { tone: 'orange', title: 'Trang PMH đang tải', sub: 'Yêu cầu sẽ được lấy khi trang tải xong' };
   if (d.device.state === 'busy') return { tone: 'orange', title: 'Có người đang dùng máy', sub: 'Bot chờ xong rồi mới lấy mã' };
-  return { tone: 'green', title: 'Đang chạy', sub: `Mỗi lần một mã, cách nhau ${d.gapSec || 60} giây` };
+  return { tone: 'green', title: 'Đang chạy', sub: `Mỗi lần một mã, cách nhau ${d.gapSec || GAP_DEFAULT} giây` };
 }
 
 const ORIGIN = 'https://nhac-viec-90eb7.web.app';

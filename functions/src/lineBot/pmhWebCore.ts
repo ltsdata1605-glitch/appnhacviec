@@ -11,8 +11,8 @@
  */
 import { createHash } from 'node:crypto';
 
-/** Giãn cách giữa hai lần lấy mã (giây) */
-export const GAP_DEFAULT = 60;
+/** Giãn cách giữa hai lần lấy mã (giây): kho chưa chọn thì dùng mức mặc định */
+export const GAP_DEFAULT = 30;
 export const GAP_MIN = 30;
 export const GAP_MAX = 600;
 /** Một yêu cầu giao cho máy được giữ bao lâu trước khi coi là máy bị treo */
@@ -33,8 +33,9 @@ export const FAIL_STREAK_ORDER = 5;
 export const VIEW_GRACE_MS = 20000;
 /** Mã trả lời của LINE sống 1 phút: trong khoảng này trả kết quả bằng reply (miễn phí), quá thì phải push (tính tin) */
 export const REPLY_MS = 50000;
-/** Ước tính có mã trong bấy nhiêu giây thì im lặng chờ (LINE hiện "đang soạn"), lâu hơn thì báo thứ tự trước */
-export const QUIET_ETA_SEC = 35;
+/** Ước tính có mã trong bấy nhiêu giây thì im lặng chờ (LINE hiện "đang soạn"), lâu hơn thì báo thứ tự trước.
+ *  Vừa đủ cho người thứ hai ở nhịp 30 giây (30 + 10), để trả bằng reply miễn phí. */
+export const QUIET_ETA_SEC = 40;
 /** Có người vừa dán mã đơn: máy hỏi việc dày hơn trong lúc này */
 export const HOT_MS = 90000;
 
@@ -196,6 +197,11 @@ export function pollMs(now: number, waiting: number, hotAt = 0): number {
 // ───────────────────────── Lệnh trong chat ─────────────────────────
 /** "pmh": xem bảng phiếu */
 export const isPmhOpen = (t: string) => /^[./!#]?(?:pmh|lấy pmh|lay pmh)$/i.test(String(t || '').normalize('NFC').trim());
+/** "hd", "hướng dẫn": thẻ hướng dẫn lấy PMH từng bước. "hdpmh": thẻ đó kèm các lệnh Coupon của kho. */
+export function parseGuide(t: string): 'guide' | 'all' | null {
+  const s = fold(String(t || '').trim()).replace(/^[./!#]/, '').replace(/\s+/g, '');
+  return /^(?:hd|huongdan|help)$/.test(s) ? 'guide' : /^(?:hd|huongdan)(?:lay)?pmh$/.test(s) ? 'all' : null;
+}
 /** Tin do form tự gửi vào chat khi có mã: bot trả lời thẻ mã (miễn phí) */
 export const claimText = (orderId: string) => `Nhận PMH ${orderId}`;
 export function parseClaimText(t: string): string | null {
@@ -460,13 +466,128 @@ export function boardFlex(p: { stock: WebGroup[] | undefined | null; asOf: strin
     alt: rows.length ? `Bảng PMH: ${left} loại còn phiếu` : 'Bảng PMH',
     title: '🎁 PHIẾU MUA HÀNG',
     sub: rows.length ? `Số liệu lúc ${p.asOf} · ${left}/${rows.length} loại còn phiếu` : 'Chưa có bảng phiếu từ máy lấy mã',
-    hint: '💡 Gửi mã đơn hàng vào đây để lấy mã',
+    hint: '💡 Gửi mã đơn hàng vào đây để lấy mã. Xem cách làm: nhắn hd',
     rules: true,
     notes: p.note ? [p.note] : [],
     more: 'Bảng dài, xem đủ trên trang.',
     cards: rows.length ? pack(all) : [[]],
     link: { label: 'Xem trang PMH', uri: PMH_PAGE },
   });
+}
+
+/**
+ * Hướng dẫn từng bước cho người mới: lấy mã, lấy sai loại, cần nhớ. Mỗi thẻ có một nút gửi sẵn lệnh.
+ * Mã đơn mẫu có chữ x để không ai gửi nhầm thành một đơn thật.
+ */
+export function guideFlex(p: { storeCode: string; now: number; gapSec: number; linked: boolean; note?: string }): Flex {
+  const d = new Date(p.now + VN);
+  const order = `${p.storeCode.padStart(5, '0').slice(-5)}SO${String(d.getUTCFullYear()).slice(2)}${String(d.getUTCMonth() + 1).padStart(2, '0')}xxxxxxx`;
+  const sample = (t: string): Flex => ({
+    type: 'box',
+    layout: 'vertical',
+    backgroundColor: '#DCFCE7',
+    cornerRadius: 'md',
+    paddingAll: '6px',
+    margin: 'sm',
+    contents: [{ type: 'text', text: t, size: 'xs', color: '#065F46', wrap: true }],
+  });
+  const step = (mark: string, title: string, body: string, samples: string[] = []): Flex => ({
+    type: 'box',
+    layout: 'horizontal',
+    margin: 'lg',
+    spacing: 'md',
+    contents: [
+      { type: 'box', layout: 'vertical', width: '24px', height: '24px', flex: 0, cornerRadius: '12px', backgroundColor: '#047857', justifyContent: 'center', contents: [{ type: 'text', text: mark, size: 'xs', weight: 'bold', color: '#FFFFFF', align: 'center' }] },
+      {
+        type: 'box',
+        layout: 'vertical',
+        flex: 1,
+        contents: [
+          { type: 'text', text: title, size: 'sm', weight: 'bold', color: '#0F172A', wrap: true },
+          { type: 'text', text: body, size: 'xs', color: '#475569', wrap: true, margin: 'xs' },
+          ...samples.map(sample),
+        ],
+      },
+    ],
+  });
+  const steps = (list: [string, string, string[]?][]) => list.map(([title, body, samples], i) => step(String(i + 1), title, body, samples));
+  const command = (cmd: string, what: string): Flex => ({
+    type: 'box',
+    layout: 'horizontal',
+    margin: 'sm',
+    spacing: 'sm',
+    contents: [
+      { type: 'text', text: cmd, size: 'xs', weight: 'bold', color: '#047857', flex: 6, wrap: true },
+      { type: 'text', text: what, size: 'xs', color: '#475569', flex: 11, wrap: true },
+    ],
+  });
+  const para = (t: string): Flex => ({ type: 'text', text: `• ${t}`, size: 'xs', color: '#475569', wrap: true, margin: 'md' });
+  const cards: { title: string; sub: string; body: Flex[]; button: { label: string; text: string } }[] = [
+    {
+      title: '📖 CÁCH LẤY PMH',
+      sub: 'Nhắn trong chat riêng này với bot',
+      body: [
+        ...(p.note ? [{ type: 'text', text: p.note, size: 'xs', color: '#B45309', wrap: true }] : []),
+        ...steps([
+          ...(p.linked ? [] : ([['Liên kết tài khoản, chỉ một lần', 'Mở app Nhắc việc, chạm ảnh đại diện góc trên bên phải › Liên kết LINE › Lấy mã liên kết. Chép lệnh đó, dán vào đây và gửi:', ['/lienket 123456']]] as [string, string, string[]][])),
+          ['Gửi mã đơn hàng', 'Chép mã đơn trên phiếu bán hàng, dán vào đây và gửi. Mã có 5 số + SO + 11 số.', [order]],
+          ['Chạm loại PMH', 'Bot hiện các loại còn phiếu, vuốt ngang để xem thêm. Muốn danh sách ngắn thì thêm tên hãng sau mã đơn:', [`${order} vivo`]],
+          ['Nhận mã, bấm Copy', `Thường có mã sau khoảng 10 giây. Có người lấy trước thì chờ thêm khoảng ${p.gapSec} giây mỗi người, bot báo thứ tự và tự gửi mã khi có.`],
+        ]),
+      ],
+      button: { label: 'Xem bảng PMH', text: 'pmh' },
+    },
+    {
+      title: '↩️ LẤY SAI LOẠI',
+      sub: 'Huỷ rồi lấy lại cho đúng, đừng bỏ phiếu',
+      body: steps([
+        ['Huỷ phiếu vừa lấy', 'Nhắn huy và mã đơn. Nhanh hơn: chạm dòng “Sai loại?” dưới thẻ mã để chép sẵn lệnh, rồi dán vào đây và gửi.', [`huy ${order}`]],
+        ['Chọn lại loại đúng', 'Bot hiện lại bảng, chạm loại đúng để lấy mã mới. Mã đã huỷ thì không dùng nữa.'],
+        ['Dùng phiếu người khác đã huỷ', 'Nhắn csd để xem loại nào còn phiếu chưa sử dụng. Gửi mã đơn, các phiếu này nằm đầu bảng, chạm là có mã ngay.', ['csd']],
+      ]),
+      button: { label: 'Xem phiếu chưa dùng', text: 'csd' },
+    },
+    {
+      title: '⚠️ CẦN NHỚ',
+      sub: 'Đọc trước khi lấy phiếu đầu tiên',
+      body: [
+        rulesBox,
+        para('Mỗi đơn một PMH. Gửi lại đơn đã lấy thì bot đưa lại mã cũ, muốn loại khác thì huỷ trước.'),
+        para(`Mỗi người chờ tối đa ${MAX_WAIT_PER_USER} đơn cùng lúc. Đang chờ thì không cần gửi lại.`),
+        para('Bot báo máy đang tắt hoặc tạm dừng thì nhắn quản lý.'),
+        { type: 'separator', margin: 'lg' },
+        { type: 'text', text: 'Lệnh nhanh', size: 'xs', weight: 'bold', color: '#334155', margin: 'md' },
+        command('pmh', 'Bảng loại PMH và số phiếu còn'),
+        command('huy <mã đơn>', 'Huỷ phiếu lấy sai'),
+        command('csd', 'Phiếu chưa sử dụng'),
+        command('hd', 'Xem lại hướng dẫn này'),
+      ],
+      button: { label: 'Xem mọi lệnh của bot', text: '/hd' },
+    },
+  ];
+  return {
+    type: 'flex',
+    altText: 'Hướng dẫn lấy PMH',
+    contents: {
+      type: 'carousel',
+      contents: cards.map((c, i) => ({
+        type: 'bubble',
+        size: 'mega',
+        header: {
+          type: 'box',
+          layout: 'vertical',
+          backgroundColor: '#047857',
+          paddingAll: '10px',
+          contents: [
+            { type: 'text', text: `${c.title} (${i + 1}/${cards.length})`, color: '#FFFFFF', weight: 'bold', size: 'sm' },
+            { type: 'text', text: c.sub, color: '#ECFDF5', size: 'xs', margin: 'xs', wrap: true },
+          ],
+        },
+        body: { type: 'box', layout: 'vertical', paddingAll: '12px', contents: c.body },
+        footer: { type: 'box', layout: 'vertical', paddingAll: '4px', contents: [{ type: 'button', style: 'link', height: 'sm', action: { type: 'message', label: c.button.label, text: c.button.text } }] },
+      })),
+    },
+  };
 }
 
 /** Trả lời "csd": các loại PMH đã lấy rồi huỷ, còn dùng được, và số lượng. Không hiện mã. Trả null nếu không còn phiếu nào. */

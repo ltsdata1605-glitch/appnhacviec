@@ -19,9 +19,8 @@ import { HttpsError, onRequest } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions/v2';
 import { lineText, pushDecision } from './core';
 import { getQuota, pushGuarded, replyOk, showLoading } from './line';
-import { vnTime } from './pmh';
+import { PMH_HELP, vnTime } from './pmh';
 import {
-  GAP_DEFAULT,
   LEASE_MS,
   LIFF_RE,
   MAX_ATTEMPTS,
@@ -41,6 +40,7 @@ import {
   expiryEnd,
   findByKey,
   findItem,
+  guideFlex,
   heldFlex,
   heldStock,
   isPmhOpen,
@@ -51,6 +51,7 @@ import {
   outcomeOf,
   parseCancelOrder,
   parseClaimText,
+  parseGuide,
   parseOrderText,
   parsePick,
   pickFlex,
@@ -207,7 +208,8 @@ function blocked(s: WebState, now: number): ApiError | null {
 }
 
 /**
- * Tin chữ: mã đơn (chọn loại ngay trong chat), "huy <MĐH>" (lấy nhầm loại), "pmh" (bảng phiếu của trang), "Nhận PMH <MĐH>" (form tự gửi khi có mã).
+ * Tin chữ: mã đơn (chọn loại ngay trong chat), "huy <MĐH>" (lấy nhầm loại), "pmh" (bảng phiếu của trang, lần đầu kèm hướng dẫn),
+ * "hd" (hướng dẫn từng bước), "Nhận PMH <MĐH>" (form tự gửi khi có mã).
  * Trả null khi không phải các tin này, hoặc kho chưa bật tính năng (khi đó "pmh" vẫn là hướng dẫn PMH như cũ).
  */
 export async function webChat(ctx: ChatCtx, inGroup: boolean, me: ChatSender, raw: string): Promise<unknown[] | null> {
@@ -215,9 +217,10 @@ export async function webChat(ctx: ChatCtx, inGroup: boolean, me: ChatSender, ra
   const cancel = parseCancelOrder(raw);
   const paste = claim || cancel ? null : parseOrderText(raw);
   const typo = claim || cancel || paste ? null : orderTypo(raw);
-  if (!claim && !cancel && !paste && !typo && !isPmhOpen(raw)) return null;
-  // Trong nhóm, mã đơn trần là chuyện của nhóm: bot im lặng
-  if (inGroup && (paste || typo)) return null;
+  const guide = parseGuide(raw);
+  if (!claim && !cancel && !paste && !typo && !guide && !isPmhOpen(raw)) return null;
+  // Trong nhóm, mã đơn trần là chuyện của nhóm: bot im lặng. Hướng dẫn từng bước chỉ có ở chat riêng.
+  if (inGroup && (paste || typo || guide)) return null;
   const state = await loadState(ctx.storeCode);
   if (!isOpen(state)) return null;
   if (cancel && !inGroup) return cancelTaken(ctx, state, me, cancel);
@@ -240,7 +243,8 @@ export async function webChat(ctx: ChatCtx, inGroup: boolean, me: ChatSender, ra
     return [cardOf(r, ctx.now)];
   }
   const allowed = await allowedUser(ctx.storeCode, me.member, state);
-  if (!allowed.user) return [lineText(allowed.reason)];
+  if (guide) return [...(guide === 'all' ? [lineText(PMH_HELP)] : []), await guideCard(ctx, state, me, allowed)];
+  if (!allowed.user) return [lineText(allowed.reason), ...(!me.member.uid && isPmhOpen(raw) ? [await guideCard(ctx, state, me, allowed)] : [])];
   if (typo) return [lineText(typo)];
   if (paste) return choose(ctx, state, me, paste);
   // Kết quả đã có mà người xin chưa nhận (đóng form sớm): đưa ngay trong lần trả lời này, miễn phí
@@ -254,7 +258,22 @@ export async function webChat(ctx: ChatCtx, inGroup: boolean, me: ChatSender, ra
   // Trang ngừng tự làm mới khi tab nằm dưới nền: lúc đó số liệu chỉ chắc tới lần đổi gần nhất
   const d = state.device;
   const asOf = Math.max(state.stockAt || 0, d && !d.hidden && d.state !== 'login' && d.state !== 'loading' ? d.at : 0);
-  return [boardFlex({ stock: state.stock, asOf: vnTime(asOf, ctx.now), note: blocked(state, ctx.now)?.message }), ...out].slice(0, 5);
+  return [boardFlex({ stock: state.stock, asOf: vnTime(asOf, ctx.now), note: blocked(state, ctx.now)?.message }), ...(me.member.pmhGuideAt ? [] : [await guideCard(ctx, state, me, allowed)]), ...out].slice(0, 5);
+}
+
+/** Thẻ hướng dẫn. Người đã lấy được PMH xem rồi thì "pmh" lần sau chỉ còn bảng phiếu; chưa liên kết thì vẫn nhắc cho tới khi liên kết. */
+async function guideCard(ctx: ChatCtx, state: WebState, me: ChatSender, allowed: { user: AppUser | null; reason: string }): Promise<unknown> {
+  const linked = !!me.member.uid;
+  if (allowed.user && !me.member.pmhGuideAt) await fs().doc(`lineMembers/${memberDocId(ctx.storeCode, me.key)}`).set({ pmhGuideAt: ctx.now }, { merge: true });
+  return guideFlex({ storeCode: ctx.storeCode, now: ctx.now, gapSec: clampGap(state.gapSec), linked, note: linked ? allowed.reason : '' });
+}
+/** "/hd" trong chat riêng: lần đầu kèm thẻ hướng dẫn lấy PMH (rỗng: kho chưa bật, đã xem rồi, hoặc không được lấy) */
+export async function webFirstGuide(ctx: ChatCtx, me: ChatSender): Promise<unknown[]> {
+  if (me.member.pmhGuideAt) return [];
+  const state = await loadState(ctx.storeCode);
+  if (!isOpen(state)) return [];
+  const allowed = await allowedUser(ctx.storeCode, me.member, state);
+  return allowed.user || !me.member.uid ? [await guideCard(ctx, state, me, allowed)] : [];
 }
 
 /** Vừa dán mã đơn: đơn đã có yêu cầu thì trả lời theo yêu cầu đó, chưa có thì hiện các loại PMH để chạm */
@@ -401,7 +420,7 @@ export async function webTap(ctx: ChatCtx & { token: string }, inGroup: boolean,
 
 /** Người được lấy mã: đã liên kết app, đang hoạt động ở đúng kho (PG chỉ khi quản lý cho phép) */
 async function allowedUser(sc: string, member: Pick<MemberDoc, 'uid'> | null | undefined, state: WebState): Promise<{ user: AppUser | null; reason: string }> {
-  const link = '🔗 Cần liên kết tài khoản app trước khi lấy PMH. Trong app Nhắc việc: Cá nhân › Liên kết LINE › Lấy mã, rồi nhắn /lienket <mã> cho bot.';
+  const link = '🔗 Cần liên kết tài khoản app trước khi lấy PMH. Mở app Nhắc việc, chạm ảnh đại diện góc trên bên phải › Liên kết LINE › Lấy mã liên kết, rồi nhắn /lienket <mã> cho bot.';
   if (!member?.uid) return { user: null, reason: link };
   const u = await loadUser(member.uid);
   if (!u || u.status !== 'active' || u.storeCode !== sc) return { user: null, reason: '⛔ Tài khoản app của bạn không hoạt động ở kho này.' };
@@ -949,7 +968,6 @@ export async function webAdmin(op: string, data: Data, me: { storeCode: string; 
         if (data.enabled && !LIFF_RE.test(String(patch.liffId ?? cur?.liffId ?? ''))) throw new HttpsError('failed-precondition', 'Nhập LIFF ID trước khi bật');
         patch.enabled = data.enabled;
       }
-      if (!cur) patch.gapSec = patch.gapSec ?? GAP_DEFAULT;
       await stateRef(sc).set(patch, { merge: true });
       return { ok: true };
     }

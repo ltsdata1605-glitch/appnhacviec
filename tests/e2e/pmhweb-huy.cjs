@@ -10,10 +10,10 @@ const stock = (ssOk = true) => [{ name: 'Samsung', items: [item(SS, ssOk)] }, { 
 (async () => {
   const { srv, api } = await setup();
   await admin({ op: 'webSave', liffId: LIFF });
-  await admin({ op: 'webSave', enabled: true, gapSec: 60 });
+  await admin({ op: 'webSave', enabled: true });
   const { token } = await api('/pair', { code: (await admin({ op: 'webPair' })).code });
   const sync = (st = 'ready', extra = {}) => api('/sync', { state: st, ...extra }, token);
-  await sync('cooldown', { stock: stock() });
+  check('kho chưa chọn khoảng nghỉ: 30 giây, không lưu cứng', (await sync('cooldown', { stock: stock() })).gapSec === 30 && (await state()).gapSec === undefined);
   const backs = async () => (await db.collection('linePmhWebReturns').where('storeCode', '==', STORE).get()).docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.cancelledAt - b.cancelledAt);
   /** Chọn loại trong chat rồi máy lấy được mã */
   const take = async (who, n, name, code, extra = {}) => {

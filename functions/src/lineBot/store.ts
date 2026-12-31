@@ -58,6 +58,8 @@ export interface MemberDoc {
   /** Số lần nhập sai mã liên kết gần đây, và lần sai gần nhất (chống dò mã 6 số) */
   linkFails?: number;
   linkFailAt?: number;
+  /** Đã xem hướng dẫn lấy PMH (gửi kèm lần đầu nhắn "pmh" hoặc "/hd") */
+  pmhGuideAt?: number;
 }
 export interface AppUser {
   uid: string;
