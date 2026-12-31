@@ -420,7 +420,7 @@ export async function webTap(ctx: ChatCtx & { token: string }, inGroup: boolean,
 
 /** Người được lấy mã: đã liên kết app, đang hoạt động ở đúng kho (PG chỉ khi quản lý cho phép) */
 async function allowedUser(sc: string, member: Pick<MemberDoc, 'uid'> | null | undefined, state: WebState): Promise<{ user: AppUser | null; reason: string }> {
-  const link = '🔗 Cần liên kết tài khoản app trước khi lấy PMH. Mở app Nhắc việc, chạm ảnh đại diện góc trên bên phải › Liên kết LINE (quản lý: Nhân sự › Liên kết LINE) › Lấy mã liên kết, rồi nhắn /lienket <mã> cho bot.';
+  const link = '🔗 Cần liên kết tài khoản app trước khi lấy PMH. Mở app Nhắc việc, chạm ảnh đại diện góc trên bên phải › Liên kết LINE (quản lý: tab Thêm › Liên kết LINE) › Lấy mã liên kết, rồi nhắn /lienket <mã> cho bot.';
   if (!member?.uid) return { user: null, reason: link };
   const u = await loadUser(member.uid);
   if (!u || u.status !== 'active' || u.storeCode !== sc) return { user: null, reason: '⛔ Tài khoản app của bạn không hoạt động ở kho này.' };

@@ -176,7 +176,7 @@ export function PrintDocSheet({ kind, title, html, close, onSetup }: { kind: Pri
                 Thiết lập máy in
               </button>
             ) : (
-              'Nhờ quản lý kết nối máy in ở mục Nhân sự → Máy in phiếu.'
+              'Nhờ quản lý kết nối máy in ở tab Thêm → Máy in phiếu.'
             )}
           </div>
         ) : (

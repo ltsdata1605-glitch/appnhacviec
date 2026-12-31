@@ -21,7 +21,7 @@ import { PostDetailScreen } from './screens/library/PostDetail';
 import { CashDetailScreen } from './screens/cash/CashHistory';
 import { RollcallDetailScreen } from './screens/rollcall/Rollcall';
 import { SalesDetailScreen, SalesScreen } from './screens/sales/Sales';
-import { PeopleScreen } from './screens/people/People';
+import { MoreScreen } from './screens/people/More';
 import { PersonDetailScreen } from './screens/people/PersonDetail';
 import { AreasScreen } from './screens/people/Areas';
 import { InventoryHomeScreen, InventorySessionScreen } from './screens/inventory/InventoryHome';
@@ -140,7 +140,7 @@ function Main() {
         { key: 'tasks', label: 'Công việc', icon: 'checklist' },
         { key: 'sales', label: 'Báo cáo', icon: 'chart' },
         { key: 'library', label: 'Thư viện', icon: 'books' },
-        { key: 'people', label: 'Nhân sự', icon: 'people' },
+        { key: 'people', label: 'Thêm', icon: 'ellipsis' },
       ]
     : s.profile?.role === 'pg'
       ? // Nhóm PG chỉ cần trang Hôm nay (báo cáo 8NTTT, điểm danh, in phiếu, việc được giao)
@@ -254,7 +254,7 @@ function Main() {
     tasks: <TaskListScreen />,
     sales: <SalesScreen />,
     library: <LibraryScreen />,
-    people: <PeopleScreen />,
+    people: <MoreScreen />,
   };
 
   const hideTabBar = (depths[tab] || 0) > 0 || tabs.length < 2;
@@ -284,7 +284,7 @@ function Main() {
             {tabs.map((t) => (
               <button
                 key={t.key}
-                className={`tab${tab === t.key ? ' on' : ''}`}
+                className={`tab${tab === t.key ? ' on' : ''}${t.icon === 'ellipsis' ? ' dots' : ''}`}
                 onClick={() => {
                   if (tab === t.key) stacks.current[t.key]?.popToRoot();
                   setTab(t.key);

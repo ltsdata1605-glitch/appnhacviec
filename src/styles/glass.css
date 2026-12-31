@@ -349,6 +349,11 @@ body {
   top: 3px;
   box-shadow: 0 0 0 2px var(--glass-hi);
 }
+/* Tab Thêm: số báo đứng cao và lệch phải hơn để không che dấu ba chấm */
+.tab.dots .badge {
+  top: 0;
+  left: calc(50% + 10px);
+}
 
 /* ---------- Danh sách & thẻ ---------- */
 .group {

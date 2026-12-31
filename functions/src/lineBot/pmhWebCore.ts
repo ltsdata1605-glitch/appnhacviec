@@ -529,7 +529,7 @@ export function guideFlex(p: { storeCode: string; now: number; gapSec: number; l
       body: [
         ...(p.note ? [{ type: 'text', text: p.note, size: 'xs', color: '#B45309', wrap: true }] : []),
         ...steps([
-          ...(p.linked ? [] : ([['Liên kết tài khoản, chỉ một lần', 'Mở app Nhắc việc, chạm ảnh đại diện góc trên bên phải › Liên kết LINE (quản lý: Nhân sự › Liên kết LINE) › Lấy mã liên kết. Chép lệnh đó, dán vào đây và gửi:', ['/lienket 123456']]] as [string, string, string[]][])),
+          ...(p.linked ? [] : ([['Liên kết tài khoản, chỉ một lần', 'Mở app Nhắc việc, chạm ảnh đại diện góc trên bên phải › Liên kết LINE (quản lý: tab Thêm › Liên kết LINE) › Lấy mã liên kết. Chép lệnh đó, dán vào đây và gửi:', ['/lienket 123456']]] as [string, string, string[]][])),
           ['Gửi mã đơn hàng', 'Chép mã đơn trên phiếu bán hàng, dán vào đây và gửi. Mã có 5 số + SO + 11 số.', [order]],
           ['Chạm loại PMH', 'Bot hiện các loại còn phiếu, vuốt ngang để xem thêm. Muốn danh sách ngắn thì thêm tên hãng sau mã đơn:', [`${order} vivo`]],
           ['Nhận mã, bấm Copy', `Thường có mã sau khoảng 10 giây. Có người lấy trước thì chờ thêm khoảng ${p.gapSec} giây mỗi người, bot báo thứ tự và tự gửi mã khi có.`],

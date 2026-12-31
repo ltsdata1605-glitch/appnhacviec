@@ -454,7 +454,7 @@ function render() {
       <section class="card">
         <h2>Ghép nối với kho</h2>
         <ol class="steps">
-          <li>Quản lý mở app Nhắc việc trên điện thoại: <b>Nhân sự → Máy in phiếu → Thêm máy in</b>.</li>
+          <li>Quản lý mở app Nhắc việc trên điện thoại: <b>tab Thêm → Máy in phiếu → Thêm máy in</b>.</li>
           <li>Nhập mã 8 ký tự hiện trên điện thoại vào ô dưới đây.</li>
         </ol>
         <form id="pair-form" autocomplete="off">

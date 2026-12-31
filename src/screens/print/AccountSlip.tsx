@@ -142,7 +142,7 @@ export function AccountSlipScreen() {
           text={
             s.isManager
               ? 'Trên laptop nối máy in nhiệt, mở app Tools, vào Trạm in › Phiếu, rồi ghép nối bằng mã 8 ký tự.'
-              : 'Nhờ quản lý kết nối máy in nhiệt ở quầy với app (mục Nhân sự → Máy in phiếu).'
+              : 'Nhờ quản lý kết nối máy in nhiệt ở quầy với app (tab Thêm → Máy in phiếu).'
           }
           action={
             s.isManager ? (

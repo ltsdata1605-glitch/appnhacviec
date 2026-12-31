@@ -1,6 +1,6 @@
 // Bot LINE Kho — màn hình trong app (docs/BOT-LINE.md).
 // Quản lý / phó quản lý của kho: kết nối bot, tạo yêu cầu có hạn, xem ai đã/chưa phản hồi, cấu hình nhóm, duyệt.
-// Người nhận đã liên kết: phản hồi ngay trong app. Mọi người: liên kết tài khoản LINE (Tài khoản › Liên kết LINE; quản lý: Nhân sự › Liên kết LINE).
+// Người nhận đã liên kết: phản hồi ngay trong app. Mọi người: liên kết tài khoản LINE (Tài khoản › Liên kết LINE; quản lý: tab Thêm › Liên kết LINE).
 import { useEffect, useMemo, useState } from 'react';
 import { useDoc, useSession, useWatch } from '../../state/session';
 import { Page } from '../../ui/Page';
@@ -1078,7 +1078,7 @@ function MembersScreen() {
       {members.loading ? (
         <SkeletonList rows={4} />
       ) : list.length ? (
-        <Section footer="Bot ghi nhận thành viên khi họ nhắn hoặc bấm nút trong nhóm. Liên kết app: mỗi người chạm ảnh đại diện › Liên kết LINE (quản lý: Nhân sự › Liên kết LINE), lấy mã rồi gõ /lienket <mã> cho bot. Người đã liên kết nhận nhắc qua app (miễn phí) và hiện tên như trong app.">
+        <Section footer="Bot ghi nhận thành viên khi họ nhắn hoặc bấm nút trong nhóm. Liên kết app: mỗi người chạm ảnh đại diện › Liên kết LINE (quản lý: tab Thêm › Liên kết LINE), lấy mã rồi gõ /lienket <mã> cho bot. Người đã liên kết nhận nhắc qua app (miễn phí) và hiện tên như trong app.">
           <Group>
             {list.map((m) => (
               <Cell

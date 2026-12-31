@@ -73,7 +73,7 @@ Nếu báo lỗi webhook: vào tab **Messaging API** trên developers.line.biz, 
 ### Bước 7 — Nhân viên liên kết tài khoản (không bắt buộc, nên làm)
 Liên kết để nhân viên nhận nhắc qua app và trả lời yêu cầu ngay trong app.
 
-1. Nhân viên vào app, chạm **ảnh đại diện góc trên bên phải › Liên kết LINE › Lấy mã liên kết**. Quản lý vào tab **Nhân sự › Liên kết LINE**.
+1. Nhân viên vào app, chạm **ảnh đại diện góc trên bên phải › Liên kết LINE › Lấy mã liên kết**. Quản lý vào tab **Thêm › Liên kết LINE**.
 2. Nhắn `/lienket 123456` cho bot. Nhắn trong chat riêng hay trong nhóm đều được.
 
 ### Lỗi thường gặp

@@ -22,7 +22,7 @@ export function ProfileSheet({ close }: { close: () => void }) {
   const ui = useUI();
   const actor = useActor();
   const p = s.profile;
-  // Kho đã kết nối Bot LINE thì hiện mục Liên kết LINE. Quản lý mở ở tab Nhân sự; nhân viên và PG không có tab đó nên mở ở đây
+  // Kho đã kết nối Bot LINE thì hiện mục Liên kết LINE. Quản lý mở ở tab Thêm; nhân viên và PG không có tab đó nên mở ở đây
   const lineBot = useDoc<LineBotDoc>('lineBots', s.storeCode);
   const [push, setPush] = useState(() => api().pushStatus());
   const viewingOther = s.isAdmin && p && s.storeCode !== p.storeCode;

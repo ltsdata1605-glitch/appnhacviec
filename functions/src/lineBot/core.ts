@@ -778,7 +778,7 @@ export const HELP_TEXT = [
   '/nhom vao <tên> · /nhom ra <tên> · /nhom ds — gọi cả nhóm: @tên-nhóm nội dung',
   '',
   '🔗 Khác',
-  '/lienket <mã 6 số> — liên kết tài khoản app (lấy mã trong app: chạm ảnh đại diện › Liên kết LINE; quản lý: Nhân sự › Liên kết LINE)',
+  '/lienket <mã 6 số> — liên kết tài khoản app (lấy mã trong app: chạm ảnh đại diện › Liên kết LINE; quản lý: tab Thêm › Liên kết LINE)',
   '/thamgia — báo bot biết bạn ở trong nhóm',
   '/id — mã nhóm / mã người dùng',
   '',
