@@ -2178,10 +2178,14 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await sheet(A).locator('input[placeholder="Việc 1"]').fill('Gỡ POSM cũ');
   await sheet(A).locator('input[placeholder="Việc 2"]').fill('Dán POSM mới và chụp ảnh');
   // Link của từng việc
-  await sheet(A).locator('[aria-label="Thêm link việc 1"]').click();
-  await A.waitForTimeout(400);
-  await prompt(A, 'youtube.com/watch?v=posm12', 'Xong');
-  check('Gắn link cho việc 1; việc nào cũng có công tắc "Cần ảnh" (mặc định tắt)', (await sheet(A).locator('.rc-edit-link.on').innerText()).includes('youtube.com/watch?v=posm12') && (await sheet(A).locator('.rc-edit-photo input').count()) === 2 && !(await sheet(A).locator('.rc-edit-photo input').first().isChecked()));
+  const link1 = sheet(A).locator('input[aria-label="Link việc 1"]');
+  await link1.fill('dán nhầm chữ');
+  await link1.blur();
+  const badShown = (await sheet(A).locator('.rc-edit-bad').count()) === 1;
+  await link1.fill('youtube.com/watch?v=posm12');
+  await link1.press('Enter');
+  check('Ô nhập link ngay trong việc: không hiện bảng hỏi, dán nhầm chữ thì báo tại chỗ', badShown && (await sheet(A).locator('.rc-edit-bad').count()) === 0 && (await A.locator('.alert').count()) === 0);
+  check('Gắn link cho việc 1; việc nào cũng có công tắc "Cần ảnh" (mặc định tắt)', (await link1.inputValue()) === 'youtube.com/watch?v=posm12' && (await sheet(A).locator('.rc-edit-photo input').count()) === 2 && !(await sheet(A).locator('.rc-edit-photo input').first().isChecked()));
   // Số ảnh tối thiểu: bật "Cần ảnh" thì hiện ô số (gõ hoặc bấm − / +), tắt đi thì ẩn
   const need2 = sheet(A).locator('[aria-label="Việc 2 cần ảnh xác nhận"]');
   const min2 = sheet(A).locator('input[aria-label="số ảnh tối thiểu việc 2"]');
