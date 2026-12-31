@@ -832,8 +832,45 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     uniq.slice(0, 30).forEach((p) => console.log('  ! ' + p));
     process.exit(fail.length ? 1 : 0);
   }
-  // ONLY=quiz | line | comments: chỉ phần đó. ONLY=main: mọi phần còn lại
-  const parts = { quiz: quizSection, line: lineLinkSection, comments: commentSection };
+  // ---------- Kênh dữ liệu báo mất hồ sơ (chạy riêng: ONLY=profile) ----------
+  async function profileSection() {
+    sec('Hồ sơ: kênh dữ liệu báo không tồn tại');
+    await fsSet('admins/admin.hoso@test.vn', { email: 'admin.hoso@test.vn' });
+    const P = await login('Admin hồ sơ', 'admin.hoso@test.vn', 'Lê Văn Tám');
+    await register(P, 'Quản lý siêu thị', '21708', 'lê văn tám', '950', 'Điện Máy Xanh');
+    await tap(P, '.btn', 'Hoàn tất');
+    check('Đăng ký xong vào Tổng quan', await has(P, 'Siêu thị 950', 10000));
+    const doc = (await fsQuery('users', 'email', 'admin.hoso@test.vn'))[0];
+    const at = `users/${doc.name.split('/').pop()}`;
+    const direct = new RegExp(`/documents/${at}$`); // lượt đọc thẳng qua HTTPS của app
+    const remove = () => fetch(`${FS}/${at}`, { method: 'DELETE', headers: { Authorization: 'Bearer owner' } });
+    const home = () => P.locator('.stat-grid').count();
+    let asked = 0;
+    let answer = (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(doc) });
+    await P.route(direct, (r) => {
+      if (r.request().method() === 'OPTIONS') return r.continue();
+      asked++;
+      return answer(r);
+    });
+    // Kênh báo "không tồn tại" nhưng máy chủ trả lời hồ sơ vẫn còn (như lúc vừa đăng ký xong)
+    await remove();
+    await P.waitForTimeout(2500);
+    check('Kênh báo mất hồ sơ nhưng máy chủ vẫn còn: ở lại Tổng quan', asked === 1 && (await home()) > 0, `hỏi ${asked} lần`);
+    // Hồ sơ có lại, rồi bị xoá thật trong lúc không hỏi được máy chủ: giữ màn đang dùng, hỏi lại tới khi được
+    await fetch(`${FS}/${at}`, { method: 'PATCH', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: doc.fields }) });
+    await P.waitForTimeout(1200);
+    asked = 0;
+    answer = (r) => r.abort();
+    await remove();
+    await P.waitForTimeout(2000);
+    check('Chưa hỏi được máy chủ: giữ nguyên Tổng quan', asked >= 1 && (await home()) > 0, `hỏi ${asked} lần`);
+    await P.unroute(direct);
+    check('Hồ sơ bị xoá thật: đưa về trang Đăng ký', (await has(P, 'Bạn là ai?', 8000)) && (await home()) === 0);
+    await P.context().close();
+  }
+
+  // ONLY=quiz | line | comments | profile: chỉ phần đó. ONLY=main: mọi phần còn lại
+  const parts = { quiz: quizSection, line: lineLinkSection, comments: commentSection, profile: profileSection };
   if (parts[process.env.ONLY]) {
     await parts[process.env.ONLY]();
     return finish();

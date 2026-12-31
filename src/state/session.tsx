@@ -107,6 +107,31 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       .then((v) => alive && setIsAdmin(v));
     let timer = 0;
     let heard = false;
+    let held = !!profile; // đang có hồ sơ (kể cả bản lưu tạm trên máy)
+    let checkNo = 0;
+    let checkTimer = 0;
+    const apply = (p: UserProfile | null) => {
+      held = !!p;
+      setProfile(p);
+      setProfileLoaded(true);
+      setProfileFresh(true);
+    };
+    // Đang có hồ sơ mà kênh dữ liệu báo "không tồn tại": hỏi thẳng máy chủ rồi mới đưa về màn Đăng ký.
+    // Vừa tạo hồ sơ xong, kênh có thể gửi mốc thời gian mới hơn lượt ghi nhưng chưa kèm hồ sơ (gặp trên Emulator);
+    // thư viện Firestore khi đó tự coi là đã xoá, rồi bỏ qua bản thật đến sau vì "cũ hơn" nên không tự sửa lại.
+    const confirmGone = () => {
+      const no = ++checkNo;
+      api()
+        .fetchDoc!<UserProfile>('users', auth.uid)
+        .then((p) => {
+          if (alive && no === checkNo) apply(p ? { ...p, uid: p.uid || auth.uid } : null);
+        })
+        .catch((e) => {
+          console.warn('confirm profile', e);
+          // Chưa hỏi được: giữ hồ sơ đang có, 3 giây sau hỏi lại
+          if (alive && no === checkNo) checkTimer = window.setTimeout(confirmGone, 3000);
+        });
+    };
     // Dự phòng: 5 giây kênh dữ liệu chưa trả hồ sơ (mạng giữ kết nối bị treo) thì đọc thẳng qua HTTPS,
     // để mở app / vừa được duyệt không phải chờ mãi. Kênh dữ liệu về sau vẫn tự cập nhật.
     const fallback = window.setTimeout(() => {
@@ -115,9 +140,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         .fetchDoc!<UserProfile>('users', auth.uid)
         .then((p) => {
           if (!alive || heard) return;
-          setProfile(p ? { ...p, uid: p.uid || auth.uid } : null);
-          setProfileLoaded(true);
-          setProfileFresh(true);
+          apply(p ? { ...p, uid: p.uid || auth.uid } : null);
         })
         .catch((e) => console.warn('fetch profile', e));
     }, 5000);
@@ -126,9 +149,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       auth.uid,
       (p) => {
         heard = true;
-        setProfile(p);
-        setProfileLoaded(true);
-        setProfileFresh(true);
+        checkNo++; // có tin mới từ kênh: bỏ lượt hỏi đang chờ
+        clearTimeout(checkTimer);
+        if (!p && held && api().fetchDoc) confirmGone();
+        else apply(p);
       },
       // Lỗi tạm thời (mất mạng, máy chủ bận): giữ nguyên hồ sơ đang có và thử lại sau 3 giây,
       // tránh đưa người dùng đã duyệt quay về màn hình đăng ký.
@@ -139,6 +163,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => {
       alive = false;
       clearTimeout(timer);
+      clearTimeout(checkTimer);
       clearTimeout(fallback);
       off();
     };
