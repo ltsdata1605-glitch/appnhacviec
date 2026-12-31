@@ -41,3 +41,24 @@ export function periodName(kind: Period, from: string, to: string): string {
   if (kind === 'month') return `Tháng ${Number(from.slice(5, 7))}/${from.slice(0, 4)}`;
   return `Năm ${from.slice(0, 4)}`;
 }
+
+/** Khoảng ngày tự chọn dài nhất, để không phải tải quá nhiều dữ liệu */
+export const MAX_RANGE_DAYS = 92;
+export interface DayRange {
+  from: string;
+  to: string;
+}
+/** Khoảng ngày sau khi đổi một đầu: đúng thứ tự, không quá hôm nay, không dài quá mức cho phép */
+export function fixRange(r: DayRange, changed: 'from' | 'to', today: string): DayRange {
+  let { from, to } = r;
+  if (from > today) from = today;
+  if (to > today) to = today;
+  if (from > to) {
+    if (changed === 'from') to = from;
+    else from = to;
+  }
+  if (changed === 'from' && addDays(from, MAX_RANGE_DAYS - 1) < to) to = addDays(from, MAX_RANGE_DAYS - 1);
+  if (changed === 'to' && addDays(to, 1 - MAX_RANGE_DAYS) > from) from = addDays(to, 1 - MAX_RANGE_DAYS);
+  return { from, to };
+}
+export const rangeName = ({ from, to }: DayRange) => (from === to ? periodName('day', from, to) : `${from.slice(0, 4) === to.slice(0, 4) ? dm(from) : dmy(from)} – ${dmy(to)}`);

@@ -385,26 +385,62 @@ export function collect(feature: Feature, d: PerfData, people: UserProfile[], fr
   return out;
 }
 
+// ---------------- Từng lượt của một người ----------------
+
+/** Mục có danh sách từng lượt để mở xem */
+export const ITEM_FEATURES = ['tasks', 'rollcall', 'inventory', 'quiz', 'library'] as const;
+export type ItemState = 'miss' | 'late' | 'open' | 'ok' | 'leave';
+export interface PerfItem {
+  id: string;
+  title: string;
+  dueAt: number | null;
+  createdAt: number;
+  state: ItemState;
+  /** Điểm cao nhất (bài test) */
+  score?: number;
+}
+const STATES: ItemState[] = ['miss', 'late', 'open', 'ok', 'leave'];
+
+/** Từng lượt trong kỳ, tính bằng đúng cách tính của bảng nên luôn khớp với số trong bảng. Lượt không làm lên đầu. */
+export function perfItems(feature: Feature, d: PerfData, person: UserProfile, from: string, to: string): PerfItem[] {
+  const out: PerfItem[] = [];
+  const take = (x: { id: string; title: string; dueAt?: number | null; createdAt: number }, one: Partial<PerfData>) => {
+    const n = collect(feature, { ...d, ...one }, [person], from, to).get(person.uid);
+    const state = n && STATES.find((k) => n[k]);
+    if (state) out.push({ id: x.id, title: x.title, dueAt: x.dueAt || null, createdAt: x.createdAt, state, score: feature === 'quiz' && n.done ? n.score || 0 : undefined });
+  };
+  if (feature === 'tasks') for (const x of d.tasks) take(x, { tasks: [x] });
+  if (feature === 'rollcall') for (const x of d.rollcalls) take(x, { rollcalls: [x] });
+  if (feature === 'inventory') for (const x of d.sessions) take(x, { sessions: [x] });
+  if (feature === 'quiz') for (const x of d.quizzes) take(x, { quizzes: [x], quizResults: d.quizResults.filter((r) => r.quizId === x.id) });
+  if (feature === 'library') for (const x of d.posts) take(x, { posts: [x] });
+  return out.sort((a, b) => STATES.indexOf(a.state) - STATES.indexOf(b.state) || (b.dueAt || b.createdAt) - (a.dueAt || a.createdAt));
+}
+
 // ---------------- Cột của từng bảng ----------------
 
 const RATE = (label: string): PerfCol => ({ key: 'rate', label, get: rateOf, tone: 'rate', fmt: 'pct' });
+/** Tỉ lệ không thực hiện: số lượt không làm trên số lượt đã có kết quả (chưa tới hạn thì chưa tính) */
+export const missRateOf = (n: Nums): number | null => (dueOf(n) ? pct(n.miss || 0, dueOf(n)) : null);
+const MISS = (label = '% không làm'): PerfCol => ({ key: 'missRate', label, get: missRateOf, tone: 'bad', fmt: 'pct' });
 const DUE = (label: string): PerfCol => ({ key: 'due', label, get: (n) => (Object.keys(n).length ? dueOf(n) + (n.open || 0) : null) });
 const c = (key: string, label: string, tone?: PerfCol['tone']): PerfCol => ({ key, label, get: num(key), tone });
 
 export function columnsOf(feature: Feature, d: Pick<PerfData, 'shifts' | 'coupons'>, rows: Nums[] = []): PerfCol[] {
   switch (feature) {
     case 'tasks':
-      return [RATE('Đúng hạn'), DUE('Việc'), c('ok', 'Xong đúng hạn'), c('late', 'Xong trễ', 'warn'), c('miss', 'Quá hạn chưa xong', 'bad'), c('open', 'Đang làm'), c('returned', 'Bị trả lại', 'warn')];
+      return [RATE('Đúng hạn'), MISS(), DUE('Việc'), c('ok', 'Xong đúng hạn'), c('late', 'Xong trễ', 'warn'), c('miss', 'Quá hạn chưa xong', 'bad'), c('open', 'Đang làm'), c('returned', 'Bị trả lại', 'warn')];
     case '8nttt':
     case 'price':
-      return [RATE('Đúng giờ'), DUE('Phải nộp'), c('ok', 'Nộp đúng giờ'), c('late', 'Nộp trễ', 'warn'), c('miss', 'Không báo cáo', 'bad'), c('passed', 'Chấm Đạt'), c('fails', 'Không đạt', 'bad'), c('leave', 'Off')];
+      return [RATE('Đúng giờ'), MISS('% không nộp'), DUE('Phải nộp'), c('ok', 'Nộp đúng giờ'), c('late', 'Nộp trễ', 'warn'), c('miss', 'Không báo cáo', 'bad'), c('passed', 'Chấm Đạt'), c('fails', 'Không đạt', 'bad'), c('leave', 'Off')];
     case 'rollcall':
-      return [RATE('Đúng hạn'), DUE('Phải làm'), c('ok', 'Xong đúng hạn'), c('late', 'Xong trễ', 'warn'), c('miss', 'Không làm', 'bad'), c('open', 'Chưa tới hạn'), c('leave', 'Off')];
+      return [RATE('Đúng hạn'), MISS(), DUE('Phải làm'), c('ok', 'Xong đúng hạn'), c('late', 'Xong trễ', 'warn'), c('miss', 'Không làm', 'bad'), c('open', 'Chưa tới hạn'), c('leave', 'Off')];
     case 'inventory':
-      return [RATE('Đúng hạn'), DUE('Khu vực'), c('ok', 'Xong đúng hạn'), c('late', 'Xong trễ', 'warn'), c('miss', 'Chưa xong', 'bad'), c('open', 'Đang làm'), c('fails', 'Phải làm lại', 'warn'), c('surplus', 'SP dư', 'warn'), c('shortage', 'SP thiếu', 'bad')];
+      return [RATE('Đúng hạn'), MISS(), DUE('Khu vực'), c('ok', 'Xong đúng hạn'), c('late', 'Xong trễ', 'warn'), c('miss', 'Chưa xong', 'bad'), c('open', 'Đang làm'), c('fails', 'Phải làm lại', 'warn'), c('surplus', 'SP dư', 'warn'), c('shortage', 'SP thiếu', 'bad')];
     case 'quiz':
       return [
         RATE('Đạt'),
+        MISS(),
         DUE('Bài được giao'),
         c('ok', 'Đạt'),
         c('late', 'Chưa đạt', 'warn'),
@@ -414,7 +450,7 @@ export function columnsOf(feature: Feature, d: Pick<PerfData, 'shifts' | 'coupon
         c('top', 'Xuất sắc'),
       ];
     case 'library':
-      return [RATE('Đã đọc'), DUE('Bài phải đọc'), c('ok', 'Đã đọc'), c('miss', 'Chưa đọc', 'bad'), c('open', 'Mới gửi, chưa đọc')];
+      return [RATE('Đã đọc'), MISS('% chưa đọc'), DUE('Bài phải đọc'), c('ok', 'Đã đọc'), c('miss', 'Chưa đọc', 'bad'), c('open', 'Mới gửi, chưa đọc')];
     case 'sales':
       return [
         { key: 'rev', label: 'Doanh thu (Tr)', get: (n) => (n.orders ? (n.rev100 || 0) / 100 : null), fmt: 'tr' },

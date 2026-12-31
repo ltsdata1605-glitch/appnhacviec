@@ -6,15 +6,20 @@ import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { PeriodBar } from '../../ui/PeriodBar';
 import { useUI } from '../../ui/Overlay';
-import { Empty, Segmented, SkeletonList } from '../../ui/controls';
+import { Cell, Empty, Group, Pill, Section, Segmented, SkeletonList } from '../../ui/controls';
 import { Icon } from '../../ui/Icon';
-import { shareImage } from '../../lib/cashExport';
+import { shareImage, shareText } from '../../lib/cashExport';
 import { slug } from '../../lib/marks';
-import { FEATURE_NOTE, cellText, cellTone, collect, columnsOf, featureOf, groupRows, perfGroup, perfRows, sortRows, sumNums, type Feature, type Nums, type PerfCol, type PerfGroup, type PerfSort } from '../../lib/perf';
-import { perfImage } from '../../lib/perfExport';
-import { periodName, periodOf, type Period } from '../../lib/period';
-import { WEEKDAY_SHORT, daysInRange, dm, dmy, now, vnDate, vnTime, weekdayOf } from '../../lib/time';
+import { FEATURE_NOTE, cellText, cellTone, collect, columnsOf, featureOf, groupRows, perfGroup, perfItems, perfRows, sortRows, sumNums, type Feature, type ItemState, type Nums, type PerfCol, type PerfGroup, type PerfItem, type PerfSort } from '../../lib/perf';
+import { canCopyImage, copyImage, perfImage, perfText, type PerfReport } from '../../lib/perfExport';
+import { periodName, periodOf, rangeName, type DayRange, type Period } from '../../lib/period';
+import { WEEKDAY_SHORT, daysInRange, dm, dmy, friendly, now, vnDate, vnTime, weekdayOf } from '../../lib/time';
 import { useActor } from '../shared';
+import { InventorySessionScreen } from '../inventory/InventoryHome';
+import { PostDetailScreen } from '../library/PostDetail';
+import { QuizDetailScreen } from '../quiz/QuizHome';
+import { RollcallDetailScreen } from '../rollcall/Rollcall';
+import { TaskDetailScreen } from '../tasks/TaskDetail';
 import { usePerfData } from './usePerfData';
 
 interface Props {
@@ -23,9 +28,10 @@ interface Props {
   uid?: string;
   kind?: Period;
   anchor?: string;
+  range?: DayRange | null;
 }
 
-export function StaffStatsScreen({ feature, uid, kind: firstKind = 'week', anchor: firstAnchor }: Props) {
+export function StaffStatsScreen({ feature, uid, kind: firstKind = 'week', anchor: firstAnchor, range: firstRange = null }: Props) {
   const s = useSession();
   const d = useStoreData();
   const nav = useNav();
@@ -37,7 +43,8 @@ export function StaffStatsScreen({ feature, uid, kind: firstKind = 'week', ancho
   const [group, setGroup] = useState<string>('all');
   const [sort, setSort] = useState<PerfSort | null>(null);
   const [busy, setBusy] = useState(false);
-  const { from, to } = periodOf(kind, anchor);
+  const [range, setRange] = useState<DayRange | null>(firstRange);
+  const { from, to } = range || periodOf(kind, anchor);
   const isCurrent = from <= today && today <= to;
   const { data, loading } = usePerfData(feature, from, to);
   const person = uid ? d.byUid(uid) : undefined;
@@ -58,6 +65,8 @@ export function StaffStatsScreen({ feature, uid, kind: firstKind = 'week', ancho
     return groupRows(rows);
   }, [data, loading, feature, uid, person, d.active, from, to, today]);
 
+  const items = useMemo(() => (data && !loading && person ? perfItems(feature, data, person, from, to) : []), [data, loading, feature, person, from, to]);
+
   const scope = all.some((g) => g.label === group) ? group : 'all';
   const shown = scope === 'all' ? all : all.filter((g) => g.label === scope);
   const total = useMemo(() => sumNums(shown.map((g) => g.total)), [shown]);
@@ -66,27 +75,31 @@ export function StaffStatsScreen({ feature, uid, kind: firstKind = 'week', ancho
   const order = sort || (uid || !cols.length ? null : { key: cols[0].key, dir: -1 as const });
   const groups = order ? shown.map((g) => ({ ...g, rows: sortRows(g.rows, cols, order) })) : shown;
 
-  const sub = kind === 'day' ? (isCurrent ? `Tính đến ${vnTime(now())}` : 'Cả ngày') : isCurrent ? `Tính đến hôm nay ${dm(today)}` : `${dm(from)} – ${dmy(to)}`;
+  const sub = range ? rangeName(range) : kind === 'day' ? (isCurrent ? `Tính đến ${vnTime(now())}` : 'Cả ngày') : isCurrent ? `Tính đến hôm nay ${dm(today)}` : `${dm(from)} – ${dmy(to)}`;
+
+  const report = (): PerfReport => ({
+    title: `THỐNG KÊ ${featureOf(feature).title}`,
+    period: range ? rangeName(range) : periodName(kind, from, to),
+    storeName: s.store ? `${s.store.code} · ${s.store.name}` : s.storeCode || '',
+    scope: person ? person.fullName : `${scope === 'all' ? 'Tất cả nhân viên' : scope} · ${groups.reduce((a, g) => a + g.rows.length, 0)} người`,
+    head: uid ? 'Ngày' : 'Nhân viên',
+    cols,
+    groups,
+    total,
+    note: FEATURE_NOTE[feature],
+    by: actor.name,
+    at: now(),
+  });
+  const off = busy || loading || !groups.length;
 
   const exportImage = async () => {
-    if (busy || !groups.length) return;
+    if (off) return;
     setBusy(true);
     try {
-      const blob = await perfImage({
-        title: `THỐNG KÊ ${featureOf(feature).title}`,
-        period: periodName(kind, from, to),
-        storeName: s.store ? `${s.store.code} · ${s.store.name}` : s.storeCode || '',
-        scope: person ? person.fullName : `${scope === 'all' ? 'Tất cả nhân viên' : scope} · ${groups.reduce((a, g) => a + g.rows.length, 0)} người`,
-        head: uid ? 'Ngày' : 'Nhân viên',
-        cols,
-        groups,
-        total,
-        note: FEATURE_NOTE[feature],
-        by: actor.name,
-        at: now(),
-      });
-      const tag = `${kind === 'month' ? from.slice(0, 7) : from}${kind === 'week' ? '-tuan' : ''}`;
-      await shareImage(blob, `thong-ke-${slug(label.toLowerCase())}-${tag}${person ? `-${slug(person.fullName)}` : scope === 'all' ? '' : `-${slug(scope)}`}.png`);
+      const blob = await perfImage(report());
+      const tag = range ? (from === to ? from : `${from}_${to}`) : `${kind === 'month' ? from.slice(0, 7) : from}${kind === 'week' ? '-tuan' : ''}`;
+      const r = await shareImage(blob, `thong-ke-${slug(label.toLowerCase())}-${tag}${person ? `-${slug(person.fullName)}` : scope === 'all' ? '' : `-${slug(scope)}`}.png`);
+      if (r === 'downloaded') ui.toast({ text: 'Đã lưu ảnh, gửi vào nhóm LINE hoặc Zalo', icon: 'check', color: 'green' });
     } catch (e) {
       console.error('Xuất ảnh thống kê nhân viên', e);
       ui.toast({ text: 'Không tạo được ảnh, thử lại', icon: 'warning', color: 'red' });
@@ -94,6 +107,32 @@ export function StaffStatsScreen({ feature, uid, kind: firstKind = 'week', ancho
       setBusy(false);
     }
   };
+
+  const copyPicture = async () => {
+    if (off) return;
+    setBusy(true);
+    try {
+      await copyImage(perfImage(report()));
+      ui.toast({ text: 'Đã chép ảnh, dán vào khung chat LINE hoặc Zalo', icon: 'copy', color: 'green' });
+    } catch (e) {
+      console.error('Chép ảnh thống kê nhân viên', e);
+      ui.toast({ text: 'Không chép được ảnh, hãy dùng Xuất ảnh', icon: 'warning', color: 'red' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const sendText = async () => {
+    if (off) return;
+    if ((await shareText(perfText(report()))) === 'copied') ui.toast({ text: 'Đã chép báo cáo, dán vào LINE hoặc Zalo', icon: 'copy', color: 'green' });
+  };
+  const openItem = (x: PerfItem) =>
+    nav.push(
+      feature === 'rollcall' ? <RollcallDetailScreen id={x.id} />
+      : feature === 'quiz' ? <QuizDetailScreen id={x.id} />
+      : feature === 'tasks' ? <TaskDetailScreen id={x.id} />
+      : feature === 'inventory' ? <InventorySessionScreen id={x.id} />
+      : <PostDetailScreen id={x.id} />,
+    );
 
   if (!s.isManager)
     return (
@@ -107,7 +146,7 @@ export function StaffStatsScreen({ feature, uid, kind: firstKind = 'week', ancho
       title={uid ? `${label} · ${person?.fullName || 'Nhân viên'}` : `Thống kê ${label}`}
       large={false}
       right={
-        <button className="glass-btn icon" aria-label="Xuất ảnh bảng thống kê" disabled={busy || loading || !groups.length} onClick={() => void exportImage()}>
+        <button className="glass-btn icon" aria-label="Xuất ảnh bảng thống kê" disabled={off} onClick={() => void exportImage()}>
           <Icon name="photo" size={20} />
         </button>
       }
@@ -121,6 +160,8 @@ export function StaffStatsScreen({ feature, uid, kind: firstKind = 'week', ancho
           setKind(k);
           setAnchor(a);
         }}
+        range={range}
+        onRange={setRange}
       />
       <div className="ps">
         {!uid && all.length > 1 && (
@@ -134,9 +175,25 @@ export function StaffStatsScreen({ feature, uid, kind: firstKind = 'week', ancho
         {loading || d.loading ? (
           <SkeletonList rows={6} />
         ) : !groups.length ? (
-          <Empty icon="chart" title="Chưa có số liệu" text={`Chưa có gì về ${label} trong ${kind === 'day' ? 'ngày' : kind === 'week' ? 'tuần' : 'tháng'} này.${feature === 'print' || feature === 'check' || feature === 'qr' ? ` ${FEATURE_NOTE[feature]}` : ''}`} />
+          <Empty icon="chart" title="Chưa có số liệu" text={`Chưa có gì về ${label} trong ${range ? 'khoảng ngày' : kind === 'day' ? 'ngày' : kind === 'week' ? 'tuần' : 'tháng'} này.${feature === 'print' || feature === 'check' || feature === 'qr' ? ` ${FEATURE_NOTE[feature]}` : ''}`} />
         ) : (
           <>
+            <div className="row gap8">
+              <button className="btn sm grow" disabled={off} onClick={() => void exportImage()}>
+                <Icon name="photo" size={16} stroke={2.2} />
+                {busy ? 'Đang tạo ảnh…' : 'Xuất ảnh'}
+              </button>
+              {canCopyImage() && (
+                <button className="btn sm gray grow" disabled={off} onClick={() => void copyPicture()}>
+                  <Icon name="copy" size={16} stroke={2.2} />
+                  Chép ảnh
+                </button>
+              )}
+              <button className="btn sm gray grow" disabled={off} onClick={() => void sendText()}>
+                <Icon name="message" size={16} stroke={2.2} />
+                Gửi chữ
+              </button>
+            </div>
             <PerfTable
               head={uid ? 'Ngày' : 'Nhân viên'}
               cols={cols}
@@ -146,7 +203,7 @@ export function StaffStatsScreen({ feature, uid, kind: firstKind = 'week', ancho
               sort={order}
               onSort={(key) => setSort(order?.key === key ? { key, dir: order.dir === 1 ? -1 : 1 } : { key, dir: -1 })}
               // Xem theo ngày thì mở cả tuần của người đó, để có từng ngày mà so
-              onRow={uid ? undefined : (id) => nav.push(<StaffStatsScreen feature={feature} uid={id} kind={kind === 'day' ? 'week' : kind} anchor={anchor} />)}
+              onRow={uid ? undefined : (id) => nav.push(<StaffStatsScreen feature={feature} uid={id} kind={kind === 'day' ? 'week' : kind} anchor={anchor} range={range} />)}
             />
             <p className="t-foot c2 ps-note">
               {FEATURE_NOTE[feature]}
@@ -155,9 +212,32 @@ export function StaffStatsScreen({ feature, uid, kind: firstKind = 'week', ancho
           </>
         )}
       </div>
+      {items.length > 0 && (
+        <Section title={`Từng lượt (${items.length})`} small>
+          <Group>
+            {items.map((x) => (
+              <Cell
+                key={x.id}
+                title={x.title}
+                sub={x.dueAt ? `Hạn ${friendly(x.dueAt)}` : `Gửi ${friendly(x.createdAt)}`}
+                trailing={
+                  <Pill sm color={STATE_COLOR[x.state]}>
+                    {cols.find((c) => c.key === x.state)?.label || 'Off'}
+                    {x.score === undefined ? '' : ` ${x.score}%`}
+                  </Pill>
+                }
+                chevron
+                onClick={() => openItem(x)}
+              />
+            ))}
+          </Group>
+        </Section>
+      )}
     </Page>
   );
 }
+
+const STATE_COLOR: Record<ItemState, string> = { miss: 'red', late: 'orange', open: 'blue', ok: 'green', leave: 'gray' };
 
 const NAME_W = 122;
 const colWidth = (c: PerfCol) => (c.fmt === 'vnd' ? 92 : 58);
