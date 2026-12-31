@@ -41,7 +41,7 @@ export function StatsHomeScreen({ uid }: { uid?: string }) {
     );
   return (
     <Page title={uid ? `Thống kê · ${d.nameOf(uid)}` : 'Thống kê nhân viên'} large={false}>
-      <Section footer="Mỗi mục một bảng riêng, xem theo ngày, tuần, tháng và xuất ảnh.">
+      <Section footer="Mỗi mục một bảng riêng, xem theo ngày, tuần, tháng hoặc khoảng ngày tự chọn, xuất ảnh gửi nhóm.">
         <div className="quick">
           {FEATURES.map((f) => (
             <QuickTile key={f.key} icon={LOOK[f.key][0]} color={LOOK[f.key][1]} label={f.label} onClick={() => nav.push(<StaffStatsScreen feature={f.key} uid={uid} />)} />

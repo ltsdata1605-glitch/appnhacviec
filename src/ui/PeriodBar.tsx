@@ -1,20 +1,54 @@
 // Thanh chọn kỳ thống kê: Ngày / Tuần / Tháng (/ Năm), lùi – tới, bấm vào tên kỳ để chọn ngày.
 import { Icon } from './Icon';
 import { Section, Segmented } from './controls';
-import { periodOf, periodTitle, shiftPeriod, type Period } from '../lib/period';
-import { vnDate } from '../lib/time';
+import { MAX_RANGE_DAYS, fixRange, periodOf, periodTitle, shiftPeriod, type DayRange, type Period } from '../lib/period';
+import { addDays, vnDate } from '../lib/time';
 
 const LABEL: Record<Period, string> = { day: 'Ngày', week: 'Tuần', month: 'Tháng', year: 'Năm' };
 
-export function PeriodBar({ kind, anchor, sub, kinds = ['day', 'week', 'month', 'year'], onChange }: { kind: Period; anchor: string; sub: string; kinds?: Period[]; onChange: (kind: Period, anchor: string) => void }) {
+export function PeriodBar({ kind, anchor, sub, kinds = ['day', 'week', 'month', 'year'], onChange, range, onRange }: { kind: Period; anchor: string; sub: string; kinds?: Period[]; onChange: (kind: Period, anchor: string) => void; /** Có onRange: thêm mục Chọn ngày để xem khoảng ngày bất kỳ */ range?: DayRange | null; onRange?: (r: DayRange | null) => void }) {
   const today = vnDate();
   const { from, to } = periodOf(kind, anchor);
   const isCurrent = from <= today && today <= to;
   const curYear = Number(today.slice(0, 4));
   const years = Array.from({ length: 3 }, (_, i) => String(curYear - 2 + i));
+  const tabs = (
+    <div className={onRange ? 'st-tabs' : undefined}>
+      <Segmented<Period | 'range'>
+        fill
+        value={range ? 'range' : kind}
+        onChange={(k) => {
+          // Mở Chọn ngày: bắt đầu từ kỳ đang xem
+          if (k === 'range') onRange?.(fixRange({ from: from > today ? addDays(today, -6) : from, to }, 'to', today));
+          else {
+            onRange?.(null);
+            onChange(k, today);
+          }
+        }}
+        options={[...kinds.map((k) => ({ value: k as Period | 'range', label: LABEL[k] })), ...(onRange ? [{ value: 'range' as const, label: 'Chọn ngày' }] : [])]}
+      />
+    </div>
+  );
+  if (range && onRange)
+    return (
+      <Section>
+        {tabs}
+        <div className="st-range">
+          {(['from', 'to'] as const).map((k) => (
+            <label key={k}>
+              <span className="t-foot c2">{k === 'from' ? 'Từ ngày' : 'Đến ngày'}</span>
+              <input type="date" value={range[k]} max={today} onChange={(e) => e.target.value && onRange(fixRange({ ...range, [k]: e.target.value }, k, today))} />
+            </label>
+          ))}
+        </div>
+        <p className="t-foot c2 st-range-sub">
+          {sub} · tối đa {MAX_RANGE_DAYS} ngày
+        </p>
+      </Section>
+    );
   return (
     <Section>
-      <Segmented fill value={kind} onChange={(k) => onChange(k, today)} options={kinds.map((k) => ({ value: k, label: LABEL[k] }))} />
+      {tabs}
       <div className="row" style={{ justifyContent: 'space-between', padding: '12px 4px 6px' }}>
         <button className="glass-btn icon" onClick={() => onChange(kind, shiftPeriod(kind, anchor, -1))} aria-label="Kỳ trước">
           <Icon name="chevronLeft" size={20} stroke={2.3} />
