@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactElement } from 'react';
-import { useSession, useStoreData } from '../../state/session';
+import { useDoc, useSession, useStoreData } from '../../state/session';
 import { useNav } from '../../ui/Nav';
 import { Page } from '../../ui/Page';
 import { useUI } from '../../ui/Overlay';
@@ -25,6 +25,8 @@ import { LeaveWeekScreen } from './LeaveWeek';
 import { LeavesScreen } from './Leaves';
 import { AuditScreen } from './Audit';
 import { AdminScreen } from '../admin/Admin';
+import { LineLinkSheet } from '../linebot/LineBot';
+import type { LineBotDoc } from '../../lib/lineBot';
 import type { Leave, ReportKind, UserProfile } from '../../lib/types';
 
 const CLOSED_KEY = 'nv-people-closed';
@@ -126,7 +128,10 @@ export function PeopleScreen() {
       ui.toast({ text: `Đã kích hoạt ${m.fullName}`, icon: 'check', color: 'green' });
     });
   const active = (kind: ReportKind) => areasOfKind(d.areas, kind).filter((a) => a.active).length;
-  const menu: { label: string; icon: IconName; color: string; count?: number; to: () => ReactElement }[] = [
+  // Kho đã kết nối Bot LINE thì quản lý liên kết LINE của mình ở đây (nhân viên, PG: trong Tài khoản)
+  const lineBot = useDoc<LineBotDoc>('lineBots', s.isManager ? s.storeCode : null);
+  const canLinkLine = !!lineBot.data?.connected && s.profile?.status === 'active';
+  const menu: { label: string; icon: IconName; color: string; count?: number; to?: () => ReactElement; open?: () => void }[] = [
     { label: 'Khu vực 8NTTT', icon: 'grid', color: 'teal', count: active('8nttt'), to: () => <AreasScreen kind="8nttt" /> },
     { label: 'Khu vực Thay giá', icon: 'tag', color: 'orange', count: active('price'), to: () => <AreasScreen kind="price" /> },
     { label: 'Khu vực Kiểm kê', icon: 'box', color: 'indigo', count: d.inventoryAreas.filter((a) => a.active).length, to: () => <InventoryAreasScreen /> },
@@ -135,6 +140,7 @@ export function PeopleScreen() {
     { label: 'Thống kê nhân viên', icon: 'trend', color: 'blue', to: () => <StatsHomeScreen /> },
     { label: 'Cài đặt siêu thị', icon: 'store', color: 'blue', to: () => <StoreSettingsScreen /> },
     { label: 'Máy in phiếu', icon: 'printer', color: 'gray', to: () => <PrintersScreen /> },
+    ...(canLinkLine ? [{ label: 'Liên kết LINE', icon: 'message' as const, color: 'green', open: () => ui.sheet((c) => <LineLinkSheet close={c} />) }] : []),
     { label: 'Nhật ký hoạt động', icon: 'list', color: 'gray', to: () => <AuditScreen /> },
     ...(s.isAdmin ? [{ label: 'Quản trị hệ thống', icon: 'shieldCheck' as const, color: 'indigo', to: () => <AdminScreen /> }] : []),
   ];
@@ -226,7 +232,7 @@ export function PeopleScreen() {
         <Section>
           <div className="pp-menu">
             {menu.map((m) => (
-              <button key={m.label} onClick={() => nav.push(m.to())}>
+              <button key={m.label} onClick={() => (m.to ? nav.push(m.to()) : m.open?.())}>
                 <span className={`cell-icon bg-${m.color}`}>
                   <Icon name={m.icon} size={19} stroke={2} />
                 </span>

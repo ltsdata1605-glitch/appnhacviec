@@ -45,7 +45,7 @@ export function LeaveSheet({ close, presetUid, onSave, self }: { close: () => vo
   return (
     <>
       <SheetHead
-        title={self ? 'Xin nghỉ' : 'Báo nghỉ'}
+        title={self ? 'Đăng ký off phép' : 'Báo nghỉ'}
         onCancel={close}
         doneLabel={self ? 'Gửi' : 'Lưu'}
         doneDisabled={!person || !days.length || !kind || otherMissing}

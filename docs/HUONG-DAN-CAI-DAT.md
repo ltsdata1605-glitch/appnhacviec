@@ -158,5 +158,5 @@ App dùng địa chỉ **`https://<project-id>.firebaseapp.com`**, trùng tên m
 - **Báo "Chưa xác nhận vị trí" khi gửi báo cáo?**
   - Bật **Cài đặt › Quyền riêng tư & Bảo mật › Dịch vụ định vị**, cho phép Safari/Nhắc việc dùng vị trí.
   - Kiểm tra lại toạ độ siêu thị trong **Cài đặt siêu thị**.
-- **Nhân viên nghỉ thì sao?** Quản lý vào **Nhân sự › Lịch nghỉ** (hoặc nhân viên tự xin nghỉ trong **Tài khoản**). Ngày nghỉ được duyệt không tính thiếu báo cáo; người dự phòng của khu vực sẽ được nhắc báo cáo thay.
+- **Nhân viên nghỉ thì sao?** Quản lý vào **Nhân sự › Lịch nghỉ** (hoặc nhân viên tự gửi đơn ở **Tài khoản › Đăng ký off phép**). Ngày nghỉ được duyệt không tính thiếu báo cáo; người dự phòng của khu vực sẽ được nhắc báo cáo thay.
 - **Đổi kho?** Nhân viên vào **Tài khoản › Chuyển kho** và nhập mã kho mới. Quản lý kho mới duyệt; với Quản lý thì Admin duyệt.

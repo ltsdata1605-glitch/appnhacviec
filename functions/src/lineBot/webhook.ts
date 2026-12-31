@@ -803,7 +803,7 @@ async function linkAccount(ctx: Ctx, me: Sender, code: string): Promise<string> 
   const ref = fs().doc(`lineLinkCodes/${code}`);
   const snap = await ref.get();
   const d = snap.data() as { uid: string; storeCode: string; name: string; expiresAt: number } | undefined;
-  if (!d || d.expiresAt < ctx.now) return failed('❌ Mã liên kết không đúng hoặc đã hết hạn. Lấy mã mới trong app: Hồ sơ › Liên kết LINE.');
+  if (!d || d.expiresAt < ctx.now) return failed('❌ Mã liên kết không đúng hoặc đã hết hạn. Lấy mã mới trong app: chạm ảnh đại diện › Liên kết LINE (quản lý: Nhân sự › Liên kết LINE).');
   if (d.storeCode !== ctx.storeCode) return failed('❌ Mã này thuộc kho khác. Hãy dùng bot của kho bạn.');
   const user = await loadUser(d.uid);
   if (!user || user.status !== 'active' || user.storeCode !== ctx.storeCode) return '❌ Tài khoản app chưa hoạt động ở kho này.';
@@ -829,7 +829,7 @@ async function linkAccount(ctx: Ctx, me: Sender, code: string): Promise<string> 
 // ───────────────────────── Giao việc vào app Nhắc việc ─────────────────────────
 async function createTask(ctx: Ctx, group: GroupDoc | null, me: Sender, cmd: Extract<Command, { kind: 'task' }>, split: ReturnType<typeof splitMentions>): Promise<string> {
   const by = await loadUser(me.member.uid);
-  if (!by || by.status !== 'active' || by.storeCode !== ctx.storeCode) return '🔗 Bạn cần liên kết tài khoản app trước: lấy mã trong app (Hồ sơ › Liên kết LINE) rồi gõ /lienket <mã>.';
+  if (!by || by.status !== 'active' || by.storeCode !== ctx.storeCode) return '🔗 Bạn cần liên kết tài khoản app trước: lấy mã trong app (chạm ảnh đại diện › Liên kết LINE; quản lý: Nhân sự › Liên kết LINE) rồi gõ /lienket <mã>.';
   const people = split.people.filter((p) => p.userId !== me.key);
   let assignee: AppUser | null = null;
   if (people.length > 1) return '❌ /viec chỉ giao cho một người. Muốn giao cả kho thì không tag ai.';
@@ -907,7 +907,7 @@ async function createApproval(ctx: Ctx, chat: Chat, me: Sender, body: string, re
   const approvers = await approversOf(ctx.storeCode);
   const botAdmins = await fs().collection('lineBotAdmins').where('storeCode', '==', ctx.storeCode).where('active', '==', true).where('role', 'in', ['full', 'approve']).limit(1).get();
   if (!approvers.length && botAdmins.empty) {
-    await reply(ctx.token, replyToken, [lineText('⚠️ Chưa có người duyệt: quản lý của kho chưa liên kết LINE và chưa khai báo Admin bot (vai trò Toàn quyền / Duyệt đơn). Quản lý vào app: Hồ sơ › Liên kết LINE, hoặc Bot LINE › Admin.')]);
+    await reply(ctx.token, replyToken, [lineText('⚠️ Chưa có người duyệt: quản lý của kho chưa liên kết LINE và chưa khai báo Admin bot (vai trò Toàn quyền / Duyệt đơn). Quản lý vào app: Nhân sự › Liên kết LINE, hoặc Bot LINE › Admin.')]);
     return;
   }
   const ref = fs().collection('lineApprovals').doc();

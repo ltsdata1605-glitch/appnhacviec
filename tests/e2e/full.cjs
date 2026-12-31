@@ -1759,7 +1759,7 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   check('PG nhận việc do Hoa giao', await has(D, 'Hỗ trợ trưng bày tủ phone'));
 
   await tap(C, '.avatar-btn');
-  await sheet(C).locator('.cell', { hasText: 'Xin nghỉ' }).click();
+  await sheet(C).locator('.cell', { hasText: 'Đăng ký off phép' }).click();
   await C.waitForTimeout(600);
   const tomorrow = new Date(Date.now() + 7 * 3600000 + 86400000).toISOString().slice(0, 10);
   await sheet(C).locator('.field input[type="date"]').nth(1).fill(tomorrow);

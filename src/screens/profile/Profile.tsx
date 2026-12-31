@@ -16,13 +16,13 @@ import { contactItems, runContact } from './contactActions';
 import { LineLinkSheet } from '../linebot/LineBot';
 import type { LineBotDoc } from '../../lib/lineBot';
 
-export function ProfileSheet({ close, onScan }: { close: () => void; onScan: () => void }) {
+export function ProfileSheet({ close }: { close: () => void }) {
   const s = useSession();
   const d = useStoreData();
   const ui = useUI();
   const actor = useActor();
   const p = s.profile;
-  // Kho đã kết nối Bot LINE thì hiện mục Liên kết LINE
+  // Kho đã kết nối Bot LINE thì hiện mục Liên kết LINE. Quản lý mở ở tab Nhân sự; nhân viên và PG không có tab đó nên mở ở đây
   const lineBot = useDoc<LineBotDoc>('lineBots', s.storeCode);
   const [push, setPush] = useState(() => api().pushStatus());
   const viewingOther = s.isAdmin && p && s.storeCode !== p.storeCode;
@@ -217,22 +217,18 @@ export function ProfileSheet({ close, onScan }: { close: () => void; onScan: () 
           </Group>
         </Section>
 
-        <Section>
-          <Group>
-            <Cell icon="box" iconColor="blue" title="Quét & tạo mã QR / Barcode" sub="Quét mã, đếm số lượng, xuất Excel" chevron onClick={() => {
-                close();
-                onScan();
-              }} />
-            {lineBot.data?.connected && p?.status === 'active' && (
+        {!s.isManager && lineBot.data?.connected && p?.status === 'active' && (
+          <Section>
+            <Group>
               <Cell icon="message" iconColor="green" title="Liên kết LINE" sub="Nhận nhắc yêu cầu từ nhóm LINE qua app" chevron onClick={() => ui.sheet((c) => <LineLinkSheet close={c} />)} />
-            )}
-          </Group>
-        </Section>
+            </Group>
+          </Section>
+        )}
 
         {p && p.status === 'active' && (
           <Section>
             <Group>
-              <Cell icon="calendar" iconColor="orange" title="Xin nghỉ" chevron onClick={() => ui.sheet((c) => <LeaveSheet close={c} self onSave={(l) => addLeave(l, actor, managers)} />)} />
+              <Cell icon="calendar" iconColor="orange" title="Đăng ký off phép" chevron onClick={() => ui.sheet((c) => <LeaveSheet close={c} self onSave={(l) => addLeave(l, actor, managers)} />)} />
               <Cell
                 icon="transfer"
                 iconColor="purple"
