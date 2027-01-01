@@ -3315,6 +3315,23 @@ html.kb-fit .scroll.fixed-body {
   letter-spacing: -0.24px;
   cursor: text;
 }
+.rc-edit-paste {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 15px 0 12px;
+  border-radius: 18px;
+  color: var(--tint);
+  background: color-mix(in srgb, var(--tint) 11%, transparent);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.24px;
+}
+.rc-edit-paste:active {
+  opacity: 0.6;
+}
 .rc-edit-link.on {
   background: color-mix(in srgb, var(--tint) 11%, transparent);
 }

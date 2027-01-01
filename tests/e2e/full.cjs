@@ -775,9 +775,14 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
     await s.locator('input[placeholder^="Tiêu đề"]').fill('TRUYỀN THÔNG ONLINE 942');
     await s.locator('input[placeholder="Việc 1"]').fill('Clip 1');
     check('Chưa có link TikTok, Facebook: không hiện ô dán bình luận', (await s.locator('.rc-edit-tips').count()) === 0);
-    await s.locator('input[aria-label="Link việc 1"]').fill('https://www.tiktok.com/@st/video/7300000000000000942');
+    const pasteLink = async (n, url) => {
+      await CM.evaluate((u) => navigator.clipboard.writeText(u), url);
+      await s.locator(`button[aria-label="Dán link việc ${n}"]`).click();
+      await s.locator(`input[aria-label="Link việc ${n}"]`).waitFor();
+    };
+    await pasteLink(1, 'https://www.tiktok.com/@st/video/7300000000000000942');
     await s.locator('input[placeholder="Việc 2"]').fill('Clip 2');
-    await s.locator('input[aria-label="Link việc 2"]').fill('https://www.facebook.com/reel/942');
+    await pasteLink(2, 'https://www.facebook.com/reel/942');
     const box = (n) => s.locator(`textarea[aria-label="Bình luận cho clip việc ${n}"]`);
     await box(1).fill('1. Câu A một\n2. Câu A hai\n\n3. câu a HAI!\n4. Câu A ba 😄\n5. Câu A bốn');
     await box(2).fill('- Câu B một\n- Câu B hai');
@@ -2281,14 +2286,48 @@ Câu 4: Mua máy lạnh được tặng ___ và giảm ___ khi thanh toán thẻ
   await sheet(A).locator('input[placeholder^="Tiêu đề"]').fill('Thay POSM tháng 12');
   await sheet(A).locator('input[placeholder="Việc 1"]').fill('Gỡ POSM cũ');
   await sheet(A).locator('input[placeholder="Việc 2"]').fill('Dán POSM mới và chụp ảnh');
-  // Link của từng việc
+  // Link của từng việc: nút "Dán link" lấy luôn link vừa chép
   const link1 = sheet(A).locator('input[aria-label="Link việc 1"]');
+  const paste1 = sheet(A).locator('button[aria-label="Dán link việc 1"]');
+  const copyA = (t) => A.evaluate((x) => navigator.clipboard.writeText(x), t);
+  await copyA('chữ không có link');
+  await paste1.click();
+  check('Nút "Dán link": nội dung chép không có link thì báo, không điền gì', (await has(A, 'Nội dung vừa chép không có link')) && (await link1.count()) === 0 && (await paste1.count()) === 1);
+  await copyA('Xem clip này nha\nhttps://www.tiktok.com/@kho910/video/1\n#posm');
+  await paste1.click();
+  await link1.waitFor();
+  check('Nút "Dán link": chạm là có link, không mở bàn phím, giữ nguyên nội dung việc', (await link1.inputValue()) === 'tiktok.com/@kho910/video/1' && (await paste1.count()) === 0 && !(await link1.evaluate((e) => e === document.activeElement)) && (await sheet(A).locator('input[placeholder="Việc 1"]').inputValue()) === 'Gỡ POSM cũ');
+  await sheet(A).locator('button[aria-label="Xoá link việc 1"]').click();
+  check('ⓧ xoá link: hiện lại nút "Dán link"', (await paste1.count()) === 1 && (await link1.count()) === 0);
+  // iPhone chỉ chép dạng đường link; bấm ra ngoài bong bóng "Dán"; máy chặn đọc thì đổi thành ô để tự dán
+  const fakeClip = (mode) =>
+    A.evaluate((m) => {
+      const item = { types: ['text/uri-list'], getType: async () => new Blob(['https://www.facebook.com/share/r/abc/']) };
+      const no = () => Promise.reject(new DOMException('no', 'NotAllowedError'));
+      if (!m) return void delete navigator.clipboard.read;
+      navigator.clipboard.read = m === 'uri' ? async () => [item] : m === 'cancel' ? () => new Promise((r) => setTimeout(r, 600)).then(no) : no;
+    }, mode);
+  await fakeClip('uri');
+  await paste1.click();
+  await link1.waitFor();
+  const uriOk = (await link1.inputValue()) === 'facebook.com/share/r/abc';
+  await sheet(A).locator('button[aria-label="Xoá link việc 1"]').click();
+  await fakeClip('cancel');
+  await paste1.click();
+  await A.waitForTimeout(900);
+  const cancelOk = (await paste1.count()) === 1 && (await link1.count()) === 0;
+  await fakeClip('block');
+  await paste1.click();
+  await link1.waitFor();
+  const blockOk = await link1.evaluate((e) => e === document.activeElement);
+  await fakeClip('');
+  check('Nút "Dán link": nhận link chép dạng đường link, bấm ra ngoài thì thôi, máy chặn thì hiện ô tự dán', uriOk && cancelOk && blockOk, JSON.stringify({ uriOk, cancelOk, blockOk }));
   await link1.fill('dán nhầm chữ');
   await link1.blur();
   const badShown = (await sheet(A).locator('.rc-edit-bad').count()) === 1;
   await link1.fill('youtube.com/watch?v=posm12');
   await link1.press('Enter');
-  check('Ô nhập link ngay trong việc: không hiện bảng hỏi, dán nhầm chữ thì báo tại chỗ', badShown && (await sheet(A).locator('.rc-edit-bad').count()) === 0 && (await A.locator('.alert').count()) === 0);
+  check('Sửa link ngay trong việc: không hiện bảng hỏi, dán nhầm chữ thì báo tại chỗ', badShown && (await sheet(A).locator('.rc-edit-bad').count()) === 0 && (await A.locator('.alert').count()) === 0);
   check('Gắn link cho việc 1; việc nào cũng có công tắc "Cần ảnh" (mặc định tắt)', (await link1.inputValue()) === 'youtube.com/watch?v=posm12' && (await sheet(A).locator('.rc-edit-photo input').count()) === 2 && !(await sheet(A).locator('.rc-edit-photo input').first().isChecked()));
   // Số ảnh tối thiểu: bật "Cần ảnh" thì hiện ô số (gõ hoặc bấm − / +), tắt đi thì ẩn
   const need2 = sheet(A).locator('[aria-label="Việc 2 cần ảnh xác nhận"]');

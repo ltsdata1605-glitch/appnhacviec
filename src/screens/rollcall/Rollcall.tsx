@@ -70,6 +70,7 @@ import { PhotoViewer } from '../../ui/PhotoViewer';
 import { personGroup } from '../../lib/constants';
 import type { Media, Photo, Rollcall, RollcallAudience, RollcallItem, RollcallPool, RollcallProgress, UserProfile } from '../../lib/types';
 import { safeUrl, splitLink } from '../../lib/safeUrl';
+import { readClip } from '../../lib/clipboard';
 
 export function audienceLabel(a: RollcallAudience, nameOf: (u: string) => string): string {
   switch (a.type) {
@@ -1421,17 +1422,37 @@ function readLink(it: DraftItem, raw = it.link): DraftItem {
   return l ? { ...it, link: l.url, text: it.text.trim() ? it.text : l.rest.slice(0, 200) } : { ...it, link: raw };
 }
 
-/** Ô nhập link ngay trong từng việc: gõ hoặc dán là xong. Không gõ thì hiện link rút gọn (bỏ https://) */
+/**
+ * Link của từng việc. Chưa có: nút "Dán link", chạm là lấy link vừa chép. Có rồi: hiện link rút gọn (bỏ https://), chạm để sửa, ⓧ để bỏ.
+ * Máy không cho app đọc nội dung vừa chép thì nút đổi thành ô để tự dán
+ */
 function ItemLinkInput({ n, value, onChange, onRead }: { n: number; value: string; onChange: (v: string) => void; onRead: (raw: string) => void }) {
+  const ui = useUI();
   const [editing, setEditing] = useState(false);
   const bad = !editing && !!value.trim() && !splitLink(value);
+  const paste = async () => {
+    const clip = await readClip();
+    if (clip === 'cancelled') return;
+    if (clip === 'blocked') return setEditing(true);
+    const raw = clip.find((t) => splitLink(t));
+    if (raw) onRead(raw);
+    else ui.toast({ text: clip.some((t) => t.trim()) ? 'Nội dung vừa chép không có link' : 'Chưa có link nào được chép', icon: 'link', color: 'orange' });
+  };
+  if (!value && !editing)
+    return (
+      <button type="button" className="rc-edit-paste" aria-label={`Dán link việc ${n}`} onClick={paste}>
+        <Icon name="paste" size={16} stroke={2.1} />
+        Dán link
+      </button>
+    );
   return (
     <>
       <label className={`rc-edit-link${bad ? ' bad' : value ? ' on' : ''}`}>
         <Icon name="link" size={15} stroke={2.2} />
-        <ClearInput
+        <input
           value={editing ? value : linkText(value)}
-          onChange={onChange}
+          onChange={(e) => onChange(e.target.value)}
+          autoFocus={editing}
           placeholder="Dán link"
           aria-label={`Link việc ${n}`}
           aria-invalid={bad}
@@ -1456,6 +1477,12 @@ function ItemLinkInput({ n, value, onChange, onRead }: { n: number; value: strin
             onRead(clip);
           }}
         />
+        {!!value && (
+          // Không gọi bàn phím: đang không gõ thì xoá xong hiện lại nút "Dán link"
+          <button type="button" className="input-clear" aria-label={`Xoá link việc ${n}`} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={() => onChange('')}>
+            <Icon name="xmark" size={11} stroke={3.4} />
+          </button>
+        )}
       </label>
       {bad && <span className="rc-edit-bad">Chưa thấy đường link. Hãy chép link bắt đầu bằng https://</span>}
     </>
